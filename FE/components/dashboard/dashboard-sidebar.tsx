@@ -9,6 +9,7 @@ import {
   FolderKanban,
   Clock3,
   Users,
+  MailPlus,
   Building2,
   Receipt,
   BarChart3,
@@ -22,7 +23,7 @@ import {
   PanelLeftOpen,
 } from "lucide-react"
 
-import { cn } from "@/lib/utils"
+import { cn, getInitials } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
 interface NavItem {
@@ -45,7 +46,8 @@ const workspaceNav: NavItem[] = [
     ],
   },
   { label: "Time Tracking", href: "/dashboard/time-tracking", icon: Clock3 },
-  { label: "Team Members", href: "/dashboard/members", icon: Users },
+  { label: "Team Members", href: "/dashboard/members", icon: Users, badge: 5 },
+  { label: "Invitations", href: "/dashboard/invitations", icon: MailPlus, badge: 7 },
   { label: "Clients", href: "/dashboard/clients", icon: Building2 },
   { label: "Invoices & Payments", href: "/dashboard/invoices", icon: Receipt },
   { label: "Reports & Analytics", href: "/dashboard/reports", icon: BarChart3 },
@@ -150,12 +152,7 @@ export default function DashboardSidebar({
   user,
 }: DashboardSidebarProps) {
   const pathname = usePathname()
-  const initials = user.name
-    .split(" ")
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase()
+  const initials = getInitials(user.name)
 
   return (
     <aside

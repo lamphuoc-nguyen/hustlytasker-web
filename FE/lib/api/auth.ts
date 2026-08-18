@@ -178,6 +178,21 @@ export async function mobileLogout(
 // ─── Users (/api/v1/users) ─────────────────────────────────────────────────
 
 /**
+ * Fetch the full profile of the currently authenticated user.
+ *
+ * @param accessToken  Optional Bearer token (for mobile callers).
+ */
+export async function getCurrentUser(
+  accessToken?: string,
+): Promise<ApiResponse<UserResponse>> {
+  const path = "/api/v1/users/me";
+  if (accessToken) {
+    return apiFetchWithToken<UserResponse>(path, accessToken);
+  }
+  return apiFetch<UserResponse>(path);
+}
+
+/**
  * Fetch public profile information for a user by username.
  * Requires authentication (cookie or Bearer token).
  *

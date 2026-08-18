@@ -21,7 +21,7 @@ import {
   User,
 } from "lucide-react"
 
-import { cn } from "@/lib/utils"
+import { cn, getInitials } from "@/lib/utils"
 import { useTheme, type Theme } from "@/lib/hooks/use-theme"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -110,12 +110,7 @@ export default function DashboardNavbar({
   notificationCount = 0,
   onLogout,
 }: DashboardNavbarProps) {
-  const initials = user.name
-    .split(" ")
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase()
+  const initials = getInitials(user.name)
 
   const { theme, setTheme } = useTheme()
   const [status, setStatus] = useState("available")

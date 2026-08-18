@@ -4,6 +4,7 @@ import * as React from "react"
 import { Wallet } from "lucide-react"
 import { Area, AreaChart, CartesianGrid, XAxis } from "recharts"
 
+import { MONTH_LABELS } from "@/lib/utils"
 import { Card } from "@/components/ui/card"
 import {
   ChartContainer,
@@ -33,11 +34,6 @@ const RANGE_OPTIONS = [
   { value: "3", label: "3 months" },
   { value: "6", label: "6 months" },
   { value: "12", label: "12 months" },
-]
-
-const MONTH_LABELS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ]
 
 function formatMonth(date: string) {

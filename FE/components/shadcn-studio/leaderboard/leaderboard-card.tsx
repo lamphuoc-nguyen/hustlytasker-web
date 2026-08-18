@@ -1,6 +1,6 @@
 import { Crown } from "lucide-react"
 
-import { cn } from "@/lib/utils"
+import { cn, getInitials, MONTH_LABELS } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -56,20 +56,6 @@ const podiumStyles: Record<
     badge: "bg-orange-400 text-orange-950",
     bar: "border-orange-400 bg-gradient-to-t from-orange-500 to-orange-400",
   },
-}
-
-const MONTH_LABELS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-]
-
-function getInitials(name: string) {
-  return name
-    .split(" ")
-    .map((word) => word[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase()
 }
 
 function parseDateParts(date: string) {

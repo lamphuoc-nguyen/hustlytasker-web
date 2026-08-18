@@ -1,0 +1,151 @@
+/**
+ * workspaceService — typed wrappers around every /api/v1/workspaces endpoint.
+ */
+
+import { apiFetch } from "./client";
+import type {
+  ApiResponse,
+  ChangeMemberRoleRequest,
+  InviteToWorkspaceRequest,
+  InviteToWorkspaceResponse,
+  LandingResponse,
+  RolloverResponse,
+  WorkspaceMemberResponse,
+} from "./types";
+
+/**
+ * Determine the user's landing Workspace within a Profile (the one where
+ * they hold the highest role). `workspaceId` is null if the user is not a
+ * member of any Workspace in this Profile yet.
+ */
+export async function getLanding(
+  profileId: string,
+): Promise<ApiResponse<LandingResponse>> {
+  return apiFetch<LandingResponse>(
+    `/api/v1/workspaces/landing?profileId=${encodeURIComponent(profileId)}`,
+  );
+}
+
+/**
+ * List members of a Workspace. Requires the caller to be a member.
+ * Returns only id/userId/role/joinedAt — no username/displayName/avatarUrl.
+ */
+export async function getWorkspaceMembers(
+  workspaceId: string,
+): Promise<ApiResponse<WorkspaceMemberResponse[]>> {
+  return apiFetch<WorkspaceMemberResponse[]>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members`,
+  );
+}
+
+/**
+ * Soft-delete a Workspace. OWNER only. Recoverable for 30 days via `restoreWorkspace`.
+ */
+export async function deleteWorkspace(
+  workspaceId: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * Restore a soft-deleted Workspace. OWNER only, within the 30-day recovery window.
+ */
+export async function restoreWorkspace(
+  workspaceId: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/restore`,
+    { method: "POST" },
+  );
+}
+
+/**
+ * Roll a Workspace over to next month's cycle. Requires ADMIN+.
+ * Task copying is not implemented yet — `tasksCopied` is always 0.
+ */
+export async function rolloverWorkspace(
+  workspaceId: string,
+): Promise<ApiResponse<RolloverResponse>> {
+  return apiFetch<RolloverResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/rollover`,
+    { method: "POST" },
+  );
+}
+
+/**
+ * Invite a user (by email or username) to a Workspace. Requires ADMIN+.
+ * If the invitee already shares the parent Profile they are added directly
+ * (`directAdd: true`); otherwise a PENDING invitation is created.
+ */
+export async function inviteToWorkspace(
+  workspaceId: string,
+  payload: InviteToWorkspaceRequest,
+): Promise<ApiResponse<InviteToWorkspaceResponse>> {
+  return apiFetch<InviteToWorkspaceResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+/**
+ * Revoke a pending invitation. Requires ADMIN+. Idempotent if already resolved.
+ */
+export async function revokeInvitation(
+  workspaceId: string,
+  invitationId: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations/${encodeURIComponent(invitationId)}/revoke`,
+    { method: "POST" },
+  );
+}
+
+/**
+ * Change a Workspace member's role. Requires ADMIN+.
+ * Blocked if the target is the last remaining OWNER.
+ */
+export async function changeMemberRole(
+  workspaceId: string,
+  userId: string,
+  payload: ChangeMemberRoleRequest,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}/role`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+/**
+ * Remove a member from a Workspace. Requires ADMIN+.
+ * Blocked if the target is the last remaining OWNER.
+ */
+export async function removeMember(
+  workspaceId: string,
+  userId: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    { method: "DELETE" },
+  );
+}
+
+/**
+ * Leave a Workspace as the current user.
+ * Blocked if the caller is the last remaining OWNER.
+ */
+export async function leaveWorkspace(
+  workspaceId: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/leave`,
+    { method: "POST" },
+  );
+}

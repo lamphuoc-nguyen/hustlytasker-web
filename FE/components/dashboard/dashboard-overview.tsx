@@ -3,6 +3,7 @@ import RankingsCard from "@/components/dashboard/widgets/rankings-card"
 import DeadlinesCalendarCard from "@/components/dashboard/widgets/deadlines-calendar-card"
 import NetSalaryCard from "@/components/dashboard/widgets/net-salary-card"
 import TotalTasksCard from "@/components/dashboard/widgets/total-tasks-card"
+import InvitationsCard from "@/components/dashboard/widgets/invitations-card"
 import TasksTable from "@/components/dashboard/widgets/tasks-table"
 
 interface DashboardOverviewProps {
@@ -27,6 +28,7 @@ export default function DashboardOverview({
         <div className="flex flex-col gap-4">
           <NetSalaryCard />
           <TotalTasksCard />
+          <InvitationsCard />
         </div>
       </div>
 

@@ -3,7 +3,7 @@
 import { useRef, useState } from "react"
 import { Camera, Globe, MapPin } from "lucide-react"
 
-import { cn } from "@/lib/utils"
+import { cn, getInitials } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -59,15 +59,6 @@ function Field({
       <input id={id} className={inputClass} {...props} />
     </div>
   )
-}
-
-function getInitials(name: string) {
-  return name
-    .split(" ")
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase()
 }
 
 export default function ProfileEditForm() {
