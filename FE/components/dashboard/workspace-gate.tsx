@@ -1,11 +1,11 @@
-import { FormAlert } from "@/components/ui/form-alert"
+import { PageError } from "@/components/errors/page-error"
 
 /**
  * Shared loading/error/empty states for views that depend on
  * `useActiveWorkspace()`. Usage:
  *
  *   if (workspaceLoading) return <WorkspaceLoading />
- *   if (workspaceError) return <WorkspaceError message={workspaceError} />
+ *   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reload} />
  *   if (!profile) return <NoProfile />
  *   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
  *
@@ -17,8 +17,14 @@ export function WorkspaceLoading() {
   return <p className="text-sm text-muted-foreground">Loading workspace...</p>
 }
 
-export function WorkspaceError({ message }: { message: string }) {
-  return <FormAlert variant="error">{message}</FormAlert>
+export function WorkspaceError({
+  message,
+  onRetry,
+}: {
+  message: string
+  onRetry?: () => void
+}) {
+  return <PageError title="Couldn't load your workspace" message={message} onRetry={onRetry} />
 }
 
 export function NoProfile() {

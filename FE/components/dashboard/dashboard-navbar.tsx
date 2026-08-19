@@ -134,7 +134,7 @@ export default function DashboardNavbar({
       <DropdownMenu>
         <DropdownMenuTrigger
           className={cn(
-            "flex shrink-0 items-center gap-2 rounded-lg bg-secondary px-3 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-secondary/70",
+            "flex shrink-0 items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted/70",
             "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           )}
         >

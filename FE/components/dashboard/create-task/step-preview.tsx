@@ -1,0 +1,118 @@
+"use client"
+
+import { useState } from "react"
+import { ChevronDown } from "lucide-react"
+
+import { cn } from "@/lib/utils"
+import { mockAssignees, mockClients, USD_TO_VND_RATE } from "@/lib/mock/create-task"
+import { getVideoNames, type CreateTaskFormData } from "@/components/dashboard/create-task/types"
+
+interface StepPreviewProps {
+  form: CreateTaskFormData
+}
+
+const vndFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
+const usdFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 })
+
+function Pill({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex max-w-full items-center truncate rounded-lg bg-foreground px-2.5 py-1.5 text-xs font-medium text-background">
+      {children}
+    </span>
+  )
+}
+
+function PreviewRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Pill>{value || "—"}</Pill>
+    </div>
+  )
+}
+
+function Section({
+  title,
+  defaultOpen = false,
+  children,
+}: {
+  title: string
+  defaultOpen?: boolean
+  children: React.ReactNode
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+
+  return (
+    <div className="flex flex-col rounded-lg border border-border">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center justify-between px-3.5 py-2.5 text-sm font-semibold text-foreground"
+      >
+        {title}
+        <ChevronDown
+          className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open && <div className="flex flex-col gap-2.5 border-t border-border px-3.5 py-3">{children}</div>}
+    </div>
+  )
+}
+
+export default function StepPreview({ form }: StepPreviewProps) {
+  const client = mockClients.find((c) => c.id === form.clientId)
+  const assignee = mockAssignees.find((a) => a.id === form.assigneeId)
+  const videoNames = getVideoNames(form.videoNames)
+  const jobPriceUsd = Number(form.jobPriceUsd) || 0
+  const editorRewardVnd = Number(form.editorRewardVnd) || 0
+  const revenueVnd = jobPriceUsd * USD_TO_VND_RATE - editorRewardVnd
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-2 gap-3">
+        <Section title="General information" defaultOpen>
+          <PreviewRow label="Client" value={client?.name ?? ""} />
+          <PreviewRow label="Task type" value={form.taskType} />
+          <PreviewRow label="Deadline" value={form.deadline} />
+          <PreviewRow label="Assignee" value={assignee?.name ?? "Task queue"} />
+        </Section>
+
+        <Section title={`Video(s) (${String(videoNames.length).padStart(2, "0")})`} defaultOpen>
+          {videoNames.length === 0 ? (
+            <span className="text-xs text-muted-foreground">No videos added.</span>
+          ) : (
+            videoNames.map((name, i) => <Pill key={i}>{name}</Pill>)
+          )}
+        </Section>
+      </div>
+
+      <Section title="Finance" defaultOpen>
+        <div className="grid grid-cols-2 gap-3">
+          <PreviewRow label="Task price" value={`$ ${usdFormatter.format(jobPriceUsd)}`} />
+          <PreviewRow label="Editor reward" value={`₫ ${vndFormatter.format(editorRewardVnd)}`} />
+        </div>
+        <PreviewRow label="Revenue" value={`₫ ${vndFormatter.format(revenueVnd)}`} />
+      </Section>
+
+      <Section title="Assets" defaultOpen>
+        <PreviewRow label="Raw footage" value={form.rawFootage} />
+        <PreviewRow label="Collected file" value={form.collectedFile} />
+        <PreviewRow label="B-rolls" value={form.bRolls} />
+        <PreviewRow label="References" value={form.references} />
+        <PreviewRow label="Submission" value={form.submission} />
+        <PreviewRow label="Script" value={form.script} />
+      </Section>
+
+      <Section title="Notations" defaultOpen>
+        {form.notes ? (
+          <div
+            className="max-h-32 overflow-y-auto text-sm text-foreground [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+            dangerouslySetInnerHTML={{ __html: form.notes }}
+          />
+        ) : (
+          <span className="text-xs text-muted-foreground">No notes added.</span>
+        )}
+      </Section>
+    </div>
+  )
+}

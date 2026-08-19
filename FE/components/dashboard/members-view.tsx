@@ -169,8 +169,13 @@ function RowActions({
 }
 
 export default function MembersView() {
-  const { profile, workspaceId, loading: workspaceLoading, error: workspaceError } =
-    useActiveWorkspace()
+  const {
+    profile,
+    workspaceId,
+    loading: workspaceLoading,
+    error: workspaceError,
+    reload: reloadWorkspace,
+  } = useActiveWorkspace()
 
   const [rows, setRows] = useState<Row[]>([])
   const [pendingInviteCount, setPendingInviteCount] = useState(0)
@@ -370,7 +375,8 @@ export default function MembersView() {
   }
 
   if (workspaceLoading) return <WorkspaceLoading />
-  if (workspaceError) return <WorkspaceError message={workspaceError} />
+  if (workspaceError)
+    return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
 

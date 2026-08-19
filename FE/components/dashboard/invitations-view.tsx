@@ -167,8 +167,13 @@ function RowActions({
 }
 
 export default function InvitationsView() {
-  const { profile, workspaceId, loading: workspaceLoading, error: workspaceError } =
-    useActiveWorkspace()
+  const {
+    profile,
+    workspaceId,
+    loading: workspaceLoading,
+    error: workspaceError,
+    reload: reloadWorkspace,
+  } = useActiveWorkspace()
 
   const [items, setItems] = useState<WorkspaceInvitationResponse[]>([])
   const [membersById, setMembersById] = useState<Map<string, ProfileMemberResponse>>(new Map())
@@ -297,7 +302,8 @@ export default function InvitationsView() {
   }
 
   if (workspaceLoading) return <WorkspaceLoading />
-  if (workspaceError) return <WorkspaceError message={workspaceError} />
+  if (workspaceError)
+    return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
 
