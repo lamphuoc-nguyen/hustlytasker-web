@@ -1,0 +1,5 @@
+import FinanceReportView from "@/components/dashboard/finance-report-view"
+
+export default function ReportsPage() {
+  return <FinanceReportView />
+}

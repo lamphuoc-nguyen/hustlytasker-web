@@ -13,47 +13,47 @@ export interface PricingPlan {
 }
 
 const sharedFeatures = [
-  "Velox quét thư mục tạo task",
-  "Đăng task lên chợ",
-  "Bảo vệ link review (mật khẩu, hạn, chặn tải)",
-  "Bảng lương đầy đủ",
-  "Hoá đơn cho khách",
-  "Cổng khách hàng (The Desk)",
+  "Velox scans folders to create tasks",
+  "Post tasks to the marketplace",
+  "Protected review links (password, expiry, download blocking)",
+  "Full payroll",
+  "Client invoicing",
+  "Client portal (The Desk)",
 ]
 
 export const pricingPlans: PricingPlan[] = [
   {
     id: "studio",
     name: "Studio",
-    tagline: "Phù hợp đội ngũ nhỏ mới bắt đầu",
+    tagline: "Great for small teams just getting started",
     monthlyPriceVnd: 990000,
     yearlyMonthlyPriceVnd: 790000,
-    features: ["5 ghế (tối đa 10)", "250 GB lưu trữ", "Video 1080p", ...sharedFeatures],
+    features: ["5 seats (up to 10)", "250 GB storage", "1080p video", ...sharedFeatures],
     extraFeatureCount: 1,
   },
   {
     id: "agency",
     name: "Agency",
-    tagline: "Lựa chọn tốt nhất cho agency đang tăng trưởng",
+    tagline: "The best choice for growing agencies",
     monthlyPriceVnd: 3290000,
     yearlyMonthlyPriceVnd: 2630000,
-    features: ["15 ghế (tối đa 25)", "1 TB lưu trữ", "Video 1080p", ...sharedFeatures],
+    features: ["15 seats (up to 25)", "1 TB storage", "1080p video", ...sharedFeatures],
     extraFeatureCount: 7,
     popular: true,
   },
   {
     id: "scale",
     name: "Scale",
-    tagline: "Cho vận hành quy mô lớn, nhiều ê-kíp",
+    tagline: "For large-scale operations with multiple crews",
     monthlyPriceVnd: 8290000,
     yearlyMonthlyPriceVnd: 6630000,
-    features: ["30 ghế (tối đa 60)", "3 TB lưu trữ", "Video 4K", ...sharedFeatures],
+    features: ["30 seats (up to 60)", "3 TB storage", "4K video", ...sharedFeatures],
     extraFeatureCount: 7,
   },
 ]
 
 export const currentUsage = {
-  planName: "Chưa có gói",
+  planName: "No plan yet",
   seatsUsed: 1,
   seatsLimit: 3,
   storageUsedBytes: 0,

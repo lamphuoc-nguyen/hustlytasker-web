@@ -48,11 +48,11 @@ export default function MarketplaceSwitcher({
           <div className="flex items-center gap-1.5">
             <Store className={cn("size-3.5 shrink-0", open ? "text-emerald-500" : "text-muted-foreground")} />
             <span className={cn("text-sm font-semibold", open ? "text-emerald-500" : "text-foreground")}>
-              Phiên Chợ
+              Marketplace
             </span>
           </div>
           <p className={cn("mt-0.5 truncate text-xs", open ? "text-emerald-500/80" : "text-muted-foreground")}>
-            {open ? "Đang mở — nhân viên có thể nhận task" : "Đã đóng — nhân viên không thể nhận task"}
+            {open ? "Open — team members can claim tasks" : "Closed — team members can't claim tasks"}
           </p>
         </div>
       </div>
