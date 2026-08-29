@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
+import { canManageWorkspace } from "@/lib/access"
 import {
   ApiError,
   changeMemberRole,
@@ -172,10 +173,12 @@ export default function MembersView() {
   const {
     profile,
     workspaceId,
+    workspaceRole,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
   } = useActiveWorkspace()
+  const canManageMembers = canManageWorkspace(workspaceRole)
 
   const [rows, setRows] = useState<Row[]>([])
   const [pendingInviteCount, setPendingInviteCount] = useState(0)
@@ -392,7 +395,7 @@ export default function MembersView() {
             )}
           </p>
         </div>
-        <InviteDialog workspaceId={workspaceId} onInvited={reload} />
+        {canManageMembers && <InviteDialog workspaceId={workspaceId} onInvited={reload} />}
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
@@ -463,7 +466,7 @@ export default function MembersView() {
         </div>
       </div>
 
-      {selected.size > 0 && (
+      {canManageMembers && selected.size > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
           <div>
             <p className="text-sm font-semibold text-foreground">
@@ -511,13 +514,15 @@ export default function MembersView() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                <th className="w-10 px-5 py-3">
-                  <Checkbox
-                    checked={allRowsSelected}
-                    onCheckedChange={toggleAllRows}
-                    aria-label="Select all members on this page"
-                  />
-                </th>
+                {canManageMembers && (
+                  <th className="w-10 px-5 py-3">
+                    <Checkbox
+                      checked={allRowsSelected}
+                      onCheckedChange={toggleAllRows}
+                      aria-label="Select all members on this page"
+                    />
+                  </th>
+                )}
                 <th className="px-2 py-3">
                   <SortableHeader
                     label="Member"
@@ -545,13 +550,16 @@ export default function MembersView() {
                     onSort={handleSort}
                   />
                 </th>
-                <th className="w-10 px-5 py-3" />
+                {canManageMembers && <th className="w-10 px-5 py-3" />}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-10 text-center text-sm text-muted-foreground">
+                  <td
+                    colSpan={canManageMembers ? 5 : 3}
+                    className="px-5 py-10 text-center text-sm text-muted-foreground"
+                  >
                     Loading members...
                   </td>
                 </tr>
@@ -565,13 +573,15 @@ export default function MembersView() {
                         i % 2 === 1 && "bg-muted/30"
                       )}
                     >
-                      <td className="px-5 py-3">
-                        <Checkbox
-                          checked={selected.has(row.userId)}
-                          onCheckedChange={() => toggleRow(row.userId)}
-                          aria-label={`Select ${rowName(row)}`}
-                        />
-                      </td>
+                      {canManageMembers && (
+                        <td className="px-5 py-3">
+                          <Checkbox
+                            checked={selected.has(row.userId)}
+                            onCheckedChange={() => toggleRow(row.userId)}
+                            aria-label={`Select ${rowName(row)}`}
+                          />
+                        </td>
+                      )}
                       <td className="px-2 py-3">
                         <div className="flex items-center gap-2.5">
                           <Avatar>
@@ -596,15 +606,20 @@ export default function MembersView() {
                       <td className="px-5 py-3 text-muted-foreground">
                         {formatDateLabel(row.joinedAt)}
                       </td>
-                      <td className="px-5 py-3 text-right">
-                        <RowActions row={row} onChangeRole={changeRoleOne} onRemove={removeOne} />
-                      </td>
+                      {canManageMembers && (
+                        <td className="px-5 py-3 text-right">
+                          <RowActions row={row} onChangeRole={changeRoleOne} onRemove={removeOne} />
+                        </td>
+                      )}
                     </tr>
                   ))}
 
                   {pageRows.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-5 py-10 text-center text-sm text-muted-foreground">
+                      <td
+                        colSpan={canManageMembers ? 5 : 3}
+                        className="px-5 py-10 text-center text-sm text-muted-foreground"
+                      >
                         No members match your search.
                       </td>
                     </tr>

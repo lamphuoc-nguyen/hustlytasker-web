@@ -18,6 +18,7 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 
 interface NotesEditorProps {
   value: string
@@ -39,18 +40,38 @@ const TOOLBAR: { icon: React.ComponentType<{ className?: string }>; command: str
   { icon: AlignRight, command: "justifyRight", title: "Align right" },
 ]
 
+/** Only these schemes are allowed for user-entered links — blocks `javascript:`/`data:` payloads. */
+const SAFE_URL_PATTERN = /^(https?:|mailto:)/i
+
 export default function NotesEditor({ value, onChange }: NotesEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null)
+
+  function emitChange() {
+    onChange(sanitizeNotesHtml(editorRef.current?.innerHTML ?? ""))
+  }
 
   function exec(command: string, arg?: string) {
     editorRef.current?.focus()
     document.execCommand(command, false, arg)
-    onChange(editorRef.current?.innerHTML ?? "")
+    emitChange()
   }
 
   function insertLink() {
     const url = window.prompt("Link URL")
-    if (url) exec("createLink", url)
+    if (!url) return
+    if (!SAFE_URL_PATTERN.test(url.trim())) {
+      window.alert("Only http://, https://, or mailto: links are allowed.")
+      return
+    }
+    exec("createLink", url.trim())
+  }
+
+  function handlePaste(e: React.ClipboardEvent<HTMLDivElement>) {
+    e.preventDefault()
+    const html = e.clipboardData.getData("text/html")
+    const text = e.clipboardData.getData("text/plain")
+    document.execCommand("insertHTML", false, sanitizeNotesHtml(html || text))
+    emitChange()
   }
 
   return (
@@ -83,9 +104,10 @@ export default function NotesEditor({ value, onChange }: NotesEditorProps) {
         ref={editorRef}
         contentEditable
         suppressContentEditableWarning
-        onInput={(e) => onChange(e.currentTarget.innerHTML)}
+        onInput={emitChange}
+        onPaste={handlePaste}
         data-placeholder="Type your note here..."
-        dangerouslySetInnerHTML={{ __html: value }}
+        dangerouslySetInnerHTML={{ __html: sanitizeNotesHtml(value) }}
         className={cn(
           "min-h-28 w-full px-3 py-2.5 text-sm text-foreground outline-none",
           "empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"

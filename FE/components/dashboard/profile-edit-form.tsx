@@ -1,9 +1,10 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Camera, Globe, MapPin } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
+import { ApiError, getCurrentUser } from "@/lib/api"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -13,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { FormAlert } from "@/components/ui/form-alert"
 import {
   TwitterXIcon,
   LinkedinIcon,
@@ -31,9 +33,9 @@ interface ProfileFormState {
   github: string
 }
 
-const initialState: ProfileFormState = {
-  displayName: "John Doe",
-  username: "johndoe",
+const emptyState: ProfileFormState = {
+  displayName: "",
+  username: "",
   title: "",
   bio: "",
   location: "",
@@ -62,10 +64,35 @@ function Field({
 }
 
 export default function ProfileEditForm() {
-  const [form, setForm] = useState(initialState)
+  const [form, setForm] = useState(emptyState)
   const [avatarPreview, setAvatarPreview] = useState<string | undefined>()
   const [justSaved, setJustSaved] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    getCurrentUser()
+      .then((res) => {
+        if (cancelled) return
+        setForm((prev) => ({
+          ...prev,
+          displayName: res.data.displayName,
+          username: res.data.username,
+        }))
+        setAvatarPreview(res.data.avatarUrl || undefined)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load your profile.")
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   function update<K extends keyof ProfileFormState>(key: K, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -81,15 +108,18 @@ export default function ProfileEditForm() {
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    // Bio, location, title and social links aren't part of the /api/v1/users
-    // response yet, so there's no endpoint to persist them to — this save is
-    // local-only until the backend profile fields ship.
+    // There's no PATCH /api/v1/users/me yet — name/username are read-only
+    // (sourced from GET /me), and bio/location/title/social links have no
+    // backend field to persist to at all. This save is local-only until a
+    // profile-update endpoint ships.
     setJustSaved(true)
     setTimeout(() => setJustSaved(false), 2000)
   }
 
+  const isSafeWebsiteUrl = /^https?:\/\//i.test(form.website.trim())
+
   const socialLinks = [
-    form.website && { href: form.website, label: "Website", Icon: Globe },
+    form.website && isSafeWebsiteUrl && { href: form.website, label: "Website", Icon: Globe },
     form.twitter && {
       href: `https://x.com/${form.twitter}`,
       label: "X (Twitter)",
@@ -118,6 +148,9 @@ export default function ProfileEditForm() {
           preview.
         </p>
       </div>
+
+      {error && <FormAlert variant="error">{error}</FormAlert>}
+      {loading && <p className="text-sm text-muted-foreground">Loading your profile...</p>}
 
       <form onSubmit={handleSave} className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-6">
@@ -167,10 +200,14 @@ export default function ProfileEditForm() {
                   id="profile-name"
                   value={form.displayName}
                   onChange={(e) => update("displayName", e.target.value)}
+                  readOnly
+                  title="Read-only — there's no endpoint to change this yet"
                 />
                 <Field
                   label="Username"
                   id="profile-username"
+                  readOnly
+                  title="Read-only — there's no endpoint to change this yet"
                   value={form.username}
                   onChange={(e) => update("username", e.target.value)}
                 />

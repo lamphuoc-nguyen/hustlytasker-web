@@ -1,7 +1,7 @@
 "use client"
 
 import { Field } from "@/components/dashboard/create-task/field"
-import { USD_TO_VND_RATE } from "@/lib/mock/create-task"
+import { DEFAULT_USD_TO_VND_RATE } from "@/lib/constants/task"
 import type { CreateTaskFormData } from "@/components/dashboard/create-task/types"
 
 interface StepFinanceProps {
@@ -15,7 +15,7 @@ const rateFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 
 export default function StepFinance({ form, onChange }: StepFinanceProps) {
   const jobPriceUsd = Number(form.jobPriceUsd) || 0
   const editorRewardVnd = Number(form.editorRewardVnd) || 0
-  const revenueVnd = jobPriceUsd * USD_TO_VND_RATE - editorRewardVnd
+  const revenueVnd = jobPriceUsd * DEFAULT_USD_TO_VND_RATE - editorRewardVnd
 
   return (
     <div className="flex flex-col gap-4">
@@ -49,7 +49,7 @@ export default function StepFinance({ form, onChange }: StepFinanceProps) {
         </Field>
       </div>
 
-      <Field label={`Revenue (1 USD = ${rateFormatter.format(USD_TO_VND_RATE)} VND)`}>
+      <Field label={`Revenue (1 USD = ${rateFormatter.format(DEFAULT_USD_TO_VND_RATE)} VND)`}>
         <div className="flex h-11 items-center rounded-lg bg-foreground px-3 text-sm font-semibold text-background">
           ₫ {vndFormatter.format(revenueVnd)}
         </div>

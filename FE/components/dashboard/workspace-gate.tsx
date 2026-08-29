@@ -30,7 +30,8 @@ export function WorkspaceError({
 export function NoProfile() {
   return (
     <p className="text-sm text-muted-foreground">
-      You don&apos;t belong to any team yet.
+      You don&apos;t belong to any team yet. Use &quot;Create workspace&quot; in the top bar to
+      get started.
     </p>
   )
 }

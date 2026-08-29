@@ -1,5 +1,10 @@
+import AdminOnlyGate from "@/components/dashboard/admin-only-gate"
 import ClientsView from "@/components/dashboard/clients-view"
 
 export default function ClientsPage() {
-  return <ClientsView />
+  return (
+    <AdminOnlyGate>
+      <ClientsView />
+    </AdminOnlyGate>
+  )
 }

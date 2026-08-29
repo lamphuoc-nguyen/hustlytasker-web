@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { signup, ApiError } from "@/lib/api";
+import { signup, getGoogleOAuthUrl, ApiError } from "@/lib/api";
 import { FormAlert } from "@/components/ui/form-alert";
 
 /* ─────────────────────────────────────────────
@@ -152,6 +152,13 @@ export default function SignupPageClient() {
     } finally {
       setIsLoading(false);
     }
+  }
+
+  function handleGoogleSignIn() {
+    // Same endpoint as login — the backend auto-creates an account on first
+    // Google sign-in (CustomOAuth2UserService), so "sign up" and "sign in"
+    // with Google are the same flow.
+    window.location.href = getGoogleOAuthUrl();
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -370,6 +377,7 @@ export default function SignupPageClient() {
           <button
             id="signup-google-btn"
             type="button"
+            onClick={handleGoogleSignIn}
             aria-label="Sign up with Google"
             className="flex w-full items-center justify-center gap-2 rounded-[10px] border border-gray-300 bg-white px-4 py-[11px] text-sm font-medium text-gray-700 transition-[background,border-color,transform,box-shadow] hover:border-gray-400 hover:bg-gray-50 hover:-translate-y-px hover:shadow-[0_2px_8px_rgba(0,0,0,0.06)] active:translate-y-0"
           >

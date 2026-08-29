@@ -6,7 +6,7 @@
  * Mobile auth → tokens returned in the response body.
  */
 
-import { apiFetch, apiFetchWithToken } from "./client";
+import { apiFetch, apiFetchWithToken, BASE_URL } from "./client";
 import type {
   ApiResponse,
   AuthResponse,
@@ -62,6 +62,19 @@ export async function login(
  */
 export async function refreshSession(): Promise<ApiResponse<null>> {
   return apiFetch<null>("/api/auth/refresh", { method: "POST" });
+}
+
+/**
+ * URL that starts the "Sign in with Google" flow (also used for sign-up —
+ * the backend auto-creates an account on first Google login).
+ *
+ * Navigate the browser here directly (`window.location.href = ...`), not
+ * `fetch` — Spring Security's oauth2Login filter needs a real top-level
+ * navigation to redirect to Google and back. The backend sets the auth
+ * cookies itself and redirects to `/auth/oauth2/callback` when it's done.
+ */
+export function getGoogleOAuthUrl(): string {
+  return `${BASE_URL}/oauth2/authorization/google`;
 }
 
 /**

@@ -16,6 +16,7 @@ export {
   signup,
   login,
   refreshSession,
+  getGoogleOAuthUrl,
   logout,
   logoutAllDevices,
   forgotPassword,
@@ -59,6 +60,8 @@ export {
   changeMemberRole,
   removeMember,
   leaveWorkspace,
+  getMarketplaceStatus,
+  toggleMarketplace,
 } from "./workspaces";
 
 export {
@@ -73,6 +76,53 @@ export {
   approveCrossTeamRequest,
   rejectCrossTeamRequest,
 } from "./cross-team-requests";
+
+export {
+  // Tasks (/api/v1/workspaces/{id}/tasks, /api/v1/tasks)
+  createTask,
+  createTaskBatch,
+  getTasks,
+  getCancelledTasks,
+  getTask,
+  updateTask,
+  assignTask,
+  unassignTask,
+  updateTaskStatus,
+  restoreCancelledTask,
+  // Task marketplace (F05)
+  getMarketplaceTasks,
+  claimTask,
+  returnTask,
+} from "./tasks";
+
+export {
+  // Task Comments (F11)
+  getTaskActivityFeed,
+  createTaskComment,
+  editTaskComment,
+  deleteTaskComment,
+  toggleCommentReaction,
+  assignTaskComment,
+  resolveTaskComment,
+  reopenTaskComment,
+  markTaskCommentsRead,
+  getMentionTargets,
+  getCommentUnreadCounts,
+} from "./task-comments";
+
+export {
+  // Internal video review (/api/v1/review/**, /api/v1/tasks/{id}/review-asset)
+  getReviewAssetForTask,
+  initiateTaskUpload,
+  completeReviewUpload,
+  abortReviewUpload,
+  getReviewUploadStatus,
+  getReviewPlaybackTicket,
+  getReviewComments,
+  createReviewComment,
+  approveAndSendToClient,
+  confirmReviewFixDone,
+} from "./review";
 
 // Error class — needed for `instanceof ApiError` checks in components
 export { ApiError } from "./client";
@@ -118,4 +168,51 @@ export type {
   InviteToWorkspaceResponse,
   WorkspaceInvitationResponse,
   AcceptInvitationResponse,
+  // Marketplace
+  MarketplaceStatusResponse,
+  ToggleMarketplaceRequest,
+  // Pagination
+  PageResponse,
+  // Tasks
+  InvoiceTaskStatus,
+  ClaimSource,
+  TaskStatusValue,
+  TaskResponse,
+  TaskListItemResponse,
+  CreateTaskRequest,
+  CreateTaskBatchRow,
+  CreateTaskBatchRequest,
+  TaskBatchResultResponse,
+  UpdateTaskRequest,
+  UpdateTaskStatusRequest,
+  AssignTaskRequest,
+  GetTasksParams,
+  // Task Comments
+  CommentVisibility,
+  StaffCommentResponse,
+  TaskActivityEventResponse,
+  TaskFeedItemType,
+  TaskFeedItemResponse,
+  MentionTargetResponse,
+  CreateTaskCommentRequest,
+  EditTaskCommentRequest,
+  AssignTaskCommentRequest,
+  ToggleReactionRequest,
+  // Internal video review
+  ReviewMediaKind,
+  ReviewPipelineStatus,
+  ReviewState,
+  TaskReviewAssetResponse,
+  InitiateUploadRequest,
+  PresignedPart,
+  InitiateUploadResponse,
+  CompleteUploadRequestPart,
+  CompleteUploadRequest,
+  UploadStatusResponse,
+  PlaybackTicketResponse,
+  CreateReviewCommentRequest,
+  ReviewCommentResponse,
+  TaskStatusFlipResponse,
 } from "./types";
+
+export { TASK_STATUSES } from "./types";

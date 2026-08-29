@@ -57,6 +57,11 @@ function SelectContent({
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
         className="isolate z-50 outline-none"
+        // Base UI defaults to overlapping the trigger so the selected item's
+        // text lines up with the trigger value (like a native <select>) —
+        // that's what made the popup float on top of the field instead of
+        // opening below it. Disable it so `side`/`align` below take effect.
+        alignItemWithTrigger={false}
         sideOffset={sideOffset}
         align={align}
         side={side}

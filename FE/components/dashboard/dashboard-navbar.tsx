@@ -11,6 +11,7 @@ import {
   Monitor,
   Moon,
   Phone,
+  Plus,
   Search,
   MessageSquare,
   Bell,
@@ -92,9 +93,12 @@ interface Workspace {
 interface DashboardNavbarProps {
   sidebarCollapsed: boolean
   onToggleSidebar: () => void
-  workspace: Workspace
+  /** Null while there's no active workspace yet (none created, or still loading). */
+  workspace: Workspace | null
   workspaces: Workspace[]
+  workspacesLoading?: boolean
   onSelectWorkspace?: (workspace: Workspace) => void
+  onCreateWorkspace?: () => void
   user: { name: string; email: string; avatarUrl?: string }
   notificationCount?: number
   onLogout?: () => void
@@ -105,7 +109,9 @@ export default function DashboardNavbar({
   onToggleSidebar,
   workspace,
   workspaces,
+  workspacesLoading = false,
   onSelectWorkspace,
+  onCreateWorkspace,
   user,
   notificationCount = 0,
   onLogout,
@@ -131,51 +137,66 @@ export default function DashboardNavbar({
         )}
       </button>
 
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          className={cn(
-            "flex shrink-0 items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted/70",
-            "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          )}
-        >
-          <Avatar className="size-7 rounded-lg">
-            <AvatarImage src={workspace.avatarUrl} alt={workspace.name} />
-            <AvatarFallback className="rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white">
-              {workspace.name.slice(0, 1).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-          <span className="hidden max-w-40 truncate sm:inline">{workspace.name}</span>
-          <ChevronDown className="size-3.5 text-muted-foreground" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-66">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Switch workspace</DropdownMenuLabel>
-          </DropdownMenuGroup>
-          {workspaces.map((w) => (
-            <DropdownMenuItem key={w.id} onClick={() => onSelectWorkspace?.(w)}>
-              <div className="flex items-center gap-2">
-                <Avatar className="size-7 rounded-md">
-                  <AvatarImage src={w.avatarUrl} alt={w.name} />
-                  <AvatarFallback className="rounded-md text-[10px]">
-                    {w.name.slice(0, 1).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="truncate">{w.name}</span>
-              </div>
-              {workspace.id === w.id && (
-                <Check
-                  className="ml-auto size-4 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              )}
+      {workspacesLoading ? (
+        <div className="flex shrink-0 items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm font-semibold text-muted-foreground">
+          <span className="hidden sm:inline">Loading...</span>
+        </div>
+      ) : workspaces.length === 0 || !workspace ? (
+        <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={onCreateWorkspace}>
+          <Plus className="size-4" />
+          Create workspace
+        </Button>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className={cn(
+              "flex shrink-0 items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted/70",
+              "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            )}
+          >
+            <Avatar className="size-7 rounded-lg">
+              <AvatarImage src={workspace.avatarUrl} alt={workspace.name} />
+              <AvatarFallback className="rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white">
+                {workspace.name.slice(0, 1).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <span className="hidden max-w-40 truncate sm:inline">{workspace.name}</span>
+            <ChevronDown className="size-3.5 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-66">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Switch workspace</DropdownMenuLabel>
+            </DropdownMenuGroup>
+            {workspaces.map((w) => (
+              <DropdownMenuItem key={w.id} onClick={() => onSelectWorkspace?.(w)}>
+                <div className="flex items-center gap-2">
+                  <Avatar className="size-7 rounded-md">
+                    <AvatarImage src={w.avatarUrl} alt={w.name} />
+                    <AvatarFallback className="rounded-md text-[10px]">
+                      {w.name.slice(0, 1).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="truncate">{w.name}</span>
+                </div>
+                {workspace.id === w.id && (
+                  <Check
+                    className="ml-auto size-4 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                )}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={onCreateWorkspace}
+              onSelect={(e) => e.preventDefault()}
+            >
+              <Plus aria-hidden="true" />
+              Create workspace
             </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-            Create workspace
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
 
       <div className="mx-auto hidden w-full max-w-sm md:block">
         <div className="relative">

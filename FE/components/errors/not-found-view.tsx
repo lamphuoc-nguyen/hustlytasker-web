@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Navbar from "@/components/layout/navbar";
+import PixelTrail from "@/components/fancy/background/pixel-trail";
+import useScreenSize from "@/hooks/use-screen-size";
 
 const TAGLINES = [
   "Whoops, wrong turn.",
@@ -16,10 +18,10 @@ const TAGLINE_FADE_MS = 300;
 
 export default function NotFoundView() {
   const panelRef = useRef<HTMLDivElement>(null);
-  const spotlightRef = useRef<HTMLDivElement>(null);
   const digitsRef = useRef<HTMLDivElement>(null);
   const [taglineIndex, setTaglineIndex] = useState(0);
   const [taglineVisible, setTaglineVisible] = useState(true);
+  const screenSize = useScreenSize();
 
   // Cycle the tagline under the "404" with a quick fade transition.
   useEffect(() => {
@@ -37,17 +39,14 @@ export default function NotFoundView() {
     };
   }, []);
 
-  // Mutate refs directly (no re-render) so the spotlight + tilt track the
-  // cursor at full frame rate.
+  // Mutate the ref directly (no re-render) so the tilt tracks the cursor at
+  // full frame rate.
   function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
     const panel = panelRef.current;
     if (!panel) return;
     const rect = panel.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-
-    spotlightRef.current?.style.setProperty("--mx", `${x}px`);
-    spotlightRef.current?.style.setProperty("--my", `${y}px`);
 
     if (digitsRef.current) {
       const nx = x / rect.width - 0.5;
@@ -115,19 +114,11 @@ export default function NotFoundView() {
             backgroundSize: "26px 26px",
           }}
         />
-        {/* Bright dot grid, revealed only inside a mask that follows the cursor */}
-        <div
-          ref={spotlightRef}
-          aria-hidden
-          className="pointer-events-none absolute inset-0"
-          style={{
-            backgroundImage: "radial-gradient(rgba(255,255,255,0.95) 1.5px, transparent 1.5px)",
-            backgroundSize: "26px 26px",
-            WebkitMaskImage:
-              "radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), black, transparent 72%)",
-            maskImage:
-              "radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), black, transparent 72%)",
-          }}
+        {/* Pixel trail that lights up and fades as the cursor moves */}
+        <PixelTrail
+          pixelSize={screenSize.lessThan("md") ? 16 : 24}
+          fadeDuration={500}
+          pixelClassName="bg-white/20"
         />
 
         {/* Content */}

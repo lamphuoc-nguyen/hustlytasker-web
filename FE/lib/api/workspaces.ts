@@ -9,7 +9,9 @@ import type {
   InviteToWorkspaceRequest,
   InviteToWorkspaceResponse,
   LandingResponse,
+  MarketplaceStatusResponse,
   RolloverResponse,
+  ToggleMarketplaceRequest,
   WorkspaceMemberResponse,
 } from "./types";
 
@@ -147,5 +149,25 @@ export async function leaveWorkspace(
   return apiFetch<null>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/leave`,
     { method: "POST" },
+  );
+}
+
+/** F05 B1: Marketplace open/closed state. Readable by any member. */
+export async function getMarketplaceStatus(
+  workspaceId: string,
+): Promise<ApiResponse<MarketplaceStatusResponse>> {
+  return apiFetch<MarketplaceStatusResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/marketplace`,
+  );
+}
+
+/** F05 B2: Open/close the marketplace. Requires ADMIN+. */
+export async function toggleMarketplace(
+  workspaceId: string,
+  payload: ToggleMarketplaceRequest,
+): Promise<ApiResponse<MarketplaceStatusResponse>> {
+  return apiFetch<MarketplaceStatusResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/marketplace`,
+    { method: "PATCH", body: JSON.stringify(payload) },
   );
 }

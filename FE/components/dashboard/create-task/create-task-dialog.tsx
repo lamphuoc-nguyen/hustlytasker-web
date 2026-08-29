@@ -10,6 +10,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { FormAlert } from "@/components/ui/form-alert"
 import TaskStepper from "@/components/dashboard/create-task/task-stepper"
 import StepGeneral from "@/components/dashboard/create-task/step-general"
 import StepVideo from "@/components/dashboard/create-task/step-video"
@@ -21,10 +22,11 @@ import {
   getVideoNames,
   type CreateTaskFormData,
 } from "@/components/dashboard/create-task/types"
+import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 
 const STEP_TITLES = ["Information", "Video", "Finance", "Assets", "Preview"]
 const STEP_SUBTITLES = [
-  "Select partner, task type, and project deadline.",
+  "Select client, task type, and project deadline.",
   "Name each video for the editor to work on.",
   "Set job price and editor compensation.",
   "Add resource links and notes for the editor.",
@@ -33,13 +35,17 @@ const STEP_SUBTITLES = [
 const STEP_COUNT = STEP_TITLES.length
 
 interface CreateTaskDialogProps {
-  onCreate: (form: CreateTaskFormData) => void
+  /** Returns an error message on failure, or null on success. */
+  onCreate: (form: CreateTaskFormData) => Promise<string | null>
+  members: WorkspaceMemberRow[]
 }
 
-export default function CreateTaskDialog({ onCreate }: CreateTaskDialogProps) {
+export default function CreateTaskDialog({ onCreate, members }: CreateTaskDialogProps) {
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(1)
   const [form, setForm] = useState<CreateTaskFormData>(emptyCreateTaskForm)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   function patch(fields: Partial<CreateTaskFormData>) {
     setForm((prev) => ({ ...prev, ...fields }))
@@ -48,16 +54,24 @@ export default function CreateTaskDialog({ onCreate }: CreateTaskDialogProps) {
   function reset() {
     setStep(1)
     setForm(emptyCreateTaskForm)
+    setError(null)
   }
 
   function canAdvance() {
-    if (step === 1) return !!form.clientId && !!form.deadline
+    if (step === 1) return !!form.deadline
     if (step === 2) return getVideoNames(form.videoNames).length > 0
     return true
   }
 
-  function handleSubmit() {
-    onCreate(form)
+  async function handleSubmit() {
+    setSubmitting(true)
+    setError(null)
+    const failureMessage = await onCreate(form)
+    setSubmitting(false)
+    if (failureMessage) {
+      setError(failureMessage)
+      return
+    }
     setOpen(false)
     reset()
   }
@@ -95,11 +109,16 @@ export default function CreateTaskDialog({ onCreate }: CreateTaskDialogProps) {
         </div>
 
         <div className="max-h-[55vh] overflow-y-auto px-5 py-4">
-          {step === 1 && <StepGeneral form={form} onChange={patch} />}
+          {step === 1 && <StepGeneral form={form} onChange={patch} members={members} />}
           {step === 2 && <StepVideo form={form} onChange={patch} />}
           {step === 3 && <StepFinance form={form} onChange={patch} />}
           {step === 4 && <StepAssets form={form} onChange={patch} />}
-          {step === 5 && <StepPreview form={form} />}
+          {step === 5 && <StepPreview form={form} members={members} />}
+          {error && (
+            <div className="mt-4">
+              <FormAlert variant="error">{error}</FormAlert>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between border-t border-border p-5">
@@ -107,7 +126,7 @@ export default function CreateTaskDialog({ onCreate }: CreateTaskDialogProps) {
             type="button"
             variant="outline"
             className="gap-1"
-            disabled={step === 1}
+            disabled={step === 1 || submitting}
             onClick={() => setStep((s) => Math.max(1, s - 1))}
           >
             <ChevronLeft className="size-3.5" />
@@ -125,8 +144,8 @@ export default function CreateTaskDialog({ onCreate }: CreateTaskDialogProps) {
               <ChevronRight className="size-3.5" />
             </Button>
           ) : (
-            <Button type="button" onClick={handleSubmit}>
-              Add task
+            <Button type="button" onClick={handleSubmit} disabled={submitting}>
+              {submitting ? "Creating..." : "Add task"}
             </Button>
           )}
         </div>

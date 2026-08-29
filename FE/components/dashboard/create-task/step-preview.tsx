@@ -4,11 +4,14 @@ import { useState } from "react"
 import { ChevronDown } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { mockAssignees, mockClients, USD_TO_VND_RATE } from "@/lib/mock/create-task"
+import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { DEFAULT_USD_TO_VND_RATE } from "@/lib/constants/task"
+import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { getVideoNames, type CreateTaskFormData } from "@/components/dashboard/create-task/types"
 
 interface StepPreviewProps {
   form: CreateTaskFormData
+  members: WorkspaceMemberRow[]
 }
 
 const vndFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
@@ -59,22 +62,21 @@ function Section({
   )
 }
 
-export default function StepPreview({ form }: StepPreviewProps) {
-  const client = mockClients.find((c) => c.id === form.clientId)
-  const assignee = mockAssignees.find((a) => a.id === form.assigneeId)
+export default function StepPreview({ form, members }: StepPreviewProps) {
+  const assignee = members.find((m) => m.userId === form.assigneeId)
   const videoNames = getVideoNames(form.videoNames)
   const jobPriceUsd = Number(form.jobPriceUsd) || 0
   const editorRewardVnd = Number(form.editorRewardVnd) || 0
-  const revenueVnd = jobPriceUsd * USD_TO_VND_RATE - editorRewardVnd
+  const revenueVnd = jobPriceUsd * DEFAULT_USD_TO_VND_RATE - editorRewardVnd
 
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-3">
         <Section title="General information" defaultOpen>
-          <PreviewRow label="Client" value={client?.name ?? ""} />
+          <PreviewRow label="Client ID" value={form.clientId} />
           <PreviewRow label="Task type" value={form.taskType} />
           <PreviewRow label="Deadline" value={form.deadline} />
-          <PreviewRow label="Assignee" value={assignee?.name ?? "Task queue"} />
+          <PreviewRow label="Assignee" value={assignee ? memberDisplayName(assignee) : "Task queue"} />
         </Section>
 
         <Section title={`Video(s) (${String(videoNames.length).padStart(2, "0")})`} defaultOpen>
@@ -107,7 +109,7 @@ export default function StepPreview({ form }: StepPreviewProps) {
         {form.notes ? (
           <div
             className="max-h-32 overflow-y-auto text-sm text-foreground [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
-            dangerouslySetInnerHTML={{ __html: form.notes }}
+            dangerouslySetInnerHTML={{ __html: sanitizeNotesHtml(form.notes) }}
           />
         ) : (
           <span className="text-xs text-muted-foreground">No notes added.</span>
