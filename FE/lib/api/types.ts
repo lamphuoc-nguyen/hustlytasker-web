@@ -214,6 +214,10 @@ export interface WorkspaceInvitationResponse {
   id: string;
   workspaceId: string;
   invitedUserId: string;
+  /** Only set by getInvitationHistory (ADMIN+) — null from getMyPendingInvitations. */
+  invitedUsername: string | null;
+  /** Only set by getInvitationHistory (ADMIN+) — null from getMyPendingInvitations. */
+  invitedUserEmail: string | null;
   role: WorkspaceRole;
   status: InvitationStatus;
   invitedById: string;
@@ -627,4 +631,280 @@ export interface TaskStatusFlipResponse {
   clientReview: string | null;
   productLink: string | null;
   version: number;
+}
+
+// ─── Notifications (/api/v1/notifications) ──────────────────────────────────
+
+/**
+ * Native Postgres enum (V1 baseline + F05 A10's `TASK_CLAIMED`/`TASK_RETURNED`
+ * appended last) — keep in sync with `xyz.hustlytasker.notification.entity.NotificationType`.
+ * Render with a fallback for any value this list doesn't recognize yet, same
+ * treatment `isKnownTaskStatus` gives the free-text `Task.status`.
+ */
+export const NOTIFICATION_TYPES = [
+  "TASK_ASSIGNED",
+  "TASK_UNASSIGNED",
+  "TASK_STATUS_CHANGED",
+  "TASK_DEADLINE_APPROACHING",
+  "TASK_OVERDUE",
+  "TASK_COMMENT",
+  "TASK_STARTED",
+  "TASK_DELIVERED",
+  "WORKSPACE_INVITATION_ACCEPTED",
+  "WORKSPACE_INVITATION_DECLINED",
+  "WORKSPACE_INVITATION_RECEIVED",
+  "VIDEO_VERSION_UPLOADED",
+  "VIDEO_COMMENT_NEW",
+  "VIDEO_REVIEW_APPROVED",
+  "VIDEO_CHANGES_REQUESTED",
+  "TASK_CLIENT_SUBMITTED",
+  "COMMENT_ASSIGNED",
+  "COMMENT_RESOLVED",
+  "TASK_CLAIMED",
+  "TASK_RETURNED",
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/** CAUTION: deliberately does NOT include emailSentAt/pushSentAt/metadata/userId — see backend NotificationResponse javadoc. */
+export interface NotificationResponse {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  actorId: string | null;
+  /** Set when the notification is about a Task — clicking it should open that task. */
+  taskId: string | null;
+  isRead: boolean;
+  isArchived: boolean;
+  createdAt: string;
+}
+
+/** Keyset-paginated — `nextCursor` is an opaque string, not an offset. `unreadCount` rides along so the bell doesn't need a second round-trip on open. */
+export interface NotificationListResponse {
+  items: NotificationResponse[];
+  nextCursor: string | null;
+  unreadCount: number;
+}
+
+export interface GetNotificationsParams {
+  cursor?: string;
+  limit?: number;
+  unreadOnly?: boolean;
+}
+
+/** Free-text column server-side (see `EmailDigestMode.java`) — keep the four values in sync. */
+export type EmailDigestMode = "REALTIME" | "HOURLY" | "DAILY" | "OFF";
+
+export interface NotificationPreferenceResponse {
+  emailEnabled: boolean;
+  emailDigestMode: EmailDigestMode;
+  /** Hour of day, 0-23. Both null means no quiet hours set. A start > end is valid — it wraps past midnight. */
+  quietHoursStart: number | null;
+  quietHoursEnd: number | null;
+}
+
+export interface UpdateNotificationPreferenceRequest {
+  /** Every field is nullable server-side and means "leave unchanged" — omit whatever you're not touching. */
+  emailEnabled?: boolean;
+  emailDigestMode?: EmailDigestMode;
+  quietHoursStart?: number;
+  quietHoursEnd?: number;
+  /** true clears both quiet-hours fields — sending it together with either field above is rejected server-side. */
+  clearQuietHours?: boolean;
+}
+
+/**
+ * Result of previewing an unsubscribe link (GET, no side effect). Deliberately doesn't
+ * include email/userId — the endpoint is public and the token may have been forwarded.
+ */
+export interface NotificationUnsubscribePreviewResponse {
+  emailEnabled: boolean;
+}
+
+// ─── Payroll (/api/v1/workspaces/{id}/payroll, /api/v1/profiles/{id}/bonus-config) ──
+
+export interface PayrollLockStatusResponse {
+  month: number;
+  year: number;
+  isLocked: boolean;
+  lockedAt: string | null;
+  lockedBy: string | null;
+}
+
+export interface MonthlyBonusResponse {
+  id: string;
+  userId: string;
+  month: number;
+  year: number;
+  /** Top-N placement (1/2/3) this bonus was calculated for — not a letter rank. */
+  rank: number;
+  revenue: number;
+  bonusPercent: number;
+  bonusAmount: number;
+  calculatedAt: string;
+}
+
+export interface PayrollEditorRow {
+  userId: string;
+  username: string;
+  nickname: string | null;
+  /** SUM(value) of this editor's completed tasks in the current cycle. */
+  completedRevenue: number;
+  /** SUM(value) of this editor's still-in-flight tasks in the current cycle. */
+  pendingRevenue: number;
+  totalPenalty: number;
+  /**
+   * Letter-rank grading is shadow mode server-side (D8) — always `"UNRANKED"`
+   * today. Don't render it as a real rank until the backend says otherwise.
+   */
+  rank: string;
+  /** null if this editor isn't in the current cycle's top-N bonus payout. */
+  bonus: MonthlyBonusResponse | null;
+  /** All four are null together — absence means UNPAID, not zero. */
+  paidBaseSalary: number | null;
+  paidBonus: number | null;
+  paidTotalAmount: number | null;
+  paymentStatus: string | null;
+  paidAt: string | null;
+}
+
+/** One combined read replacing four separate round-trips — see `PayrollDataResponse` javadoc. */
+export interface PayrollDataResponse {
+  month: number;
+  year: number;
+  lockStatus: PayrollLockStatusResponse;
+  editors: PayrollEditorRow[];
+}
+
+export interface PayrollResponse {
+  id: string;
+  userId: string;
+  month: number;
+  year: number;
+  baseSalary: number;
+  bonus: number;
+  totalAmount: number;
+  status: string;
+  paidAt: string | null;
+}
+
+/**
+ * `baseSalary`/`bonus`/`totalAmount` are figures the caller computes and
+ * sends — nothing here sums `wageVND` server-side yet. `totalAmount` must
+ * equal `baseSalary + bonus` or the server rejects it (`PAYROLL_AMOUNT_INVALID`).
+ */
+export interface ConfirmPaymentRequest {
+  userId: string;
+  baseSalary: number;
+  bonus: number;
+  totalAmount: number;
+}
+
+export interface BonusConfigResponse {
+  id: string;
+  profileId: string;
+  top1Enabled: boolean;
+  /** Percent of revenue, 0-100. */
+  top1Percent: number;
+  top2Enabled: boolean;
+  top2Percent: number;
+  top3Enabled: boolean;
+  top3Percent: number;
+}
+
+/** PATCH is a full upsert — there's no partial-field update, send all six. */
+export interface UpdateBonusConfigRequest {
+  top1Enabled: boolean;
+  top1Percent: number;
+  top2Enabled: boolean;
+  top2Percent: number;
+  top3Enabled: boolean;
+  top3Percent: number;
+}
+
+// ─── CRM · Clients (F15, /api/v1/workspaces/{id}/crm/clients) ──────────────
+
+/** Native Postgres enum `ClientTier` — `standard` is lowercase in the DB, the other four are uppercase. */
+export type ClientTier = "DIAMOND" | "GOLD" | "SILVER" | "WARNING" | "standard";
+
+/** Plain-text column, not a DB enum. `MERGED` has no code path that sets it yet. */
+export type ClientStatus = "ACTIVE" | "SOFT_DELETED" | "MERGED";
+
+/**
+ * `getClients` (ACTIVE-only) and `createClient`'s return shape.
+ * `subsidiaries` is one level deep and only populated by `getClients` — always
+ * `null` on a client returned from `createClient` or nested inside another
+ * client's `subsidiaries`.
+ */
+export interface ClientResponse {
+  id: number;
+  name: string;
+  parentId: number | null;
+  status: ClientStatus;
+  tier: ClientTier;
+  inputQuality: number;
+  paymentRating: number;
+  depositBalance: number;
+  subsidiaries: ClientResponse[] | null;
+}
+
+/** `getClients(name, parentId)` — `workspaceId` is scoped by the path, not the body. */
+export interface CreateClientRequest {
+  name: string;
+  /** Omit/null for a root client; set to create a sub-client under that parent. */
+  parentId?: number | null;
+}
+
+/** Flat (non-tree) row shape for the trash list — `getTrashedClients`. */
+export interface ClientTrashResponse {
+  id: number;
+  name: string;
+  parentId: number | null;
+  status: ClientStatus;
+  deletedAt: string;
+  hardDeleteAfter: string;
+}
+
+/**
+ * `restoreClient`'s result. Restoring a subtree can partially fail — a
+ * descendant with a name collision (against a live ACTIVE sibling, or another
+ * trashed sibling — both are dropped in that case) or whose parent got
+ * skipped stays in the trash instead of failing the whole request.
+ */
+export interface RestoreClientResponse {
+  /** Ids that actually moved to ACTIVE, in BFS order (root first). */
+  restoredIds: number[];
+  skipped: SkippedClient[];
+}
+
+export interface SkippedClient {
+  id: number;
+  name: string;
+  reason: "DUPLICATE_NAME_WITH_ACTIVE" | "DUPLICATE_NAME_WITHIN_TRASH" | "PARENT_SKIPPED";
+}
+
+/**
+ * Drag-and-drop "move to a new client" — reparents `clientId` (in the path)
+ * under `parentId`, or, when `parentId` is `null`, promotes it to a root
+ * client (the "make this the client" action on a sub-client). A non-null
+ * destination must be an ACTIVE root client (no grandchildren allowed), and
+ * the client being moved/promoted must not itself have children — both
+ * rejected as `CRM_CLIENT_INVALID_MOVE_TARGET`.
+ */
+export interface MoveClientRequest {
+  parentId: number | null;
+}
+
+/**
+ * Drag-and-drop reorder of root clients. `orderedIds` must be exactly the
+ * caller's current ACTIVE root client ids, reordered — a mismatched set is
+ * rejected as `CRM_CLIENT_REORDER_MISMATCH` rather than partially applied.
+ */
+export interface ReorderClientsRequest {
+  orderedIds: number[];
+}
+
+/** Renames `clientId` (in the path) — the only field this endpoint touches. */
+export interface RenameClientRequest {
+  name: string;
 }

@@ -46,6 +46,9 @@ export {
   requestCrossTeamAccess,
   getPendingCrossTeamRequests,
   removeCrossTeamAccess,
+  // Bonus config (F13, Profile-scoped)
+  getBonusConfig,
+  updateBonusConfig,
 } from "./profiles";
 
 export {
@@ -123,6 +126,44 @@ export {
   approveAndSendToClient,
   confirmReviewFixDone,
 } from "./review";
+
+export {
+  // Notifications (F12, /api/v1/notifications)
+  getNotifications,
+  getUnreadNotificationCount,
+  markNotificationRead,
+  markAllNotificationsRead,
+  archiveNotification,
+  clearArchivedNotifications,
+  getNotificationPreferences,
+  updateNotificationPreferences,
+  previewNotificationUnsubscribe,
+  confirmNotificationUnsubscribe,
+} from "./notifications";
+
+export {
+  // Payroll (F13, /api/v1/workspaces/{id}/payroll)
+  getPayrollData,
+  getPayrollLockStatus,
+  calculateMonthlyBonus,
+  revertMonthlyBonus,
+  confirmPayrollPayment,
+  revertPayrollPayment,
+} from "./payroll";
+
+export {
+  // CRM · Clients (F15, /api/v1/workspaces/{id}/crm/clients)
+  getClients,
+  createClient,
+  getTrashedClients,
+  deleteClient,
+  restoreClient,
+  permanentlyDeleteClient,
+  moveClient,
+  reorderClients,
+  swapClientWithParent,
+  renameClient,
+} from "./clients";
 
 // Error class — needed for `instanceof ApiError` checks in components
 export { ApiError } from "./client";
@@ -213,6 +254,35 @@ export type {
   CreateReviewCommentRequest,
   ReviewCommentResponse,
   TaskStatusFlipResponse,
+  // Notifications
+  NotificationType,
+  NotificationResponse,
+  NotificationListResponse,
+  GetNotificationsParams,
+  EmailDigestMode,
+  NotificationPreferenceResponse,
+  UpdateNotificationPreferenceRequest,
+  NotificationUnsubscribePreviewResponse,
+  // Payroll
+  PayrollLockStatusResponse,
+  MonthlyBonusResponse,
+  PayrollEditorRow,
+  PayrollDataResponse,
+  PayrollResponse,
+  ConfirmPaymentRequest,
+  BonusConfigResponse,
+  UpdateBonusConfigRequest,
+  // CRM · Clients
+  ClientTier,
+  ClientStatus,
+  ClientResponse,
+  CreateClientRequest,
+  ClientTrashResponse,
+  RestoreClientResponse,
+  SkippedClient,
+  MoveClientRequest,
+  ReorderClientsRequest,
+  RenameClientRequest,
 } from "./types";
 
-export { TASK_STATUSES } from "./types";
+export { TASK_STATUSES, NOTIFICATION_TYPES } from "./types";

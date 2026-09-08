@@ -7,6 +7,7 @@ import { canManageWorkspace, hasFullAccess } from "@/lib/access"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { ActiveWorkspaceProvider, useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { MyInvitationsProvider } from "@/lib/hooks/use-my-invitations"
+import { NotificationsProvider } from "@/lib/hooks/use-notifications"
 import { useRealtimeNotifications } from "@/lib/hooks/use-realtime-notifications"
 import { disconnectSocket } from "@/lib/socket"
 import { logout } from "@/lib/api"
@@ -23,7 +24,9 @@ export default function DashboardShell({
   return (
     <ActiveWorkspaceProvider>
       <MyInvitationsProvider>
-        <DashboardShellContent>{children}</DashboardShellContent>
+        <NotificationsProvider>
+          <DashboardShellContent>{children}</DashboardShellContent>
+        </NotificationsProvider>
       </MyInvitationsProvider>
     </ActiveWorkspaceProvider>
   )
@@ -34,7 +37,6 @@ function DashboardShellContent({
 }: {
   children: React.ReactNode
 }) {
-  const [collapsed, setCollapsed] = useState(false)
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false)
   const [createProfileOpen, setCreateProfileOpen] = useState(false)
   const { user, loading, unauthorized } = useCurrentUser()
@@ -83,16 +85,11 @@ function DashboardShellContent({
   return (
     <div className="flex min-h-dvh bg-muted/30">
       <DashboardSidebar
-        collapsed={collapsed}
-        onToggle={() => setCollapsed((v) => !v)}
-        user={currentUser}
         hasFullAccess={user ? hasFullAccess(user.role) : false}
         canManageWorkspace={canManageWorkspace(workspaceRole)}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <DashboardNavbar
-          sidebarCollapsed={collapsed}
-          onToggleSidebar={() => setCollapsed((v) => !v)}
           workspace={activeWorkspace}
           workspaces={navbarWorkspaces}
           workspacesLoading={workspacesLoading}

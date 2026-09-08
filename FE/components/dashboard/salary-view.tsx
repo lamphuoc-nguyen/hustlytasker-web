@@ -1,0 +1,943 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+import {
+  useTable,
+  type ColumnDef,
+  type PaginationState,
+  type Row as TableRow,
+  type RowSelectionState,
+  type SortingState,
+} from "@tanstack/react-table"
+import {
+  DownloadIcon,
+  Filter,
+  Lock,
+  MoreHorizontal,
+  Sparkles,
+  Unlock,
+  User,
+  Wallet,
+} from "lucide-react"
+
+import { cn, getInitials } from "@/lib/utils"
+import { formatVnd } from "@/lib/format-money"
+import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import {
+  ApiError,
+  calculateMonthlyBonus,
+  confirmPayrollPayment,
+  getBonusConfig,
+  getPayrollData,
+  revertMonthlyBonus,
+  revertPayrollPayment,
+  updateBonusConfig,
+} from "@/lib/api"
+import type { BonusConfigResponse, PayrollDataResponse, PayrollEditorRow } from "@/lib/api"
+import { toast } from "@/components/ui/toast"
+import {
+  DataGrid,
+  dataGridFeatures,
+  type DataGridFeatures,
+} from "@/components/reui/data-grid/data-grid"
+import { DataGridColumnHeader } from "@/components/reui/data-grid/data-grid-column-header"
+import { DataGridPagination } from "@/components/reui/data-grid/data-grid-pagination"
+import { DataGridScrollArea } from "@/components/reui/data-grid/data-grid-scroll-area"
+import {
+  DataGridTable,
+  DataGridTableFootRow,
+  DataGridTableFootRowCell,
+  DataGridTableRowSelect,
+  DataGridTableRowSelectAll,
+} from "@/components/reui/data-grid/data-grid-table"
+import { Badge } from "@/components/reui/badge"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { FormAlert } from "@/components/ui/form-alert"
+import { Skeleton } from "@/components/ui/skeleton"
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+]
+
+type StatusFilter = "ALL" | "PAID" | "UNPAID"
+
+function editorName(row: PayrollEditorRow): string {
+  return row.nickname || row.username
+}
+
+function downloadCsv(rows: PayrollEditorRow[], month: number | undefined, year: number | undefined) {
+  const header = ["Editor", "Rank", "Revenue (VND)", "Penalty", "Bonus (VND)", "Status"]
+  const lines = rows.map((r) => [
+    editorName(r),
+    r.rank === "UNRANKED" ? "Unranked" : r.rank,
+    String(r.completedRevenue),
+    String(r.totalPenalty),
+    String(r.bonus?.bonusAmount ?? 0),
+    r.paidTotalAmount != null ? "Paid" : "Unpaid",
+  ])
+  const csv = [header, ...lines]
+    .map((line) => line.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(","))
+    .join("\n")
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href = url
+  link.download = `payroll-${year ?? "cycle"}-${month ?? ""}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+export default function SalaryView() {
+  const {
+    profile,
+    workspaceId,
+    loading: workspaceLoading,
+    error: workspaceError,
+    reload: reloadWorkspace,
+  } = useActiveWorkspace()
+
+  const [payroll, setPayroll] = useState<PayrollDataResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const [calculating, setCalculating] = useState(false)
+  const [revertBonusOpen, setRevertBonusOpen] = useState(false)
+  const [revertingBonus, setRevertingBonus] = useState(false)
+
+  const [paymentTarget, setPaymentTarget] = useState<PayrollEditorRow | null>(null)
+  const [paymentBase, setPaymentBase] = useState("")
+  const [paymentBonus, setPaymentBonus] = useState("")
+  const [submittingPayment, setSubmittingPayment] = useState(false)
+
+  const [revertPaymentTarget, setRevertPaymentTarget] = useState<PayrollEditorRow | null>(null)
+  const [revertingPayment, setRevertingPayment] = useState(false)
+
+  const [query, setQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL")
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
+  const [sorting, setSorting] = useState<SortingState>([])
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
+  const [bulkPaying, setBulkPaying] = useState(false)
+
+  const [bonusConfig, setBonusConfig] = useState<BonusConfigResponse | null>(null)
+  const [configDraft, setConfigDraft] = useState<{
+    top1Enabled: boolean; top1Percent: string
+    top2Enabled: boolean; top2Percent: string
+    top3Enabled: boolean; top3Percent: string
+  } | null>(null)
+  const [savingConfig, setSavingConfig] = useState(false)
+
+  const loadPayroll = useCallback(async () => {
+    if (!workspaceId) return
+    setLoading(true)
+    setError(null)
+    try {
+      const { data } = await getPayrollData(workspaceId)
+      setPayroll(data)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load payroll.")
+    } finally {
+      setLoading(false)
+    }
+  }, [workspaceId])
+
+  useEffect(() => {
+    async function run() {
+      await loadPayroll()
+    }
+    run()
+  }, [loadPayroll])
+
+  useEffect(() => {
+    if (!profile) return
+    let cancelled = false
+    getBonusConfig(profile.id)
+      .then((res) => {
+        if (cancelled) return
+        setBonusConfig(res.data)
+        setConfigDraft({
+          top1Enabled: res.data.top1Enabled,
+          top1Percent: String(res.data.top1Percent),
+          top2Enabled: res.data.top2Enabled,
+          top2Percent: String(res.data.top2Percent),
+          top3Enabled: res.data.top3Enabled,
+          top3Percent: String(res.data.top3Percent),
+        })
+      })
+      .catch(() => {
+        // Non-fatal — the config card just won't render without it.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [profile])
+
+  const totals = useMemo(() => {
+    if (!payroll) return { paidOut: 0, bonuses: 0 }
+    let paidOut = 0
+    let bonuses = 0
+    for (const e of payroll.editors) {
+      if (e.paidTotalAmount != null) paidOut += e.paidTotalAmount
+      if (e.bonus) bonuses += e.bonus.bonusAmount
+    }
+    return { paidOut, bonuses }
+  }, [payroll])
+
+  // Column aggregates for the grid footer — always over the full cycle
+  // (not the search/status filter), same scope as the summary strip above.
+  const footerAggregates = useMemo(() => {
+    const editors = payroll?.editors ?? []
+    const n = editors.length
+    if (n === 0) return null
+    const revenues = editors.map((e) => e.completedRevenue)
+    const penalties = editors.map((e) => e.totalPenalty)
+    const bonuses = editors.map((e) => e.bonus?.bonusAmount ?? 0)
+    return {
+      count: n,
+      avgRevenue: revenues.reduce((a, b) => a + b, 0) / n,
+      minRevenue: Math.min(...revenues),
+      maxRevenue: Math.max(...revenues),
+      avgPenalty: penalties.reduce((a, b) => a + b, 0) / n,
+      minPenalty: Math.min(...penalties),
+      maxPenalty: Math.max(...penalties),
+      avgBonus: bonuses.reduce((a, b) => a + b, 0) / n,
+      minBonus: Math.min(...bonuses),
+      maxBonus: Math.max(...bonuses),
+    }
+  }, [payroll])
+
+  const filtered = useMemo(() => {
+    const editors = payroll?.editors ?? []
+    return editors.filter((row) => {
+      const paid = row.paidTotalAmount != null
+      const matchesStatus =
+        statusFilter === "ALL" || (statusFilter === "PAID" ? paid : !paid)
+      const q = query.trim().toLowerCase()
+      const matchesQuery = !q || editorName(row).toLowerCase().includes(q)
+      return matchesStatus && matchesQuery
+    })
+  }, [payroll, statusFilter, query])
+
+  function updateQuery(next: string) {
+    setQuery(next)
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+  }
+
+  function updateStatusFilter(next: StatusFilter) {
+    setStatusFilter(next)
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+  }
+
+  function clearFilters() {
+    setStatusFilter("ALL")
+    setQuery("")
+    setSorting([])
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+  }
+
+  const selectedIds = useMemo(() => Object.keys(rowSelection), [rowSelection])
+
+  function clearSelection() {
+    setRowSelection({})
+  }
+
+  const selectedUnpaid = useMemo(
+    () => (payroll?.editors ?? []).filter((r) => selectedIds.includes(r.userId) && r.paidTotalAmount == null),
+    [payroll, selectedIds]
+  )
+
+  async function recordSelectedPayments() {
+    if (!workspaceId || selectedUnpaid.length === 0) return
+    setBulkPaying(true)
+    try {
+      await Promise.all(
+        selectedUnpaid.map((r) => {
+          const bonus = r.bonus?.bonusAmount ?? 0
+          return confirmPayrollPayment(workspaceId, {
+            userId: r.userId,
+            baseSalary: r.completedRevenue,
+            bonus,
+            totalAmount: r.completedRevenue + bonus,
+          })
+        })
+      )
+      await loadPayroll()
+      toast.add({ type: "success", title: `Recorded payment for ${selectedUnpaid.length} editor(s)` })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't record all payments",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    } finally {
+      setBulkPaying(false)
+      clearSelection()
+    }
+  }
+
+  async function handleCalculateBonus() {
+    if (!workspaceId) return
+    setCalculating(true)
+    try {
+      await calculateMonthlyBonus(workspaceId)
+      await loadPayroll()
+      toast.add({ type: "success", title: "Bonuses calculated", description: "This cycle is now locked." })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't calculate bonuses",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    } finally {
+      setCalculating(false)
+    }
+  }
+
+  async function handleRevertBonus() {
+    if (!workspaceId) return
+    setRevertingBonus(true)
+    try {
+      await revertMonthlyBonus(workspaceId)
+      setRevertBonusOpen(false)
+      await loadPayroll()
+      toast.add({ type: "success", title: "Bonuses reverted", description: "This cycle is unlocked." })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't revert bonuses",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    } finally {
+      setRevertingBonus(false)
+    }
+  }
+
+  function openPaymentModal(row: PayrollEditorRow) {
+    setPaymentTarget(row)
+    setPaymentBase(String(row.completedRevenue))
+    setPaymentBonus(String(row.bonus?.bonusAmount ?? 0))
+  }
+
+  const paymentTotal = (Number(paymentBase) || 0) + (Number(paymentBonus) || 0)
+
+  async function submitPayment() {
+    if (!workspaceId || !paymentTarget) return
+    setSubmittingPayment(true)
+    try {
+      await confirmPayrollPayment(workspaceId, {
+        userId: paymentTarget.userId,
+        baseSalary: Number(paymentBase) || 0,
+        bonus: Number(paymentBonus) || 0,
+        totalAmount: paymentTotal,
+      })
+      setPaymentTarget(null)
+      await loadPayroll()
+      toast.add({ type: "success", title: `Payment recorded for ${editorName(paymentTarget)}` })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't record payment",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    } finally {
+      setSubmittingPayment(false)
+    }
+  }
+
+  async function submitRevertPayment() {
+    if (!workspaceId || !revertPaymentTarget) return
+    setRevertingPayment(true)
+    try {
+      await revertPayrollPayment(workspaceId, revertPaymentTarget.userId)
+      setRevertPaymentTarget(null)
+      await loadPayroll()
+      toast.add({ type: "success", title: `Payment reverted for ${editorName(revertPaymentTarget)}` })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't revert payment",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    } finally {
+      setRevertingPayment(false)
+    }
+  }
+
+  async function saveConfig() {
+    if (!profile || !configDraft) return
+    setSavingConfig(true)
+    try {
+      const { data } = await updateBonusConfig(profile.id, {
+        top1Enabled: configDraft.top1Enabled,
+        top1Percent: Number(configDraft.top1Percent) || 0,
+        top2Enabled: configDraft.top2Enabled,
+        top2Percent: Number(configDraft.top2Percent) || 0,
+        top3Enabled: configDraft.top3Enabled,
+        top3Percent: Number(configDraft.top3Percent) || 0,
+      })
+      setBonusConfig(data)
+      toast.add({ type: "success", title: "Bonus tiers saved" })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't save bonus tiers",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    } finally {
+      setSavingConfig(false)
+    }
+  }
+
+  const columns = useMemo<ColumnDef<DataGridFeatures, PayrollEditorRow>[]>(
+    () => [
+      {
+        id: "select",
+        header: () => <DataGridTableRowSelectAll />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => (
+          <DataGridTableRowSelect row={row} />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+        size: 28,
+        meta: { skeleton: <Skeleton className="size-4 rounded-sm" /> },
+      },
+      {
+        accessorFn: (row) => editorName(row),
+        id: "name",
+        header: ({ column }) => <DataGridColumnHeader title="Editor" visibility column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => (
+          <div className="flex items-center gap-2.5">
+            <Avatar size="sm">
+              <AvatarFallback className="text-[10px]">{getInitials(editorName(row.original))}</AvatarFallback>
+            </Avatar>
+            <div className="flex flex-col">
+              <span className="font-medium text-foreground">{editorName(row.original)}</span>
+              <span
+                className="text-xs text-muted-foreground"
+                title="Grading isn't live yet — always shows Unranked"
+              >
+                {row.original.rank === "UNRANKED" ? "Unranked" : row.original.rank}
+              </span>
+            </div>
+          </div>
+        ),
+        minSize: 220,
+        enableHiding: false,
+        meta: {
+          autoSize: true,
+          skeleton: (
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="size-8 rounded-full" />
+              <div className="flex flex-col gap-1">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-3 w-16" />
+              </div>
+            </div>
+          ),
+        },
+      },
+      {
+        accessorKey: "completedRevenue",
+        id: "revenue",
+        header: ({ column }) => <DataGridColumnHeader title="Revenue" visibility column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => (
+          <div className="text-right font-medium tabular-nums text-foreground">
+            {formatVnd(row.original.completedRevenue)}
+          </div>
+        ),
+        size: 140,
+        meta: { skeleton: <Skeleton className="ml-auto h-4 w-20" /> },
+      },
+      {
+        accessorKey: "totalPenalty",
+        id: "penalty",
+        header: ({ column }) => <DataGridColumnHeader title="Penalty" visibility column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
+          const penalty = row.original.totalPenalty
+          return (
+            <div
+              className={cn(
+                "text-right tabular-nums",
+                penalty > 0 ? "font-medium text-destructive" : "text-muted-foreground"
+              )}
+            >
+              {penalty > 0 ? `-${penalty}` : "—"}
+            </div>
+          )
+        },
+        size: 110,
+        meta: { skeleton: <Skeleton className="ml-auto h-4 w-12" /> },
+      },
+      {
+        accessorFn: (row) => row.bonus?.bonusAmount ?? 0,
+        id: "bonus",
+        header: ({ column }) => <DataGridColumnHeader title="Bonus" visibility column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
+          const bonus = row.original.bonus
+          if (!bonus) return <div className="text-right text-muted-foreground">—</div>
+          return (
+            <div className="flex flex-col items-end">
+              <span className="font-medium tabular-nums text-foreground">{formatVnd(bonus.bonusAmount)}</span>
+              <span className="text-[11px] text-muted-foreground">Rank #{bonus.rank}</span>
+            </div>
+          )
+        },
+        size: 140,
+        meta: { skeleton: <Skeleton className="ml-auto h-4 w-16" /> },
+      },
+      {
+        accessorFn: (row) => (row.paidTotalAmount != null ? 1 : 0),
+        id: "status",
+        header: ({ column }) => <DataGridColumnHeader title="Status" visibility column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) =>
+          row.original.paidTotalAmount != null ? (
+            <Badge variant="success-outline">Paid</Badge>
+          ) : (
+            <Badge variant="warning-outline">Unpaid</Badge>
+          ),
+        size: 110,
+        meta: { skeleton: <Skeleton className="h-6 w-16 rounded-full" /> },
+      },
+      {
+        id: "actions",
+        header: "",
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
+          const paid = row.original.paidTotalAmount != null
+          return (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" />}
+              >
+                <MoreHorizontal className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                {paid ? (
+                  <DropdownMenuItem variant="destructive" onClick={() => setRevertPaymentTarget(row.original)}>
+                    Revert payment
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem onClick={() => openPaymentModal(row.original)}>
+                    Record payment
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        },
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+        size: 50,
+        meta: { skeleton: <Skeleton className="size-8 rounded-md" /> },
+      },
+    ],
+    []
+  )
+
+  const table = useTable({
+    features: dataGridFeatures,
+    columns,
+    data: filtered,
+    pageCount: Math.max(1, Math.ceil(filtered.length / pagination.pageSize)),
+    getRowId: (row: PayrollEditorRow) => row.userId,
+    state: { pagination, sorting, rowSelection },
+    onPaginationChange: setPagination,
+    onSortingChange: setSorting,
+    onRowSelectionChange: setRowSelection,
+  })
+
+  const footer = footerAggregates && (
+    <DataGridTableFootRow>
+      <DataGridTableFootRowCell colSpan={2}>
+        <div className="flex flex-col gap-0.5">
+          <span className="text-muted-foreground">Summary</span>
+          <span className="font-medium text-foreground">This cycle</span>
+          <span className="text-muted-foreground tabular-nums">{footerAggregates.count} editors</span>
+        </div>
+      </DataGridTableFootRowCell>
+      <DataGridTableFootRowCell>
+        <div className="flex flex-col items-end gap-0.5">
+          <span className="text-muted-foreground">Avg</span>
+          <span className="tabular-nums">{formatVnd(footerAggregates.avgRevenue)}</span>
+          <span className="text-muted-foreground tabular-nums">
+            {formatVnd(footerAggregates.minRevenue)} - {formatVnd(footerAggregates.maxRevenue)}
+          </span>
+        </div>
+      </DataGridTableFootRowCell>
+      <DataGridTableFootRowCell>
+        <div className="flex flex-col items-end gap-0.5">
+          <span className="text-muted-foreground">Avg</span>
+          <span className="tabular-nums">{footerAggregates.avgPenalty.toFixed(1)}</span>
+          <span className="text-muted-foreground tabular-nums">
+            {footerAggregates.minPenalty} - {footerAggregates.maxPenalty}
+          </span>
+        </div>
+      </DataGridTableFootRowCell>
+      <DataGridTableFootRowCell>
+        <div className="flex flex-col items-end gap-0.5">
+          <span className="text-muted-foreground">Avg</span>
+          <span className="tabular-nums">{formatVnd(footerAggregates.avgBonus)}</span>
+          <span className="text-muted-foreground tabular-nums">
+            {formatVnd(footerAggregates.minBonus)} - {formatVnd(footerAggregates.maxBonus)}
+          </span>
+        </div>
+      </DataGridTableFootRowCell>
+    </DataGridTableFootRow>
+  )
+
+  if (workspaceLoading) return <WorkspaceLoading />
+  if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
+  if (!profile) return <NoProfile />
+  if (!workspaceId) return <NoWorkspace profileName={profile.name} />
+
+  const locked = payroll?.lockStatus.isLocked ?? false
+
+  return (
+    <div className="flex w-full flex-col gap-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-heading text-2xl font-semibold text-foreground">Salary</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {payroll ? `${MONTH_NAMES[payroll.month - 1]} ${payroll.year} — current cycle` : "Current cycle"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
+              locked
+                ? "border-destructive/30 bg-destructive/5 text-destructive"
+                : "border-border bg-muted/30 text-muted-foreground"
+            )}
+          >
+            {locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
+            {locked ? "Locked" : "Open"}
+          </span>
+          {locked ? (
+            <Button variant="outline" className="gap-1.5" onClick={() => setRevertBonusOpen(true)}>
+              Revert bonuses
+            </Button>
+          ) : (
+            <Button className="gap-1.5" onClick={handleCalculateBonus} disabled={calculating}>
+              <Sparkles className="size-4" />
+              {calculating ? "Calculating..." : "Calculate bonuses"}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {error && <FormAlert variant="error">{error}</FormAlert>}
+
+      {payroll && (
+        <div className="flex overflow-hidden rounded-xl border border-border">
+          <div className="flex-1 border-r border-border p-4">
+            <p className="font-heading text-xl font-bold text-foreground tabular-nums">
+              {formatVnd(totals.paidOut)}
+            </p>
+            <p className="text-xs text-muted-foreground">Paid out</p>
+          </div>
+          <div className="flex-1 border-r border-border p-4">
+            <p className="font-heading text-xl font-bold text-foreground tabular-nums">
+              {formatVnd(totals.bonuses)}
+            </p>
+            <p className="text-xs text-muted-foreground">Bonuses awarded</p>
+          </div>
+          <div className="flex-1 p-4">
+            <p className="font-heading text-xl font-bold text-foreground tabular-nums">
+              {payroll.editors.length}
+            </p>
+            <p className="text-xs text-muted-foreground">Editors</p>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+          <User className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={query}
+            onChange={(e) => updateQuery(e.target.value)}
+            placeholder="Search editors..."
+            className="h-9 w-full rounded-lg border border-border bg-background pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+        </div>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
+            <Wallet className="size-3.5" />
+            {statusFilter === "ALL" ? "All statuses" : statusFilter === "PAID" ? "Paid" : "Unpaid"}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-40">
+            <DropdownMenuCheckboxItem
+              checked={statusFilter === "ALL"}
+              onCheckedChange={() => updateStatusFilter("ALL")}
+            >
+              All statuses
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={statusFilter === "PAID"}
+              onCheckedChange={() => updateStatusFilter("PAID")}
+            >
+              Paid
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={statusFilter === "UNPAID"}
+              onCheckedChange={() => updateStatusFilter("UNPAID")}
+            >
+              Unpaid
+            </DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={clearFilters}>
+            <Filter className="size-3.5" />
+            Clear
+          </Button>
+        </div>
+      </div>
+
+      {selectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+          <div>
+            <p className="text-sm font-semibold text-foreground">
+              {selectedIds.length} {selectedIds.length === 1 ? "editor" : "editors"} selected
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {selectedUnpaid.length > 0
+                ? `Record this cycle's payment for ${selectedUnpaid.length} unpaid ${selectedUnpaid.length === 1 ? "editor" : "editors"}.`
+                : "Everyone selected is already paid this cycle."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={recordSelectedPayments}
+              disabled={selectedUnpaid.length === 0 || bulkPaying}
+            >
+              {bulkPaying ? "Recording..." : `Record payment${selectedUnpaid.length === 1 ? "" : "s"}`}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={clearSelection}>
+              Clear
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className={cn("grid grid-cols-1 items-start gap-5", configDraft && "lg:grid-cols-[1fr_320px]")}>
+        <div>
+          <DataGrid
+            table={table}
+            recordCount={filtered.length}
+            isLoading={loading}
+            emptyMessage={payroll?.editors.length === 0 ? "No editors in this cycle yet." : "No editors match your search."}
+            tableLayout={{
+              columnsPinnable: true,
+              columnsResizable: true,
+              columnsVisibility: true,
+              rowBorder: true,
+            }}
+          >
+            <Card className="w-full gap-0 p-0">
+              <CardHeader className="flex items-center justify-between gap-3 px-4 py-2">
+                <div>
+                  <CardTitle className="text-sm font-medium">Payroll</CardTitle>
+                  <CardDescription className="text-xs">
+                    {payroll ? `${MONTH_NAMES[payroll.month - 1]} ${payroll.year}` : "Loading..."}
+                  </CardDescription>
+                </div>
+                <CardAction>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => downloadCsv(filtered, payroll?.month, payroll?.year)}
+                    disabled={!payroll || filtered.length === 0}
+                  >
+                    <DownloadIcon />
+                    Export
+                  </Button>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="border-y px-0">
+                <DataGridScrollArea>
+                  <DataGridTable footerContent={footer || undefined} />
+                </DataGridScrollArea>
+              </CardContent>
+              <CardFooter className="border-none bg-transparent! px-3.5 py-2">
+                <DataGridPagination sizes={[10, 25, 50]} />
+              </CardFooter>
+            </Card>
+          </DataGrid>
+        </div>
+
+        {configDraft && (
+        <Card className="overflow-hidden p-0">
+          <div className="border-b border-border px-5 py-3">
+            <h2 className="text-sm font-semibold text-foreground">Bonus tiers</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Percent of revenue awarded to whoever calculates into rank 1, 2, or 3 this cycle.
+            </p>
+          </div>
+          {(
+            [
+              { key: "top1", label: "Rank 1" },
+              { key: "top2", label: "Rank 2" },
+              { key: "top3", label: "Rank 3" },
+            ] as const
+          ).map(({ key, label }) => {
+            const enabledKey = `${key}Enabled` as const
+            const percentKey = `${key}Percent` as const
+            return (
+              <div key={key} className="flex items-center gap-3 border-t border-border px-5 py-3 first:border-t-0">
+                <label className="flex min-w-16 items-center gap-2.5 text-sm font-medium text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={configDraft[enabledKey]}
+                    onChange={(e) =>
+                      setConfigDraft((prev) => (prev ? { ...prev, [enabledKey]: e.target.checked } : prev))
+                    }
+                    className="size-4 rounded border-border"
+                  />
+                  {label}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.1"
+                    disabled={!configDraft[enabledKey]}
+                    value={configDraft[percentKey]}
+                    onChange={(e) =>
+                      setConfigDraft((prev) => (prev ? { ...prev, [percentKey]: e.target.value } : prev))
+                    }
+                    className="h-8 w-16 rounded-lg border border-border bg-background px-2 text-right text-sm text-foreground outline-none disabled:opacity-50"
+                  />
+                  <span className="text-sm text-muted-foreground">%</span>
+                </div>
+              </div>
+            )
+          })}
+          <div className="flex justify-end border-t border-border bg-muted/20 px-5 py-3">
+            <Button size="sm" onClick={saveConfig} disabled={savingConfig || !bonusConfig}>
+              {savingConfig ? "Saving..." : "Save tiers"}
+            </Button>
+          </div>
+        </Card>
+        )}
+      </div>
+
+      {/* Revert bonus confirmation */}
+      <Dialog open={revertBonusOpen} onOpenChange={setRevertBonusOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Revert this cycle&apos;s bonuses?</DialogTitle>
+            <DialogDescription>
+              Removes every calculated bonus and unlocks the cycle so tasks can move again.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRevertBonusOpen(false)} disabled={revertingBonus}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={handleRevertBonus} disabled={revertingBonus}>
+              {revertingBonus ? "Reverting..." : "Revert bonuses"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Record payment */}
+      <Dialog open={!!paymentTarget} onOpenChange={(open) => !open && setPaymentTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Record payment{paymentTarget ? ` — ${editorName(paymentTarget)}` : ""}</DialogTitle>
+            <DialogDescription>Base and bonus are prefilled from this cycle — adjust if needed.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-medium text-foreground">Base salary</label>
+              <input
+                type="number"
+                min={0}
+                value={paymentBase}
+                onChange={(e) => setPaymentBase(e.target.value)}
+                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-medium text-foreground">Bonus</label>
+              <input
+                type="number"
+                min={0}
+                value={paymentBonus}
+                onChange={(e) => setPaymentBonus(e.target.value)}
+                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-sm">
+              <span className="text-muted-foreground">Total</span>
+              <span className="font-semibold text-foreground tabular-nums">{formatVnd(paymentTotal)}</span>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPaymentTarget(null)} disabled={submittingPayment}>
+              Cancel
+            </Button>
+            <Button onClick={submitPayment} disabled={submittingPayment}>
+              {submittingPayment ? "Recording..." : "Record payment"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Revert payment confirmation */}
+      <Dialog open={!!revertPaymentTarget} onOpenChange={(open) => !open && setRevertPaymentTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Revert payment{revertPaymentTarget ? ` — ${editorName(revertPaymentTarget)}` : ""}?</DialogTitle>
+            <DialogDescription>Deletes the payment record for this cycle. This can&apos;t be undone.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRevertPaymentTarget(null)} disabled={revertingPayment}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={submitRevertPayment} disabled={revertingPayment}>
+              {revertingPayment ? "Reverting..." : "Revert payment"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

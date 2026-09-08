@@ -1,5 +1,7 @@
 export interface CreateTaskFormData {
   clientId: string
+  editorId: string
+  managerId: string
   taskType: string
   deadline: string
   assigneeId: string
@@ -17,6 +19,8 @@ export interface CreateTaskFormData {
 
 export const emptyCreateTaskForm: CreateTaskFormData = {
   clientId: "",
+  editorId: "",
+  managerId: "",
   taskType: "Short form",
   deadline: "",
   assigneeId: "",

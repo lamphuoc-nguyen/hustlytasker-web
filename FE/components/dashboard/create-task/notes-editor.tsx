@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 import {
   AlignCenter,
   AlignLeft,
@@ -19,10 +19,18 @@ import {
 
 import { cn } from "@/lib/utils"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 interface NotesEditorProps {
   value: string
   onChange: (html: string) => void
+  /** Fires when focus leaves the editor entirely (not for toolbar clicks, which never steal focus). */
+  onBlur?: () => void
+  onEscape?: () => void
+  autoFocus?: boolean
+  disabled?: boolean
+  className?: string
 }
 
 const TOOLBAR: { icon: React.ComponentType<{ className?: string }>; command: string; arg?: string; title: string }[] = [
@@ -35,6 +43,9 @@ const TOOLBAR: { icon: React.ComponentType<{ className?: string }>; command: str
   { icon: Heading2, command: "formatBlock", arg: "h2", title: "Heading" },
   { icon: List, command: "insertUnorderedList", title: "Bullet list" },
   { icon: ListOrdered, command: "insertOrderedList", title: "Numbered list" },
+]
+
+const ALIGN_TOOLBAR: { icon: React.ComponentType<{ className?: string }>; command: string; title: string }[] = [
   { icon: AlignLeft, command: "justifyLeft", title: "Align left" },
   { icon: AlignCenter, command: "justifyCenter", title: "Align center" },
   { icon: AlignRight, command: "justifyRight", title: "Align right" },
@@ -43,11 +54,38 @@ const TOOLBAR: { icon: React.ComponentType<{ className?: string }>; command: str
 /** Only these schemes are allowed for user-entered links — blocks `javascript:`/`data:` payloads. */
 const SAFE_URL_PATTERN = /^(https?:|mailto:)/i
 
-export default function NotesEditor({ value, onChange }: NotesEditorProps) {
+export default function NotesEditor({
+  value,
+  onChange,
+  onBlur,
+  onEscape,
+  autoFocus,
+  disabled,
+  className,
+}: NotesEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null)
+  // The last HTML this editor itself emitted via `onChange`. Lets the sync
+  // effect below tell "the parent's `value` changed because we just typed"
+  // (skip re-writing the DOM — that would reset the caret to the start on
+  // every keystroke) apart from "the parent changed `value` for its own
+  // reason" (an external reset/revert, or switching tasks — do re-sync).
+  const lastEmittedRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (autoFocus) editorRef.current?.focus()
+  }, [autoFocus])
+
+  useEffect(() => {
+    const el = editorRef.current
+    if (!el || value === lastEmittedRef.current) return
+    el.innerHTML = sanitizeNotesHtml(value)
+    lastEmittedRef.current = value
+  }, [value])
 
   function emitChange() {
-    onChange(sanitizeNotesHtml(editorRef.current?.innerHTML ?? ""))
+    const html = sanitizeNotesHtml(editorRef.current?.innerHTML ?? "")
+    lastEmittedRef.current = html
+    onChange(html)
   }
 
   function exec(command: string, arg?: string) {
@@ -75,42 +113,93 @@ export default function NotesEditor({ value, onChange }: NotesEditorProps) {
   }
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-lg border border-border">
-      <div className="flex flex-wrap items-center gap-0.5 border-b border-border bg-muted/40 p-1.5">
-        {TOOLBAR.map(({ icon: Icon, command, arg, title }) => (
-          <button
-            key={title}
-            type="button"
-            title={title}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => exec(command, arg)}
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Icon className="size-3.5" />
-          </button>
-        ))}
-        <button
-          type="button"
-          title="Link"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={insertLink}
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <LinkIcon className="size-3.5" />
-        </button>
+    <div className={cn("flex flex-col overflow-hidden rounded-lg border border-border", className)}>
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-muted/40 p-1.5">
+        <ToggleGroup variant="outline" size="sm" className="gap-0.5">
+          {TOOLBAR.map(({ icon: Icon, command, arg, title }) => (
+            <Tooltip key={title}>
+              <TooltipTrigger
+                render={
+                  <ToggleGroupItem
+                    value={command}
+                    aria-label={title}
+                    disabled={disabled}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => exec(command, arg)}
+                    className="size-7 min-w-7"
+                  />
+                }
+              >
+                <Icon className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent>{title}</TooltipContent>
+            </Tooltip>
+          ))}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <ToggleGroupItem
+                  value="link"
+                  aria-label="Link"
+                  disabled={disabled}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={insertLink}
+                  className="size-7 min-w-7"
+                />
+              }
+            >
+              <LinkIcon className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent>Link</TooltipContent>
+          </Tooltip>
+        </ToggleGroup>
+
+        <ToggleGroup variant="outline" size="sm" className="gap-0.5">
+          {ALIGN_TOOLBAR.map(({ icon: Icon, command, title }) => (
+            <Tooltip key={title}>
+              <TooltipTrigger
+                render={
+                  <ToggleGroupItem
+                    value={command}
+                    aria-label={title}
+                    disabled={disabled}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => exec(command)}
+                    className="size-7 min-w-7"
+                  />
+                }
+              >
+                <Icon className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent>{title}</TooltipContent>
+            </Tooltip>
+          ))}
+        </ToggleGroup>
       </div>
 
       <div
         ref={editorRef}
-        contentEditable
+        contentEditable={!disabled}
         suppressContentEditableWarning
         onInput={emitChange}
         onPaste={handlePaste}
+        onBlur={onBlur}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault()
+            onEscape?.()
+          }
+        }}
         data-placeholder="Type your note here..."
-        dangerouslySetInnerHTML={{ __html: sanitizeNotesHtml(value) }}
         className={cn(
-          "min-h-28 w-full px-3 py-2.5 text-sm text-foreground outline-none",
-          "empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
+          "min-h-28 w-full flex-1 overflow-y-auto px-3 py-2.5 text-sm text-foreground outline-none",
+          "empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]",
+          // Tailwind's preflight strips list-style/padding from `ul`/`ol`, so
+          // execCommand("insertUnorderedList"/"insertOrderedList") silently
+          // "worked" (the DOM had a real <ul>/<ol>) but rendered as plain,
+          // unindented text — indistinguishable from doing nothing. Mirror
+          // the classes the read-only note view already applies for this.
+          "[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
         )}
       />
     </div>

@@ -7,24 +7,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@/components/ui/combobox"
+import AssigneePicker from "@/components/dashboard/assignee-picker"
 import { Field, inputClassName } from "@/components/dashboard/create-task/field"
 import DatePickerField from "@/components/dashboard/create-task/date-picker-field"
 import { TASK_TYPES } from "@/lib/constants/task"
-import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import type { CreateTaskFormData } from "@/components/dashboard/create-task/types"
-
-interface AssigneeOption {
-  value: string
-  label: string
-}
 
 interface StepGeneralProps {
   form: CreateTaskFormData
@@ -35,12 +24,22 @@ interface StepGeneralProps {
 const selectTriggerClassName =
   "h-10 w-full justify-between rounded-lg border-border px-3 text-sm font-normal text-foreground data-placeholder:text-muted-foreground"
 
+// No editor/manager roster API yet — these two pickers stand in with a
+// fixed mock list (same WorkspaceMemberRow shape AssigneePicker expects) so
+// the fields are wired up and ready to swap for real rosters later.
+const MOCK_EDITORS: WorkspaceMemberRow[] = [
+  { userId: "mock-editor-1", role: "MEMBER", username: "leo.harrison", displayName: "Leo Harrison", avatarUrl: null },
+  { userId: "mock-editor-2", role: "MEMBER", username: "ava.turner", displayName: "Ava Elizabeth Turner", avatarUrl: null },
+  { userId: "mock-editor-3", role: "MEMBER", username: "rowan.elijah", displayName: "Rowan Elijah", avatarUrl: null },
+]
+
+const MOCK_MANAGERS: WorkspaceMemberRow[] = [
+  { userId: "mock-manager-1", role: "ADMIN", username: "sarah.chen", displayName: "Sarah Chen", avatarUrl: null },
+  { userId: "mock-manager-2", role: "ADMIN", username: "david.kim", displayName: "David Kim", avatarUrl: null },
+]
+
 export default function StepGeneral({ form, onChange, members }: StepGeneralProps) {
-  const assigneeOptions: AssigneeOption[] = members.map((m) => ({
-    value: m.userId,
-    label: memberDisplayName(m),
-  }))
-  const selectedAssignee = assigneeOptions.find((o) => o.value === form.assigneeId) ?? null
+  const { user: currentUser } = useCurrentUser()
 
   return (
     <div className="flex flex-col gap-4">
@@ -53,6 +52,39 @@ export default function StepGeneral({ form, onChange, members }: StepGeneralProp
           onChange={(e) => onChange({ clientId: e.target.value })}
           placeholder="No client management API yet — enter a numeric client ID"
           className={inputClassName}
+        />
+      </Field>
+
+      <Field label="Editor">
+        <AssigneePicker
+          members={MOCK_EDITORS}
+          value={form.editorId || null}
+          onValueChange={(userId) => onChange({ editorId: userId ?? "" })}
+          currentUserId={currentUser?.id}
+          placeholder="No editor assigned"
+          triggerClassName="w-full"
+        />
+      </Field>
+
+      <Field label="Manager">
+        <AssigneePicker
+          members={MOCK_MANAGERS}
+          value={form.managerId || null}
+          onValueChange={(userId) => onChange({ managerId: userId ?? "" })}
+          currentUserId={currentUser?.id}
+          placeholder="No manager assigned"
+          triggerClassName="w-full"
+        />
+      </Field>
+
+      <Field label="Assignee">
+        <AssigneePicker
+          members={members}
+          value={form.assigneeId || null}
+          onValueChange={(userId) => onChange({ assigneeId: userId ?? "" })}
+          currentUserId={currentUser?.id}
+          placeholder="Leave blank to the task queue"
+          triggerClassName="w-full"
         />
       </Field>
 
@@ -76,27 +108,6 @@ export default function StepGeneral({ form, onChange, members }: StepGeneralProp
           <DatePickerField value={form.deadline} onChange={(deadline) => onChange({ deadline })} />
         </Field>
       </div>
-
-      <Field label="Assignee">
-        <Combobox
-          items={assigneeOptions}
-          value={selectedAssignee}
-          onValueChange={(item) => onChange({ assigneeId: item?.value ?? "" })}
-          isItemEqualToValue={(a: AssigneeOption, b: AssigneeOption) => a.value === b.value}
-        >
-          <ComboboxInput placeholder="Leave blank to the task queue" showClear />
-          <ComboboxContent>
-            <ComboboxEmpty>No members found.</ComboboxEmpty>
-            <ComboboxList>
-              {(item: AssigneeOption) => (
-                <ComboboxItem key={item.value} value={item}>
-                  {item.label}
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-          </ComboboxContent>
-        </Combobox>
-      </Field>
     </div>
   )
 }

@@ -3,13 +3,26 @@
 import { useState } from "react"
 import { Check, CreditCard, Gift, HardDrive, Lock, Minus, Plus, UserPlus, Users } from "lucide-react"
 
-import { cn } from "@/lib/utils"
 import { VND_FORMATTER } from "@/lib/format-money"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
+import { RainbowButton } from "@/components/modern-ui/rainbow-button"
+import { BorderBeam } from "@/components/modern-ui/border-beam"
 import { currentUsage, pricingPlans, type BillingCycle } from "@/lib/mock/billing"
+
+// Same 5-stop rainbow recipe as RainbowButton's glow (see
+// components/modern-ui/rainbow-button.tsx and the --color-1..5 tokens in
+// globals.css) — shared so the popular plan's two BorderBeams below (and
+// the button next to them) all pull from the exact same palette.
+const RAINBOW_BORDER_GRADIENT =
+  "linear-gradient(90deg, hsl(var(--color-1)), hsl(var(--color-5)), hsl(var(--color-3)), hsl(var(--color-4)), hsl(var(--color-2)))"
+
+// Hoisted (not an inline object literal) so it's referentially stable across
+// renders — BorderBeam is memoized, and a fresh `style` object every render
+// would defeat that.
+const RAINBOW_BEAM_STYLE = { backgroundImage: RAINBOW_BORDER_GRADIENT }
 
 function formatBytes(bytes: number) {
   if (bytes <= 0) return "0 B"
@@ -161,15 +174,12 @@ export default function BillingView() {
           const price = cycle === "monthly" ? plan.monthlyPriceVnd : plan.yearlyMonthlyPriceVnd
 
           return (
-            <Card
-              key={plan.id}
-              className={cn(
-                "relative flex flex-col gap-5 p-6",
-                plan.popular && "border-2 border-foreground"
-              )}
-            >
+            <Card key={plan.id} className="relative flex flex-col gap-5 p-6">
               {plan.popular && (
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-3 py-1 text-[11px] font-semibold text-background">
+                <span
+                  className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 rounded-full px-3.5 py-1 text-xs font-bold tracking-wide text-white uppercase shadow-md"
+                  style={{ backgroundImage: RAINBOW_BORDER_GRADIENT }}
+                >
                   Popular
                 </span>
               )}
@@ -188,10 +198,17 @@ export default function BillingView() {
                 <p className="mt-3 text-sm font-semibold text-foreground">{plan.tagline}</p>
               </div>
 
-              <Button variant={plan.popular ? "default" : "outline"} className="w-full">
-                <CreditCard className="size-4" />
-                Choose this plan
-              </Button>
+              {plan.popular ? (
+                <RainbowButton size="lg" className="w-full">
+                  <CreditCard className="size-5" />
+                  Choose this plan
+                </RainbowButton>
+              ) : (
+                <Button variant="outline" className="w-full">
+                  <CreditCard className="size-4" />
+                  Choose this plan
+                </Button>
+              )}
 
               <div className="flex flex-col gap-2 border-t border-border pt-5">
                 {plan.features.map((feature) => (
@@ -206,6 +223,32 @@ export default function BillingView() {
                   </p>
                 )}
               </div>
+
+              {plan.popular && (
+                <>
+                  {/*
+                    Two beams chasing in opposite directions, half a cycle
+                    apart, instead of one — a single thin 8s beam read as too
+                    quiet against a whole card. Thicker (borderWidth) and
+                    bigger (size) so more of each edge is lit at once, and
+                    faster (duration) so the motion itself catches the eye.
+                  */}
+                  <BorderBeam
+                    duration={5}
+                    size={200}
+                    borderWidth={2}
+                    style={RAINBOW_BEAM_STYLE}
+                  />
+                  <BorderBeam
+                    duration={5}
+                    delay={2.5}
+                    size={200}
+                    borderWidth={2}
+                    reverse
+                    style={RAINBOW_BEAM_STYLE}
+                  />
+                </>
+              )}
             </Card>
           )
         })}

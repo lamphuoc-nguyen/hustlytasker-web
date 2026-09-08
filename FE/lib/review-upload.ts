@@ -15,6 +15,14 @@ export interface UploadProgress {
   totalBytes: number
 }
 
+/** Thrown when a caller-supplied `AbortSignal` cancels the upload — distinguishes a deliberate cancel from a real failure. */
+export class UploadAbortedError extends Error {
+  constructor() {
+    super("Upload cancelled.")
+    this.name = "UploadAbortedError"
+  }
+}
+
 /**
  * PUTs one part to its presigned URL via XMLHttpRequest (not fetch) so we get
  * real upload progress events. The ETag it resolves with is only usable if
@@ -28,8 +36,13 @@ function putPart(
   blob: Blob,
   contentType: string,
   onProgress: (loadedBytes: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ etag: string | null }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new UploadAbortedError())
+      return
+    }
     const xhr = new XMLHttpRequest()
     xhr.open("PUT", url)
     xhr.setRequestHeader("Content-Type", contentType)
@@ -44,6 +57,8 @@ function putPart(
       }
     }
     xhr.onerror = () => reject(new Error("Network error while uploading."))
+    xhr.onabort = () => reject(new UploadAbortedError())
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true })
     xhr.send(blob)
   })
 }
@@ -56,12 +71,19 @@ function putPart(
  *
  * Throws (and leaves the upload session open, so a retry can resume it with
  * a fresh call) on any network/storage failure — callers should catch and
- * offer to retry rather than silently swallowing it.
+ * offer to retry rather than silently swallowing it. Throws
+ * `UploadAbortedError` specifically when `options.signal` fires — callers
+ * should treat that as a deliberate cancel, not a failure to surface.
  */
 export async function uploadFileForTaskReview(
   file: File,
   target: { workspaceId: string; taskId: string },
   onProgress?: (progress: UploadProgress) => void,
+  options?: {
+    signal?: AbortSignal
+    /** Fires as soon as the session exists, so a caller can wire up cancel (`abortReviewUpload`) before any bytes are sent. */
+    onSessionReady?: (uploadSessionId: string) => void
+  },
 ): Promise<InitiateUploadResponse> {
   if (!file.type.startsWith("video/")) {
     throw new Error("Only video files can be submitted for review.")
@@ -78,20 +100,29 @@ export async function uploadFileForTaskReview(
     },
     idempotencyKey,
   )
+  options?.onSessionReady?.(initiated.uploadSessionId)
 
   const multipart = initiated.parts.length > 1
   const uploadedParts: CompleteUploadRequestPart[] = []
   let loadedBeforeCurrentPart = 0
 
   for (const part of initiated.parts) {
+    if (options?.signal?.aborted) throw new UploadAbortedError()
+
     const start = (part.partNumber - 1) * initiated.partSizeBytes
     const end = Math.min(start + initiated.partSizeBytes, file.size)
     const chunk = file.slice(start, end)
     const loadedBase = loadedBeforeCurrentPart
 
-    const { etag } = await putPart(part.url, chunk, file.type, (loaded) => {
-      onProgress?.({ loadedBytes: loadedBase + loaded, totalBytes: file.size })
-    })
+    const { etag } = await putPart(
+      part.url,
+      chunk,
+      file.type,
+      (loaded) => {
+        onProgress?.({ loadedBytes: loadedBase + loaded, totalBytes: file.size })
+      },
+      options?.signal,
+    )
 
     if (multipart) {
       if (!etag) {
@@ -107,6 +138,7 @@ export async function uploadFileForTaskReview(
     onProgress?.({ loadedBytes: loadedBeforeCurrentPart, totalBytes: file.size })
   }
 
+  if (options?.signal?.aborted) throw new UploadAbortedError()
   await completeReviewUpload(initiated.uploadSessionId, { parts: uploadedParts })
   return initiated
 }

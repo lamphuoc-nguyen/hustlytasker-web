@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import {
   Building2,
@@ -15,8 +15,7 @@ import {
   Search,
   MessageSquare,
   Bell,
-  PanelLeftClose,
-  PanelLeftOpen,
+  BellOffIcon,
   Settings,
   Sun,
   User,
@@ -24,9 +23,18 @@ import {
 
 import { cn, getInitials } from "@/lib/utils"
 import { useTheme, type Theme } from "@/lib/hooks/use-theme"
+import { useNotifications } from "@/lib/hooks/use-notifications"
+import { formatRelativeTime, getNotificationMeta } from "@/lib/notification-meta"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   DropdownMenu,
@@ -48,42 +56,6 @@ const statuses = [
   { value: "offline", label: "Offline", color: "bg-gray-400" },
 ]
 
-const notifications = [
-  {
-    id: "1",
-    user: "Sarah",
-    avatar:
-      "https://images.unsplash.com/photo-1519699047748-de8e457a634e?w=96&h=96&dpr=2&q=80",
-    initials: "SC",
-    action: "commented on",
-    target: "Design System v2",
-    time: "2 min ago",
-    unread: false,
-  },
-  {
-    id: "2",
-    user: "James Wilson",
-    avatar:
-      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=96&h=96&dpr=2&q=80",
-    initials: "JW",
-    action: "shared",
-    target: "Q4 Report",
-    time: "1 hour ago",
-    unread: true,
-  },
-  {
-    id: "3",
-    user: "Emily Davis",
-    avatar:
-      "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=96&h=96&dpr=2&q=80",
-    initials: "ED",
-    action: "invited you to",
-    target: "Project Alpha",
-    time: "3 hours ago",
-    unread: false,
-  },
-]
-
 interface Workspace {
   id: string
   name: string
@@ -91,8 +63,6 @@ interface Workspace {
 }
 
 interface DashboardNavbarProps {
-  sidebarCollapsed: boolean
-  onToggleSidebar: () => void
   /** Null while there's no active workspace yet (none created, or still loading). */
   workspace: Workspace | null
   workspaces: Workspace[]
@@ -100,20 +70,16 @@ interface DashboardNavbarProps {
   onSelectWorkspace?: (workspace: Workspace) => void
   onCreateWorkspace?: () => void
   user: { name: string; email: string; avatarUrl?: string }
-  notificationCount?: number
   onLogout?: () => void
 }
 
 export default function DashboardNavbar({
-  sidebarCollapsed,
-  onToggleSidebar,
   workspace,
   workspaces,
   workspacesLoading = false,
   onSelectWorkspace,
   onCreateWorkspace,
   user,
-  notificationCount = 0,
   onLogout,
 }: DashboardNavbarProps) {
   const initials = getInitials(user.name)
@@ -121,22 +87,17 @@ export default function DashboardNavbar({
   const { theme, setTheme } = useTheme()
   const [status, setStatus] = useState("available")
   const activeStatus = statuses.find((s) => s.value === status) || statuses[0]
+  const { items: notifications, unreadCount, markRead, markAllRead } = useNotifications()
+  // "Mark all as read" clears the bell dropdown entirely rather than leaving
+  // read rows behind; a fresh unread notification brings the list back.
+  const [dismissed, setDismissed] = useState(false)
+  useEffect(() => {
+    if (unreadCount > 0) setDismissed(false)
+  }, [unreadCount])
+  const visibleNotifications = dismissed ? [] : notifications
 
   return (
     <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-background px-4 sm:px-6">
-      <button
-        type="button"
-        onClick={onToggleSidebar}
-        title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-        className="hidden shrink-0 rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:inline-flex"
-      >
-        {sidebarCollapsed ? (
-          <PanelLeftOpen className="size-[18px]" />
-        ) : (
-          <PanelLeftClose className="size-[18px]" />
-        )}
-      </button>
-
       {workspacesLoading ? (
         <div className="flex shrink-0 items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm font-semibold text-muted-foreground">
           <span className="hidden sm:inline">Loading...</span>
@@ -236,14 +197,14 @@ export default function DashboardNavbar({
             }
           >
             <Bell className="size-[18px]" aria-hidden="true" />
-            {notificationCount > 0 && (
+            {unreadCount > 0 && (
               <Badge
                 variant="destructive"
                 size="sm"
                 className="absolute -top-1.5 -right-2 rounded-full px-1"
                 aria-hidden="true"
               >
-                {notificationCount > 9 ? "9+" : notificationCount}
+                {unreadCount > 9 ? "9+" : unreadCount}
               </Badge>
             )}
           </DropdownMenuTrigger>
@@ -251,44 +212,79 @@ export default function DashboardNavbar({
             <DropdownMenuGroup>
               <DropdownMenuLabel className="flex items-center justify-between">
                 <span>Notifications</span>
-                <button className="text-xs font-normal text-foreground underline-offset-2 hover:underline">
+                <button
+                  className="text-xs font-normal text-foreground underline-offset-2 hover:underline disabled:pointer-events-none disabled:text-muted-foreground disabled:no-underline"
+                  disabled={unreadCount === 0}
+                  onClick={() => {
+                    markAllRead()
+                    setDismissed(true)
+                  }}
+                >
                   Mark all as read
                 </button>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
-                {notifications.map((notification) => (
-                  <DropdownMenuItem
-                    key={notification.id}
-                    className="flex items-start gap-2 py-1"
-                  >
-                    <Avatar className="mt-0.5 size-6 shrink-0">
-                      <AvatarImage
-                        src={notification.avatar}
-                        alt={notification.user}
-                      />
-                      <AvatarFallback>{notification.initials}</AvatarFallback>
-                    </Avatar>
-                    <div className="flex flex-1 flex-col gap-px">
-                      <p className="leading-snug">
-                        <span className="font-medium">{notification.user}</span>{" "}
-                        <span className="text-muted-foreground">
-                          {notification.action}
-                        </span>{" "}
-                        <span className="font-medium">{notification.target}</span>
-                      </p>
-                      <span className="text-muted-foreground">
-                        {notification.time}
-                      </span>
-                    </div>
-                    {notification.unread && (
-                      <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
-                    )}
-                  </DropdownMenuItem>
-                ))}
+                {visibleNotifications.length === 0 ? (
+                  <Empty className="bg-transparent py-8">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <BellOffIcon />
+                      </EmptyMedia>
+                      <EmptyTitle>No notifications</EmptyTitle>
+                      <EmptyDescription>
+                        When you get notifications, they&apos;ll show up here.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                ) : (
+                  visibleNotifications.map((notification) => {
+                    const meta = getNotificationMeta(notification.type)
+                    const Icon = meta.icon
+                    const content = (
+                      <>
+                        <span
+                          className={cn(
+                            "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full",
+                            meta.className
+                          )}
+                        >
+                          <Icon className="size-3.5" />
+                        </span>
+                        <div className="flex flex-1 flex-col gap-px">
+                          <p className="leading-snug font-medium">{notification.title}</p>
+                          <span className="text-muted-foreground">
+                            {formatRelativeTime(notification.createdAt)}
+                          </span>
+                        </div>
+                        {!notification.isRead && (
+                          <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
+                        )}
+                      </>
+                    )
+                    return notification.taskId ? (
+                      <DropdownMenuItem
+                        key={notification.id}
+                        className="flex items-start gap-2 py-1"
+                        render={<Link href={`/dashboard/tasks/${notification.taskId}`} />}
+                        onClick={() => markRead(notification.id)}
+                      >
+                        {content}
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem
+                        key={notification.id}
+                        className="flex items-start gap-2 py-1"
+                        onClick={() => markRead(notification.id)}
+                      >
+                        {content}
+                      </DropdownMenuItem>
+                    )
+                  })
+                )}
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="justify-center">
+              <DropdownMenuItem className="justify-center" render={<Link href="/dashboard/notifications" />}>
                 View all notifications
               </DropdownMenuItem>
             </DropdownMenuGroup>

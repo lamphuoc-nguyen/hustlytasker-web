@@ -16,18 +16,20 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import { formatDateLabel } from "@/lib/format-invitation"
-import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
+import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
-import { uploadFileForTaskReview, type UploadProgress } from "@/lib/review-upload"
+import { uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
 import {
   ApiError,
+  abortReviewUpload,
   approveAndSendToClient,
   confirmReviewFixDone,
   createReviewComment,
@@ -60,7 +62,6 @@ const REVIEW_A3 = "Đang sửa feedback (nội bộ)" // internal reviewer reque
 const REVIEW_A4 = "Đã sửa feedback (nội bộ)" // editor confirmed internal fix
 const REVIEW_A6 = "Đã nhận feedback (khách)" // client requested changes
 const REVIEW_A7 = "Đã sửa feedback (khách)" // editor confirmed client fix
-const TERMINAL_STATUSES = ["Hoàn tất", "Đã huỷ"]
 
 const POLL_INTERVAL_MS = 4000
 
@@ -228,6 +229,9 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null)
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploadSessionId, setUploadSessionId] = useState<string | null>(null)
+  const [cancellingUpload, setCancellingUpload] = useState(false)
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -397,15 +401,40 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
     setUploadError(null)
     setUploadingFileName(file.name)
     setUploadProgress({ loadedBytes: 0, totalBytes: file.size })
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
     try {
-      await uploadFileForTaskReview(file, { workspaceId, taskId }, setUploadProgress)
+      await uploadFileForTaskReview(file, { workspaceId, taskId }, setUploadProgress, {
+        signal: controller.signal,
+        onSessionReady: setUploadSessionId,
+      })
       await loadReviewAsset()
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed.")
+      // A deliberate cancel (handleCancelUpload) already reset the UI itself —
+      // surfacing it here too would flash an error for something the user asked for.
+      if (!(err instanceof UploadAbortedError)) {
+        setUploadError(err instanceof Error ? err.message : "Upload failed.")
+      }
     } finally {
+      uploadAbortRef.current = null
       setUploadProgress(null)
       setUploadingFileName(null)
+      setUploadSessionId(null)
       if (fileInputRef.current) fileInputRef.current.value = ""
+    }
+  }
+
+  /** Stops the in-flight PUT client-side and tells the API to release the session/R2 objects server-side. */
+  async function handleCancelUpload() {
+    setCancellingUpload(true)
+    uploadAbortRef.current?.abort()
+    try {
+      if (uploadSessionId) await abortReviewUpload(uploadSessionId)
+    } catch {
+      // Best-effort — the session expires on its own even if this call fails,
+      // and the client-side abort() above already stopped the upload either way.
+    } finally {
+      setCancellingUpload(false)
     }
   }
 
@@ -417,7 +446,11 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
     status !== null && (REVIEW_PIPELINE_STATUSES as string[]).includes(status)
 
   const canSubmitForReview =
-    isReady && canManage && status !== null && !isReviewPipelineStatus && !TERMINAL_STATUSES.includes(status)
+    isReady &&
+    canManage &&
+    status !== null &&
+    !isReviewPipelineStatus &&
+    !(TERMINAL_STATUSES as string[]).includes(status)
   const canRequestChanges = isWorkspaceAdmin && status === REVIEW_A2
   const canApproveAndSend =
     isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7)
@@ -654,6 +687,12 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
           fileName={uploadingFileName ?? reviewAsset?.fileName ?? ""}
           label="Uploading…"
           progress={uploadProgress}
+          // Only the client-side PUT phase (uploadingFileName set, this browser
+          // tab is actively sending bytes) can be cancelled — once the pipeline
+          // reports UPLOADING/UPLOADED on its own (e.g. a different tab/device
+          // started it), there's no local AbortController for this button to stop.
+          onCancel={uploadingFileName ? handleCancelUpload : undefined}
+          cancelling={cancellingUpload}
         />
       ) : reviewAsset?.pipelineStatus === "PROCESSING" ? (
         <ProcessingState fileName={reviewAsset.fileName} label="Processing video — this can take a few minutes." />
@@ -906,10 +945,14 @@ function ProcessingState({
   fileName,
   label,
   progress,
+  onCancel,
+  cancelling,
 }: {
   fileName: string
   label: string
   progress?: UploadProgress | null
+  onCancel?: () => void
+  cancelling?: boolean
 }) {
   const pct = progress && progress.totalBytes > 0 ? Math.round((progress.loadedBytes / progress.totalBytes) * 100) : null
   return (
@@ -928,6 +971,12 @@ function ProcessingState({
             {formatBytes(progress!.loadedBytes)} / {formatBytes(progress!.totalBytes)} ({pct}%)
           </p>
         </div>
+      )}
+      {onCancel && (
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={onCancel} disabled={cancelling}>
+          <X className="size-3.5" />
+          {cancelling ? "Cancelling…" : "Cancel upload"}
+        </Button>
       )}
     </div>
   )

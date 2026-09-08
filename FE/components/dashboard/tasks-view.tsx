@@ -2,14 +2,28 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Filter, MoreHorizontal, Search, User, Users } from "lucide-react"
+import {
+  Ban,
+  EllipsisVerticalIcon,
+  Eye,
+  Filter,
+  Lock,
+  RotateCcw,
+  Search,
+  Store,
+  User,
+  Users,
+  Video,
+  X,
+} from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { formatUsd } from "@/lib/format-money"
 import {
-  DEFAULT_USD_TO_VND_RATE,
+  EDITABLE_STATUS_ITEMS,
+  MEMBER_STATUS_ITEMS,
   REVIEW_PIPELINE_STATUSES,
+  STATUS_ITEMS,
   TASK_STATUS_LABELS,
   TASK_STATUS_STYLES,
   isKnownTaskStatus,
@@ -17,33 +31,44 @@ import {
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { useMarketplaceStatus } from "@/lib/hooks/use-marketplace-status"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import {
   ApiError,
   assignTask,
-  createTask,
-  createTaskBatch,
-  getMarketplaceStatus,
+  claimTask,
+  getMarketplaceTasks,
   getTasks,
   restoreCancelledTask,
-  toggleMarketplace,
+  returnTask,
   unassignTask,
   updateTaskStatus,
-  TASK_STATUSES,
 } from "@/lib/api"
-import type { CreateTaskBatchRow, TaskListItemResponse, TaskStatusValue } from "@/lib/api"
+import type { TaskListItemResponse, TaskStatusValue } from "@/lib/api"
+import { Filters } from "@/components/reui/filters/filters"
+import { createFilterQuery, flattenFilterRules } from "@/components/reui/filters/filters-query"
+import type { FilterField, FilterOption, FilterQuery } from "@/components/reui/filters/filters-types"
+import { Frame, FrameHeader, FramePanel } from "@/components/reui/frame"
+import { Badge as ReuiBadge } from "@/components/reui/badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FormAlert } from "@/components/ui/form-alert"
+import { toast } from "@/components/ui/toast"
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group"
 import {
   Select,
   SelectContent,
@@ -51,14 +76,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import AssigneePicker from "@/components/dashboard/assignee-picker"
 import CreateTaskDialog from "@/components/dashboard/create-task/create-task-dialog"
+import { submitTaskWizard } from "@/components/dashboard/create-task/submit-wizard"
 import MarketplaceSwitcher from "@/components/dashboard/marketplace-switcher"
 import TaskDetailModal from "@/components/dashboard/task-detail-modal"
-import { getVideoNames, type CreateTaskFormData } from "@/components/dashboard/create-task/types"
+import type { CreateTaskFormData } from "@/components/dashboard/create-task/types"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
-
-type AssigneeFilter = "ALL" | "UNASSIGNED" | string
-type StatusFilter = "ALL" | TaskStatusValue
 
 // Fetched in one page — there's no pagination UI yet, so this is the practical
 // ceiling on how many of a workspace's tasks show up here at once.
@@ -66,26 +90,110 @@ const TASKS_PAGE_SIZE = 200
 
 const dueDateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
-const STATUS_ITEMS = TASK_STATUSES.map((s) => ({ value: s, label: TASK_STATUS_LABELS[s] }))
-const STATUS_FILTER_ITEMS = [{ value: "ALL", label: "All statuses" }, ...STATUS_ITEMS]
+// Solid-color dots for the status filter chip, one hue per `TASK_STATUS_STYLES`
+// family — restyled as bordered badges the same way the Team Members page
+// does for its role filter (members-view.tsx's `roleFilterTones`): the light
+// tint alone reads too quiet against a chip's own border.
+const statusFilterTones: Record<TaskStatusValue, { dot: string; badge: string }> = {
+  "Đang đợi giao": { dot: "bg-muted-foreground/50", badge: "border-border bg-muted text-muted-foreground" },
+  "Nhận task": {
+    dot: "bg-sky-500",
+    badge:
+      "border-sky-500/20 bg-sky-500/10 text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/15 dark:text-sky-300",
+  },
+  "Đang thực hiện": {
+    dot: "bg-violet-500",
+    badge:
+      "border-violet-500/20 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/15 dark:text-violet-300",
+  },
+  Revision: {
+    dot: "bg-amber-500",
+    badge:
+      "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
+  },
+  "Quá hạn": {
+    dot: "bg-destructive",
+    badge: "border-destructive/20 bg-destructive/10 text-destructive dark:border-destructive/25 dark:bg-destructive/15",
+  },
+  "Hoàn tất": {
+    dot: "bg-emerald-500",
+    badge:
+      "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
+  },
+  "Đã huỷ": { dot: "bg-muted-foreground/50", badge: "border-border bg-muted text-muted-foreground" },
+  "Đã nộp video (nội bộ)": {
+    dot: "bg-blue-500",
+    badge:
+      "border-blue-500/20 bg-blue-500/10 text-blue-700 dark:border-blue-400/25 dark:bg-blue-400/15 dark:text-blue-300",
+  },
+  "Đang sửa feedback (nội bộ)": {
+    dot: "bg-amber-500",
+    badge:
+      "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
+  },
+  "Đã sửa feedback (nội bộ)": {
+    dot: "bg-blue-500",
+    badge:
+      "border-blue-500/20 bg-blue-500/10 text-blue-700 dark:border-blue-400/25 dark:bg-blue-400/15 dark:text-blue-300",
+  },
+  "Đã gửi video (khách)": {
+    dot: "bg-indigo-500",
+    badge:
+      "border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-300",
+  },
+  "Đã nhận feedback (khách)": {
+    dot: "bg-amber-500",
+    badge:
+      "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
+  },
+  "Đã sửa feedback (khách)": {
+    dot: "bg-indigo-500",
+    badge:
+      "border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-300",
+  },
+}
 
-// The review pipeline's own statuses move through the review page's guarded actions
-// (submit/approve-send/confirm-fix) instead — several of them trigger side effects
-// (client share link + notification, resolving open comments) that a plain status
-// write here would silently skip. Excluded from the editable dropdown, but still
-// selectable in the filter above so tasks already in review stay findable.
-const EDITABLE_STATUS_ITEMS = STATUS_ITEMS.filter(
-  (item) => !REVIEW_PIPELINE_STATUSES.includes(item.value)
-)
+function StatusSwatch({ status }: { status: TaskStatusValue }) {
+  return <span className={cn("size-2.5 shrink-0 rounded-full", statusFilterTones[status].dot)} />
+}
 
-// Backend `TaskTransitionGuard.ensureCallerAllowed`: non-admin workspace members can
-// never move a task into a terminal (or client-facing) status — only OWNER/ADMIN can.
-const TERMINAL_STATUSES: TaskStatusValue[] = ["Hoàn tất", "Đã huỷ"]
-const MEMBER_STATUS_ITEMS = EDITABLE_STATUS_ITEMS.filter((item) => !TERMINAL_STATUSES.includes(item.value))
+const statusFilterOptions: FilterOption[] = STATUS_ITEMS.map((item) => ({
+  value: item.value,
+  label: item.label,
+  icon: <StatusSwatch status={item.value} />,
+}))
+
+const taskStatusFilterField: FilterField = {
+  id: "status",
+  label: "Status",
+  type: "multiselect",
+  defaultOperator: "is_any_of",
+  options: statusFilterOptions,
+  renderValue: ({ options }) => {
+    if (options.length === 0) return <>any status</>
+    return (
+      <span className="flex items-center gap-2">
+        {options.map((option) => (
+          <ReuiBadge
+            key={option.value}
+            variant="outline"
+            className={cn("px-2 py-0.5", statusFilterTones[option.value as TaskStatusValue]?.badge)}
+          >
+            {option.label}
+          </ReuiBadge>
+        ))}
+      </span>
+    )
+  },
+  icon: <Filter />,
+}
 
 // Shared column widths so the header and every row line up regardless of cell content.
+// Task gets 2fr (titles run long); the rest share the remaining width evenly (1fr each)
+// instead of sitting at fixed px widths, which left a big gap between Task and everything
+// else on wide screens. Checkbox/row-menu stay fixed — they're icon-sized, not text.
 const ROW_GRID =
-  "grid grid-cols-[16px_minmax(0,1fr)_150px_144px_92px_60px_92px_28px] items-center gap-3"
+  "grid grid-cols-[16px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_28px] items-center gap-3"
 
 function formatDeadline(deadline: string | null) {
   if (!deadline) return null
@@ -110,12 +218,35 @@ export default function TasksView() {
   const [tasksLoading, setTasksLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [marketplaceOpen, setMarketplaceOpen] = useState(false)
+  const { open: marketplaceOpen, toggle: toggleMarketplaceOpen } = useMarketplaceStatus(workspaceId)
+  const [poolTasks, setPoolTasks] = useState<TaskListItemResponse[]>([])
+  const [poolLoading, setPoolLoading] = useState(false)
+  const [dismissedPoolIds, setDismissedPoolIds] = useState<Set<string>>(new Set())
+  const [claimingId, setClaimingId] = useState<string | null>(null)
 
   const [query, setQuery] = useState("")
-  const [assigneeFilter, setAssigneeFilter] = useState<AssigneeFilter>("ALL")
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL")
+  const [filterQuery, setFilterQuery] = useState<FilterQuery>(() => createFilterQuery([]))
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+
+  const assigneeFilterField = useMemo<FilterField>(
+    () => ({
+      id: "assignee",
+      label: "Assignee",
+      type: "multiselect",
+      defaultOperator: "is_any_of",
+      options: [
+        { value: "UNASSIGNED", label: "Unassigned" },
+        ...members.map((m) => ({ value: m.userId, label: memberDisplayName(m) })),
+      ],
+      icon: <Users />,
+    }),
+    [members]
+  )
+
+  const taskFilterFields = useMemo<FilterField[]>(
+    () => [assigneeFilterField, taskStatusFilterField],
+    [assigneeFilterField]
+  )
 
   const loadTasks = useCallback(async () => {
     if (!workspaceId) return
@@ -142,23 +273,91 @@ export default function TasksView() {
     run()
   }, [workspaceId, workspaceLoading, loadTasks])
 
-  useEffect(() => {
-    if (!workspaceId || !isWorkspaceAdmin) return
-    let cancelled = false
-    getMarketplaceStatus(workspaceId)
-      .then((res) => {
-        if (!cancelled) setMarketplaceOpen(res.data.marketplaceOpen)
-      })
-      .catch(() => {
-        // Non-fatal — leave the switcher at its default state.
-      })
-    return () => {
-      cancelled = true
+  const loadPool = useCallback(async () => {
+    if (!workspaceId) return
+    setPoolLoading(true)
+    try {
+      const res = await getMarketplaceTasks(workspaceId, { size: 24 })
+      setPoolTasks(res.data.content)
+    } catch {
+      // Non-fatal — the pool section just stays empty until the next refresh.
+    } finally {
+      setPoolLoading(false)
     }
-  }, [workspaceId, isWorkspaceAdmin])
+  }, [workspaceId])
+
+  useEffect(() => {
+    if (isWorkspaceAdmin || !marketplaceOpen) return
+    async function run() {
+      await loadPool()
+    }
+    run()
+  }, [isWorkspaceAdmin, marketplaceOpen, loadPool])
+
+  // Stale pool data left over from a role/marketplace-state switch is harmless —
+  // the section below only ever renders it while this same condition holds.
+  const visiblePoolTasks = useMemo(
+    () =>
+      isWorkspaceAdmin || !marketplaceOpen ? [] : poolTasks.filter((t) => !dismissedPoolIds.has(t.id)),
+    [isWorkspaceAdmin, marketplaceOpen, poolTasks, dismissedPoolIds]
+  )
+
+  function passPoolTask(taskId: string) {
+    setDismissedPoolIds((prev) => new Set(prev).add(taskId))
+  }
+
+  async function claimPoolTask(task: TaskListItemResponse) {
+    setClaimingId(task.id)
+    try {
+      const { data: claimed } = await claimTask(task.id, task.version)
+      setPoolTasks((prev) => prev.filter((t) => t.id !== task.id))
+      await loadTasks()
+      toast.add({
+        type: "success",
+        title: "Task claimed",
+        description: task.title,
+        actionProps: {
+          children: "Undo",
+          onClick: async () => {
+            try {
+              await returnTask(claimed.id, claimed.version)
+              await Promise.all([loadTasks(), loadPool()])
+            } catch (err) {
+              toast.add({
+                type: "error",
+                title: "Couldn't undo the claim",
+                description: err instanceof ApiError ? err.message : "Please try again.",
+              })
+            }
+          },
+        },
+      })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't claim task",
+        description: err instanceof ApiError ? err.message : "Someone may have already claimed it.",
+      })
+      loadPool()
+    } finally {
+      setClaimingId(null)
+    }
+  }
 
   const doneCount = tasks.filter((t) => t.status === "Hoàn tất").length
-  const hasActiveFilters = assigneeFilter !== "ALL" || statusFilter !== "ALL" || query.trim() !== ""
+
+  const selectedAssignees = useMemo(() => {
+    const rule = flattenFilterRules(filterQuery).find((r) => r.path[0] === "assignee")
+    return (rule?.value as string[] | undefined) ?? []
+  }, [filterQuery])
+
+  const selectedStatuses = useMemo(() => {
+    const rule = flattenFilterRules(filterQuery).find((r) => r.path[0] === "status")
+    return (rule?.value as TaskStatusValue[] | undefined) ?? []
+  }, [filterQuery])
+
+  const hasActiveFilters =
+    selectedAssignees.length > 0 || selectedStatuses.length > 0 || query.trim() !== ""
 
   const sortedTasks = useMemo(
     () => [...tasks].sort((a, b) => Number(!a.deadline) - Number(!b.deadline)),
@@ -170,28 +369,25 @@ export default function TasksView() {
     return sortedTasks.filter((t) => {
       const matchesQuery = !q || t.title.toLowerCase().includes(q)
       const matchesAssignee =
-        assigneeFilter === "ALL" ||
-        (assigneeFilter === "UNASSIGNED" ? t.assigneeId === null : t.assigneeId === assigneeFilter)
-      const matchesStatus = statusFilter === "ALL" || t.status === statusFilter
+        selectedAssignees.length === 0 ||
+        selectedAssignees.some((a) => (a === "UNASSIGNED" ? t.assigneeId === null : t.assigneeId === a))
+      const matchesStatus = selectedStatuses.length === 0 || selectedStatuses.includes(t.status as TaskStatusValue)
       return matchesQuery && matchesAssignee && matchesStatus
     })
-  }, [sortedTasks, query, assigneeFilter, statusFilter])
+  }, [sortedTasks, query, selectedAssignees, selectedStatuses])
+
+  function updateFilterQuery(next: FilterQuery) {
+    setFilterQuery(next)
+  }
 
   function clearFilters() {
     setQuery("")
-    setAssigneeFilter("ALL")
-    setStatusFilter("ALL")
+    setFilterQuery(createFilterQuery([]))
   }
 
   async function handleMarketplaceToggle(open: boolean) {
-    if (!workspaceId) return
-    setMarketplaceOpen(open)
-    try {
-      await toggleMarketplace(workspaceId, { open })
-    } catch (err) {
-      setMarketplaceOpen(!open)
-      setError(err instanceof ApiError ? err.message : "Failed to update the marketplace.")
-    }
+    const message = await toggleMarketplaceOpen(open)
+    if (message) setError(message)
   }
 
   async function setStatus(task: TaskListItemResponse, status: TaskStatusValue) {
@@ -201,6 +397,13 @@ export default function TasksView() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to update task status.")
     }
+  }
+
+  // Backend TaskTransitionGuard.ensureCallerAllowed: only OWNER/ADMIN may move
+  // a task into/out of a terminal status — checkbox is gated to admins to match.
+  async function toggleDone(task: TaskListItemResponse) {
+    const nextStatus: TaskStatusValue = task.status === "Hoàn tất" ? "Đang thực hiện" : "Hoàn tất"
+    await setStatus(task, nextStatus)
   }
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
@@ -226,63 +429,9 @@ export default function TasksView() {
   }
 
   async function createTasksFromWizard(form: CreateTaskFormData): Promise<string | null> {
-    if (!workspaceId) return "No active workspace."
-    const videoNames = getVideoNames(form.videoNames)
-    if (videoNames.length === 0) return "Add at least one video name."
-
-    const clientId = form.clientId.trim() ? Number(form.clientId) : undefined
-    const deadline = form.deadline ? `${form.deadline}T00:00:00` : undefined
-    const jobPriceUSD = form.jobPriceUsd ? Number(form.jobPriceUsd) : undefined
-    const wageVND = form.editorRewardVnd ? Number(form.editorRewardVnd) : undefined
-    const assigneeId = form.assigneeId || undefined
-
-    try {
-      if (videoNames.length === 1) {
-        // Single task — the batch endpoint doesn't accept asset links/notes, so
-        // only go through here when there's exactly one video to carry them.
-        const resources = [
-          form.rawFootage,
-          form.bRolls && `B-rolls: ${form.bRolls}`,
-          form.script && `Script: ${form.script}`,
-        ]
-          .filter(Boolean)
-          .join("\n")
-
-        await createTask(workspaceId, {
-          title: videoNames[0],
-          clientId,
-          assigneeId,
-          deadline,
-          type: form.taskType,
-          jobPriceUSD,
-          wageVND,
-          exchangeRate: DEFAULT_USD_TO_VND_RATE,
-          references: form.references || undefined,
-          resources: resources || undefined,
-          collectFilesLink: form.collectedFile || undefined,
-          fileLink: form.submission || undefined,
-          notesEn: form.notes ? sanitizeNotesHtml(form.notes) : undefined,
-        })
-      } else {
-        // Velox batch — one Task per video name, sharing client/type/deadline/price.
-        // Asset links and notes aren't part of the batch DTO, so they're dropped here.
-        const rows: CreateTaskBatchRow[] = videoNames.map((title) => ({
-          title,
-          clientId,
-          assigneeId,
-          deadline,
-          type: form.taskType,
-          jobPriceUSD,
-          wageVND,
-          exchangeRate: DEFAULT_USD_TO_VND_RATE,
-        }))
-        await createTaskBatch(workspaceId, { rows, skipInvalid: false })
-      }
-      await loadTasks()
-      return null
-    } catch (err) {
-      return err instanceof ApiError ? err.message : "Failed to create task(s)."
-    }
+    const result = await submitTaskWizard(workspaceId, form)
+    if (result === null) await loadTasks()
+    return result
   }
 
   if (workspaceLoading) return <WorkspaceLoading />
@@ -309,108 +458,132 @@ export default function TasksView() {
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
-      {isWorkspaceAdmin && (
+      {isWorkspaceAdmin ? (
         <MarketplaceSwitcher open={marketplaceOpen} onOpenChange={handleMarketplaceToggle} />
+      ) : (
+        <span
+          className={cn(
+            "inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium",
+            marketplaceOpen
+              ? "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-500"
+              : "border-border bg-muted/30 text-muted-foreground"
+          )}
+        >
+          {marketplaceOpen ? <Store className="size-3.5" /> : <Lock className="size-3.5" />}
+          Marketplace {marketplaceOpen ? "open" : "closed"}
+        </span>
       )}
 
-      <Card className="flex flex-wrap items-center gap-2 p-2">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tasks..."
-            className="h-9 w-full rounded-lg border border-border bg-background pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-          />
+      {!isWorkspaceAdmin && marketplaceOpen && (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold text-foreground">Open for claim</h2>
+            <span className="text-xs text-muted-foreground">
+              {poolLoading ? "Loading..." : `${visiblePoolTasks.length} open`}
+            </span>
+          </div>
+
+          {!poolLoading && visiblePoolTasks.length === 0 ? (
+            <Card className="border-dashed p-6 text-center text-sm text-muted-foreground">
+              Nothing left to claim right now — new tasks show up here as soon as they&apos;re posted.
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {visiblePoolTasks.map((task) => {
+                const dueDateLabel = formatDeadline(task.deadline)
+                const claiming = claimingId === task.id
+                return (
+                  <Card key={task.id} className="flex flex-col gap-2.5 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="outline" className="truncate rounded-full px-2.5 py-1">
+                        {task.type}
+                      </Badge>
+                      {dueDateLabel && (
+                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                          Due {dueDateLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm leading-snug font-semibold text-foreground">{task.title}</p>
+                    <span className="text-lg font-heading font-bold text-foreground tabular-nums">
+                      {task.jobPriceUSD != null && task.jobPriceUSD > 0 ? formatUsd(task.jobPriceUSD) : "—"}
+                    </span>
+                    <div className="mt-1 flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1 gap-1.5"
+                        disabled={claiming}
+                        onClick={() => passPoolTask(task.id)}
+                      >
+                        <X className="size-3.5" />
+                        Pass
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="flex-1 gap-1.5"
+                        disabled={claiming}
+                        onClick={() => claimPoolTask(task)}
+                      >
+                        {claiming ? "Claiming..." : "Claim"}
+                      </Button>
+                    </div>
+                  </Card>
+                )
+              })}
+            </div>
+          )}
         </div>
+      )}
 
-        <div className="hidden h-6 w-px shrink-0 bg-border sm:block" />
-
-        <div className="flex flex-wrap items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button variant="outline" size="sm" className="h-9 gap-1.5 px-3 text-sm" />}
-            >
-              <Users className="size-3.5" />
-              {assigneeFilter === "ALL"
-                ? "All assignees"
-                : assigneeFilter === "UNASSIGNED"
-                  ? "Unassigned"
-                  : (members.find((m) => m.userId === assigneeFilter) &&
-                      memberDisplayName(members.find((m) => m.userId === assigneeFilter)!)) ||
-                    "Unknown"}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-48">
-              <DropdownMenuCheckboxItem
-                checked={assigneeFilter === "ALL"}
-                onCheckedChange={() => setAssigneeFilter("ALL")}
-              >
-                All assignees
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={assigneeFilter === "UNASSIGNED"}
-                onCheckedChange={() => setAssigneeFilter("UNASSIGNED")}
-              >
-                Unassigned
-              </DropdownMenuCheckboxItem>
-              {members.map((m) => (
-                <DropdownMenuCheckboxItem
-                  key={m.userId}
-                  checked={assigneeFilter === m.userId}
-                  onCheckedChange={() => setAssigneeFilter(m.userId)}
-                >
-                  {memberDisplayName(m)}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <Select
-            items={STATUS_FILTER_ITEMS}
-            value={statusFilter}
-            onValueChange={(v) => v && setStatusFilter(v as StatusFilter)}
-          >
-            <SelectTrigger className="!h-9 w-44 justify-between rounded-lg border-border px-3 text-sm font-medium text-foreground">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All statuses</SelectItem>
-              {TASK_STATUSES.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {TASK_STATUS_LABELS[s]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {hasActiveFilters && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto h-9 gap-1.5 px-3 text-sm text-muted-foreground"
-            onClick={clearFilters}
-          >
-            <Filter className="size-3.5" />
-            Clear
-          </Button>
-        )}
-      </Card>
-
-      <Card className="flex flex-col overflow-x-auto p-0">
-        <div className="min-w-[900px]">
-          <div
-            className={cn(
-              ROW_GRID,
-              "border-b border-border px-5 py-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
+      <Frame stacked dense>
+        <FrameHeader className="flex flex-row flex-wrap items-center gap-3">
+          <InputGroup className="bg-background h-8 w-56">
+            <InputGroupAddon align="inline-start">
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
+              placeholder="Search tasks..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query.length > 0 && (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton aria-label="Clear search" title="Clear" onClick={() => setQuery("")}>
+                  <X />
+                </InputGroupButton>
+              </InputGroupAddon>
             )}
-          >
-            <span />
+          </InputGroup>
+
+          <Filters fields={taskFilterFields} query={filterQuery} onQueryChange={updateFilterQuery} showClear />
+
+          {hasActiveFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto h-8 gap-1.5 px-3 text-sm text-muted-foreground"
+              onClick={clearFilters}
+            >
+              <Filter className="size-3.5" />
+              Clear
+            </Button>
+          )}
+        </FrameHeader>
+
+        <FramePanel className="overflow-x-auto border-t border-border p-0">
+          <div className="min-w-[900px]">
+            <div
+              className={cn(
+                ROW_GRID,
+                "border-b border-border px-5 py-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
+              )}
+            >
+              <span />
             <span>Task</span>
-            <span>Status</span>
-            <span>Assignee</span>
-            <span>Type</span>
+            <span className="text-center">Status</span>
+            <span className="text-center">Assignee</span>
+            <span className="text-center">Type</span>
             <span className="text-right">Deadline</span>
             <span className="text-right">Amount</span>
             <span />
@@ -442,7 +615,12 @@ export default function TasksView() {
                     key={task.id}
                     className={cn(ROW_GRID, "px-5 py-3.5 transition-colors hover:bg-muted/40")}
                   >
-                    <Checkbox checked={done} disabled aria-label="Task completed" />
+                    <Checkbox
+                      checked={done}
+                      disabled={!isWorkspaceAdmin}
+                      onCheckedChange={() => toggleDone(task)}
+                      aria-label={done ? "Mark task not done" : "Mark task done"}
+                    />
 
                     <div className="min-w-0">
                       <button
@@ -462,74 +640,65 @@ export default function TasksView() {
                       )}
                     </div>
 
-                    {status && canEditStatus && !isReviewPipelineStatus ? (
-                      <Select
-                        items={statusItems}
-                        value={status}
-                        onValueChange={(v) => v && setStatus(task, v as TaskStatusValue)}
-                      >
-                        <SelectTrigger
+                    <div className="flex min-w-0 justify-center">
+                      {status && canEditStatus && !isReviewPipelineStatus ? (
+                        <Select
+                          items={statusItems}
+                          value={status}
+                          onValueChange={(v) => v && setStatus(task, v as TaskStatusValue)}
+                        >
+                          <SelectTrigger
+                            className={cn("max-w-full truncate border-0", TASK_STATUS_STYLES[status])}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {statusItems.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <span
                           className={cn(
-                            "w-full justify-between rounded-full border-0",
-                            TASK_STATUS_STYLES[status]
+                            "inline-flex h-7 max-w-full items-center truncate rounded-full px-2.5 text-xs font-medium",
+                            status ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
                           )}
                         >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {statusItems.map((item) => (
-                            <SelectItem key={item.value} value={item.value}>
-                              {item.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <span
-                        className={cn(
-                          "flex w-full items-center justify-center truncate rounded-full px-2.5 py-1 text-xs font-medium",
-                          status ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-                        )}
-                      >
-                        {status ? TASK_STATUS_LABELS[status] : task.status}
-                      </span>
-                    )}
-
-                    {isWorkspaceAdmin ? (
-                      <Select
-                        items={members.map((m) => ({ value: m.userId, label: memberDisplayName(m) }))}
-                        value={task.assigneeId ?? ""}
-                        onValueChange={(v) => setAssignee(task, v || null)}
-                      >
-                        <SelectTrigger className="w-full min-w-0 justify-between">
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <User className="size-3.5 shrink-0" />
-                            <SelectValue placeholder="Unassigned" className="truncate" />
-                          </span>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {members.map((m) => (
-                            <SelectItem key={m.userId} value={m.userId}>
-                              {memberDisplayName(m)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <span className="flex min-w-0 items-center gap-1.5 truncate text-sm text-muted-foreground">
-                        <User className="size-3.5 shrink-0" />
-                        <span className="truncate">
-                          {assignee ? memberDisplayName(assignee) : "Unassigned"}
+                          {status ? TASK_STATUS_LABELS[status] : task.status}
                         </span>
-                      </span>
-                    )}
+                      )}
+                    </div>
 
-                    <Badge
-                      variant="outline"
-                      className="w-full justify-center truncate rounded-full px-2.5 py-1"
-                    >
-                      {task.type}
-                    </Badge>
+                    <div className="flex min-w-0 justify-center">
+                      {isWorkspaceAdmin ? (
+                        <AssigneePicker
+                          members={members}
+                          value={task.assigneeId}
+                          onValueChange={(userId) => setAssignee(task, userId)}
+                          currentUserId={currentUser?.id}
+                          triggerClassName="h-7 w-40 rounded-full px-2.5 text-xs"
+                        />
+                      ) : (
+                        <span className="flex min-w-0 items-center gap-1.5 truncate text-sm text-muted-foreground">
+                          <User className="size-3.5 shrink-0" />
+                          <span className="truncate">
+                            {assignee ? memberDisplayName(assignee) : "Unassigned"}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex min-w-0 justify-center">
+                      <Badge
+                        variant="outline"
+                        className="h-7 max-w-full truncate rounded-full px-2.5"
+                      >
+                        {task.type}
+                      </Badge>
+                    </div>
 
                     <span
                       className={cn(
@@ -548,25 +717,23 @@ export default function TasksView() {
 
                     <DropdownMenu>
                       <DropdownMenuTrigger
-                        render={
-                          <button
-                            type="button"
-                            title="More actions"
-                            className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          />
-                        }
+                        render={<Button variant="outline" size="icon" className="ml-auto" aria-label="More actions" />}
                       >
-                        <MoreHorizontal className="size-4" />
+                        <EllipsisVerticalIcon aria-hidden="true" />
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-40">
+                      <DropdownMenuContent align="end" className="w-44">
                         <DropdownMenuItem onClick={() => setSelectedTaskId(task.id)}>
+                          <Eye aria-hidden="true" />
                           View details
                         </DropdownMenuItem>
                         <DropdownMenuItem render={<Link href={`/dashboard/tasks/${task.id}/review`} />}>
+                          <Video aria-hidden="true" />
                           Review video
                         </DropdownMenuItem>
+                        {isWorkspaceAdmin && status !== "Hoàn tất" && <DropdownMenuSeparator />}
                         {isWorkspaceAdmin && status === "Đã huỷ" && (
                           <DropdownMenuItem onClick={() => restoreTask(task)}>
+                            <RotateCcw aria-hidden="true" />
                             Restore task
                           </DropdownMenuItem>
                         )}
@@ -575,6 +742,7 @@ export default function TasksView() {
                             variant="destructive"
                             onClick={() => setStatus(task, "Đã huỷ")}
                           >
+                            <Ban aria-hidden="true" />
                             Cancel task
                           </DropdownMenuItem>
                         )}
@@ -586,7 +754,8 @@ export default function TasksView() {
             )}
           </div>
         </div>
-      </Card>
+        </FramePanel>
+      </Frame>
 
       <p className="text-xs text-muted-foreground">
         Tasks without a deadline appear at the bottom of the list.
@@ -597,6 +766,7 @@ export default function TasksView() {
         onOpenChange={(open) => !open && setSelectedTaskId(null)}
         members={members}
         isWorkspaceAdmin={isWorkspaceAdmin}
+        onUpdated={loadTasks}
       />
     </div>
   )

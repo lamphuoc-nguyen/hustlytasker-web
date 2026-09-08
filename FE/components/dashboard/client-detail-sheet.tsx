@@ -1,0 +1,683 @@
+"use client"
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Film,
+  Link2,
+  ListChecks,
+  Receipt,
+  X,
+} from "lucide-react"
+
+import { cn } from "@/lib/utils"
+import { formatUsd } from "@/lib/format-money"
+import { formatDateLabel } from "@/lib/format-invitation"
+import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
+import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard"
+import { ApiError, getTask, getTasks, renameClient } from "@/lib/api"
+import type { ClientResponse, TaskListItemResponse, TaskResponse } from "@/lib/api"
+import { TierBadge, avatarStyle } from "@/components/dashboard/clients-view"
+import { EmptyInvoicesIllustration } from "@/components/dashboard/empty-invoices-illustration"
+import { EmptyRecentTasksIllustration } from "@/components/dashboard/empty-recent-tasks-illustration"
+import { Rating } from "@/components/reui/rating"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { Separator } from "@/components/ui/separator"
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { toast } from "@/components/ui/toast"
+
+// Same two shapes DeliveryVideoPreview (task-detail-modal.tsx) checks for —
+// duplicated locally since that helper isn't exported, just to decide
+// whether a task's delivery link earns the little video badge below.
+const YOUTUBE_ID_PATTERN =
+  /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/
+function looksLikeVideoLink(url: string | null): boolean {
+  if (!url) return false
+  return YOUTUBE_ID_PATTERN.test(url) || /\.(mp4|webm|ogv|mov|m4v)(?:[?#]|$)/i.test(url)
+}
+
+function StatTile({
+  label,
+  value,
+  sub,
+}: {
+  label: string
+  value: React.ReactNode
+  sub?: string
+}) {
+  return (
+    <div className="rounded-lg border border-border p-3.5">
+      <div className="text-xs text-primary">{label}</div>
+      <p className="mt-1.5 text-xl font-bold text-foreground">{value}</p>
+      {sub && <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>}
+    </div>
+  )
+}
+
+function Panel({
+  title,
+  action,
+  children,
+}: {
+  title: string
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-2.5 rounded-xl border border-border px-3.5 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold tracking-wide text-primary uppercase">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/**
+ * There's no `PATCH .../invoices` endpoint yet (see clientService's
+ * javadoc: invoicing is deferred, no spec to build against) — so a created
+ * invoice only lives in this sheet's state, reset whenever it's pointed at a
+ * different client. It's wired up to look and behave like the real thing so
+ * swapping in a real POST later is a one-line change, not a redesign.
+ */
+interface DraftInvoice {
+  number: number
+  createdAt: string
+  taskIds: string[]
+  amountUSD: number
+}
+
+function CreateInvoiceDialog({
+  open,
+  onOpenChange,
+  clientName,
+  billableTasks,
+  invoicedTaskIds,
+  onCreate,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  clientName: string
+  billableTasks: TaskListItemResponse[]
+  invoicedTaskIds: Set<string>
+  onCreate: (taskIds: string[], amountUSD: number) => void
+}) {
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+
+  // Default the checklist to "everything not already on a prior invoice"
+  // each time the dialog opens, not on mount — mount happens once for the
+  // dialog's whole lifetime, opening happens every time.
+  const [openedFor, setOpenedFor] = useState(false)
+  if (open !== openedFor) {
+    setOpenedFor(open)
+    if (open) {
+      setSelected(new Set(billableTasks.filter((t) => !invoicedTaskIds.has(t.id)).map((t) => t.id)))
+    }
+  }
+
+  const total = billableTasks
+    .filter((t) => selected.has(t.id))
+    .reduce((sum, t) => sum + (t.jobPriceUSD ?? 0), 0)
+
+  function toggle(id: string, checked: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (checked) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Create invoice</DialogTitle>
+          <DialogDescription>
+            Bill {clientName} for priced tasks. Select which ones to include.
+          </DialogDescription>
+        </DialogHeader>
+
+        {billableTasks.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            No priced tasks for this client yet.
+          </p>
+        ) : (
+          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            {billableTasks.map((task) => (
+              <label
+                key={task.id}
+                className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-muted/60"
+              >
+                <Checkbox
+                  checked={selected.has(task.id)}
+                  onCheckedChange={(v) => toggle(task.id, !!v)}
+                />
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground">{task.title}</span>
+                {invoicedTaskIds.has(task.id) && (
+                  <Badge variant="secondary" size="sm" className="shrink-0">
+                    Already billed
+                  </Badge>
+                )}
+                <span className="shrink-0 text-sm font-medium text-foreground">
+                  {formatUsd(task.jobPriceUSD ?? 0)}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+
+        {billableTasks.length > 0 && (
+          <>
+            <Separator />
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-medium text-muted-foreground">Total</span>
+              <span className="text-lg font-bold text-foreground">{formatUsd(total)}</span>
+            </div>
+          </>
+        )}
+
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            className="gap-1.5"
+            disabled={selected.size === 0}
+            onClick={() => {
+              onCreate([...selected], total)
+              onOpenChange(false)
+            }}
+          >
+            <Receipt className="size-4" />
+            Create invoice
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ShareClientLinkDialog({
+  open,
+  onOpenChange,
+  client,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  client: ClientResponse
+}) {
+  const { isCopied, copyToClipboard } = useCopyToClipboard()
+  const link =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/client-portal/${client.id}`
+      : `/client-portal/${client.id}`
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Share client link</DialogTitle>
+          <DialogDescription>
+            A no-login page {client.name} can open to see their own tasks and deliveries. The portal
+            page itself isn&apos;t built yet — this link is ready for it.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex items-center gap-2">
+          <input
+            readOnly
+            value={link}
+            onFocus={(e) => e.currentTarget.select()}
+            className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-muted/30 px-3 text-xs text-foreground outline-none"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            className="shrink-0 gap-1.5"
+            onClick={() => copyToClipboard(link)}
+          >
+            {isCopied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {isCopied ? "Copied" : "Copy"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+interface ClientDetailSheetProps {
+  client: ClientResponse | null
+  onOpenChange: (open: boolean) => void
+  workspaceId: string
+  /** Opens the full task detail sheet elsewhere in the tree — this component doesn't own that UI. */
+  onOpenTask?: (taskId: string) => void
+  /**
+   * Called with the updated client after a successful rename — this
+   * component only ever renders whatever `client` prop it's given, so the
+   * caller (which owns that state, e.g. to also refresh the underlying
+   * clients list) is what actually makes the new name show up.
+   */
+  onRenamed?: (updated: ClientResponse) => void
+}
+
+const TASKS_PAGE_SIZE = 200
+
+export default function ClientDetailSheet({
+  client,
+  onOpenChange,
+  workspaceId,
+  onOpenTask,
+  onRenamed,
+}: ClientDetailSheetProps) {
+  const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // Delivery links (needed for the video badge below) only live on the full
+  // `TaskResponse`, not the `TaskListItemResponse` rows GET /tasks returns —
+  // fetched separately, and only for the handful of tasks actually shown.
+  const [taskDetails, setTaskDetails] = useState<Record<string, TaskResponse>>({})
+
+  const [invoices, setInvoices] = useState<DraftInvoice[]>([])
+  const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false)
+  const [shareDialogOpen, setShareDialogOpen] = useState(false)
+
+  const [editingName, setEditingName] = useState(false)
+  const [nameDraft, setNameDraft] = useState("")
+  const [savingName, setSavingName] = useState(false)
+  const nameMeasureRef = useRef<HTMLSpanElement>(null)
+  const [nameInputWidth, setNameInputWidth] = useState(0)
+
+  // Size the name <input> to exactly fit its text — same trick
+  // task-detail-modal.tsx's title editor uses (measure the same text in an
+  // offscreen span using the input's own font; `size`/ch-based widths don't
+  // match a proportional bold font, and CSS `field-sizing` reserves extra
+  // caret space we don't want here).
+  useLayoutEffect(() => {
+    if (editingName && nameMeasureRef.current) {
+      setNameInputWidth(nameMeasureRef.current.offsetWidth)
+    }
+  }, [editingName, nameDraft])
+
+  // Reset per-client state (and refetch) the moment the sheet points at a
+  // different client — render-time adjustment, same pattern task-detail-modal
+  // uses for `resetForTaskId`, so it commits before this render paints
+  // instead of flashing the previous client's data for a frame.
+  const [loadedFor, setLoadedFor] = useState<number | null>(null)
+  if (client && loadedFor !== client.id) {
+    setLoadedFor(client.id)
+    setInvoices([])
+    setInvoiceDialogOpen(false)
+    setShareDialogOpen(false)
+    setEditingName(false)
+    setTaskDetails({})
+    setLoading(true)
+    setError(null)
+    // There's no `?clientId=` filter on GET /tasks yet, so this pulls a
+    // page of the workspace's tasks and filters client-side below. Fine at
+    // today's task volumes; a real filter param would make this exact.
+    getTasks(workspaceId, { size: TASKS_PAGE_SIZE })
+      .then((res) => setTasks(res.data.content))
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load tasks."))
+      .finally(() => setLoading(false))
+  }
+
+  const clientTasks = useMemo(
+    () => (client ? tasks.filter((t) => t.clientId === client.id) : []),
+    [tasks, client]
+  )
+  const recentTasks = useMemo(
+    () =>
+      [...clientTasks]
+        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+        .slice(0, 8),
+    [clientTasks]
+  )
+  const activeTasks = clientTasks.filter(
+    (t) => !isKnownTaskStatus(t.status) || !TERMINAL_STATUSES.includes(t.status)
+  ).length
+  const completedTasks = clientTasks.filter((t) => t.status === "Hoàn tất").length
+  const billableTasks = useMemo(() => clientTasks.filter((t) => t.jobPriceUSD != null), [clientTasks])
+  const invoicedTaskIds = useMemo(() => new Set(invoices.flatMap((i) => i.taskIds)), [invoices])
+
+  const sortedInvoices = [...invoices].sort((a, b) => b.number - a.number)
+
+  useEffect(() => {
+    if (recentTasks.length === 0) return
+    let cancelled = false
+    Promise.all(
+      recentTasks.map((t) =>
+        getTask(t.id)
+          .then((res) => [t.id, res.data] as const)
+          .catch(() => null)
+      )
+    ).then((results) => {
+      if (cancelled) return
+      setTaskDetails((prev) => {
+        const next = { ...prev }
+        for (const r of results) if (r) next[r[0]] = r[1]
+        return next
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [recentTasks])
+
+  function startEditName() {
+    if (!client) return
+    setNameDraft(client.name)
+    setEditingName(true)
+  }
+
+  async function saveName() {
+    if (!client) return
+    const trimmed = nameDraft.trim()
+    if (!trimmed || trimmed === client.name) {
+      setEditingName(false)
+      return
+    }
+    setSavingName(true)
+    try {
+      const { data } = await renameClient(workspaceId, client.id, { name: trimmed })
+      setEditingName(false)
+      onRenamed?.(data)
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't rename client",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    } finally {
+      setSavingName(false)
+    }
+  }
+
+  return (
+    <Sheet open={client !== null} onOpenChange={onOpenChange}>
+      <SheetContent
+        showCloseButton={false}
+        className="flex h-full w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-2xl"
+      >
+        {client && (
+          <>
+            <SheetTitle className="sr-only">{client.name}</SheetTitle>
+
+            <div className="sticky top-0 z-10 flex shrink-0 flex-col gap-3 border-b border-border bg-card px-5 py-4">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  Client details
+                </span>
+                <SheetClose
+                  aria-label="Close"
+                  className="rounded-md p-1.5 text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  <X className="size-4" />
+                </SheetClose>
+              </div>
+
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                {/* `min-w-48` gives the button group room to wrap below on a narrow sheet instead of squeezing this column. */}
+                <div className="flex min-w-48 flex-1 items-center gap-3">
+                  <span
+                    className={cn(
+                      "flex size-11 shrink-0 items-center justify-center rounded-full text-base font-semibold",
+                      avatarStyle(client.id)
+                    )}
+                  >
+                    {client.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  {/*
+                    `flex-1` (not just `min-w-0`) is load-bearing: without an
+                    explicit grow, this div sizes by shrink-to-fit (its own
+                    content width), and a shrink-to-fit box combined with
+                    `truncate`'s `text-overflow: ellipsis` is a known browser
+                    quirk — the intrinsic-width pass under-measures the text
+                    by a few px, so even short text that fully fits gets
+                    ellipsized against itself (confirmed empirically: "dawn"
+                    rendered as "d…" here despite 300+px of free space).
+                    `flex-1` forces a real, definite width so truncation only
+                    fires when the text genuinely doesn't fit.
+                  */}
+                  <div className="min-w-0 flex-1">
+                    {editingName ? (
+                      <>
+                        <span
+                          ref={nameMeasureRef}
+                          aria-hidden
+                          className="pointer-events-none fixed -z-50 text-2xl font-bold whitespace-pre opacity-0"
+                          style={{ top: -9999, left: -9999 }}
+                        >
+                          {nameDraft || " "}
+                        </span>
+                        <input
+                          autoFocus
+                          value={nameDraft}
+                          onChange={(e) => setNameDraft(e.target.value)}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault()
+                              e.currentTarget.blur()
+                            }
+                            if (e.key === "Escape") {
+                              e.preventDefault()
+                              setEditingName(false)
+                            }
+                          }}
+                          onBlur={saveName}
+                          disabled={savingName}
+                          style={{ width: nameInputWidth ? `${nameInputWidth + 20}px` : undefined }}
+                          className="-mx-2 -my-0.5 min-w-[3ch] max-w-full rounded-md border border-border bg-background px-2 py-0.5 text-2xl font-bold text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                        />
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={startEditName}
+                        aria-label="Edit client name"
+                        className="-mx-2 -my-0.5 block w-full truncate rounded-md border border-transparent px-2 py-0.5 text-left text-2xl font-bold text-foreground outline-none transition-colors hover:border-border hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                      >
+                        {client.name}
+                      </button>
+                    )}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <TierBadge tier={client.tier} />
+                      {client.subsidiaries && client.subsidiaries.length > 0 && (
+                        <Badge variant="secondary" className="px-2 py-0.5">
+                          {client.subsidiaries.length} sub-{client.subsidiaries.length === 1 ? "client" : "clients"}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-32 gap-1.5 text-primary"
+                    onClick={() => setShareDialogOpen(true)}
+                  >
+                    <Link2 className="size-3.5" />
+                    Share link
+                  </Button>
+                  <Button size="sm" className="w-32 gap-1.5" onClick={() => setInvoiceDialogOpen(true)}>
+                    <Receipt className="size-3.5" />
+                    Create invoice
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-4 px-5 py-4">
+              {error && <p className="text-sm text-destructive">{error}</p>}
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <StatTile
+                  label="Total tasks"
+                  value={loading ? "—" : clientTasks.length}
+                  sub={loading ? undefined : `${activeTasks} active`}
+                />
+                <StatTile label="Completed" value={loading ? "—" : completedTasks} />
+                <StatTile
+                  label="Deposit balance"
+                  value={formatUsd(client.depositBalance)}
+                />
+              </div>
+
+              <Panel title="Ratings">
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-muted-foreground">Input quality</span>
+                    <Rating rating={client.inputQuality} showValue />
+                  </div>
+                  <Separator />
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-muted-foreground">Payment rating</span>
+                    <Rating rating={client.paymentRating} showValue />
+                  </div>
+                </div>
+              </Panel>
+
+              <Panel title="Billing history">
+                {sortedInvoices.length === 0 ? (
+                  <Empty className="py-4">
+                    <EmptyHeader>
+                      <EmptyMedia>
+                        <EmptyInvoicesIllustration className="h-28 w-auto" />
+                      </EmptyMedia>
+                      <EmptyTitle>No invoices yet</EmptyTitle>
+                      <EmptyDescription>
+                        Invoices you create for {client.name} will show up here.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                ) : (
+                  <div className="flex flex-col divide-y divide-border">
+                    {sortedInvoices.map((invoice) => (
+                      <div key={invoice.number} className="flex items-center justify-between gap-3 py-2 text-sm">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                            <Receipt className="size-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-foreground">
+                              Invoice #{invoice.number}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {formatDateLabel(invoice.createdAt)} · {invoice.taskIds.length}{" "}
+                              {invoice.taskIds.length === 1 ? "task" : "tasks"}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-semibold text-foreground">
+                          {formatUsd(invoice.amountUSD)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Panel>
+
+              <Panel title="Recent tasks & videos">
+                {loading ? (
+                  <p className="py-6 text-center text-sm text-muted-foreground">Loading tasks...</p>
+                ) : recentTasks.length === 0 ? (
+                  <Empty className="py-4">
+                    <EmptyHeader>
+                      <EmptyMedia>
+                        <EmptyRecentTasksIllustration className="h-28 w-auto" />
+                      </EmptyMedia>
+                      <EmptyTitle>No tasks yet</EmptyTitle>
+                      <EmptyDescription>Tasks assigned to this client will show up here.</EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                ) : (
+                  <div className="flex flex-col divide-y divide-border">
+                    {recentTasks.map((task) => {
+                      const status = isKnownTaskStatus(task.status) ? task.status : null
+                      const fileLink = taskDetails[task.id]?.fileLink ?? null
+                      const hasVideo = looksLikeVideoLink(fileLink)
+                      return (
+                        <button
+                          key={task.id}
+                          type="button"
+                          onClick={() => onOpenTask?.(task.id)}
+                          disabled={!onOpenTask}
+                          className="flex items-center gap-2.5 py-2 text-left transition-colors enabled:hover:bg-muted/40 disabled:cursor-default"
+                        >
+                          <span
+                            className={cn(
+                              "flex size-8 shrink-0 items-center justify-center rounded-md",
+                              hasVideo ? "bg-violet-500/10 text-violet-600 dark:text-violet-400" : "bg-muted text-muted-foreground"
+                            )}
+                          >
+                            {hasVideo ? (
+                              <Film className="size-4" />
+                            ) : fileLink ? (
+                              <ExternalLink className="size-4" />
+                            ) : (
+                              <ListChecks className="size-4" />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-foreground">{task.title}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {task.deadline ? `Due ${formatDateLabel(task.deadline)}` : "No deadline"}
+                            </p>
+                          </div>
+                          {status && (
+                            <Badge className={cn("h-5 shrink-0 border-none px-2", TASK_STATUS_STYLES[status])}>
+                              {TASK_STATUS_LABELS[status]}
+                            </Badge>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </Panel>
+            </div>
+
+            <CreateInvoiceDialog
+              open={invoiceDialogOpen}
+              onOpenChange={setInvoiceDialogOpen}
+              clientName={client.name}
+              billableTasks={billableTasks}
+              invoicedTaskIds={invoicedTaskIds}
+              onCreate={(taskIds, amountUSD) => {
+                setInvoices((prev) => [
+                  ...prev,
+                  { number: prev.length + 1, createdAt: new Date().toISOString(), taskIds, amountUSD },
+                ])
+                toast.add({ type: "success", title: `Invoice created for ${formatUsd(amountUSD)}` })
+              }}
+            />
+            <ShareClientLinkDialog open={shareDialogOpen} onOpenChange={setShareDialogOpen} client={client} />
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  )
+}

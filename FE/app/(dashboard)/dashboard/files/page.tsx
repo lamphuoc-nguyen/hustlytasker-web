@@ -3,7 +3,7 @@ import FilesView from "@/components/dashboard/files-view"
 
 export default function FilesPage() {
   return (
-    <AdminOnlyGate>
+    <AdminOnlyGate allowWorkspaceManager>
       <FilesView />
     </AdminOnlyGate>
   )

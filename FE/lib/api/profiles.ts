@@ -8,6 +8,7 @@
 import { apiFetch } from "./client";
 import type {
   ApiResponse,
+  BonusConfigResponse,
   CreateProfileRequest,
   CreateWorkspaceRequest,
   InvitationStatus,
@@ -18,6 +19,7 @@ import type {
   ProfileResponse,
   SelectProfileRequest,
   SelectProfileResponse,
+  UpdateBonusConfigRequest,
   WorkspaceInvitationResponse,
   WorkspaceResponse,
 } from "./types";
@@ -179,5 +181,26 @@ export async function removeCrossTeamAccess(
   return apiFetch<null>(
     `/api/v1/profiles/${encodeURIComponent(profileId)}/cross-team-access/${encodeURIComponent(userId)}`,
     { method: "DELETE" },
+  );
+}
+
+/**
+ * F13 — the Profile's top-1/2/3 monthly bonus percentages, shared by every
+ * Workspace under it. Guarded Profile-ADMIN+ server-side.
+ */
+export async function getBonusConfig(profileId: string): Promise<ApiResponse<BonusConfigResponse>> {
+  return apiFetch<BonusConfigResponse>(
+    `/api/v1/profiles/${encodeURIComponent(profileId)}/bonus-config`,
+  );
+}
+
+/** Full upsert, not a partial patch — send all six fields. Guarded Profile-ADMIN+ server-side. */
+export async function updateBonusConfig(
+  profileId: string,
+  payload: UpdateBonusConfigRequest,
+): Promise<ApiResponse<BonusConfigResponse>> {
+  return apiFetch<BonusConfigResponse>(
+    `/api/v1/profiles/${encodeURIComponent(profileId)}/bonus-config`,
+    { method: "PATCH", body: JSON.stringify(payload) },
   );
 }

@@ -29,9 +29,22 @@ import type {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
-import { Bubble, BubbleContent } from "@/components/ui/bubble"
-import { Message, MessageAvatar, MessageContent, MessageFooter } from "@/components/ui/message"
+import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble"
+import {
+  Message,
+  MessageAvatar,
+  MessageContent,
+  MessageFooter,
+  MessageHeader,
+} from "@/components/ui/message"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,6 +66,69 @@ const VISIBILITY_ITEMS: { value: CommentVisibility; label: string }[] = [
   { value: "INTERNAL", label: "Internal only" },
   { value: "CLIENT", label: "Client-visible" },
 ]
+
+function ChatIllustration() {
+  return (
+    <svg
+      width="180"
+      height="120"
+      viewBox="0 0 180 120"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className="size-auto"
+    >
+      {/* Left bubble */}
+      <rect
+        x="20"
+        y="20"
+        width="80"
+        height="44"
+        rx="12"
+        className="fill-muted dark:fill-muted/60 stroke-border"
+        strokeWidth="1.5"
+      />
+      {/* Left bubble tail */}
+      <path
+        d="M36 64 L32 76 L48 64"
+        className="fill-muted dark:fill-muted/60 stroke-border"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Left bubble text lines */}
+      <rect x="32" y="32" width="48" height="4" rx="2" className="fill-muted-foreground/20" />
+      <rect x="32" y="42" width="36" height="4" rx="2" className="fill-muted-foreground/15" />
+      {/* Left bubble avatar dot */}
+      <circle cx="32" cy="52" r="3" className="fill-muted-foreground/12" />
+
+      {/* Right bubble */}
+      <rect
+        x="80"
+        y="50"
+        width="80"
+        height="40"
+        rx="12"
+        className="fill-primary/10 dark:fill-primary/15 stroke-primary/30"
+        strokeWidth="1.5"
+      />
+      {/* Right bubble tail */}
+      <path
+        d="M144 90 L148 100 L132 90"
+        className="fill-primary/10 dark:fill-primary/15 stroke-primary/30"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Right bubble text lines */}
+      <rect x="92" y="62" width="52" height="4" rx="2" className="fill-primary/20" />
+      <rect x="92" y="72" width="32" height="4" rx="2" className="fill-primary/15" />
+
+      {/* Decorative dots */}
+      <circle cx="14" cy="46" r="2" className="fill-muted-foreground/10" />
+      <circle cx="168" cy="66" r="2" className="fill-primary/15" />
+      <circle cx="110" cy="16" r="2.5" className="fill-muted-foreground/10" />
+    </svg>
+  )
+}
 
 interface CommentThread {
   root: StaffCommentResponse
@@ -137,6 +213,7 @@ function CommentRow({
 }: CommentRowProps) {
   const assignee = members.find((m) => m.userId === comment.actionAssignedToId)
   const resolved = Boolean(comment.actionResolvedAt)
+  const activeReactions = Object.entries(comment.reactions).filter(([, count]) => count > 0)
 
   return (
     <Message align={isOwn ? "end" : "start"}>
@@ -147,12 +224,12 @@ function CommentRow({
         </Avatar>
       </MessageAvatar>
       <MessageContent>
-        <div className="flex items-center gap-1.5 px-1">
+        <MessageHeader className="gap-1.5">
           <span className="text-xs font-medium text-foreground">{authorLabel}</span>
           <Badge variant="outline" size="sm">
             {comment.visibility === "INTERNAL" ? "Internal" : "Client"}
           </Badge>
-        </div>
+        </MessageHeader>
 
         {editing ? (
           <div className="flex w-64 flex-col gap-1.5">
@@ -174,40 +251,50 @@ function CommentRow({
         ) : (
           <Bubble variant={isOwn ? "default" : "muted"}>
             <BubbleContent>{comment.body}</BubbleContent>
+            <BubbleReactions
+              aria-label={
+                activeReactions.length > 0
+                  ? `Reactions: ${activeReactions.map(([emoji, count]) => `${emoji} ${count}`).join(", ")}`
+                  : "Add a reaction"
+              }
+              className={cn(
+                "gap-1",
+                activeReactions.length === 0 && "opacity-0 transition-opacity group-hover/message:opacity-100"
+              )}
+            >
+              {activeReactions.map(([emoji, count]) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => onReact(emoji)}
+                  className="inline-flex items-center gap-0.5 hover:opacity-70"
+                >
+                  <span>{emoji}</span>
+                  <span className="text-[11px] text-muted-foreground">{count}</span>
+                </button>
+              ))}
+              {QUICK_REACTIONS.filter((emoji) => !comment.reactions[emoji]).map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => onReact(emoji)}
+                  title={`React ${emoji}`}
+                  className={cn(
+                    activeReactions.length > 0 &&
+                      "opacity-0 transition-opacity group-hover/message:opacity-60 hover:!opacity-100"
+                  )}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </BubbleReactions>
           </Bubble>
         )}
-
-        <div className="flex flex-wrap items-center gap-1 px-1">
-          {Object.entries(comment.reactions)
-            .filter(([, count]) => count > 0)
-            .map(([emoji, count]) => (
-              <button
-                key={emoji}
-                type="button"
-                onClick={() => onReact(emoji)}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-1.5 py-0.5 text-xs hover:bg-muted"
-              >
-                <span>{emoji}</span>
-                <span className="text-muted-foreground">{count}</span>
-              </button>
-            ))}
-          {QUICK_REACTIONS.map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              onClick={() => onReact(emoji)}
-              title={`React ${emoji}`}
-              className="rounded-full px-1 text-xs opacity-0 transition-opacity group-hover/message:opacity-60 hover:!opacity-100"
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
 
         {(comment.actionAssignedToId || comment.actionAssignedAt) && (
           <div
             className={cn(
-              "mx-1 flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs",
+              "mx-3 flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs",
               resolved
                 ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
                 : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
@@ -237,7 +324,7 @@ function CommentRow({
           </div>
         )}
 
-        <MessageFooter className="flex items-center gap-2">
+        <MessageFooter className="gap-2">
           <span>{formatDateLabel(comment.createdAt)}</span>
           {comment.editedAt && <span>(edited)</span>}
 
@@ -518,17 +605,29 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-border p-3.5">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Comments</h3>
+    <div className="flex h-full min-h-0 flex-col gap-3 p-3.5">
+      <h3 className="shrink-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        Comments &amp; activity
+      </h3>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
       {loading ? (
         <p className="py-4 text-center text-sm text-muted-foreground">Loading comments...</p>
       ) : threads.length === 0 ? (
-        <p className="py-4 text-center text-sm text-muted-foreground">No comments yet.</p>
+        <Empty className="flex-1">
+          <EmptyHeader>
+            <EmptyMedia>
+              <ChatIllustration />
+            </EmptyMedia>
+            <EmptyTitle>No comments yet</EmptyTitle>
+            <EmptyDescription>
+              Start the conversation on this task. Comments will appear here.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
-        <div className="flex max-h-80 flex-col gap-4 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           {threads.map(({ root, replies }) => (
             <div key={root.id} className="group/message flex flex-col gap-3">
               {renderRow(root)}
@@ -542,7 +641,7 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
         </div>
       )}
 
-      <div className="flex flex-col gap-2 border-t border-border pt-3">
+      <div className="mt-auto flex shrink-0 flex-col gap-2 border-t border-border pt-3">
         {replyTarget && (
           <div className="flex items-center justify-between rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
             <span className="truncate">

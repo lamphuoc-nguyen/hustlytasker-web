@@ -2,13 +2,19 @@
 
 import { useMemo, useState } from "react"
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
   Clock3,
   CreditCard,
   DollarSign,
   LayoutGrid,
   MoreVertical,
   PlayCircle,
+  Search,
   User,
   Users,
   Wallet,
@@ -43,6 +49,13 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
   ChartContainer,
   ChartLegend,
   ChartLegendContent,
@@ -53,6 +66,9 @@ import {
 
 type Currency = "VND" | "USD"
 type Scope = "team" | "individual"
+type SortField = "name" | "revenue" | "wage" | "profit"
+type SortDir = "asc" | "desc"
+const ROWS_PER_PAGE_OPTIONS = ["10", "25", "50"] as const
 
 function formatMoney(amountVnd: number, currency: Currency) {
   if (currency === "USD") {
@@ -364,9 +380,48 @@ function ReportRow({
   )
 }
 
+function SortableHeader({
+  label,
+  field,
+  sortField,
+  sortDir,
+  onSort,
+}: {
+  label: string
+  field: SortField
+  sortField: SortField | null
+  sortDir: SortDir
+  onSort: (field: SortField) => void
+}) {
+  const active = sortField === field
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(field)}
+      className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
+    >
+      {label}
+      {active ? (
+        sortDir === "asc" ? (
+          <ArrowUp className="size-3.5" />
+        ) : (
+          <ArrowDown className="size-3.5" />
+        )
+      ) : (
+        <ChevronsUpDown className="size-3.5 text-muted-foreground/40" />
+      )}
+    </button>
+  )
+}
+
 export default function FinanceReportView() {
   const [currency, setCurrency] = useState<Currency>("VND")
   const [scope, setScope] = useState<Scope>("team")
+  const [query, setQuery] = useState("")
+  const [sortField, setSortField] = useState<SortField | null>(null)
+  const [sortDir, setSortDir] = useState<SortDir>("asc")
+  const [rowsPerPage, setRowsPerPage] = useState<(typeof ROWS_PER_PAGE_OPTIONS)[number]>("10")
+  const [page, setPage] = useState(1)
 
   const filtered = useMemo(() => {
     if (scope === "team") return financeTransactions
@@ -442,6 +497,56 @@ export default function FinanceReportView() {
   function yTick(value: number) {
     if (currency === "USD") return `$${Math.round(value)}`
     return `${Math.round(value / 1_000_000)}M`
+  }
+
+  const tableRows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    let result = filtered.filter(
+      (t) => !q || t.taskName.toLowerCase().includes(q) || (t.assignee ?? "").toLowerCase().includes(q)
+    )
+
+    if (sortField) {
+      result = [...result].sort((a, b) => {
+        let cmp = 0
+        switch (sortField) {
+          case "name":
+            cmp = a.taskName.localeCompare(b.taskName)
+            break
+          case "revenue":
+            cmp = a.revenue - b.revenue
+            break
+          case "wage":
+            cmp = a.wage - b.wage
+            break
+          case "profit":
+            cmp = a.revenue - a.wage - (b.revenue - b.wage)
+            break
+        }
+        return sortDir === "asc" ? cmp : -cmp
+      })
+    }
+
+    return result
+  }, [filtered, query, sortField, sortDir])
+
+  const perPage = Number(rowsPerPage)
+  const pageCount = Math.max(1, Math.ceil(tableRows.length / perPage))
+  const currentPage = Math.min(page, pageCount)
+  const startIndex = tableRows.length === 0 ? 0 : (currentPage - 1) * perPage + 1
+  const endIndex = Math.min(currentPage * perPage, tableRows.length)
+  const pageRows = tableRows.slice((currentPage - 1) * perPage, currentPage * perPage)
+
+  function goToPage(p: number) {
+    setPage(Math.min(Math.max(p, 1), pageCount))
+  }
+
+  function handleSort(field: SortField) {
+    if (sortField === field) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"))
+    } else {
+      setSortField(field)
+      setSortDir("asc")
+    }
   }
 
   return (
@@ -651,19 +756,42 @@ export default function FinanceReportView() {
           </Button>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3">
+          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setPage(1)
+              }}
+              placeholder="Search transactions..."
+              className="h-9 w-full rounded-lg border border-border bg-background pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            />
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                <th className="px-5 py-3">Task &amp; Status</th>
-                <th className="px-5 py-3">Assignee</th>
-                <th className="px-5 py-3">Revenue</th>
-                <th className="px-5 py-3">Wage</th>
-                <th className="px-5 py-3">Net profit</th>
+              <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                <th className="px-5 py-3">
+                  <SortableHeader label="Task & Status" field="name" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                </th>
+                <th className="px-5 py-3 font-medium">Assignee</th>
+                <th className="px-5 py-3">
+                  <SortableHeader label="Revenue" field="revenue" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                </th>
+                <th className="px-5 py-3">
+                  <SortableHeader label="Wage" field="wage" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                </th>
+                <th className="px-5 py-3">
+                  <SortableHeader label="Net profit" field="profit" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                </th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((t, i) => {
+              {pageRows.map((t, i) => {
                 const profit = t.revenue - t.wage
                 const status = statusMeta[t.status]
                 const StatusIcon = status.icon
@@ -717,7 +845,7 @@ export default function FinanceReportView() {
                 )
               })}
 
-              {filtered.length === 0 && (
+              {pageRows.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-5 py-10 text-center text-sm text-muted-foreground">
                     No matching transactions.
@@ -726,6 +854,69 @@ export default function FinanceReportView() {
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            Rows per page
+            <Select
+              value={rowsPerPage}
+              onValueChange={(value) => {
+                setRowsPerPage(value as (typeof ROWS_PER_PAGE_OPTIONS)[number])
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="h-8 w-[68px] justify-between rounded-lg border-border px-2.5 text-sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {ROWS_PER_PAGE_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground">
+              {tableRows.length === 0 ? "0 of 0" : `${startIndex} - ${endIndex} of ${tableRows.length}`}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={() => goToPage(currentPage - 1)}
+                disabled={currentPage === 1}
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => goToPage(p)}
+                  className={cn(
+                    "flex size-8 items-center justify-center rounded-lg text-sm font-medium transition-colors",
+                    p === currentPage ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"
+                  )}
+                >
+                  {p}
+                </button>
+              ))}
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={() => goToPage(currentPage + 1)}
+                disabled={currentPage === pageCount}
+                aria-label="Next page"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          </div>
         </div>
       </Card>
     </div>

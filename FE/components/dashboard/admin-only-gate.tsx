@@ -14,11 +14,12 @@ import { PageError } from "@/components/errors/page-error"
  * "no access" notice instead of the page content — this mirrors the sidebar
  * hiding the link, for anyone who reaches the URL directly.
  *
- * Pass `allowWorkspaceManager` for a page whose backend actually authorizes by
- * `WorkspaceRole` (OWNER/ADMIN of the *active workspace*) rather than the global
- * `UserRole` — e.g. Invitations. Without it, only `UserRole.ADMIN` passes; most
- * pages here are still mock-data previews with no backend permission model of
- * their own, so they stay gated on the global role only.
+ * Pass `allowWorkspaceManager` to also let through the OWNER/ADMIN of the
+ * *active workspace* (`WorkspaceRole`), not just the global `UserRole.ADMIN`.
+ * Note this isn't a substitute for a page's own backend authorization — e.g.
+ * Salary's data read is guarded Profile-ADMIN+ server-side, a separate
+ * hierarchy from WorkspaceRole, so a workspace OWNER who isn't a Profile
+ * admin can still see the link but hit a permission error on the page.
  */
 export default function AdminOnlyGate({
   children,

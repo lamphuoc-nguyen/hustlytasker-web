@@ -2,19 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  ArrowDown,
-  ArrowUp,
-  BadgeCheck,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsUpDown,
-  Filter,
-  MoreHorizontal,
-  Settings2,
-  Trash2,
-  User,
-  UserCog,
-} from "lucide-react"
+  useTable,
+  type ColumnDef,
+  type PaginationState,
+  type Row as TableRow,
+  type RowSelectionState,
+  type SortingState,
+} from "@tanstack/react-table"
+import { EllipsisVerticalIcon, SearchIcon, Trash2, UserCog, UsersIcon, XIcon } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import { canManageWorkspace } from "@/lib/access"
@@ -29,36 +24,51 @@ import {
 import type { ProfileMemberResponse, WorkspaceMemberResponse, WorkspaceRole } from "@/lib/api"
 import { formatDateLabel, formatRole } from "@/lib/format-invitation"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import {
+  DataGrid,
+  dataGridFeatures,
+  type DataGridFeatures,
+} from "@/components/reui/data-grid/data-grid"
+import { DataGridColumnHeader } from "@/components/reui/data-grid/data-grid-column-header"
+import { DataGridPagination } from "@/components/reui/data-grid/data-grid-pagination"
+import { DataGridScrollArea } from "@/components/reui/data-grid/data-grid-scroll-area"
+import {
+  DataGridTable,
+  DataGridTableRowSelect,
+  DataGridTableRowSelectAll,
+} from "@/components/reui/data-grid/data-grid-table"
+import { Frame, FrameFooter, FrameHeader, FramePanel } from "@/components/reui/frame"
+import { Badge } from "@/components/reui/badge"
+import { Filters } from "@/components/reui/filters/filters"
+import { createFilterQuery, createFilterRule, flattenFilterRules } from "@/components/reui/filters/filters-query"
+import type { FilterField, FilterOption, FilterQuery } from "@/components/reui/filters/filters-types"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
-import { FormAlert } from "@/components/ui/form-alert"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { FormAlert } from "@/components/ui/form-alert"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group"
+import { Skeleton } from "@/components/ui/skeleton"
 import InviteDialog from "@/components/dashboard/invite-dialog"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 
 const ROLES: WorkspaceRole[] = ["OWNER", "ADMIN", "MEMBER"]
-const ROWS_PER_PAGE_OPTIONS = ["10", "25", "50"] as const
 
-type SortField = "name" | "role" | "joinedAt"
-type SortDir = "asc" | "desc"
-
-interface Row {
+interface MemberRow {
   id: string
   userId: string
   role: WorkspaceRole
@@ -68,22 +78,20 @@ interface Row {
   avatarUrl: string | null
 }
 
-function rowName(row: Row): string {
+function rowName(row: MemberRow): string {
   return row.displayName || row.username || row.userId
 }
 
+// No `border` on any of these — one variant carrying a border while its
+// siblings don't makes that pill render a couple pixels larger than the
+// rest of the column, so all three stay border-free for even sizing.
 const rolePillStyles: Partial<Record<WorkspaceRole, string>> = {
+  OWNER: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
   ADMIN: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
+  MEMBER: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
 }
 
 function RoleTag({ role }: { role: WorkspaceRole }) {
-  if (role === "OWNER") {
-    return (
-      <span className="inline-flex items-center rounded-full border border-border px-2.5 py-1 text-xs font-semibold text-foreground">
-        Owner
-      </span>
-    )
-  }
   const pill = rolePillStyles[role]
   if (pill) {
     return (
@@ -92,73 +100,91 @@ function RoleTag({ role }: { role: WorkspaceRole }) {
       </span>
     )
   }
-  return <span className="text-sm text-foreground">{formatRole(role)}</span>
+  return <span className="text-sm text-muted-foreground">{formatRole(role)}</span>
 }
 
-function SortableHeader({
-  label,
-  field,
-  sortField,
-  sortDir,
-  onSort,
-}: {
-  label: string
-  field: SortField
-  sortField: SortField | null
-  sortDir: SortDir
-  onSort: (field: SortField) => void
-}) {
-  const active = sortField === field
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(field)}
-      className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
-    >
-      {label}
-      {active ? (
-        sortDir === "asc" ? (
-          <ArrowUp className="size-3.5" />
-        ) : (
-          <ArrowDown className="size-3.5" />
-        )
-      ) : (
-        <ChevronsUpDown className="size-3.5 text-muted-foreground/40" />
-      )}
-    </button>
-  )
+// Same three hues as `rolePillStyles`, restyled as bordered badges for the
+// filter chip — the tint alone reads too quiet against a chip's own border.
+const roleFilterTones: Record<WorkspaceRole, { dot: string; badge: string }> = {
+  OWNER: {
+    dot: "bg-amber-500",
+    badge:
+      "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
+  },
+  ADMIN: {
+    dot: "bg-violet-500",
+    badge:
+      "border-violet-500/20 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/15 dark:text-violet-300",
+  },
+  MEMBER: {
+    dot: "bg-emerald-500",
+    badge:
+      "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
+  },
 }
+
+function RoleSwatch({ role }: { role: WorkspaceRole }) {
+  return <span className={cn("size-2.5 shrink-0 rounded-full", roleFilterTones[role].dot)} />
+}
+
+const roleFilterOptions: FilterOption[] = ROLES.map((role) => ({
+  value: role,
+  label: formatRole(role),
+  icon: <RoleSwatch role={role} />,
+}))
+
+const memberFilterFields: FilterField[] = [
+  {
+    id: "role",
+    label: "Role",
+    type: "multiselect",
+    defaultOperator: "is_any_of",
+    options: roleFilterOptions,
+    searchable: false,
+    renderValue: ({ options }) => {
+      if (options.length === 0) return <>any role</>
+      return (
+        <span className="flex items-center gap-2">
+          {options.map((option) => (
+            <Badge
+              key={option.value}
+              variant="outline"
+              className={cn("px-2 py-0.5", roleFilterTones[option.value as WorkspaceRole]?.badge)}
+            >
+              {option.label}
+            </Badge>
+          ))}
+        </span>
+      )
+    },
+    icon: <UserCog />,
+  },
+]
 
 function RowActions({
   row,
   onChangeRole,
   onRemove,
 }: {
-  row: Row
+  row: MemberRow
   onChangeRole: (userId: string, role: WorkspaceRole) => void
   onRemove: (userId: string) => void
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            aria-label="More actions"
-          />
-        }
-      >
-        <MoreHorizontal className="size-4" />
+      <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label="More actions" />}>
+        <EllipsisVerticalIcon aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-        {ROLES.filter((r) => r !== row.role).map((r) => (
-          <DropdownMenuItem key={r} onClick={() => onChangeRole(row.userId, r)}>
-            <UserCog aria-hidden="true" />
-            Make {formatRole(r)}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Change role</DropdownMenuLabel>
+          {ROLES.filter((r) => r !== row.role).map((r) => (
+            <DropdownMenuItem key={r} onClick={() => onChangeRole(row.userId, r)}>
+              <UserCog aria-hidden="true" />
+              Make {formatRole(r)}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => onRemove(row.userId)}>
           <Trash2 aria-hidden="true" />
@@ -180,19 +206,16 @@ export default function MembersView() {
   } = useActiveWorkspace()
   const canManageMembers = canManageWorkspace(workspaceRole)
 
-  const [rows, setRows] = useState<Row[]>([])
+  const [rows, setRows] = useState<MemberRow[]>([])
   const [pendingInviteCount, setPendingInviteCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [roleFilter, setRoleFilter] = useState<WorkspaceRole | "ALL">("ALL")
   const [query, setQuery] = useState("")
-  const [rowsPerPage, setRowsPerPage] = useState<(typeof ROWS_PER_PAGE_OPTIONS)[number]>("10")
-  const [page, setPage] = useState(1)
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [sortField, setSortField] = useState<SortField | null>(null)
-  const [sortDir, setSortDir] = useState<SortDir>("asc")
-  const [bulkRole, setBulkRole] = useState<WorkspaceRole>("MEMBER")
+  const [filterQuery, setFilterQuery] = useState<FilterQuery>(() => createFilterQuery([]))
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
+  const [sorting, setSorting] = useState<SortingState>([])
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 
   const [reloadToken, setReloadToken] = useState(0)
   const reload = useCallback(() => setReloadToken((t) => t + 1), [])
@@ -215,7 +238,7 @@ export default function MembersView() {
         const profileById = new Map<string, ProfileMemberResponse>(
           profileMembersRes.data.map((m) => [m.userId, m])
         )
-        const merged: Row[] = workspaceMembersRes.data.map((m: WorkspaceMemberResponse) => {
+        const merged: MemberRow[] = workspaceMembersRes.data.map((m: WorkspaceMemberResponse) => {
           const info = profileById.get(m.userId)
           return {
             id: m.id,
@@ -249,83 +272,29 @@ export default function MembersView() {
     }
   }, [profile, workspaceId, workspaceLoading, reloadToken])
 
-  const filtered = useMemo(() => {
-    let result = rows.filter((row) => {
-      const matchesRole = roleFilter === "ALL" || row.role === roleFilter
-      const q = query.trim().toLowerCase()
-      const matchesQuery =
-        !q ||
-        rowName(row).toLowerCase().includes(q) ||
-        (row.username ?? "").toLowerCase().includes(q)
-      return matchesRole && matchesQuery
+  const selectedRoles = useMemo(() => {
+    const rule = flattenFilterRules(filterQuery).find((r) => r.path[0] === "role")
+    return (rule?.value as WorkspaceRole[] | undefined) ?? []
+  }, [filterQuery])
+
+  const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return rows.filter((row) => {
+      const matchesSearch =
+        !q || rowName(row).toLowerCase().includes(q) || (row.username ?? "").toLowerCase().includes(q)
+      const matchesRole = selectedRoles.length === 0 || selectedRoles.includes(row.role)
+      return matchesSearch && matchesRole
     })
+  }, [rows, query, selectedRoles])
 
-    if (sortField) {
-      result = [...result].sort((a, b) => {
-        let cmp = 0
-        switch (sortField) {
-          case "name":
-            cmp = rowName(a).localeCompare(rowName(b))
-            break
-          case "role":
-            cmp = ROLES.indexOf(a.role) - ROLES.indexOf(b.role)
-            break
-          case "joinedAt":
-            cmp = new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime()
-            break
-        }
-        return sortDir === "asc" ? cmp : -cmp
-      })
-    }
-
-    return result
-  }, [rows, roleFilter, query, sortField, sortDir])
-
-  const perPage = Number(rowsPerPage)
-  const pageCount = Math.max(1, Math.ceil(filtered.length / perPage))
-  const currentPage = Math.min(page, pageCount)
-  const startIndex = filtered.length === 0 ? 0 : (currentPage - 1) * perPage + 1
-  const endIndex = Math.min(currentPage * perPage, filtered.length)
-  const pageRows = filtered.slice((currentPage - 1) * perPage, currentPage * perPage)
-
-  function goToPage(p: number) {
-    setPage(Math.min(Math.max(p, 1), pageCount))
+  function updateQuery(next: string) {
+    setQuery(next)
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
   }
 
-  function handleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"))
-    } else {
-      setSortField(field)
-      setSortDir("asc")
-    }
-  }
-
-  function toggleRow(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  const allRowsSelected = pageRows.length > 0 && pageRows.every((r) => selected.has(r.userId))
-
-  function toggleAllRows() {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (allRowsSelected) {
-        pageRows.forEach((r) => next.delete(r.userId))
-      } else {
-        pageRows.forEach((r) => next.add(r.userId))
-      }
-      return next
-    })
-  }
-
-  function clearSelection() {
-    setSelected(new Set())
+  function updateFilterQuery(next: FilterQuery) {
+    setFilterQuery(next)
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
   }
 
   async function changeRoleOne(userId: string, role: WorkspaceRole) {
@@ -346,36 +315,117 @@ export default function MembersView() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to remove member.")
     }
-    setSelected((prev) => {
-      const next = new Set(prev)
-      next.delete(userId)
+    setRowSelection((prev) => {
+      const next = { ...prev }
+      delete next[userId]
       return next
     })
   }
 
-  async function applyBulkRole() {
-    if (!workspaceId) return
-    const targets = rows.filter((r) => selected.has(r.userId) && r.role !== bulkRole)
-    try {
-      await Promise.all(targets.map((r) => changeMemberRole(workspaceId, r.userId, { role: bulkRole })))
-      reload()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to change roles.")
-    }
-    clearSelection()
-  }
+  const columns = useMemo<ColumnDef<DataGridFeatures, MemberRow>[]>(() => {
+    const cols: ColumnDef<DataGridFeatures, MemberRow>[] = []
 
-  async function removeSelected() {
-    if (!workspaceId) return
-    const targets = rows.filter((r) => selected.has(r.userId))
-    try {
-      await Promise.all(targets.map((r) => removeMember(workspaceId, r.userId)))
-      reload()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to remove members.")
+    if (canManageMembers) {
+      cols.push({
+        id: "select",
+        header: () => <DataGridTableRowSelectAll />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, MemberRow> }) => (
+          <DataGridTableRowSelect row={row} />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+        size: 28,
+        meta: { skeleton: <Skeleton className="size-4 rounded-sm" /> },
+      })
     }
-    clearSelection()
-  }
+
+    cols.push(
+      {
+        accessorFn: (row) => rowName(row),
+        id: "name",
+        header: ({ column }) => <DataGridColumnHeader title="Member" column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, MemberRow> }) => (
+          <div className="flex items-center gap-2.5">
+            <Avatar>
+              <AvatarImage src={row.original.avatarUrl ?? undefined} alt={rowName(row.original)} />
+              <AvatarFallback className="text-xs">{getInitials(rowName(row.original))}</AvatarFallback>
+            </Avatar>
+            <div className="flex flex-col">
+              <span className="font-medium text-foreground">{rowName(row.original)}</span>
+              {row.original.username && (
+                <span className="text-xs text-muted-foreground">@{row.original.username}</span>
+              )}
+            </div>
+          </div>
+        ),
+        size: 280,
+        enableHiding: false,
+        meta: {
+          autoSize: true,
+          skeleton: (
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="size-9 rounded-full" />
+              <div className="flex flex-col gap-1">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-3 w-20" />
+              </div>
+            </div>
+          ),
+        },
+      },
+      {
+        accessorFn: (row) => ROLES.indexOf(row.role),
+        id: "role",
+        header: ({ column }) => <DataGridColumnHeader title="Role" column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, MemberRow> }) => (
+          <RoleTag role={row.original.role} />
+        ),
+        size: 140,
+        meta: { skeleton: <Skeleton className="h-6 w-20 rounded-full" /> },
+      },
+      {
+        accessorKey: "joinedAt",
+        id: "joinedAt",
+        header: ({ column }) => <DataGridColumnHeader title="Joined" column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, MemberRow> }) => (
+          <span className="text-muted-foreground">{formatDateLabel(row.original.joinedAt)}</span>
+        ),
+        size: 140,
+        meta: { skeleton: <Skeleton className="h-4 w-20" /> },
+      }
+    )
+
+    if (canManageMembers) {
+      cols.push({
+        id: "actions",
+        header: "",
+        cell: ({ row }: { row: TableRow<DataGridFeatures, MemberRow> }) => (
+          <RowActions row={row.original} onChangeRole={changeRoleOne} onRemove={removeOne} />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+        size: 50,
+        meta: { skeleton: <Skeleton className="size-8 rounded-md" /> },
+      })
+    }
+
+    return cols
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canManageMembers])
+
+  const table = useTable({
+    features: dataGridFeatures,
+    columns,
+    data: filteredRows,
+    pageCount: Math.max(1, Math.ceil(filteredRows.length / pagination.pageSize)),
+    getRowId: (row: MemberRow) => row.userId,
+    state: { pagination, sorting, rowSelection },
+    onPaginationChange: setPagination,
+    onSortingChange: setSorting,
+    onRowSelectionChange: setRowSelection,
+  })
 
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError)
@@ -383,320 +433,100 @@ export default function MembersView() {
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
 
+  if (!loading && !error && rows.length === 0) {
+    return (
+      <div className="flex items-center justify-center p-4">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle>Team Members</CardTitle>
+            <CardDescription>Manage your team and their permissions.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <UsersIcon />
+                </EmptyMedia>
+                <EmptyTitle>No team members</EmptyTitle>
+                <EmptyDescription>Invite people to collaborate on this project.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <InviteDialog workspaceId={workspaceId} onInvited={reload} />
+              </EmptyContent>
+            </Empty>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-2xl font-semibold text-foreground">Members</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <Badge variant="secondary" className="rounded-full px-2.5 py-1">
             {rows.length} {rows.length === 1 ? "member" : "members"}
-            {pendingInviteCount > 0 && (
-              <> &bull; {pendingInviteCount} pending invites</>
-            )}
-          </p>
+          </Badge>
         </div>
-        {canManageMembers && <InviteDialog workspaceId={workspaceId} onInvited={reload} />}
+        {pendingInviteCount > 0 && (
+          <p className="mt-1 text-sm text-muted-foreground">{pendingInviteCount} pending invites</p>
+        )}
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
-          <User className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setPage(1)
-            }}
-            placeholder="Search members..."
-            className="h-9 w-full rounded-lg border border-border bg-background pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-          />
-        </div>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
-            <BadgeCheck className="size-3.5" />
-            {roleFilter === "ALL" ? "All roles" : formatRole(roleFilter)}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-40">
-            <DropdownMenuCheckboxItem
-              checked={roleFilter === "ALL"}
-              onCheckedChange={() => {
-                setRoleFilter("ALL")
-                setPage(1)
-              }}
-            >
-              All roles
-            </DropdownMenuCheckboxItem>
-            {ROLES.map((r) => (
-              <DropdownMenuCheckboxItem
-                key={r}
-                checked={roleFilter === r}
-                onCheckedChange={() => {
-                  setRoleFilter(r)
-                  setPage(1)
-                }}
-              >
-                {formatRole(r)}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={() => {
-              setRoleFilter("ALL")
-              setQuery("")
-              setSortField(null)
-              setPage(1)
-            }}
-          >
-            <Filter className="size-3.5" />
-            Clear
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1.5" disabled>
-            <Settings2 className="size-3.5" />
-            View settings
-          </Button>
-        </div>
-      </div>
-
-      {canManageMembers && selected.size > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-          <div>
-            <p className="text-sm font-semibold text-foreground">
-              {selected.size} {selected.size === 1 ? "member" : "members"} selected
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Change role or remove the selected members in one step.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={bulkRole} onValueChange={(v) => setBulkRole(v as WorkspaceRole)}>
-              <SelectTrigger className="h-8 w-32 justify-between rounded-lg border-border px-2.5 text-sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ROLES.map((role) => (
-                  <SelectItem key={role} value={role}>
-                    {formatRole(role)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={applyBulkRole}>
-              <UserCog className="size-3.5" />
-              Change role
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              onClick={removeSelected}
-            >
-              <Trash2 className="size-3.5" />
-              Remove
-            </Button>
-            <Button variant="ghost" size="sm" onClick={clearSelection}>
-              Clear
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <Card className="overflow-hidden p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                {canManageMembers && (
-                  <th className="w-10 px-5 py-3">
-                    <Checkbox
-                      checked={allRowsSelected}
-                      onCheckedChange={toggleAllRows}
-                      aria-label="Select all members on this page"
-                    />
-                  </th>
-                )}
-                <th className="px-2 py-3">
-                  <SortableHeader
-                    label="Member"
-                    field="name"
-                    sortField={sortField}
-                    sortDir={sortDir}
-                    onSort={handleSort}
-                  />
-                </th>
-                <th className="px-5 py-3">
-                  <SortableHeader
-                    label="Role"
-                    field="role"
-                    sortField={sortField}
-                    sortDir={sortDir}
-                    onSort={handleSort}
-                  />
-                </th>
-                <th className="px-5 py-3">
-                  <SortableHeader
-                    label="Joined"
-                    field="joinedAt"
-                    sortField={sortField}
-                    sortDir={sortDir}
-                    onSort={handleSort}
-                  />
-                </th>
-                {canManageMembers && <th className="w-10 px-5 py-3" />}
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={canManageMembers ? 5 : 3}
-                    className="px-5 py-10 text-center text-sm text-muted-foreground"
-                  >
-                    Loading members...
-                  </td>
-                </tr>
-              ) : (
-                <>
-                  {pageRows.map((row, i) => (
-                    <tr
-                      key={row.id}
-                      className={cn(
-                        "border-b border-border last:border-0",
-                        i % 2 === 1 && "bg-muted/30"
-                      )}
-                    >
-                      {canManageMembers && (
-                        <td className="px-5 py-3">
-                          <Checkbox
-                            checked={selected.has(row.userId)}
-                            onCheckedChange={() => toggleRow(row.userId)}
-                            aria-label={`Select ${rowName(row)}`}
-                          />
-                        </td>
-                      )}
-                      <td className="px-2 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <Avatar>
-                            <AvatarImage src={row.avatarUrl ?? undefined} alt={rowName(row)} />
-                            <AvatarFallback className="text-xs">
-                              {getInitials(rowName(row))}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div className="flex flex-col">
-                            <span className="font-medium text-foreground">{rowName(row)}</span>
-                            {row.username && (
-                              <span className="text-xs text-muted-foreground">
-                                @{row.username}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-5 py-3">
-                        <RoleTag role={row.role} />
-                      </td>
-                      <td className="px-5 py-3 text-muted-foreground">
-                        {formatDateLabel(row.joinedAt)}
-                      </td>
-                      {canManageMembers && (
-                        <td className="px-5 py-3 text-right">
-                          <RowActions row={row} onChangeRole={changeRoleOne} onRemove={removeOne} />
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-
-                  {pageRows.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={canManageMembers ? 5 : 3}
-                        className="px-5 py-10 text-center text-sm text-muted-foreground"
-                      >
-                        No members match your search.
-                      </td>
-                    </tr>
-                  )}
-                </>
+      <DataGrid
+        table={table}
+        recordCount={filteredRows.length}
+        isLoading={loading}
+        emptyMessage="No members match your search."
+        tableLayout={{
+          columnsPinnable: false,
+          columnsResizable: true,
+          columnsMovable: false,
+          columnsVisibility: false,
+          rowBorder: true,
+        }}
+      >
+        <Frame stacked dense>
+          <FrameHeader className="flex flex-row flex-wrap items-center gap-3">
+            <InputGroup className="bg-background h-8 w-56">
+              <InputGroupAddon align="inline-start">
+                <SearchIcon />
+              </InputGroupAddon>
+              <InputGroupInput
+                placeholder="Search members..."
+                value={query}
+                onChange={(e) => updateQuery(e.target.value)}
+              />
+              {query.length > 0 && (
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton aria-label="Clear search" title="Clear" onClick={() => updateQuery("")}>
+                    <XIcon />
+                  </InputGroupButton>
+                </InputGroupAddon>
               )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+            </InputGroup>
+            <Filters
+              fields={memberFilterFields}
+              query={filterQuery}
+              onQueryChange={updateFilterQuery}
+              showClear
+            />
+          </FrameHeader>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          Rows per page
-          <Select
-            value={rowsPerPage}
-            onValueChange={(value) => {
-              setRowsPerPage(value as (typeof ROWS_PER_PAGE_OPTIONS)[number])
-              setPage(1)
-            }}
-          >
-            <SelectTrigger className="h-8 w-[68px] justify-between rounded-lg border-border px-2.5 text-sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {ROWS_PER_PAGE_OPTIONS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+          <FramePanel className="border-t border-border p-0">
+            <DataGridScrollArea>
+              <DataGridTable />
+            </DataGridScrollArea>
+          </FramePanel>
 
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-muted-foreground">
-            {filtered.length === 0
-              ? "0 of 0"
-              : `${startIndex} - ${endIndex} of ${filtered.length}`}
-          </span>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              onClick={() => goToPage(currentPage - 1)}
-              disabled={currentPage === 1}
-              aria-label="Previous page"
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-            {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => goToPage(p)}
-                className={cn(
-                  "flex size-8 items-center justify-center rounded-lg text-sm font-medium transition-colors",
-                  p === currentPage
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:bg-muted"
-                )}
-              >
-                {p}
-              </button>
-            ))}
-            <Button
-              variant="outline"
-              size="icon-sm"
-              onClick={() => goToPage(currentPage + 1)}
-              disabled={currentPage === pageCount}
-              aria-label="Next page"
-            >
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-        </div>
-      </div>
+          <FrameFooter className="border-t border-border py-2">
+            <DataGridPagination sizes={[10, 25, 50]} />
+          </FrameFooter>
+        </Frame>
+      </DataGrid>
 
       {pendingInviteCount > 0 && (
         <p className="text-xs text-muted-foreground">

@@ -1,12 +1,21 @@
+import type { BoardWidgetSizePreset } from "@/lib/hooks/use-widget-preferences"
 import { LeaderboardCard } from "@/components/shadcn-studio/leaderboard/leaderboard-card"
 
-export default function RankingsCard() {
+export default function RankingsCard({
+  preset = "comfortable",
+}: {
+  // Optional, defaults to "comfortable" — falls back gracefully if ever
+  // rendered standalone, outside the board widgets panel's preset concept.
+  preset?: BoardWidgetSizePreset
+}) {
   return (
     <LeaderboardCard
       title="Weekly Leaderboard"
+      titleHref="/dashboard/team-performance"
       fromDate="2026-05-01"
       toDate="2026-05-07"
       currentUserId="u-5"
+      expanded={preset === "expanded"}
       podiumRankings={[
         { userId: "u-1", userName: "Ava Elizabeth Turner", rank: 1, value: 289400, avatarUrl: "https://i.pravatar.cc/96?img=32" },
         { userId: "u-2", userName: "Leo Harrison", rank: 2, value: 251800, avatarUrl: "https://i.pravatar.cc/96?img=12" },

@@ -1,9 +1,20 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
 import { Crown } from "lucide-react"
 
 import { cn, getInitials, MONTH_LABELS } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 
 export interface LeaderboardPodiumEntry {
   userId: string
@@ -24,12 +35,63 @@ export interface LeaderboardRankingEntry {
 
 interface LeaderboardCardProps {
   title?: string
+  // Optional: makes the title a nav link to wherever the full leaderboard
+  // lives, same convention as the other board panel widgets' titles. Left
+  // out of the props by default (plain text) since this component is
+  // reusable and doesn't own a page of its own — the caller supplies it.
+  titleHref?: string
   fromDate?: string
   toDate?: string
   currentUserId?: string
   podiumRankings: LeaderboardPodiumEntry[]
   rankings: LeaderboardRankingEntry[]
   className?: string
+  // "Expanded" (board-widgets-panel.tsx) — everywhere else this card is
+  // used, the full ranked list stays tucked inside the Dialog, only the
+  // top-3 podium shows inline. When expanded, show a few more ranks inline
+  // too (the ones curated as `displayed: true`, beyond the podium), so
+  // "dominate the panel" surfaces real extra content, not just a wider
+  // podium the same 3 people already filled.
+  expanded?: boolean
+}
+
+function RankingRow({
+  entry,
+  currentUserId,
+}: {
+  entry: LeaderboardRankingEntry
+  currentUserId?: string
+}) {
+  const isCurrentUser = entry.userId === currentUserId
+
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-muted/60",
+        isCurrentUser && "bg-muted"
+      )}
+    >
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground">
+        {entry.rank}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-center gap-1.5 truncate text-sm font-medium text-foreground">
+          <span className="truncate">{entry.userName}</span>
+          {isCurrentUser && (
+            <Badge variant="secondary" size="sm" className="shrink-0">
+              You
+            </Badge>
+          )}
+        </span>
+        {entry.byline && (
+          <span className="truncate text-xs text-muted-foreground">{entry.byline}</span>
+        )}
+      </div>
+      <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
+        {entry.value.toLocaleString()}
+      </span>
+    </div>
+  )
 }
 
 const podiumOrder = [2, 1, 3] as const
@@ -79,21 +141,37 @@ function formatDateRange(from: string, to: string) {
 
 export function LeaderboardCard({
   title = "Leaderboard",
+  titleHref,
   fromDate,
   toDate,
   currentUserId,
   podiumRankings,
   rankings,
   className,
+  expanded = false,
 }: LeaderboardCardProps) {
-  const listEntries = rankings
-    .filter((entry) => entry.displayed || entry.userId === currentUserId)
-    .sort((a, b) => a.rank - b.rank)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+
+  const sortedRankings = [...rankings].sort((a, b) => a.rank - b.rank)
+  const extraRankings = expanded
+    ? sortedRankings.filter((entry) => entry.rank > 3 && entry.displayed)
+    : []
 
   return (
-    <Card className={cn("flex flex-col gap-5 p-5", className)}>
-      <CardHeader className="flex-row items-center justify-between gap-2 border-0 p-0">
-        <CardTitle>{title}</CardTitle>
+    <Card className={cn("@container flex flex-col gap-5 p-5", className)}>
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-0 p-0">
+        <CardTitle>
+          {titleHref ? (
+            <Link
+              href={titleHref}
+              className="transition-colors hover:text-primary hover:underline"
+            >
+              {title}
+            </Link>
+          ) : (
+            title
+          )}
+        </CardTitle>
         {fromDate && toDate && (
           <span className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
             {formatDateRange(fromDate, toDate)}
@@ -101,29 +179,31 @@ export function LeaderboardCard({
         )}
       </CardHeader>
 
-      <CardContent className="flex items-end justify-center gap-6 p-0">
+      <CardContent className="flex items-end justify-center gap-2 p-0 @xs:gap-4 @sm:gap-6">
         {podiumOrder.map((place) => {
           const person = podiumRankings.find((entry) => entry.rank === place)
           if (!person) return null
           const style = podiumStyles[place]
 
           return (
-            <div key={person.userId} className="flex flex-col items-center gap-2">
+            <div key={person.userId} className="flex min-w-0 flex-col items-center gap-2">
               {place === 1 && (
-                <Crown className="size-5 fill-amber-400 text-amber-400" />
+                <Crown className="size-4 fill-amber-400 text-amber-400 @sm:size-5" />
               )}
 
               <div className="relative">
                 <Avatar
-                  size="lg"
-                  className={cn("ring-2 ring-offset-2 ring-offset-background", style.ring)}
+                  className={cn(
+                    "size-7 ring-2 ring-offset-2 ring-offset-background @xs:size-8 @sm:size-10",
+                    style.ring
+                  )}
                 >
                   <AvatarImage src={person.avatarUrl} alt={person.userName} />
                   <AvatarFallback>{getInitials(person.userName)}</AvatarFallback>
                 </Avatar>
                 <span
                   className={cn(
-                    "absolute -bottom-1 left-1/2 flex size-5 -translate-x-1/2 items-center justify-center rounded-full text-[11px] font-semibold ring-2 ring-background",
+                    "absolute -bottom-1 left-1/2 flex size-4 -translate-x-1/2 items-center justify-center rounded-full text-[10px] font-semibold ring-2 ring-background @sm:size-5 @sm:text-[11px]",
                     style.badge
                   )}
                 >
@@ -131,18 +211,22 @@ export function LeaderboardCard({
                 </span>
               </div>
 
-              <div className="flex flex-col items-center gap-0.5">
-                <span className="max-w-20 truncate text-xs font-medium text-foreground">
+              <button
+                type="button"
+                onClick={() => setDetailsOpen(true)}
+                className="flex max-w-12 flex-col items-center gap-0.5 rounded-sm outline-none @xs:max-w-16 @sm:max-w-20"
+              >
+                <span className="w-full truncate text-center text-[11px] font-medium text-foreground underline-offset-2 hover:underline focus-visible:underline @sm:text-xs">
                   {person.userName}
                 </span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="w-full truncate text-center text-[10px] text-muted-foreground @sm:text-[11px]">
                   {person.value.toLocaleString()} pts
                 </span>
-              </div>
+              </button>
 
               <div
                 className={cn(
-                  "w-16 rounded-t-xl border border-b-0",
+                  "w-8 rounded-t-xl border border-b-0 @xs:w-12 @sm:w-16",
                   style.height,
                   style.bar
                 )}
@@ -152,51 +236,30 @@ export function LeaderboardCard({
         })}
       </CardContent>
 
-      <div className="flex flex-col gap-1">
-        {listEntries.map((entry, index) => {
-          const previous = listEntries[index - 1]
-          const showGap = previous && entry.rank - previous.rank > 1
-          const isCurrentUser = entry.userId === currentUserId
+      {extraRankings.length > 0 && (
+        <div className="flex flex-col gap-0.5">
+          {extraRankings.map((entry) => (
+            <RankingRow key={entry.userId} entry={entry} currentUserId={currentUserId} />
+          ))}
+        </div>
+      )}
 
-          return (
-            <div key={entry.userId} className="flex flex-col">
-              {showGap && (
-                <div className="flex justify-center py-0.5 text-xs tracking-widest text-muted-foreground/50">
-                  •••
-                </div>
-              )}
-              <div
-                className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-2 py-1.5",
-                  isCurrentUser && "bg-muted"
-                )}
-              >
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground">
-                  {entry.rank}
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex items-center gap-1.5 truncate text-sm font-medium text-foreground">
-                    <span className="truncate">{entry.userName}</span>
-                    {isCurrentUser && (
-                      <Badge variant="secondary" size="sm" className="shrink-0">
-                        You
-                      </Badge>
-                    )}
-                  </span>
-                  {entry.byline && (
-                    <span className="truncate text-xs text-muted-foreground">
-                      {entry.byline}
-                    </span>
-                  )}
-                </div>
-                <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
-                  {entry.value.toLocaleString()}
-                </span>
-              </div>
-            </div>
-          )
-        })}
-      </div>
+      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            {fromDate && toDate && (
+              <DialogDescription>{formatDateRange(fromDate, toDate)}</DialogDescription>
+            )}
+          </DialogHeader>
+
+          <div className="flex max-h-96 flex-col gap-1 overflow-y-auto">
+            {sortedRankings.map((entry) => (
+              <RankingRow key={entry.userId} entry={entry} currentUserId={currentUserId} />
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }

@@ -1,7 +1,9 @@
 "use client"
 
+import { memo, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { motion } from "motion/react"
 import {
   LayoutDashboard,
   KanbanSquare,
@@ -14,13 +16,12 @@ import {
   FolderOpen,
   CalendarClock,
   CreditCard,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Settings2,
+  Wallet,
 } from "lucide-react"
 
-import { cn, getInitials } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
 interface NavItem {
   label: string
@@ -41,36 +42,112 @@ interface NavItem {
 const workspaceNav: NavItem[] = [
   { label: "Task Board", href: "/dashboard/tasks", icon: KanbanSquare },
   { label: "Team Members", href: "/dashboard/members", icon: Users },
-  { label: "Team Performance", href: "/dashboard/team-performance", icon: Gauge, fullAccessOnly: true },
+  { label: "Team Performance", href: "/dashboard/team-performance", icon: Gauge, fullAccessOnly: true, workspaceManagerAllowed: true },
   { label: "Invitations", href: "/dashboard/invitations", icon: MailPlus, fullAccessOnly: true, workspaceManagerAllowed: true },
-  { label: "Clients", href: "/dashboard/clients", icon: Building2, fullAccessOnly: true },
-  { label: "Files", href: "/dashboard/files", icon: FolderOpen, fullAccessOnly: true },
-  { label: "Reports & Analytics", href: "/dashboard/reports", icon: BarChart3, fullAccessOnly: true },
+  // Payroll's own data read is guarded Profile-ADMIN+ server-side (a separate
+  // hierarchy from WorkspaceRole) — a workspace OWNER/ADMIN who isn't also a
+  // Profile admin will still hit a permission error opening this page. Nav
+  // visibility is granted anyway since that's the common case in practice.
+  { label: "Salary", href: "/dashboard/salary", icon: Wallet, fullAccessOnly: true, workspaceManagerAllowed: true },
+  { label: "Clients", href: "/dashboard/clients", icon: Building2, fullAccessOnly: true, workspaceManagerAllowed: true },
+  { label: "Files", href: "/dashboard/files", icon: FolderOpen, fullAccessOnly: true, workspaceManagerAllowed: true },
+  { label: "Reports & Analytics", href: "/dashboard/reports", icon: BarChart3, fullAccessOnly: true, workspaceManagerAllowed: true },
 ]
 
 const supportNav: NavItem[] = [
   { label: "Calendar", href: "/dashboard/calendar", icon: CalendarClock },
+  { label: "Workspace", href: "/dashboard/settings/workspace", icon: Settings2 },
   { label: "Billing", href: "/dashboard/settings/billing", icon: CreditCard },
 ]
 
+// Hoisted like workspaceNav/supportNav above (rather than built inline in
+// JSX) so NavLink's `item` prop is referentially stable across renders —
+// matters now that NavLink is memoized below.
+const DASHBOARD_NAV_ITEM: NavItem = { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard }
+const MY_INVITATIONS_NAV_ITEM: NavItem = {
+  label: "My Invitations",
+  href: "/dashboard/my-invitations",
+  icon: MailCheck,
+}
+
 interface DashboardSidebarProps {
-  collapsed: boolean
-  onToggle: () => void
-  user: { name: string; email: string; avatarUrl?: string }
   /** Full-access accounts (UserRole.ADMIN) see every item; everyone else only sees the rest. */
   hasFullAccess: boolean
   /** Whether the caller is OWNER/ADMIN of the active workspace — unlocks workspaceManagerAllowed items. */
   canManageWorkspace: boolean
 }
 
-function NavLink({
+/**
+ * Fades a label in/out alongside the sidebar's own width animation — same
+ * technique as Aceternity's `ui/sidebar.tsx` (SidebarLink/Logo): animating
+ * `display` alongside `opacity` so a collapsed label actually stops
+ * reserving layout space once it's finished fading out, instead of sitting
+ * around invisible-but-still-taking-width.
+ */
+const FadeLabel = memo(function FadeLabel({
+  expanded,
+  className,
+  children,
+}: {
+  expanded: boolean
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <motion.span
+      initial={false}
+      animate={{
+        display: expanded ? "inline-block" : "none",
+        opacity: expanded ? 1 : 0,
+      }}
+      transition={{ duration: 0.2 }}
+      className={className}
+    >
+      {children}
+    </motion.span>
+  )
+})
+
+/**
+ * Same circular badge mark as the public site's navbar (components/layout/navbar.tsx
+ * LogoMark) — reused here as an inline SVG rather than imported, since that
+ * version hardcodes light/dark hex colors for the marketing page's section
+ * backgrounds, whereas this one just uses `bg-foreground`/`currentColor` so
+ * it tracks the dashboard's own light/dark theme automatically.
+ */
+function SidebarLogo({ expanded }: { expanded: boolean }) {
+  return (
+    <Link
+      href="/dashboard"
+      title="HustlyTasker"
+      className={cn("flex min-w-0 items-center gap-2.5", !expanded && "justify-center")}
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+          <path
+            d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 0 0 1.946-.806 3.42 3.42 0 0 1 4.438 0 3.42 3.42 0 0 0 1.946.806 3.42 3.42 0 0 1 3.138 3.138 3.42 3.42 0 0 0 .806 1.946 3.42 3.42 0 0 1 0 4.438 3.42 3.42 0 0 0-.806 1.946 3.42 3.42 0 0 1-3.138 3.138 3.42 3.42 0 0 0-1.946.806 3.42 3.42 0 0 1-4.438 0 3.42 3.42 0 0 0-1.946-.806 3.42 3.42 0 0 1-3.138-3.138 3.42 3.42 0 0 0-.806-1.946 3.42 3.42 0 0 1 0-4.438 3.42 3.42 0 0 0 .806-1.946 3.42 3.42 0 0 1 3.138-3.138Z"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+      <FadeLabel expanded={expanded} className="truncate text-base font-semibold tracking-tight whitespace-nowrap text-foreground">
+        hustlytasker.
+      </FadeLabel>
+    </Link>
+  )
+}
+
+const NavLink = memo(function NavLink({
   item,
-  collapsed,
+  expanded,
   pathname,
   badge,
 }: {
   item: NavItem
-  collapsed: boolean
+  expanded: boolean
   pathname: string
   badge?: number
 }) {
@@ -87,39 +164,43 @@ function NavLink({
   return (
     <Link
       href={item.href}
-      title={collapsed ? item.label : undefined}
+      title={expanded ? undefined : item.label}
       className={cn(
         "group/nav-link relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
-        collapsed && "justify-center px-0",
+        !expanded && "justify-center px-0",
         isActive
           ? "bg-primary/10 text-primary"
           : "text-muted-foreground hover:bg-muted hover:text-foreground"
       )}
     >
       <Icon className="size-[18px] shrink-0" />
-      {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+      <FadeLabel expanded={expanded} className="flex-1 truncate">
+        {item.label}
+      </FadeLabel>
       {hasBadge &&
-        (collapsed ? (
-          <span className="absolute top-1 right-1.5 size-2 rounded-full bg-primary" />
-        ) : (
+        (expanded ? (
           <span className="flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
             {badge > 9 ? "9+" : badge}
           </span>
+        ) : (
+          <span className="absolute top-1 right-1.5 size-2 rounded-full bg-primary" />
         ))}
     </Link>
   )
-}
+})
 
 export default function DashboardSidebar({
-  collapsed,
-  onToggle,
-  user,
   hasFullAccess,
   canManageWorkspace,
 }: DashboardSidebarProps) {
   const pathname = usePathname()
-  const initials = getInitials(user.name)
   const { invitations: myInvitations } = useMyInvitations()
+
+  // Rail by default (see the reference this is adapted from) — hovering
+  // expands it, moving the pointer away collapses it right back. No pinned
+  // preference to persist, so this is the only state the sidebar needs.
+  const [hovered, setHovered] = useState(false)
+  const expanded = hovered
 
   const isVisible = (item: NavItem) =>
     hasFullAccess || !item.fullAccessOnly || (item.workspaceManagerAllowed && canManageWorkspace)
@@ -128,88 +209,50 @@ export default function DashboardSidebar({
   const visibleSupportNav = supportNav.filter(isVisible)
 
   return (
-    <aside
-      className={cn(
-        "sticky top-0 flex h-dvh shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-in-out",
-        collapsed ? "w-[76px]" : "w-64"
-      )}
+    <motion.aside
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      initial={false}
+      animate={{ width: expanded ? 256 : 76 }}
+      transition={{ duration: 0.2, ease: "easeInOut" }}
+      className="sticky top-0 z-20 flex h-dvh shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar text-sidebar-foreground"
     >
       <div
         className={cn(
-          "flex flex-col items-center gap-2 border-b border-border px-4 pt-6 pb-4",
-          collapsed && "px-2"
+          "flex items-center border-b border-border px-4 py-5",
+          !expanded && "px-2"
         )}
       >
-        <Avatar className={collapsed ? "size-9" : "size-14"}>
-          <AvatarImage src={user.avatarUrl} alt={user.name} />
-          <AvatarFallback>{initials}</AvatarFallback>
-        </Avatar>
-        {!collapsed && (
-          <div className="flex flex-col items-center gap-0.5 text-center">
-            <span className="text-sm font-semibold text-foreground">
-              {user.name}
-            </span>
-            <span className="text-xs text-muted-foreground">{user.email}</span>
-          </div>
-        )}
+        <SidebarLogo expanded={expanded} />
       </div>
 
-      <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4">
-        <NavLink
-          item={{ label: "Dashboard", href: "/dashboard", icon: LayoutDashboard }}
-          collapsed={collapsed}
-          pathname={pathname}
-        />
-        <NavLink
-          item={{ label: "My Invitations", href: "/dashboard/my-invitations", icon: MailCheck }}
-          collapsed={collapsed}
-          pathname={pathname}
-          badge={myInvitations.length}
-        />
+      <nav className="flex flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto px-3 py-4">
+        <NavLink item={DASHBOARD_NAV_ITEM} expanded={expanded} pathname={pathname} />
 
         <div className="flex flex-col gap-1">
-          {!collapsed && (
-            <span className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
-              Workspace
-            </span>
-          )}
+          <FadeLabel expanded={expanded} className="px-2.5 pb-1 text-xs font-medium whitespace-nowrap text-muted-foreground">
+            Workspace
+          </FadeLabel>
           {visibleWorkspaceNav.map((item) => (
-            <NavLink key={item.label} item={item} collapsed={collapsed} pathname={pathname} />
+            <NavLink key={item.label} item={item} expanded={expanded} pathname={pathname} />
           ))}
         </div>
 
         <div className="flex flex-col gap-1">
-          {!collapsed && (
-            <span className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
-              Supporting Features
-            </span>
-          )}
+          <FadeLabel expanded={expanded} className="px-2.5 pb-1 text-xs font-medium whitespace-nowrap text-muted-foreground">
+            Supporting Features
+          </FadeLabel>
+          <NavLink
+            item={MY_INVITATIONS_NAV_ITEM}
+            expanded={expanded}
+            pathname={pathname}
+            badge={myInvitations.length}
+          />
           {visibleSupportNav.map((item) => (
-            <NavLink key={item.label} item={item} collapsed={collapsed} pathname={pathname} />
+            <NavLink key={item.label} item={item} expanded={expanded} pathname={pathname} />
           ))}
         </div>
       </nav>
-
-      <div className="border-t border-border p-3">
-        <button
-          type="button"
-          onClick={onToggle}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={cn(
-            "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-            collapsed && "justify-center px-0"
-          )}
-        >
-          {collapsed ? (
-            <PanelLeftOpen className="size-[18px] shrink-0" />
-          ) : (
-            <>
-              <PanelLeftClose className="size-[18px] shrink-0" />
-              <span>Collapse</span>
-            </>
-          )}
-        </button>
-      </div>
-    </aside>
+    </motion.aside>
   )
 }

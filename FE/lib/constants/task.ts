@@ -67,3 +67,21 @@ export const REVIEW_PIPELINE_STATUSES: TaskStatusValue[] = [
 export function isKnownTaskStatus(status: string): status is TaskStatusValue {
   return (TASK_STATUSES as readonly string[]).includes(status)
 }
+
+export const STATUS_ITEMS = TASK_STATUSES.map((s) => ({ value: s, label: TASK_STATUS_LABELS[s] }))
+
+// The review pipeline's own statuses move through the review page's guarded actions
+// (submit/approve-send/confirm-fix) instead — several of them trigger side effects
+// (client share link + notification, resolving open comments) that a plain status
+// write here would silently skip. Excluded from the editable dropdown, but still
+// selectable in the tasks-list filter so tasks already in review stay findable.
+export const EDITABLE_STATUS_ITEMS = STATUS_ITEMS.filter(
+  (item) => !REVIEW_PIPELINE_STATUSES.includes(item.value)
+)
+
+// Backend `TaskTransitionGuard.ensureCallerAllowed`: non-admin workspace members can
+// never move a task into a terminal (or client-facing) status — only OWNER/ADMIN can.
+export const TERMINAL_STATUSES: TaskStatusValue[] = ["Hoàn tất", "Đã huỷ"]
+export const MEMBER_STATUS_ITEMS = EDITABLE_STATUS_ITEMS.filter(
+  (item) => !TERMINAL_STATUSES.includes(item.value)
+)

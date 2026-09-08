@@ -31,7 +31,13 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-fit items-center justify-between gap-1.5 rounded-full border border-border bg-transparent px-2.5 py-1 text-xs font-medium text-muted-foreground outline-none transition-colors data-[size=default]:h-7 data-[size=sm]:h-6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        // Height is picked from `size` here (a plain utility, no data-attribute
+        // variant) rather than via `data-[size=...]:h-*` — that form compiles to
+        // a higher-specificity CSS rule than a caller's own `h-*` override, so
+        // the override would silently lose the cascade no matter where it's
+        // placed in `className` (e.g. the create-task form's `h-10`).
+        "flex w-fit items-center justify-between gap-1.5 rounded-full border border-border bg-transparent px-2.5 py-1 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        size === "sm" ? "h-6" : "h-7",
         className
       )}
       {...props}
