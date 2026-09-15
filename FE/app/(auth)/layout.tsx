@@ -3,7 +3,7 @@
 // Both /login and /signup share this layout.
 import type { Metadata } from "next";
 import Navbar from "@/components/layout/navbar";
-import Footer from "@/components/layout/footer";
+import ConditionalFooter from "@/components/layout/conditional-footer";
 
 export const metadata: Metadata = {
   // Override the root layout title for auth pages
@@ -29,13 +29,13 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex min-h-screen flex-col">
       <Navbar />
       {/* Main auth content area — vertically centered between nav and footer */}
-      <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
+      <main className="flex flex-1 items-center justify-center bg-white px-4 py-12 sm:px-6 lg:px-8">
         {children}
       </main>
-      <Footer />
+      <ConditionalFooter />
     </div>
   );
 }

@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "hustlytasker-fe",
+      "name": "frontend",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "FE", "run", "dev"],
       "port": 3000,

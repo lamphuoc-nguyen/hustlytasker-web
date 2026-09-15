@@ -55,84 +55,84 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: "du-lieu-thu-thap", num: 1, title: "Dữ liệu chúng tôi thu thập", icon: Database },
-  { id: "cach-dung-du-lieu", num: 2, title: "Cách chúng tôi dùng dữ liệu", icon: Settings },
-  { id: "bao-mat-du-lieu", num: 3, title: "Bảo mật dữ liệu", icon: ShieldCheck },
-  { id: "cookie-va-luu-tru", num: 4, title: "Cookie và lưu trữ", icon: Cookie },
-  { id: "chia-se-ben-thu-ba", num: 5, title: "Chia sẻ với bên thứ ba", icon: Network },
-  { id: "quyen-cua-ban", num: 6, title: "Quyền của bạn (PDPL Việt Nam)", icon: ListChecks },
-  { id: "luu-tru-du-lieu", num: 7, title: "Lưu trữ dữ liệu", icon: Archive },
-  { id: "tre-em", num: 8, title: "Trẻ em dưới 16 tuổi", icon: Baby },
-  { id: "thay-doi-chinh-sach", num: 9, title: "Thay đổi chính sách", icon: RefreshCcw },
-  { id: "lien-he", num: 10, title: "Liên hệ", icon: Mail },
+  { id: "data-we-collect", num: 1, title: "Data we collect", icon: Database },
+  { id: "how-we-use-data", num: 2, title: "How we use your data", icon: Settings },
+  { id: "data-security", num: 3, title: "Data security", icon: ShieldCheck },
+  { id: "cookies-and-storage", num: 4, title: "Cookies and storage", icon: Cookie },
+  { id: "third-party-sharing", num: 5, title: "Third-party sharing", icon: Network },
+  { id: "your-rights", num: 6, title: "Your rights (Vietnam's PDPL)", icon: ListChecks },
+  { id: "data-retention", num: 7, title: "Data retention", icon: Archive },
+  { id: "children", num: 8, title: "Children under 16", icon: Baby },
+  { id: "policy-changes", num: 9, title: "Policy changes", icon: RefreshCcw },
+  { id: "contact", num: 10, title: "Contact", icon: Mail },
 ];
 
 const DATA_GROUPS = [
   {
     icon: UserRound,
-    label: "Thông tin tài khoản",
-    items: ["Email, tên hiển thị, mật khẩu (đã hash)", "Số điện thoại (tùy chọn)", "Avatar (nếu bạn upload)"],
+    label: "Account information",
+    items: ["Email, display name, password (hashed)", "Phone number (optional)", "Avatar (if you upload one)"],
   },
   {
     icon: FileText,
-    label: "Dữ liệu sử dụng",
-    items: ["Tasks, comments, files bạn tạo", "Thông tin thành viên trong workspace", "Lịch sử làm việc và performance metrics"],
+    label: "Usage data",
+    items: ["Tasks, comments, and files you create", "Workspace member information", "Work history and performance metrics"],
   },
   {
     icon: Server,
-    label: "Dữ liệu kỹ thuật",
-    items: ["IP address, User Agent (cho audit log + chống brute-force)", "Thời gian đăng nhập, thiết bị truy cập", "Cookie phiên (session) để duy trì đăng nhập"],
+    label: "Technical data",
+    items: ["IP address, user agent (for audit logs + brute-force protection)", "Login times and access devices", "Session cookies to keep you signed in"],
   },
 ];
 
 const DATA_USAGE = [
-  "Cung cấp và vận hành Dịch vụ",
-  "Xác thực danh tính khi đăng nhập",
-  "Gửi email thông báo (task assigned, deadline, ...)",
-  "Phân tích để cải thiện sản phẩm",
-  "Phòng chống gian lận, spam, và lạm dụng",
-  "Tuân thủ pháp luật khi có yêu cầu hợp lệ",
+  "Provide and operate the Service",
+  "Authenticate your identity when you sign in",
+  "Send notification emails (task assigned, deadlines, ...)",
+  "Analyze usage to improve the product",
+  "Prevent fraud, spam, and abuse",
+  "Comply with the law when there's a valid request",
 ];
 
 const SECURITY_MEASURES = [
-  { icon: Lock, label: "Hash mật khẩu", desc: "Mật khẩu được hash bằng bcrypt cost 12 — không thể đọc được plaintext." },
-  { icon: ShieldCheck, label: "Mã hóa kết nối", desc: "Kết nối HTTPS/TLS bắt buộc cho mọi giao tiếp." },
-  { icon: Database, label: "Cách ly dữ liệu", desc: "Database isolation theo workspace — không lộ dữ liệu giữa các tổ chức." },
-  { icon: Ban, label: "Chống brute-force", desc: 'Kiểm tra đăng nhập chống brute-force (5 lần sai → khóa 15 phút).' },
-  { icon: History, label: "Audit log", desc: "Audit log immutable cho mọi hành động quan trọng." },
-  { icon: KeyRound, label: "OTP đặt lại mật khẩu", desc: "Hash SHA-256, hết hạn 10 phút, tối đa 5 lần thử." },
+  { icon: Lock, label: "Password hashing", desc: "Passwords are hashed with bcrypt (cost 12) — plaintext is never recoverable." },
+  { icon: ShieldCheck, label: "Encrypted connections", desc: "HTTPS/TLS is required for all communication." },
+  { icon: Database, label: "Data isolation", desc: "Database isolation per workspace — data never leaks between organizations." },
+  { icon: Ban, label: "Brute-force protection", desc: "Login attempts are rate-limited (5 failed tries → 15-minute lockout)." },
+  { icon: History, label: "Audit log", desc: "An immutable audit log records every important action." },
+  { icon: KeyRound, label: "Password reset OTP", desc: "SHA-256 hashed, expires in 10 minutes, max 5 attempts." },
 ];
 
 const COOKIES = [
-  { name: "session", desc: 'JWT phiên đăng nhập (httpOnly, Secure, SameSite=Lax).', duration: '7 ngày (30 ngày nếu "Ghi nhớ")' },
-  { name: "tracking_session_id", desc: "UUID phiên ngắn cho analytics.", duration: "30 phút" },
-  { name: "NEXT_LOCALE", desc: "Ngôn ngữ ưa thích cho client portal.", duration: "Không giới hạn" },
+  { name: "session", desc: "Session JWT (httpOnly, Secure, SameSite=Lax).", duration: '7 days (30 days if "Remember me" is checked)' },
+  { name: "tracking_session_id", desc: "Short-lived session UUID for analytics.", duration: "30 minutes" },
+  { name: "NEXT_LOCALE", desc: "Preferred language for the client portal.", duration: "No expiry" },
 ];
 
 const VENDORS = [
-  { icon: Cloud, name: "Vercel", role: "Hosting (Mỹ, EU)" },
-  { icon: Database, name: "Neon", role: "Database PostgreSQL (Mỹ)" },
-  { icon: Send, name: "Resend", role: "Gửi email transactional" },
-  { icon: Bot, name: "Vercel BotID", role: "Chống bot signup (passive detection)" },
+  { icon: Cloud, name: "Vercel", role: "Hosting (US, EU)" },
+  { icon: Database, name: "Neon", role: "PostgreSQL database (US)" },
+  { icon: Send, name: "Resend", role: "Transactional email delivery" },
+  { icon: Bot, name: "Vercel BotID", role: "Signup bot protection (passive detection)" },
   { icon: Gauge, name: "Upstash Redis", role: "Rate limiting" },
-  { icon: Search, name: "Have I Been Pwned", role: "Kiểm tra password leak (k-anonymity, không gửi password)" },
+  { icon: Search, name: "Have I Been Pwned", role: "Password leak checks (k-anonymity, password never sent)" },
 ];
 
 const PDPL_RIGHTS = [
-  "Xem dữ liệu cá nhân chúng tôi đang lưu trữ",
-  "Sửa thông tin không chính xác",
-  "Xóa tài khoản và toàn bộ dữ liệu",
-  "Rút lại sự đồng ý xử lý dữ liệu",
-  "Phản đối việc xử lý nhất định",
-  "Khiếu nại với cơ quan có thẩm quyền",
+  "View the personal data we store about you",
+  "Correct inaccurate information",
+  "Delete your account and all associated data",
+  "Withdraw consent to data processing",
+  "Object to certain types of processing",
+  "File a complaint with the competent authority",
 ];
 
 const RETENTION = [
-  { icon: Clock3, label: "Tài khoản đang hoạt động", desc: "Dữ liệu được lưu trong suốt thời gian tài khoản còn hoạt động." },
-  { icon: Trash2, label: "Sau khi xóa tài khoản", desc: "Dữ liệu được xóa trong vòng 30 ngày." },
-  { icon: History, label: "Audit log", desc: "Lưu 90 ngày để phục vụ bảo mật." },
-  { icon: ShieldCheck, label: "Login attempts", desc: "Lưu 90 ngày." },
-  { icon: Timer, label: "Email tokens & OTP", desc: "Xóa ngay sau khi hết hạn." },
+  { icon: Clock3, label: "Active accounts", desc: "Data is kept for as long as your account remains active." },
+  { icon: Trash2, label: "After account deletion", desc: "Data is deleted within 30 days." },
+  { icon: History, label: "Audit log", desc: "Kept for 90 days for security purposes." },
+  { icon: ShieldCheck, label: "Login attempts", desc: "Kept for 90 days." },
+  { icon: Timer, label: "Email tokens & OTP", desc: "Deleted immediately after they expire." },
 ];
 
 /* ─────────────────────────────────────────────
@@ -184,17 +184,17 @@ function ContactCard({ label, email }: { label: string; email: string }) {
           {copied ? (
             <>
               <Check className="size-3.5" aria-hidden />
-              Đã sao chép
+              Copied
             </>
           ) : (
             <>
               <Copy className="size-3.5" aria-hidden />
-              Sao chép
+              Copy
             </>
           )}
         </Button>
         <Button size="sm" nativeButton={false} render={<a href={`mailto:${email}`} />}>
-          Gửi email
+          Email us
         </Button>
       </div>
     </div>
@@ -231,23 +231,23 @@ export default function PrivacyPageClient() {
         <div className="border-b border-border bg-muted/30">
           <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 lg:px-8">
             <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              HustlyTasker · Pháp lý
+              HustlyTasker · Legal
             </p>
             <h1 className="mt-2 text-3xl font-bold tracking-tight text-foreground font-heading sm:text-4xl">
-              Chính sách bảo mật
+              Privacy Policy
             </h1>
             <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-              Chính sách này giải thích HustlyTasker thu thập, sử dụng, và bảo
-              vệ dữ liệu cá nhân của bạn như thế nào.
+              This policy explains how HustlyTasker collects, uses, and
+              protects your personal data.
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground">
                 <Clock className="size-3.5" aria-hidden />
-                Cập nhật lần cuối: {LAST_UPDATED}
+                Last updated: {LAST_UPDATED}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground">
                 <FileText className="size-3.5" aria-hidden />
-                10 điều khoản
+                10 sections
               </span>
               <button
                 type="button"
@@ -255,7 +255,7 @@ export default function PrivacyPageClient() {
                 className="privacy-print-btn inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
               >
                 <Printer className="size-3.5" aria-hidden />
-                In trang này
+                Print this page
               </button>
             </div>
           </div>
@@ -264,11 +264,11 @@ export default function PrivacyPageClient() {
         {/* ── Content ── */}
         <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 lg:px-8">
           <div className="privacy-content space-y-14">
-              {/* 1. Dữ liệu chúng tôi thu thập */}
+              {/* 1. Data we collect */}
               <section id={SECTIONS[0].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[0]} />
                 <p className="mb-5 text-[15px] leading-relaxed text-muted-foreground">
-                  Khi bạn dùng HustlyTasker, chúng tôi thu thập:
+                  When you use HustlyTasker, we collect:
                 </p>
                 <div className="space-y-4">
                   {DATA_GROUPS.map(({ icon: Icon, label, items }) => (
@@ -289,7 +289,7 @@ export default function PrivacyPageClient() {
                 </div>
               </section>
 
-              {/* 2. Cách chúng tôi dùng dữ liệu */}
+              {/* 2. How we use your data */}
               <section id={SECTIONS[1].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[1]} />
                 <ul className="space-y-2.5" role="list">
@@ -302,7 +302,7 @@ export default function PrivacyPageClient() {
                 </ul>
               </section>
 
-              {/* 3. Bảo mật dữ liệu */}
+              {/* 3. Data security */}
               <section id={SECTIONS[2].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[2]} />
                 <dl className="divide-y divide-border overflow-hidden rounded-xl border border-border">
@@ -318,19 +318,19 @@ export default function PrivacyPageClient() {
                 </dl>
               </section>
 
-              {/* 4. Cookie và lưu trữ */}
+              {/* 4. Cookies and storage */}
               <section id={SECTIONS[3].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[3]} />
                 <p className="mb-4 text-[15px] leading-relaxed text-muted-foreground">
-                  Chúng tôi sử dụng các cookie sau:
+                  We use the following cookies:
                 </p>
                 <div className="overflow-x-auto rounded-xl border border-border">
                   <table className="w-full min-w-[520px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-border bg-muted/40">
                         <th scope="col" className="px-4 py-3 font-semibold text-foreground">Cookie</th>
-                        <th scope="col" className="px-4 py-3 font-semibold text-foreground">Mục đích</th>
-                        <th scope="col" className="px-4 py-3 font-semibold text-foreground">Thời hạn</th>
+                        <th scope="col" className="px-4 py-3 font-semibold text-foreground">Purpose</th>
+                        <th scope="col" className="px-4 py-3 font-semibold text-foreground">Duration</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -346,14 +346,14 @@ export default function PrivacyPageClient() {
                 </div>
               </section>
 
-              {/* 5. Chia sẻ với bên thứ ba */}
+              {/* 5. Third-party sharing */}
               <section id={SECTIONS[4].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[4]} />
                 <p className="mb-5 text-[15px] leading-relaxed text-muted-foreground">
-                  Chúng tôi{" "}
-                  <span className="font-semibold text-foreground">KHÔNG bán</span>{" "}
-                  dữ liệu cá nhân của bạn. Chỉ chia sẻ với các nhà cung cấp
-                  dịch vụ vận hành thiết yếu:
+                  We{" "}
+                  <span className="font-semibold text-foreground">DO NOT sell</span>{" "}
+                  your personal data. We only share it with essential service
+                  providers that operate the Service:
                 </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {VENDORS.map(({ icon: Icon, name, role }) => (
@@ -370,11 +370,11 @@ export default function PrivacyPageClient() {
                 </div>
               </section>
 
-              {/* 6. Quyền của bạn (PDPL Việt Nam) */}
+              {/* 6. Your rights (Vietnam's PDPL) */}
               <section id={SECTIONS[5].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[5]} />
                 <p className="mb-4 text-[15px] leading-relaxed text-muted-foreground">
-                  Theo Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15, bạn có quyền:
+                  Under Vietnam&apos;s Personal Data Protection Law No. 91/2025/QH15, you have the right to:
                 </p>
                 <ul className="mb-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="list">
                   {PDPL_RIGHTS.map((item) => (
@@ -386,16 +386,16 @@ export default function PrivacyPageClient() {
                 </ul>
                 <div className="rounded-xl border border-border bg-muted/40 p-4">
                   <p className="text-sm leading-relaxed text-foreground">
-                    Để thực hiện các quyền trên, vui lòng email{" "}
+                    To exercise these rights, please email{" "}
                     <a href={`mailto:${PRIVACY_EMAIL}`} className="font-semibold underline-offset-4 hover:underline">
                       {PRIVACY_EMAIL}
                     </a>{" "}
-                    với chủ đề <span className="font-semibold">&quot;Yêu cầu PDPL&quot;</span>.
+                    with the subject line <span className="font-semibold">&quot;PDPL Request&quot;</span>.
                   </p>
                 </div>
               </section>
 
-              {/* 7. Lưu trữ dữ liệu */}
+              {/* 7. Data retention */}
               <section id={SECTIONS[6].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[6]} />
                 <dl className="divide-y divide-border overflow-hidden rounded-xl border border-border">
@@ -411,41 +411,41 @@ export default function PrivacyPageClient() {
                 </dl>
               </section>
 
-              {/* 8. Trẻ em dưới 16 tuổi */}
+              {/* 8. Children under 16 */}
               <section id={SECTIONS[7].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[7]} />
                 <div className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
                   <Baby className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
                   <p className="text-sm leading-relaxed text-foreground">
-                    HustlyTasker không dành cho người dưới{" "}
-                    <span className="font-semibold">16 tuổi</span>. Nếu phát
-                    hiện tài khoản của trẻ em, chúng tôi sẽ xóa ngay lập tức.
+                    HustlyTasker is not intended for anyone under{" "}
+                    <span className="font-semibold">16 years old</span>. If we
+                    discover an account belonging to a child, we will delete it immediately.
                   </p>
                 </div>
               </section>
 
-              {/* 9. Thay đổi chính sách */}
+              {/* 9. Policy changes */}
               <section id={SECTIONS[8].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[8]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  Chúng tôi có thể cập nhật Chính sách này. Thay đổi quan
-                  trọng sẽ được thông báo qua email{" "}
+                  We may update this Policy. Material changes will be
+                  notified by email{" "}
                   <span className="font-semibold text-foreground">
-                    ít nhất 30 ngày
+                    at least 30 days
                   </span>{" "}
-                  trước. Phiên bản hiện tại luôn có tại:{" "}
+                  in advance. The current version is always available at:{" "}
                   <code className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[13px] text-foreground">
                     {PRIVACY_PATH}
                   </code>
                 </p>
               </section>
 
-              {/* 10. Liên hệ */}
+              {/* 10. Contact */}
               <section id={SECTIONS[9].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[9]} />
                 <div className="space-y-3">
-                  <ContactCard label="Câu hỏi về quyền riêng tư" email={PRIVACY_EMAIL} />
-                  <ContactCard label="Hỗ trợ chung" email={SUPPORT_EMAIL} />
+                  <ContactCard label="Privacy questions" email={PRIVACY_EMAIL} />
+                  <ContactCard label="General support" email={SUPPORT_EMAIL} />
                 </div>
               </section>
           </div>
@@ -456,7 +456,7 @@ export default function PrivacyPageClient() {
       <button
         type="button"
         onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-        aria-label="Về đầu trang"
+        aria-label="Back to top"
         className={`privacy-back-to-top fixed bottom-6 right-6 z-40 flex size-11 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-lg transition-all hover:bg-muted ${
           showBackToTop ? "opacity-100 translate-y-0" : "pointer-events-none opacity-0 translate-y-2"
         }`}

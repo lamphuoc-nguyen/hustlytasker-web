@@ -1,0 +1,131 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { CheckIcon, Loader2Icon, MailIcon, MailWarningIcon } from "lucide-react"
+
+import { cn } from "@/lib/utils"
+import { ApiError, verifyEmail } from "@/lib/api"
+import { Button } from "@/components/ui/button"
+
+type Status = "pending" | "verifying" | "success" | "error"
+
+const btnDark = "bg-gray-900 text-white hover:bg-gray-800"
+
+export default function VerifyEmailClient() {
+  const [token, setToken] = useState<string | null>(null)
+  const [status, setStatus] = useState<Status>("pending")
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setToken(new URLSearchParams(window.location.search).get("token"))
+  }, [])
+
+  async function handleVerify() {
+    if (!token) return
+    setStatus("verifying")
+    setError(null)
+    try {
+      await verifyEmail(token)
+      setStatus("success")
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setStatus("error")
+    }
+  }
+
+  // No token in the URL — the user landed here without clicking the emailed link yet.
+  if (token === null) {
+    return (
+      <VerifyEmailLayout
+        icon={<MailIcon className="h-6 w-6 text-gray-900" />}
+        title="Check your inbox"
+        description="We sent a verification link to your email address. Click the link there to confirm your account."
+      >
+        <BackToLogin />
+      </VerifyEmailLayout>
+    )
+  }
+
+  if (status === "success") {
+    return (
+      <VerifyEmailLayout
+        icon={<CheckIcon className="h-6 w-6 text-white" strokeWidth={2.5} />}
+        iconClassName="bg-gray-900"
+        title="Email verified"
+        description="Your account is ready. You can now sign in with your email and password."
+      >
+        <Link href="/login" className={cn("flex w-full items-center justify-center rounded-lg py-2 text-sm font-medium", btnDark)}>
+          Continue to login
+        </Link>
+      </VerifyEmailLayout>
+    )
+  }
+
+  if (status === "error") {
+    return (
+      <VerifyEmailLayout
+        icon={<MailWarningIcon className="h-6 w-6 text-gray-900" />}
+        title="Verification failed"
+        description={error ?? "This link is invalid or has expired."}
+      >
+        <Link href="/login" className={cn("flex w-full items-center justify-center rounded-lg py-2 text-sm font-medium", btnDark)}>
+          Back to login
+        </Link>
+      </VerifyEmailLayout>
+    )
+  }
+
+  return (
+    <VerifyEmailLayout
+      icon={<MailIcon className="h-6 w-6 text-gray-900" />}
+      title="Verify your email"
+      description="Click the button below to confirm your email address and finish setting up your account."
+    >
+      <Button
+        onClick={handleVerify}
+        disabled={status === "verifying"}
+        className={cn("w-full", btnDark)}
+      >
+        {status === "verifying" && <Loader2Icon className="mr-2 h-4 w-4 animate-spin" />}
+        {status === "verifying" ? "Verifying…" : "Verify email"}
+      </Button>
+      <BackToLogin />
+    </VerifyEmailLayout>
+  )
+}
+
+function BackToLogin() {
+  return (
+    <Link href="/login" className="text-sm font-medium text-gray-500 hover:text-gray-900">
+      Back to login
+    </Link>
+  )
+}
+
+function VerifyEmailLayout({
+  icon,
+  iconClassName,
+  title,
+  description,
+  children,
+}: {
+  icon: React.ReactNode
+  iconClassName?: string
+  title: string
+  description: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex w-full max-w-sm flex-col items-center gap-6 text-center">
+      <div className={cn("flex h-14 w-14 items-center justify-center rounded-full bg-gray-100", iconClassName)}>
+        {icon}
+      </div>
+      <div>
+        <h1 className="font-heading text-2xl font-bold text-gray-900">{title}</h1>
+        <p className="mt-2 text-sm text-gray-500">{description}</p>
+      </div>
+      <div className="flex w-full flex-col items-center gap-4">{children}</div>
+    </div>
+  )
+}

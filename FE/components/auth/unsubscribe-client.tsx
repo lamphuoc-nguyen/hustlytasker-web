@@ -1,0 +1,142 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { BellIcon, BellOffIcon, Loader2Icon, MailWarningIcon } from "lucide-react"
+
+import { cn } from "@/lib/utils"
+import { ApiError, confirmNotificationUnsubscribe, previewNotificationUnsubscribe } from "@/lib/api"
+import { Button } from "@/components/ui/button"
+
+type Status = "loading" | "subscribed" | "unsubscribing" | "unsubscribed" | "error" | "no-token"
+
+const btnDark = "bg-gray-900 text-white hover:bg-gray-800"
+
+export default function UnsubscribeClient() {
+  const [token, setToken] = useState<string | null | undefined>(undefined)
+  const [status, setStatus] = useState<Status>("loading")
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("token")
+    setToken(t)
+    if (!t) {
+      setStatus("no-token")
+      return
+    }
+    previewNotificationUnsubscribe(t)
+      .then((res) => {
+        setStatus(res.data.emailEnabled ? "subscribed" : "unsubscribed")
+      })
+      .catch((err) => {
+        setError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+        setStatus("error")
+      })
+  }, [])
+
+  async function handleUnsubscribe() {
+    if (!token) return
+    setStatus("unsubscribing")
+    setError(null)
+    try {
+      await confirmNotificationUnsubscribe(token)
+      setStatus("unsubscribed")
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setStatus("error")
+    }
+  }
+
+  if (status === "loading" || token === undefined) {
+    return (
+      <UnsubscribeLayout
+        icon={<Loader2Icon className="h-6 w-6 animate-spin text-gray-900" />}
+        title="Checking your link…"
+        description="One moment."
+      />
+    )
+  }
+
+  if (status === "no-token" || status === "error") {
+    return (
+      <UnsubscribeLayout
+        icon={<MailWarningIcon className="h-6 w-6 text-gray-900" />}
+        title="Link not working"
+        description={
+          status === "no-token"
+            ? "This unsubscribe link is missing its token. Try opening it again from the original email."
+            : (error ?? "This link is invalid or has expired.")
+        }
+      >
+        <Link href="/login" className={cn("flex w-full items-center justify-center rounded-lg py-2 text-sm font-medium", btnDark)}>
+          Back to login
+        </Link>
+      </UnsubscribeLayout>
+    )
+  }
+
+  if (status === "unsubscribed") {
+    return (
+      <UnsubscribeLayout
+        icon={<BellOffIcon className="h-6 w-6 text-white" />}
+        iconClassName="bg-gray-900"
+        title="You're unsubscribed"
+        description="You won't receive notification emails from HustlyTasker anymore."
+      >
+        <Link
+          href="/dashboard/notifications/preferences"
+          className="text-sm font-medium text-gray-500 hover:text-gray-900"
+        >
+          Manage notification settings
+        </Link>
+      </UnsubscribeLayout>
+    )
+  }
+
+  // status === "subscribed" | "unsubscribing"
+  return (
+    <UnsubscribeLayout
+      icon={<BellIcon className="h-6 w-6 text-gray-900" />}
+      title="Unsubscribe from emails"
+      description="You're currently getting notification emails from HustlyTasker. Turn them off below."
+    >
+      <Button onClick={handleUnsubscribe} disabled={status === "unsubscribing"} className={cn("w-full", btnDark)}>
+        {status === "unsubscribing" && <Loader2Icon className="mr-2 h-4 w-4 animate-spin" />}
+        {status === "unsubscribing" ? "Unsubscribing…" : "Unsubscribe"}
+      </Button>
+      <Link
+        href="/dashboard/notifications/preferences"
+        className="text-sm font-medium text-gray-500 hover:text-gray-900"
+      >
+        Manage settings instead
+      </Link>
+    </UnsubscribeLayout>
+  )
+}
+
+function UnsubscribeLayout({
+  icon,
+  iconClassName,
+  title,
+  description,
+  children,
+}: {
+  icon: React.ReactNode
+  iconClassName?: string
+  title: string
+  description: string
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="flex w-full max-w-sm flex-col items-center gap-6 text-center">
+      <div className={cn("flex h-14 w-14 items-center justify-center rounded-full bg-gray-100", iconClassName)}>
+        {icon}
+      </div>
+      <div>
+        <h1 className="font-heading text-2xl font-bold text-gray-900">{title}</h1>
+        <p className="mt-2 text-sm text-gray-500">{description}</p>
+      </div>
+      {children && <div className="flex w-full flex-col items-center gap-4">{children}</div>}
+    </div>
+  )
+}

@@ -1,0 +1,81 @@
+/**
+ * payrollService — typed wrappers around every /api/v1/workspaces/{id}/payroll
+ * endpoint (F13). Always scoped to the workspace's *current* cycle — there is
+ * no endpoint to browse a past month, only `Workspace` rollover (see
+ * `rolloverWorkspace` in ./workspaces) advances which cycle is "current".
+ *
+ * Bonus config (top1/top2/top3 percent-of-revenue) lives at the *Profile*
+ * level, not the workspace — see `getBonusConfig`/`updateBonusConfig` in
+ * ./profiles.
+ */
+
+import { apiFetch } from "./client";
+import type {
+  ApiResponse,
+  ConfirmPaymentRequest,
+  MonthlyBonusResponse,
+  PayrollDataResponse,
+  PayrollLockStatusResponse,
+  PayrollResponse,
+} from "./types";
+
+/** One combined read: every editor's revenue, penalty, bonus, and payment status for the current cycle. Guarded Profile-ADMIN+. */
+export async function getPayrollData(workspaceId: string): Promise<ApiResponse<PayrollDataResponse>> {
+  return apiFetch<PayrollDataResponse>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll`);
+}
+
+/** Current cycle's lock status on its own — `getPayrollData` already includes this, use this only for a lighter poll. */
+export async function getPayrollLockStatus(
+  workspaceId: string,
+): Promise<ApiResponse<PayrollLockStatusResponse>> {
+  return apiFetch<PayrollLockStatusResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/lock`,
+  );
+}
+
+/**
+ * Calculates top-1/2/3 bonuses for the current cycle from the Profile's
+ * `BonusConfig` percentages — and locks the cycle as a side effect. Requires
+ * workspace ADMIN+.
+ */
+export async function calculateMonthlyBonus(
+  workspaceId: string,
+): Promise<ApiResponse<MonthlyBonusResponse[]>> {
+  return apiFetch<MonthlyBonusResponse[]>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/bonus`,
+    { method: "POST" },
+  );
+}
+
+/** Reverts the current cycle's calculated bonuses and unlocks it (deletes the PayrollLock). Requires workspace ADMIN+. */
+export async function revertMonthlyBonus(workspaceId: string): Promise<ApiResponse<null>> {
+  return apiFetch<null>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/bonus`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * Records a payment for one editor in the current cycle. The three amounts
+ * are supplied by the caller (nothing sums `wageVND` server-side) and
+ * `totalAmount` must equal `baseSalary + bonus`. Requires workspace ADMIN+.
+ */
+export async function confirmPayrollPayment(
+  workspaceId: string,
+  payload: ConfirmPaymentRequest,
+): Promise<ApiResponse<PayrollResponse>> {
+  return apiFetch<PayrollResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/payments`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/** Hard-deletes a confirmed payment for one editor in the current cycle. Requires workspace ADMIN+. */
+export async function revertPayrollPayment(
+  workspaceId: string,
+  targetUserId: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/payments/${encodeURIComponent(targetUserId)}`,
+    { method: "DELETE" },
+  );
+}

@@ -17,7 +17,20 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-header"
-      className={cn("flex flex-col gap-1 border-b border-border p-5", className)}
+      className={cn(
+        "grid auto-rows-min grid-cols-1 items-start gap-1 border-b border-border p-5 has-data-[slot=card-action]:grid-cols-[1fr_auto]",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function CardAction({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="card-action"
+      className={cn("col-start-2 row-span-2 row-start-1 self-start justify-self-end", className)}
       {...props}
     />
   )
@@ -59,4 +72,4 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
+export { Card, CardHeader, CardAction, CardTitle, CardDescription, CardContent, CardFooter }
