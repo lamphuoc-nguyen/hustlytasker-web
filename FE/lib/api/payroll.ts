@@ -24,6 +24,11 @@ export async function getPayrollData(workspaceId: string): Promise<ApiResponse<P
   return apiFetch<PayrollDataResponse>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll`);
 }
 
+/** The signed-in user's own confirmed payments across every workspace, newest first. Any signed-in user. */
+export async function getMyPayrollHistory(): Promise<ApiResponse<PayrollResponse[]>> {
+  return apiFetch<PayrollResponse[]>("/api/v1/users/me/payroll");
+}
+
 /** Current cycle's lock status on its own — `getPayrollData` already includes this, use this only for a lighter poll. */
 export async function getPayrollLockStatus(
   workspaceId: string,
@@ -35,8 +40,9 @@ export async function getPayrollLockStatus(
 
 /**
  * Calculates top-1/2/3 bonuses for the current cycle from the Profile's
- * `BonusConfig` percentages — and locks the cycle as a side effect. Requires
- * workspace ADMIN+.
+ * `BonusConfig` percentages — and locks the cycle as a side effect. Payments
+ * can only be recorded once the cycle is locked. Refused with
+ * `PAYROLL_HAS_PAYMENTS` if payments already exist. Requires workspace ADMIN+.
  */
 export async function calculateMonthlyBonus(
   workspaceId: string,
@@ -47,7 +53,11 @@ export async function calculateMonthlyBonus(
   );
 }
 
-/** Reverts the current cycle's calculated bonuses and unlocks it (deletes the PayrollLock). Requires workspace ADMIN+. */
+/**
+ * Reverts the current cycle's calculated bonuses and unlocks it (deletes the
+ * PayrollLock). Refused with `PAYROLL_HAS_PAYMENTS` while any payment exists —
+ * revert those first. Requires workspace ADMIN+.
+ */
 export async function revertMonthlyBonus(workspaceId: string): Promise<ApiResponse<null>> {
   return apiFetch<null>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/bonus`, {
     method: "DELETE",
@@ -55,9 +65,11 @@ export async function revertMonthlyBonus(workspaceId: string): Promise<ApiRespon
 }
 
 /**
- * Records a payment for one editor in the current cycle. The three amounts
- * are supplied by the caller (nothing sums `wageVND` server-side) and
- * `totalAmount` must equal `baseSalary + bonus`. Requires workspace ADMIN+.
+ * Records a payment for one editor in the current cycle. Only allowed while
+ * the cycle is locked (`PAYROLL_CYCLE_NOT_LOCKED`). `bonus` must equal the
+ * editor's calculated bonus, or 0 if they have none (`PAYROLL_BONUS_MISMATCH`);
+ * `baseSalary` is caller-supplied and `totalAmount` must equal
+ * `baseSalary + bonus`. Requires workspace ADMIN+.
  */
 export async function confirmPayrollPayment(
   workspaceId: string,
@@ -69,7 +81,7 @@ export async function confirmPayrollPayment(
   );
 }
 
-/** Hard-deletes a confirmed payment for one editor in the current cycle. Requires workspace ADMIN+. */
+/** Hard-deletes a confirmed payment for one editor in the current cycle, locked or not. Requires workspace ADMIN+. */
 export async function revertPayrollPayment(
   workspaceId: string,
   targetUserId: string,

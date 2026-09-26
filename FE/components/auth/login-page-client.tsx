@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { login, getGoogleOAuthUrl, ApiError } from "@/lib/api";
 import { FormAlert } from "@/components/ui/form-alert";
@@ -38,21 +38,28 @@ function GoogleIcon() {
 ───────────────────────────────────────────── */
 export default function LoginPageClient() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [isLoading, setIsLoading] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
+  // Surface Google sign-in failures: the backend redirects here with
+  // `?error=oauth2` when the OAuth2 flow doesn't complete (see
+  // OAuth2AuthenticationFailureHandler / app/auth/oauth2/callback). Read once as
+  // the initial value — the effect below strips the parameter, and the message
+  // has to outlive the URL it came from.
+  const [apiError, setApiError] = useState<string | null>(
+    searchParams.get("error") === "oauth2"
+      ? "Google sign-in failed. Please try again or use your email and password."
+      : null,
+  );
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [errors, setErrors] = useState<Partial<typeof formData>>({});
 
-  // Surface Google sign-in failures: the backend redirects here with
-  // `?error=oauth2` when the OAuth2 flow doesn't complete (see
-  // OAuth2AuthenticationFailureHandler / app/auth/oauth2/callback).
+  // Clean the failure out of the address bar so a refresh doesn't replay it.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("error") === "oauth2") {
-      setApiError("Google sign-in failed. Please try again or use your email and password.");
+    if (searchParams.get("error")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
-  }, []);
+  }, [searchParams]);
 
   function handleGoogleSignIn() {
     window.location.href = getGoogleOAuthUrl();
@@ -111,9 +118,14 @@ export default function LoginPageClient() {
       <div className="relative hidden md:flex md:w-[42%] items-center justify-center overflow-hidden p-10 lg:w-[42%]">
         {/* Background image */}
         <div className="absolute inset-0" aria-hidden>
+          {/* eslint-disable-next-line @next/next/no-img-element -- next/image passes animated
+              images through unoptimized, so it would add a wrapper and no benefit. Decorative,
+              so it decodes off the main thread and yields priority to the form. */}
           <img
-            src="https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExYmJxa2Z0ZXZpMzhsbzl4bTZpdm9sZ3FoZHNtaXhldnlqZ3ZwZWgzYSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/2SYpZ92iLQsF6QZl5u/giphy.gif"
+            src="/auth/login-backdrop.webp"
             alt=""
+            decoding="async"
+            fetchPriority="low"
             className="h-full w-full object-cover object-center"
           />
         </div>
@@ -137,7 +149,7 @@ export default function LoginPageClient() {
       <div className="flex flex-1 items-center justify-center overflow-y-auto bg-white px-6 py-12 md:px-14">
         <div className="flex w-full max-w-[460px] flex-col items-center">
           <h1 className="mb-1.5 text-[26px] font-bold text-gray-900 text-center font-heading">
-            Welcome to HustlyTasker
+            Welcome to Velox
           </h1>
           <p className="mb-6 text-sm text-gray-500 text-center">Login to your account now</p>
 

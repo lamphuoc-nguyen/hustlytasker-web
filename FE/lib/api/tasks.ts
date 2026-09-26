@@ -5,8 +5,24 @@
 
 import { apiFetch } from "./client";
 import type {
+  TaskDocumentResponse,
+  ProjectProgressResponse,
+  ProjectAccessResponse,
+  TaskColumnsResponse,
+  TaskColumnView,
+  CreateTaskColumnRequest,
+  DocumentRevisionResponse,
+  DocumentCommentResponse,
+  DocumentCommentRequest,
+  DocumentCommentStatus,
   ApiResponse,
   AssignTaskRequest,
+  BulkTaskAssignRequest,
+  BulkTaskFolderRequest,
+  ProjectFolderResponse,
+  BulkTaskStatusRequest,
+  BulkTaskUpdateRequest,
+  TaskMediaSummaryResponse,
   CreateTaskBatchRequest,
   CreateTaskRequest,
   GetTasksParams,
@@ -16,12 +32,15 @@ import type {
   TaskResponse,
   UpdateTaskRequest,
   UpdateTaskStatusRequest,
+  TaskBulkResultResponse,
 } from "./types";
 
 function queryString(params: object): string {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params) as [string, string | number | undefined][]) {
-    if (value !== undefined) search.set(key, String(value));
+  for (const [key, value] of Object.entries(params) as [string, string | number | string[] | undefined][]) {
+    // Arrays repeat the key (assigneeIds=a&assigneeIds=b) — how Spring binds a List parameter.
+    if (Array.isArray(value)) value.forEach((v) => search.append(key, v));
+    else if (value !== undefined) search.set(key, String(value));
   }
   const s = search.toString();
   return s ? `?${s}` : "";
@@ -110,6 +129,119 @@ export async function unassignTask(
   );
 }
 
+/** Change many Tasks' status in one call; each task goes through the single-task rules. Requires ADMIN+. */
+export async function bulkUpdateTaskStatus(
+  workspaceId: string,
+  payload: BulkTaskStatusRequest,
+): Promise<ApiResponse<TaskBulkResultResponse>> {
+  return apiFetch<TaskBulkResultResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/bulk/status`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/** Assign (or, with `assigneeId: null`, unassign) many Tasks in one call. Requires ADMIN+. */
+export async function bulkAssignTasks(
+  workspaceId: string,
+  payload: BulkTaskAssignRequest,
+): Promise<ApiResponse<TaskBulkResultResponse>> {
+  return apiFetch<TaskBulkResultResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/bulk/assign`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/** Edit fields on many Tasks — the project page uses it for one task's raw-footage link (merges into `resources`). */
+export async function bulkUpdateTasks(
+  workspaceId: string,
+  payload: BulkTaskUpdateRequest,
+): Promise<ApiResponse<TaskBulkResultResponse>> {
+  return apiFetch<TaskBulkResultResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/bulk/update`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/** Files tasks into a project folder (or back to the top level) — per-row results like the other bulk routes. */
+export async function bulkSetTaskFolder(
+  workspaceId: string,
+  payload: BulkTaskFolderRequest,
+): Promise<ApiResponse<TaskBulkResultResponse>> {
+  return apiFetch<TaskBulkResultResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/bulk/folder`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+// ─── Project folders (Velox Folders view) ────────────────────────────────────
+
+function foldersPath(workspaceId: string) {
+  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/project-folders`;
+}
+
+/** `clientId` omitted = every folder in the workspace (the sidebar tree). */
+export async function getProjectFolders(
+  workspaceId: string,
+  clientId?: number,
+): Promise<ApiResponse<ProjectFolderResponse[]>> {
+  const query = clientId == null ? "" : `?clientId=${clientId}`;
+  return apiFetch<ProjectFolderResponse[]>(`${foldersPath(workspaceId)}${query}`);
+}
+
+export async function createProjectFolder(
+  workspaceId: string,
+  payload: { clientId: number; name: string },
+): Promise<ApiResponse<ProjectFolderResponse>> {
+  return apiFetch<ProjectFolderResponse>(foldersPath(workspaceId), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function renameProjectFolder(
+  workspaceId: string,
+  folderId: string,
+  name: string,
+): Promise<ApiResponse<ProjectFolderResponse>> {
+  return apiFetch<ProjectFolderResponse>(`${foldersPath(workspaceId)}/${encodeURIComponent(folderId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+}
+
+/** Its tasks go back to the project's top level — none are deleted. */
+export async function deleteProjectFolder(workspaceId: string, folderId: string): Promise<ApiResponse<void>> {
+  return apiFetch<void>(`${foldersPath(workspaceId)}/${encodeURIComponent(folderId)}`, { method: "DELETE" });
+}
+
+/**
+ * Ids per media-summary request. The ids travel in the query string, and 200 UUIDs (the page size) plus encoded
+ * commas is ~7.8 KB — past Tomcat's default 8 KB request-header limit once cookies are added. 50 stays well clear.
+ */
+const MEDIA_SUMMARY_CHUNK = 50;
+
+/**
+ * Output count, latest version and poster for any number of tasks — split into parallel requests of
+ * {@link MEDIA_SUMMARY_CHUNK} ids and merged. Workspace MEMBER+. Tasks with no outputs are absent.
+ */
+export async function getTaskMediaSummary(
+  workspaceId: string,
+  taskIds: string[],
+): Promise<TaskMediaSummaryResponse[]> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < taskIds.length; i += MEDIA_SUMMARY_CHUNK) {
+    chunks.push(taskIds.slice(i, i + MEDIA_SUMMARY_CHUNK));
+  }
+  const pages = await Promise.all(
+    chunks.map((ids) =>
+      apiFetch<TaskMediaSummaryResponse[]>(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/media-summary${queryString({ taskIds: ids.join(",") })}`,
+      ),
+    ),
+  );
+  return pages.flatMap((page) => page.data);
+}
+
 /** Change a Task's status (guarded by role + valid-transition rules server-side). */
 export async function updateTaskStatus(
   taskId: string,
@@ -164,4 +296,156 @@ export async function returnTask(
     method: "POST",
     body: JSON.stringify({ version }),
   });
+}
+
+/** Someone saved the document since this copy was read (VX-D26). */
+export const TASK_DOCUMENT_CONFLICT = 1384;
+
+/** A Document task's text. MEMBER+ of the task's workspace. */
+export async function getTaskDocument(taskId: string): Promise<ApiResponse<TaskDocumentResponse>> {
+  return apiFetch<TaskDocumentResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/document`);
+}
+
+/** Saves a Document task's text against the version it was read at. Admin or the current assignee. */
+export async function saveTaskDocument(
+  taskId: string,
+  html: string,
+  baseVersion: number,
+): Promise<ApiResponse<TaskDocumentResponse>> {
+  return apiFetch<TaskDocumentResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/document`, {
+    method: "PUT",
+    body: JSON.stringify({ html, baseVersion }),
+  });
+}
+
+// ─── VX-E04 document review ───
+
+const documentBase = (taskId: string) => `/api/v1/tasks/${encodeURIComponent(taskId)}/document`;
+
+/** Newest first, without text. MEMBER+. */
+export async function getDocumentVersions(taskId: string): Promise<ApiResponse<DocumentRevisionResponse[]>> {
+  return apiFetch<DocumentRevisionResponse[]>(`${documentBase(taskId)}/versions`);
+}
+
+export async function getDocumentVersion(taskId: string, number: number): Promise<ApiResponse<DocumentRevisionResponse>> {
+  return apiFetch<DocumentRevisionResponse>(`${documentBase(taskId)}/versions/${number}`);
+}
+
+/** Freezes the saved text as the next version (unchanged text returns the latest). Admin or the assignee. */
+export async function createDocumentVersion(taskId: string): Promise<ApiResponse<DocumentRevisionResponse>> {
+  return apiFetch<DocumentRevisionResponse>(`${documentBase(taskId)}/versions`, { method: "POST" });
+}
+
+export async function getDocumentComments(taskId: string): Promise<ApiResponse<DocumentCommentResponse[]>> {
+  return apiFetch<DocumentCommentResponse[]>(`${documentBase(taskId)}/comments`);
+}
+
+export async function addDocumentComment(
+  taskId: string,
+  payload: DocumentCommentRequest,
+): Promise<ApiResponse<DocumentCommentResponse>> {
+  return apiFetch<DocumentCommentResponse>(`${documentBase(taskId)}/comments`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** RESOLVED / OPEN for a comment; ACCEPTED / REJECTED for a suggestion (editors only). */
+export async function setDocumentCommentStatus(
+  taskId: string,
+  commentId: string,
+  status: DocumentCommentStatus,
+): Promise<ApiResponse<DocumentCommentResponse>> {
+  return apiFetch<DocumentCommentResponse>(`${documentBase(taskId)}/comments/${encodeURIComponent(commentId)}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function deleteDocumentComment(taskId: string, commentId: string): Promise<ApiResponse<null>> {
+  return apiFetch<null>(`${documentBase(taskId)}/comments/${encodeURIComponent(commentId)}`, { method: "DELETE" });
+}
+
+/** VX-TASK-COLUMN-MENU-001 — a project's custom columns and their values. MEMBER+. */
+export async function getTaskColumns(
+  workspaceId: string,
+  clientId: number,
+): Promise<ApiResponse<TaskColumnsResponse>> {
+  return apiFetch<TaskColumnsResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${clientId}/task-columns`,
+  );
+}
+
+/** Add a column. Workspace admin + agency admin; the type can't be changed afterwards. */
+export async function createTaskColumn(
+  workspaceId: string,
+  clientId: number,
+  payload: CreateTaskColumnRequest,
+): Promise<ApiResponse<TaskColumnView>> {
+  return apiFetch<TaskColumnView>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${clientId}/task-columns`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/** Rename a column, or replace a SELECT's options. */
+export async function updateTaskColumn(
+  workspaceId: string,
+  clientId: number,
+  columnId: string,
+  payload: { name: string; options?: string[] },
+): Promise<ApiResponse<TaskColumnView>> {
+  return apiFetch<TaskColumnView>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${clientId}/task-columns/${encodeURIComponent(columnId)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+/** Delete a column and every value stored under it. */
+export async function deleteTaskColumn(
+  workspaceId: string,
+  clientId: number,
+  columnId: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${clientId}/task-columns/${encodeURIComponent(columnId)}`,
+    { method: "DELETE" },
+  );
+}
+
+/** Set one task's value for one column; an empty string clears it. Workspace admin of the task. */
+export async function setTaskColumnValue(
+  taskId: string,
+  columnId: string,
+  value: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/tasks/${encodeURIComponent(taskId)}/columns/${encodeURIComponent(columnId)}`,
+    { method: "PUT", body: JSON.stringify({ value }) },
+  );
+}
+
+/**
+ * VX-R10 — what each member of the workspace may do in this project, and (with `taskId`) on that one task. Computed by
+ * the guards the endpoints enforce with, so it is a report of the server's answer, not a second opinion. ADMIN+.
+ */
+export async function getProjectAccess(
+  workspaceId: string,
+  clientId: number,
+  taskId?: string | null,
+): Promise<ApiResponse<ProjectAccessResponse>> {
+  const query = taskId ? `?taskId=${encodeURIComponent(taskId)}` : "";
+  return apiFetch<ProjectAccessResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${clientId}/access${query}`,
+  );
+}
+
+/** VX-E10 — a project's progress (a brand includes its campaigns). MEMBER+. See ProjectProgressResponse for the formula. */
+export async function getProjectProgress(
+  workspaceId: string,
+  clientId: number,
+): Promise<ApiResponse<ProjectProgressResponse>> {
+  return apiFetch<ProjectProgressResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${clientId}/progress`,
+  );
 }

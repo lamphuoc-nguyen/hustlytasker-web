@@ -5,6 +5,7 @@ import Link from "next/link";
 import Navbar from "@/components/layout/navbar";
 import PixelTrail from "@/components/fancy/background/pixel-trail";
 import useScreenSize from "@/hooks/use-screen-size";
+import { SUPPORT_MAILTO } from "@/lib/support";
 
 const TAGLINES = [
   "Whoops, wrong turn.",
@@ -91,9 +92,9 @@ export default function NotFoundView() {
 
           <p className="mt-5 text-[13px] text-gray-500">
             Need help?{" "}
-            <Link href="/contact" className="font-bold text-gray-900 hover:underline">
+            <a href={SUPPORT_MAILTO} className="font-bold text-gray-900 hover:underline">
               Contact support
-            </Link>
+            </a>
           </p>
         </div>
       </div>

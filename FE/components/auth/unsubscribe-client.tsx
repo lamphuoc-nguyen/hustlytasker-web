@@ -2,37 +2,40 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { BellIcon, BellOffIcon, Loader2Icon, MailWarningIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { ApiError, confirmNotificationUnsubscribe, previewNotificationUnsubscribe } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 
-type Status = "loading" | "subscribed" | "unsubscribing" | "unsubscribed" | "error" | "no-token"
+type Status = "loading" | "subscribed" | "unsubscribing" | "unsubscribed" | "error"
 
 const btnDark = "bg-gray-900 text-white hover:bg-gray-800"
 
 export default function UnsubscribeClient() {
-  const [token, setToken] = useState<string | null | undefined>(undefined)
+  // Read from the URL rather than copied into state by an effect, which is why
+  // "is the token known yet?" no longer needs a third `undefined` state.
+  const token = useSearchParams().get("token")
   const [status, setStatus] = useState<Status>("loading")
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("token")
-    setToken(t)
-    if (!t) {
-      setStatus("no-token")
-      return
-    }
-    previewNotificationUnsubscribe(t)
+    if (!token) return
+    let cancelled = false
+    previewNotificationUnsubscribe(token)
       .then((res) => {
-        setStatus(res.data.emailEnabled ? "subscribed" : "unsubscribed")
+        if (!cancelled) setStatus(res.data.emailEnabled ? "subscribed" : "unsubscribed")
       })
       .catch((err) => {
+        if (cancelled) return
         setError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
         setStatus("error")
       })
-  }, [])
+    return () => {
+      cancelled = true
+    }
+  }, [token])
 
   async function handleUnsubscribe() {
     if (!token) return
@@ -47,7 +50,7 @@ export default function UnsubscribeClient() {
     }
   }
 
-  if (status === "loading" || token === undefined) {
+  if (token && status === "loading") {
     return (
       <UnsubscribeLayout
         icon={<Loader2Icon className="h-6 w-6 animate-spin text-gray-900" />}
@@ -57,13 +60,13 @@ export default function UnsubscribeClient() {
     )
   }
 
-  if (status === "no-token" || status === "error") {
+  if (!token || status === "error") {
     return (
       <UnsubscribeLayout
         icon={<MailWarningIcon className="h-6 w-6 text-gray-900" />}
         title="Link not working"
         description={
-          status === "no-token"
+          !token
             ? "This unsubscribe link is missing its token. Try opening it again from the original email."
             : (error ?? "This link is invalid or has expired.")
         }
@@ -81,7 +84,7 @@ export default function UnsubscribeClient() {
         icon={<BellOffIcon className="h-6 w-6 text-white" />}
         iconClassName="bg-gray-900"
         title="You're unsubscribed"
-        description="You won't receive notification emails from HustlyTasker anymore."
+        description="You won't receive notification emails from Velox anymore."
       >
         <Link
           href="/dashboard/notifications/preferences"
@@ -98,7 +101,7 @@ export default function UnsubscribeClient() {
     <UnsubscribeLayout
       icon={<BellIcon className="h-6 w-6 text-gray-900" />}
       title="Unsubscribe from emails"
-      description="You're currently getting notification emails from HustlyTasker. Turn them off below."
+      description="You're currently getting notification emails from Velox. Turn them off below."
     >
       <Button onClick={handleUnsubscribe} disabled={status === "unsubscribing"} className={cn("w-full", btnDark)}>
         {status === "unsubscribing" && <Loader2Icon className="mr-2 h-4 w-4 animate-spin" />}

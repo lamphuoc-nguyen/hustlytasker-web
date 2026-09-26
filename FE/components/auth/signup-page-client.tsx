@@ -37,7 +37,7 @@ function GoogleIcon() {
 ───────────────────────────────────────────── */
 const TESTIMONIAL = {
   quote:
-    "HustlyTasker has completely transformed our workflow. It\u2019s incredibly intuitive and saves us so much time every single day.",
+    "Velox has completely transformed our workflow. It\u2019s incredibly intuitive and saves us so much time every single day.",
   name: "Sarah Thompson",
   role: "Lead UX Designer at BrightWave Solutions",
   initials: "ST",
@@ -183,9 +183,14 @@ export default function SignupPageClient() {
       <div className="relative hidden md:flex md:w-[42%] flex-col overflow-hidden">
         {/* Background GIF fills the entire left panel */}
         <div className="absolute inset-0" aria-hidden>
+          {/* eslint-disable-next-line @next/next/no-img-element -- next/image passes animated
+              images through unoptimized, so it would add a wrapper and no benefit. Decorative,
+              so it decodes off the main thread and yields priority to the form. */}
           <img
-            src="https://media.giphy.com/media/8w61HSu6xQjoa2NzKN/giphy.gif"
+            src="/auth/signup-backdrop.webp"
             alt=""
+            decoding="async"
+            fetchPriority="low"
             className="h-full w-full object-cover object-center"
           />
         </div>

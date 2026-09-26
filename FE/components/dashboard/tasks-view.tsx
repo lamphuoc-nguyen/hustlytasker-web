@@ -8,7 +8,7 @@ import {
   Eye,
   Filter,
   Lock,
-  RotateCcw,
+  MessageSquare,
   Search,
   Store,
   User,
@@ -19,6 +19,7 @@ import {
 
 import { cn } from "@/lib/utils"
 import { formatUsd } from "@/lib/format-money"
+import { assigneeErrorMessage } from "@/lib/task-errors"
 import {
   EDITABLE_STATUS_ITEMS,
   MEMBER_STATUS_ITEMS,
@@ -28,9 +29,17 @@ import {
   TASK_STATUS_STYLES,
   isKnownTaskStatus,
 } from "@/lib/constants/task"
+import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { useColumnLayout, type ColumnSpec } from "@/lib/hooks/use-column-layout"
+import FirstBrandCard from "@/components/dashboard/first-brand-card"
+import GettingStartedCard from "@/components/dashboard/getting-started-card"
+import ProjectsOverview from "@/components/dashboard/projects-overview"
+import { avatarStyle } from "@/components/dashboard/client-tier"
+import DataTableHeader from "@/components/dashboard/data-table-header"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { useCommentUnreadCounts } from "@/lib/hooks/use-comment-unread-counts"
 import { useMarketplaceStatus } from "@/lib/hooks/use-marketplace-status"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import {
@@ -39,7 +48,6 @@ import {
   claimTask,
   getMarketplaceTasks,
   getTasks,
-  restoreCancelledTask,
   returnTask,
   unassignTask,
   updateTaskStatus,
@@ -76,12 +84,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import CreateTaskDialog from "@/components/dashboard/create-task/create-task-dialog"
+import ImportCloudFolderDialog from "@/components/dashboard/import-cloud-folder-dialog"
 import { submitTaskWizard } from "@/components/dashboard/create-task/submit-wizard"
 import MarketplaceSwitcher from "@/components/dashboard/marketplace-switcher"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal"
-import type { CreateTaskFormData } from "@/components/dashboard/create-task/types"
+import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
+import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
+import CancelledTasksPanel from "@/components/dashboard/cancelled-tasks-panel"
+import type { CreateTaskFormData, OnClientCreated } from "@/components/dashboard/create-task/types"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 
 // Fetched in one page — there's no pagination UI yet, so this is the practical
@@ -188,19 +200,53 @@ const taskStatusFilterField: FilterField = {
   icon: <Filter />,
 }
 
-// Shared column widths so the header and every row line up regardless of cell content.
-// Task gets 2fr (titles run long); the rest share the remaining width evenly (1fr each)
-// instead of sitting at fixed px widths, which left a big gap between Task and everything
-// else on wide screens. Checkbox/row-menu stay fixed — they're icon-sized, not text.
-const ROW_GRID =
-  "grid grid-cols-[16px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_28px] items-center gap-3"
+/**
+ * VX-TASK-COLUMN-RESIZE-001 — the task list's columns. Widths here are the factory defaults; a viewer
+ * can drag them, reorder them and hide them, and useColumnLayout remembers that per browser.
+ *
+ * <p>Every column is an exact width and the slack is parked in a spacer at the far right, so dragging
+ * a seam moves that seam. Task starts wide because titles run long.
+ */
+const TASK_COLUMNS: ColumnSpec[] = [
+  { id: "select", label: "", width: 44, fixed: true },
+  { id: "task", label: "Task", width: 280, minWidth: 180 },
+  { id: "chat", label: "Chat", width: 88, minWidth: 72, align: "center" },
+  // The tree a task sits in. Until now the global list showed none of it: you could read a task's
+  // title and its price and still not know whose work it was.
+  { id: "brand", label: "Brand", width: 160, minWidth: 110 },
+  { id: "project", label: "Project", width: 160, minWidth: 110 },
+  { id: "subfolder", label: "Sub-folder", width: 140, minWidth: 100 },
+  { id: "deadline", label: "Deadline", width: 110, minWidth: 90, align: "right" },
+  { id: "assignee", label: "Assignee", width: 170, minWidth: 120, align: "center" },
+  { id: "status", label: "Status", width: 150, minWidth: 120, align: "center" },
+  { id: "type", label: "Type", width: 120, minWidth: 90, align: "center" },
+  { id: "amount", label: "Amount", width: 110, minWidth: 90, align: "right" },
+  { id: "filler", label: "", width: 0, spacer: true },
+  { id: "actions", label: "", width: 56, fixed: true },
+]
+
+/** Per browser, like the sidebar's open rows and the Files view's tile size. */
+const TASK_COLUMNS_STORAGE_KEY = "velox-task-list-columns"
+
+/** Every cell of one row, keyed by column id, so the row can be laid out in the viewer's order. */
+function cellClass(spec: { align?: "left" | "center" | "right" }, extra?: string) {
+  return cn(
+    "flex min-w-0 items-center border-r border-border/60 px-3 py-3.5 last:border-r-0",
+    spec.align === "center" && "justify-center",
+    spec.align === "right" && "justify-end",
+    extra
+  )
+}
 
 function formatDeadline(deadline: string | null) {
   if (!deadline) return null
   return dueDateFormatter.format(new Date(deadline))
 }
 
-export default function TasksView() {
+const TASKS_PATH = "/dashboard/tasks"
+
+/** `initialTaskId` opens that task's detail on arrival — the `/dashboard/tasks/[taskId]` route notifications link to. */
+export default function TasksView({ initialTaskId }: { initialTaskId?: string } = {}) {
   const { user: currentUser } = useCurrentUser()
 
   const {
@@ -212,11 +258,14 @@ export default function TasksView() {
     reload: reloadWorkspace,
   } = useActiveWorkspace()
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
+  const clientTree = useClientTree()
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
 
   const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
   const [tasksLoading, setTasksLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const taskIds = useMemo(() => tasks.map((t) => t.id), [tasks])
+  const { counts: unreadComments, clearTask: clearUnreadComments } = useCommentUnreadCounts(workspaceId, taskIds)
 
   const { open: marketplaceOpen, toggle: toggleMarketplaceOpen } = useMarketplaceStatus(workspaceId)
   const [poolTasks, setPoolTasks] = useState<TaskListItemResponse[]>([])
@@ -226,7 +275,38 @@ export default function TasksView() {
 
   const [query, setQuery] = useState("")
   const [filterQuery, setFilterQuery] = useState<FilterQuery>(() => createFilterQuery([]))
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(initialTaskId ?? null)
+  // VX-TASK-COLUMN-RESIZE-001 — widths, order and hidden columns, remembered per browser.
+  const columnLayout = useColumnLayout(TASK_COLUMNS_STORAGE_KEY, TASK_COLUMNS)
+
+  /**
+   * Where a task sits in the tree: its brand, the campaign under it, and the sub-folder it is filed
+   * in. Read from the client tree the dashboard already loaded rather than asked for per row.
+   *
+   * <p>A brand with no campaigns is its own project, the same rule Global View's project table uses.
+   */
+  const placeOf = useCallback(
+    (clientId: number | null, projectFolderId: string | null) => {
+      const node = clientId == null ? undefined : clientTree.byId.get(clientId)
+      if (!node) return { brand: null, project: null, subfolder: null }
+      const parent = node.parentId == null ? undefined : clientTree.byId.get(node.parentId)
+      const root = parent ?? node
+      const folder = projectFolderId
+        ? clientTree.foldersByClient.get(node.id)?.find((f) => f.id === projectFolderId)
+        : undefined
+      return {
+        brand: root,
+        // The campaign, when there is one. A task filed straight on the brand has no campaign, and
+        // repeating the brand's name in both columns would say nothing twice.
+        project: parent ? node.name : null,
+        subfolder: folder?.name ?? null,
+      }
+    },
+    [clientTree.byId, clientTree.foldersByClient]
+  )
+
+  // Cancelled tasks are archived, so the main list never includes them — admins get a separate view.
+  const [listView, setListView] = useState<"active" | "cancelled">("active")
 
   const assigneeFilterField = useMemo<FilterField>(
     () => ({
@@ -415,21 +495,15 @@ export default function TasksView() {
       }
       await loadTasks()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to update assignee.")
+      setError(assigneeErrorMessage(err, "Failed to update assignee."))
     }
   }
 
-  async function restoreTask(task: TaskListItemResponse) {
-    try {
-      await restoreCancelledTask(task.id, task.version)
-      await loadTasks()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to restore task.")
-    }
-  }
-
-  async function createTasksFromWizard(form: CreateTaskFormData): Promise<string | null> {
-    const result = await submitTaskWizard(workspaceId, form)
+  async function createTasksFromWizard(
+    form: CreateTaskFormData,
+    onClientCreated: OnClientCreated
+  ): Promise<string | null> {
+    const result = await submitTaskWizard(workspaceId, form, onClientCreated)
     if (result === null) await loadTasks()
     return result
   }
@@ -443,20 +517,43 @@ export default function TasksView() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-baseline gap-2.5">
-            <h1 className="font-heading text-3xl font-bold text-foreground">Tasks</h1>
-            <Badge variant="secondary" className="translate-y-px rounded-full px-2.5 py-1">
-              {tasks.length} Task
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-heading text-2xl font-semibold text-foreground">Tasks</h1>
+            <Badge variant="secondary" className="rounded-full px-2.5 py-1">
+              {tasks.length} {tasks.length === 1 ? "task" : "tasks"}
             </Badge>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             {doneCount} of {tasks.length} done
           </p>
         </div>
-        {isWorkspaceAdmin && <CreateTaskDialog onCreate={createTasksFromWizard} members={members} />}
+        {isWorkspaceAdmin && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ImportCloudFolderDialog workspaceId={workspaceId} onImported={() => void loadTasks()} />
+            <CreateTaskDialog onCreate={createTasksFromWizard} members={members} />
+          </div>
+        )}
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
+
+      {/* VX-E01/E02: before the first (real) brand, Global View starts there; after it, the getting-started checklist. */}
+      {isWorkspaceAdmin &&
+        clientTree.enabled &&
+        !clientTree.loading &&
+        !clientTree.error &&
+        // VX-E03: the sample brand isn't the agency's client — until a real one exists, "Create your first brand" stays.
+        (clientTree.roots.every((r) => r.raw.sample) ? (
+          <FirstBrandCard workspaceId={workspaceId} />
+        ) : (
+          <GettingStartedCard profileId={profile.id} workspaceId={workspaceId} />
+        ))}
+
+      {/* VX-NAV-GLOBAL-001 - Global View is client-and-project shaped first: what is in production, for whom, and
+          how far along. The task list below it stays the way in for anyone working task by task. */}
+      {workspaceId && clientTree.enabled && (
+        <ProjectsOverview workspaceId={workspaceId} />
+      )}
 
       {isWorkspaceAdmin ? (
         <MarketplaceSwitcher open={marketplaceOpen} onOpenChange={handleMarketplaceToggle} />
@@ -536,6 +633,28 @@ export default function TasksView() {
         </div>
       )}
 
+      {isWorkspaceAdmin && (
+        <Tabs
+          value={listView}
+          onValueChange={(v) => setListView(v as "active" | "cancelled")}
+          className="self-start"
+        >
+          <TabsList>
+            <TabsTrigger value="active">Active</TabsTrigger>
+            <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
+
+      {isWorkspaceAdmin && listView === "cancelled" ? (
+        <CancelledTasksPanel
+          key={workspaceId}
+          workspaceId={workspaceId}
+          members={members}
+          onOpenTask={setSelectedTaskId}
+          onRestored={loadTasks}
+        />
+      ) : (
       <Frame stacked dense>
         <FrameHeader className="flex flex-row flex-wrap items-center gap-3">
           <InputGroup className="bg-background h-8 w-56">
@@ -572,22 +691,17 @@ export default function TasksView() {
         </FrameHeader>
 
         <FramePanel className="overflow-x-auto border-t border-border p-0">
-          <div className="min-w-[900px]">
-            <div
-              className={cn(
-                ROW_GRID,
-                "border-b border-border px-5 py-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
-              )}
-            >
-              <span />
-            <span>Task</span>
-            <span className="text-center">Status</span>
-            <span className="text-center">Assignee</span>
-            <span className="text-center">Type</span>
-            <span className="text-right">Deadline</span>
-            <span className="text-right">Amount</span>
-            <span />
-          </div>
+          <div style={{ minWidth: columnLayout.minTableWidth }}>
+            <DataTableHeader
+              layout={columnLayout}
+              // Title-case headings, as on the project's own task list and the project table above this one.
+              className="normal-case"
+              // Offered, and honestly refused: a custom column is defined on a project (TaskColumn
+              // carries a clientId), and this list spans every project in the workspace — a column
+              // added here would be blank for every task outside whichever project owned it.
+              onAddColumn={() => undefined}
+              addColumnDisabledReason="Columns belong to a project — add one on the project's own list"
+            />
 
           <div className="flex flex-col divide-y divide-border">
             {tasksLoading ? (
@@ -610,144 +724,209 @@ export default function TasksView() {
                 const statusItems = isWorkspaceAdmin ? EDITABLE_STATUS_ITEMS : MEMBER_STATUS_ITEMS
                 const assignee = members.find((m) => m.userId === task.assigneeId)
 
-                return (
-                  <div
-                    key={task.id}
-                    className={cn(ROW_GRID, "px-5 py-3.5 transition-colors hover:bg-muted/40")}
-                  >
-                    <Checkbox
-                      checked={done}
-                      disabled={!isWorkspaceAdmin}
-                      onCheckedChange={() => toggleDone(task)}
-                      aria-label={done ? "Mark task not done" : "Mark task done"}
-                    />
+                const place = placeOf(task.clientId, task.projectFolderId)
 
-                    <div className="min-w-0">
+                // Every cell built by id, then laid out in the viewer's own column order below.
+                const cells: Record<string, React.ReactNode> = {
+                    chat: (
                       <button
                         type="button"
                         onClick={() => setSelectedTaskId(task.id)}
-                        className={cn(
-                          "block truncate text-sm hover:underline",
-                          done ? "text-muted-foreground line-through" : "text-foreground"
-                        )}
+                        aria-label={`Open ${task.title} to comment`}
+                        className="flex items-center gap-1 rounded-md px-1.5 py-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       >
-                        {task.title}
+                        <MessageSquare className="size-4" aria-hidden="true" />
+                        <CommentUnreadBadge count={unreadComments[task.id]} />
                       </button>
-                      {overdue && (
-                        <span className="text-[11px] font-semibold tracking-wide text-destructive uppercase">
-                          Overdue
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex min-w-0 justify-center">
-                      {status && canEditStatus && !isReviewPipelineStatus ? (
-                        <Select
-                          items={statusItems}
-                          value={status}
-                          onValueChange={(v) => v && setStatus(task, v as TaskStatusValue)}
-                        >
-                          <SelectTrigger
-                            className={cn("max-w-full truncate border-0", TASK_STATUS_STYLES[status])}
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {statusItems.map((item) => (
-                              <SelectItem key={item.value} value={item.value}>
-                                {item.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
+                    ),
+                    brand: place.brand ? (
+                      <Link
+                        href={`/dashboard/projects/${place.brand.id}`}
+                        className="flex min-w-0 items-center gap-2 hover:underline"
+                      >
                         <span
                           className={cn(
-                            "inline-flex h-7 max-w-full items-center truncate rounded-full px-2.5 text-xs font-medium",
-                            status ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
+                            "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                            avatarStyle(place.brand.id)
                           )}
+                          aria-hidden="true"
                         >
-                          {status ? TASK_STATUS_LABELS[status] : task.status}
+                          {place.brand.name.charAt(0).toUpperCase()}
                         </span>
-                      )}
-                    </div>
-
-                    <div className="flex min-w-0 justify-center">
-                      {isWorkspaceAdmin ? (
-                        <AssigneePicker
-                          members={members}
-                          value={task.assigneeId}
-                          onValueChange={(userId) => setAssignee(task, userId)}
-                          currentUserId={currentUser?.id}
-                          triggerClassName="h-7 w-40 rounded-full px-2.5 text-xs"
-                        />
-                      ) : (
-                        <span className="flex min-w-0 items-center gap-1.5 truncate text-sm text-muted-foreground">
-                          <User className="size-3.5 shrink-0" />
-                          <span className="truncate">
-                            {assignee ? memberDisplayName(assignee) : "Unassigned"}
-                          </span>
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex min-w-0 justify-center">
-                      <Badge
-                        variant="outline"
-                        className="h-7 max-w-full truncate rounded-full px-2.5"
+                        <span className="truncate text-sm">{place.brand.name}</span>
+                      </Link>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">—</span>
+                    ),
+                    project: task.clientId != null && place.project !== null ? (
+                      <Link
+                        href={`/dashboard/projects/${task.clientId}`}
+                        className="truncate text-sm hover:underline"
                       >
-                        {task.type}
-                      </Badge>
-                    </div>
-
-                    <span
-                      className={cn(
-                        "text-right text-xs tabular-nums",
-                        overdue ? "font-semibold text-destructive" : "text-muted-foreground"
-                      )}
-                    >
-                      {dueDateLabel ?? ""}
-                    </span>
-
-                    <span className="text-right text-xs font-medium text-foreground tabular-nums">
-                      {task.jobPriceUSD != null && task.jobPriceUSD > 0
-                        ? formatUsd(task.jobPriceUSD)
-                        : "—"}
-                    </span>
-
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={<Button variant="outline" size="icon" className="ml-auto" aria-label="More actions" />}
-                      >
-                        <EllipsisVerticalIcon aria-hidden="true" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem onClick={() => setSelectedTaskId(task.id)}>
-                          <Eye aria-hidden="true" />
-                          View details
-                        </DropdownMenuItem>
-                        <DropdownMenuItem render={<Link href={`/dashboard/tasks/${task.id}/review`} />}>
-                          <Video aria-hidden="true" />
-                          Review video
-                        </DropdownMenuItem>
-                        {isWorkspaceAdmin && status !== "Hoàn tất" && <DropdownMenuSeparator />}
-                        {isWorkspaceAdmin && status === "Đã huỷ" && (
-                          <DropdownMenuItem onClick={() => restoreTask(task)}>
-                            <RotateCcw aria-hidden="true" />
-                            Restore task
-                          </DropdownMenuItem>
-                        )}
-                        {isWorkspaceAdmin && status !== "Đã huỷ" && status !== "Hoàn tất" && (
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onClick={() => setStatus(task, "Đã huỷ")}
+                        {place.project}
+                      </Link>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">—</span>
+                    ),
+                    subfolder: place.subfolder ? (
+                      <span className="truncate text-sm text-muted-foreground" title={place.subfolder}>
+                        {place.subfolder}
+                      </span>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">—</span>
+                    ),
+                    select: (
+                      <Checkbox
+                        checked={done}
+                        disabled={!isWorkspaceAdmin}
+                        onCheckedChange={() => toggleDone(task)}
+                        aria-label={done ? "Mark task not done" : "Mark task done"}
+                      />
+                    ),
+                    task: (
+                      <div className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTaskId(task.id)}
+                            className={cn(
+                              "block min-w-0 truncate text-sm hover:underline",
+                              done ? "text-muted-foreground line-through" : "text-foreground"
+                            )}
                           >
-                            <Ban aria-hidden="true" />
-                            Cancel task
-                          </DropdownMenuItem>
+                            {task.title}
+                          </button>
+                          <CommentUnreadBadge count={unreadComments[task.id]} />
+                        </div>
+                        {overdue && (
+                          <span className="text-[11px] font-semibold tracking-wide text-destructive uppercase">
+                            Overdue
+                          </span>
                         )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                      </div>
+                    ),
+                    status: (
+                      <div className="flex min-w-0 justify-center">
+                        {status && canEditStatus && !isReviewPipelineStatus ? (
+                          <Select
+                            items={statusItems}
+                            value={status}
+                            onValueChange={(v) => v && setStatus(task, v as TaskStatusValue)}
+                          >
+                            <SelectTrigger
+                              className={cn("max-w-full truncate border-0", TASK_STATUS_STYLES[status])}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {statusItems.map((item) => (
+                                <SelectItem key={item.value} value={item.value}>
+                                  {item.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <span
+                            className={cn(
+                              "inline-flex h-7 max-w-full items-center truncate rounded-full px-2.5 text-xs font-medium",
+                              status ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
+                            )}
+                          >
+                            {status ? TASK_STATUS_LABELS[status] : task.status}
+                          </span>
+                        )}
+                      </div>
+                    ),
+                    assignee: (
+                      <div className="flex min-w-0 justify-center">
+                        {isWorkspaceAdmin ? (
+                          <AssigneePicker
+                            members={members}
+                            value={task.assigneeId}
+                            onValueChange={(userId) => setAssignee(task, userId)}
+                            currentUserId={currentUser?.id}
+                            triggerClassName="h-7 w-40 rounded-full px-2.5 text-xs"
+                          />
+                        ) : (
+                          <span className="flex min-w-0 items-center gap-1.5 truncate text-sm text-muted-foreground">
+                            <User className="size-3.5 shrink-0" />
+                            <span className="truncate">
+                              {assignee ? memberDisplayName(assignee) : "Unassigned"}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    ),
+                    type: (
+                      <div className="flex min-w-0 justify-center">
+                        <Badge
+                          variant="outline"
+                          className="h-7 max-w-full truncate rounded-full px-2.5"
+                        >
+                          {task.type}
+                        </Badge>
+                      </div>
+                    ),
+                    deadline: (
+                      <span
+                        className={cn(
+                          "text-right text-xs tabular-nums",
+                          overdue ? "font-semibold text-destructive" : "text-muted-foreground"
+                        )}
+                      >
+                        {dueDateLabel ?? ""}
+                      </span>
+                    ),
+                    amount: (
+                      <span className="text-right text-xs font-medium text-foreground tabular-nums">
+                        {task.jobPriceUSD != null && task.jobPriceUSD > 0
+                          ? formatUsd(task.jobPriceUSD)
+                          : "—"}
+                      </span>
+                    ),
+                    actions: (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={<Button variant="outline" size="icon" className="ml-auto" aria-label="More actions" />}
+                        >
+                          <EllipsisVerticalIcon aria-hidden="true" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          <DropdownMenuItem onClick={() => setSelectedTaskId(task.id)}>
+                            <Eye aria-hidden="true" />
+                            View details
+                          </DropdownMenuItem>
+                          <DropdownMenuItem render={<Link href={`/dashboard/tasks/${task.id}/review`} />}>
+                            <Video aria-hidden="true" />
+                            Review video
+                          </DropdownMenuItem>
+                          {isWorkspaceAdmin && status !== "Hoàn tất" && <DropdownMenuSeparator />}
+                          {isWorkspaceAdmin && status !== "Đã huỷ" && status !== "Hoàn tất" && (
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onClick={() => setStatus(task, "Đã huỷ")}
+                            >
+                              <Ban aria-hidden="true" />
+                              Cancel task
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ),
+                }
+
+                return (
+                  <div
+                    key={task.id}
+                    style={{ gridTemplateColumns: columnLayout.gridTemplateColumns }}
+                    className="grid items-stretch transition-colors hover:bg-muted/40"
+                  >
+                    {columnLayout.visible.map((column) => (
+                      <div key={column.id} className={cellClass(column)}>
+                        {cells[column.id]}
+                      </div>
+                    ))}
                   </div>
                 )
               })
@@ -756,14 +935,24 @@ export default function TasksView() {
         </div>
         </FramePanel>
       </Frame>
+      )}
 
-      <p className="text-xs text-muted-foreground">
-        Tasks without a deadline appear at the bottom of the list.
-      </p>
+      {listView === "active" && (
+        <p className="text-xs text-muted-foreground">
+          Tasks without a deadline appear at the bottom of the list.
+        </p>
+      )}
 
       <TaskDetailModal
         taskId={selectedTaskId}
-        onOpenChange={(open) => !open && setSelectedTaskId(null)}
+        onOpenChange={(open) => {
+          if (open) return
+          // Opening the task marked its comments read server-side.
+          if (selectedTaskId) clearUnreadComments(selectedTaskId)
+          setSelectedTaskId(null)
+          // Arrived via /dashboard/tasks/<id>: drop the id from the address without remounting the list.
+          if (window.location.pathname !== TASKS_PATH) window.history.replaceState(null, "", TASKS_PATH)
+        }}
         members={members}
         isWorkspaceAdmin={isWorkspaceAdmin}
         onUpdated={loadTasks}

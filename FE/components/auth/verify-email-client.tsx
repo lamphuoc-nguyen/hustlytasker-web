@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { CheckIcon, Loader2Icon, MailIcon, MailWarningIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -13,13 +14,12 @@ type Status = "pending" | "verifying" | "success" | "error"
 const btnDark = "bg-gray-900 text-white hover:bg-gray-800"
 
 export default function VerifyEmailClient() {
-  const [token, setToken] = useState<string | null>(null)
+  // The emailed link's token, read straight from the URL. It was state filled in by
+  // an effect, which meant the first paint always claimed there was no token — so
+  // someone arriving from the email saw "Check your inbox" flash before the button.
+  const token = useSearchParams().get("token")
   const [status, setStatus] = useState<Status>("pending")
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    setToken(new URLSearchParams(window.location.search).get("token"))
-  }, [])
 
   async function handleVerify() {
     if (!token) return

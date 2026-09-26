@@ -8,6 +8,7 @@ import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { DEFAULT_USD_TO_VND_RATE } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { getVideoNames, type CreateTaskFormData } from "@/components/dashboard/create-task/types"
+import { taskKindOption } from "@/components/dashboard/create-task/task-kinds"
 
 interface StepPreviewProps {
   form: CreateTaskFormData
@@ -17,7 +18,7 @@ interface StepPreviewProps {
 const vndFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
 const usdFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 })
 
-function Pill({ children }: { children: React.ReactNode }) {
+export function Pill({ children }: { children: React.ReactNode }) {
   return (
     <span className="inline-flex max-w-full items-center truncate rounded-lg bg-foreground px-2.5 py-1.5 text-xs font-medium text-background">
       {children}
@@ -25,7 +26,7 @@ function Pill({ children }: { children: React.ReactNode }) {
   )
 }
 
-function PreviewRow({ label, value }: { label: string; value: string }) {
+export function PreviewRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="text-xs text-muted-foreground">{label}</span>
@@ -34,7 +35,7 @@ function PreviewRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-function Section({
+export function Section({
   title,
   defaultOpen = false,
   children,
@@ -64,7 +65,8 @@ function Section({
 
 export default function StepPreview({ form, members }: StepPreviewProps) {
   const assignee = members.find((m) => m.userId === form.assigneeId)
-  const videoNames = getVideoNames(form.videoNames)
+  const videoNames = getVideoNames(form.videoNames, form.kind)
+  const kind = taskKindOption(form.kind)
   const jobPriceUsd = Number(form.jobPriceUsd) || 0
   const editorRewardVnd = Number(form.editorRewardVnd) || 0
   const revenueVnd = jobPriceUsd * DEFAULT_USD_TO_VND_RATE - editorRewardVnd
@@ -73,13 +75,19 @@ export default function StepPreview({ form, members }: StepPreviewProps) {
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-3">
         <Section title="General information" defaultOpen>
-          <PreviewRow label="Client ID" value={form.clientId} />
+          <PreviewRow
+            label="Client"
+            value={
+              !form.client ? "" : form.client.kind === "new" ? `New client · ${form.client.name}` : form.client.label
+            }
+          />
+          <PreviewRow label="Kind" value={kind.label} />
           <PreviewRow label="Task type" value={form.taskType} />
           <PreviewRow label="Deadline" value={form.deadline} />
-          <PreviewRow label="Assignee" value={assignee ? memberDisplayName(assignee) : "Task queue"} />
+          <PreviewRow label="Editor" value={assignee ? memberDisplayName(assignee) : "Task queue"} />
         </Section>
 
-        <Section title={`Video(s) (${String(videoNames.length).padStart(2, "0")})`} defaultOpen>
+        <Section title={`${kind.namesStep.title} (${String(videoNames.length).padStart(2, "0")})`} defaultOpen>
           {videoNames.length === 0 ? (
             <span className="text-xs text-muted-foreground">No videos added.</span>
           ) : (

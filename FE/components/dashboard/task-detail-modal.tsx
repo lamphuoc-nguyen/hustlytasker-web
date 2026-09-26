@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import Link from "next/link"
 import { format } from "date-fns"
 import {
   ChevronDown,
@@ -11,17 +12,31 @@ import {
   EyeOff,
   Folder,
   LayoutGrid,
+  MessageSquareQuote,
   Pencil,
-  Play,
   Plus,
-  RotateCcw,
-  Undo2,
   X,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { assigneeErrorMessage } from "@/lib/task-errors"
 import { formatUsd, formatVnd } from "@/lib/format-money"
+import {
+  DeliveryVideoPreview,
+  VIDEO_PREVIEW_STORAGE_KEY,
+} from "@/components/dashboard/task/delivery-video-preview"
+import {
+  EditableCard,
+  EditablePanelMenu,
+  InlineFieldActions,
+  LinkRow,
+  NotesEmptyState,
+  Row,
+  Section,
+  TimelineEntry,
+  formatDateTime,
+} from "@/components/dashboard/task/task-detail-parts"
 import {
   EDITABLE_STATUS_ITEMS,
   MEMBER_STATUS_ITEMS,
@@ -34,6 +49,7 @@ import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import {
   ApiError,
+  abortReviewUpload,
   assignTask,
   getTask,
   unassignTask,
@@ -75,150 +91,18 @@ import {
 } from "@/components/ui/context-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/toast"
+import { isHttpUrl } from "@/lib/url"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import { inputClassName } from "@/components/dashboard/create-task/field"
 import DatePickerField from "@/components/dashboard/create-task/date-picker-field"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
 import TaskComments from "@/components/dashboard/task-comments"
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-})
-
-function formatDateTime(iso: string | null): string | null {
-  if (!iso) return null
-  return dateTimeFormatter.format(new Date(iso))
-}
-
-/** Whether to show the delivery-link video preview next to the title — a
- *  user preference, not task data, so it's remembered across the whole app
- *  rather than per task. */
-const VIDEO_PREVIEW_STORAGE_KEY = "hustlytasker.taskDetailVideoPreviewEnabled"
-
-const YOUTUBE_ID_PATTERN =
-  /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/
-
-function getYouTubeVideoId(url: string): string | null {
-  return url.match(YOUTUBE_ID_PATTERN)?.[1] ?? null
-}
-
-function looksLikeVideoFile(url: string): boolean {
-  return /\.(mp4|webm|ogv|mov|m4v)(?:[?#]|$)/i.test(url)
-}
-
-/**
- * Small hover-to-preview thumbnail for the delivery link, shown next to the
- * task title. Handles the two shapes that link tends to take: a YouTube URL
- * (swaps a static thumbnail for the real embedded player on hover, so its
- * own controls give us a scrubbable progress bar for free) or a direct video
- * file URL (an actual `<video>` with a custom seek bar drawn over it, since
- * there's no player chrome to borrow).
- */
-function DeliveryVideoPreview({ url }: { url: string | null }) {
-  const [hovering, setHovering] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const trackRef = useRef<HTMLDivElement>(null)
-
-  const youTubeId = url ? getYouTubeVideoId(url) : null
-  const isFileVideo = !youTubeId && !!url && looksLikeVideoFile(url)
-  if (!url || (!youTubeId && !isFileVideo)) return null
-
-  function seekFromClientX(clientX: number) {
-    const track = trackRef.current
-    const video = videoRef.current
-    if (!track || !video || !video.duration) return
-    const rect = track.getBoundingClientRect()
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
-    video.currentTime = ratio * video.duration
-    setProgress(ratio)
-  }
-
-  function handleSeekPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    e.stopPropagation()
-    seekFromClientX(e.clientX)
-    function onMove(ev: PointerEvent) {
-      seekFromClientX(ev.clientX)
-    }
-    function onUp() {
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onUp)
-    }
-    window.addEventListener("pointermove", onMove)
-    window.addEventListener("pointerup", onUp)
-  }
-
-  return (
-    <div
-      onMouseEnter={() => {
-        setHovering(true)
-        videoRef.current?.play().catch(() => {})
-      }}
-      onMouseLeave={() => {
-        setHovering(false)
-        const video = videoRef.current
-        if (video) {
-          video.pause()
-          video.currentTime = 0
-        }
-      }}
-      className="group relative aspect-video h-52 shrink-0 overflow-hidden rounded-lg border border-border bg-muted"
-    >
-      {youTubeId ? (
-        hovering ? (
-          <iframe
-            key={youTubeId}
-            src={`https://www.youtube.com/embed/${youTubeId}?autoplay=1&mute=1&controls=1&modestbranding=1&rel=0`}
-            title="Delivery preview"
-            className="size-full"
-            allow="autoplay; encrypted-media"
-          />
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element -- tiny external YouTube thumbnail, not worth next/image's optimization pipeline
-          <img
-            src={`https://img.youtube.com/vi/${youTubeId}/mqdefault.jpg`}
-            alt=""
-            className="size-full object-cover"
-          />
-        )
-      ) : (
-        <>
-          <video
-            ref={videoRef}
-            src={url}
-            muted
-            loop
-            playsInline
-            preload="metadata"
-            onTimeUpdate={(e) => {
-              const video = e.currentTarget
-              if (video.duration) setProgress(video.currentTime / video.duration)
-            }}
-            className="size-full object-cover"
-          />
-          <div
-            ref={trackRef}
-            onPointerDown={handleSeekPointerDown}
-            className="absolute inset-x-0 bottom-0 h-2 cursor-pointer bg-black/40 opacity-0 transition-opacity group-hover:opacity-100"
-          >
-            <div className="h-full bg-primary" style={{ width: `${progress * 100}%` }} />
-          </div>
-        </>
-      )}
-      <Play
-        className={cn(
-          "pointer-events-none absolute inset-0 m-auto size-14 text-white drop-shadow transition-opacity",
-          hovering ? "opacity-0" : "opacity-90"
-        )}
-        fill="currentColor"
-      />
-    </div>
-  )
-}
+import TaskDocumentEditor from "@/components/dashboard/task-document-editor"
+import TaskReviewVideoCard from "@/components/dashboard/task-review-video-card"
+import TaskTagsSection from "@/components/dashboard/task-tags-section"
+import TaskResourceLinks from "@/components/dashboard/task-resource-links"
+import TaskOutputsSection from "@/components/dashboard/task-outputs-section"
+import { UploadAbortedError, uploadFileForTaskReview, type UploadProgress } from "@/lib/review-upload"
 
 // Mirrors `inputClassName` (create-task/field.tsx) for the edit form's
 // textareas — shared by all four below instead of repeating the string.
@@ -285,246 +169,6 @@ function buildFieldPatch(
  * first opened; "Revert changes" undoes only the most recent edit. Both are
  * no-ops (and disabled) when there's nothing to reset/revert to.
  */
-function EditablePanelMenu({
-  enabled,
-  canReset,
-  canRevert,
-  onReset,
-  onRevert,
-  children,
-}: {
-  enabled: boolean
-  canReset: boolean
-  canRevert: boolean
-  onReset: () => void
-  onRevert: () => void
-  children: React.ReactNode
-}) {
-  if (!enabled) return <>{children}</>
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger className="contents">{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        <ContextMenuItem disabled={!canReset} onClick={onReset}>
-          <RotateCcw />
-          Reset to default
-        </ContextMenuItem>
-        <ContextMenuItem disabled={!canRevert} onClick={onRevert}>
-          <Undo2 />
-          Revert changes
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
-function NoteIllustration() {
-  return (
-    <svg
-      width="140"
-      height="124"
-      viewBox="0 0 180 160"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="size-auto"
-    >
-      {/* Shadow */}
-      <ellipse cx="90" cy="148" rx="60" ry="8" className="fill-muted-foreground/8 dark:fill-muted-foreground/5" />
-
-      {/* Isometric board - back face */}
-      <path
-        d="M30 40 L90 10 L160 45 L100 75 Z"
-        className="fill-muted/80 dark:fill-muted/40 stroke-border"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      {/* Board - front face */}
-      <path
-        d="M30 40 L100 75 L100 110 L30 75 Z"
-        className="fill-muted dark:fill-muted/60 stroke-border"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      {/* Board - right face */}
-      <path
-        d="M100 75 L160 45 L160 80 L100 110 Z"
-        className="fill-background stroke-border"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-
-      {/* Content lines on the board surface - isometric */}
-      <circle cx="62" cy="35" r="4" className="fill-primary/20" />
-      <line
-        x1="72"
-        y1="33"
-        x2="105"
-        y2="17"
-        className="stroke-muted-foreground/20"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-      <line
-        x1="110"
-        y1="15"
-        x2="130"
-        y2="5"
-        className="stroke-muted-foreground/15"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-
-      <circle cx="55" cy="50" r="4" className="fill-primary/30" />
-      <line
-        x1="65"
-        y1="48"
-        x2="100"
-        y2="31"
-        className="stroke-muted-foreground/20"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-      <line
-        x1="105"
-        y1="29"
-        x2="135"
-        y2="14"
-        className="stroke-muted-foreground/12"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-
-      <circle cx="48" cy="65" r="4" className="fill-destructive/25" />
-      <line
-        x1="58"
-        y1="63"
-        x2="88"
-        y2="48"
-        className="stroke-muted-foreground/18"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-    </svg>
-  )
-}
-
-function NotesEmptyState({ interactive }: { interactive: boolean }) {
-  return (
-    <Empty className="py-4">
-      <EmptyHeader>
-        <EmptyMedia>
-          <NoteIllustration />
-        </EmptyMedia>
-        <EmptyTitle>No notes yet</EmptyTitle>
-        <EmptyDescription>
-          {interactive ? "Click to add context for this task." : "Nothing has been added yet."}
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  )
-}
-
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
-  if (value === null || value === undefined || value === "") return null
-  return (
-    <div className="flex items-start justify-between gap-3 py-1.5 text-sm">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 truncate text-right font-medium text-foreground">{value}</span>
-    </div>
-  )
-}
-
-function LinkRow({ label, href }: { label: string; href: string | null }) {
-  if (!href) return null
-  return (
-    <div className="flex items-center justify-between gap-3 py-1.5 text-sm">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex min-w-0 items-center gap-1 truncate font-medium text-primary hover:underline"
-      >
-        <span className="truncate">{href}</span>
-        <ExternalLink className="size-3 shrink-0" />
-      </a>
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col rounded-xl border border-border px-3.5 py-3">
-      <h3 className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {title}
-      </h3>
-      <div className="flex flex-col divide-y divide-border">{children}</div>
-    </div>
-  )
-}
-
-function EditableCard({
-  title,
-  onEdit,
-  className,
-  children,
-}: {
-  title: string
-  onEdit?: () => void
-  className?: string
-  children: React.ReactNode
-}) {
-  return (
-    <div className={cn("flex flex-col gap-2.5 rounded-xl border border-border px-3.5 py-3", className)}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
-        {onEdit && (
-          <button
-            type="button"
-            onClick={onEdit}
-            aria-label={`Edit ${title.toLowerCase()}`}
-            className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Pencil className="size-3.5" />
-          </button>
-        )}
-      </div>
-      {children}
-    </div>
-  )
-}
-
-/** Cancel/Save button row for a card-level inline editor (e.g. Deadline, Finance, Notes). */
-function InlineFieldActions({
-  onCancel,
-  onSave,
-  saving,
-}: {
-  onCancel: () => void
-  onSave: () => void
-  saving: boolean
-}) {
-  return (
-    <div className="flex justify-end gap-2">
-      <Button variant="ghost" size="xs" onClick={onCancel} disabled={saving}>
-        Cancel
-      </Button>
-      <Button size="xs" onClick={onSave} disabled={saving}>
-        {saving ? "Saving..." : "Save"}
-      </Button>
-    </div>
-  )
-}
-
-function TimelineEntry({ dotClassName, children }: { dotClassName: string; children: React.ReactNode }) {
-  return (
-    <li className="flex items-start gap-2">
-      <span className={cn("mt-1 size-1.5 shrink-0 rounded-full", dotClassName)} />
-      <span className="text-xs text-muted-foreground">{children}</span>
-    </li>
-  )
-}
 
 interface TaskDetailModalProps {
   taskId: string | null
@@ -584,7 +228,22 @@ export default function TaskDetailModal({
 
   const [editingDelivery, setEditingDelivery] = useState(false)
   const [deliveryLinkDraft, setDeliveryLinkDraft] = useState("")
-  const [deliveryFiles, setDeliveryFiles] = useState<File[]>([])
+  // A real review upload started from the Delivery card — the same pipeline as the Video Review page. Keyed by task
+  // so switching tasks mid-upload never shows it on the wrong one; the upload itself keeps going in the background.
+  const [deliveryUpload, setDeliveryUpload] = useState<{
+    taskId: string
+    fileName: string
+    progress: UploadProgress
+    sessionId: string | null
+    cancelling: boolean
+  } | null>(null)
+  const deliveryAbortRef = useRef<AbortController | null>(null)
+  const [reviewVideoRefreshKey, setReviewVideoRefreshKey] = useState(0)
+  // Read by delayed task re-reads, which must stop once the sheet shows a different task.
+  const currentTaskIdRef = useRef(taskId)
+  useEffect(() => {
+    currentTaskIdRef.current = taskId
+  })
   const [deliveryDragActive, setDeliveryDragActive] = useState(false)
   const deliveryFileInputRef = useRef<HTMLInputElement>(null)
 
@@ -651,7 +310,6 @@ export default function TaskDetailModal({
     setEditingNotes(false)
     setEditingLinks(false)
     setEditingDelivery(false)
-    setDeliveryFiles([])
     setInitialSnapshot(null)
     setChangeHistory([])
   }
@@ -668,6 +326,13 @@ export default function TaskDetailModal({
     setInitialSnapshot(task)
   }
   const assignee = members.find((m) => m.userId === task?.assigneeId)
+  // Backend: only the task's current assignee may submit a video for review.
+  const isAssignee = !!task && !!currentUser && task.assigneeId === currentUser.id
+  const activeDeliveryUpload = deliveryUpload && deliveryUpload.taskId === taskId ? deliveryUpload : null
+  const deliveryUploadPct =
+    activeDeliveryUpload && activeDeliveryUpload.progress.totalBytes > 0
+      ? Math.round((activeDeliveryUpload.progress.loadedBytes / activeDeliveryUpload.progress.totalBytes) * 100)
+      : 0
   const assignedBy = members.find((m) => m.userId === task?.assignedById)
   const status = task && isKnownTaskStatus(task.status) ? task.status : null
   const description = task?.notesEn || task?.notesVi || ""
@@ -861,7 +526,126 @@ export default function TaskDetailModal({
       setEditingDelivery(false)
       return
     }
+    // Only a web address is kept — like the project and resource links. The link is rendered as an <a href> for the
+    // whole team, so `javascript:`/`data:` or free text must never be stored. Empty still clears it.
+    if (trimmed && !isHttpUrl(trimmed)) {
+      toast.add({ type: "error", title: "That isn't a web address", description: "Use a full http(s) link, e.g. https://…" })
+      return
+    }
     await saveField({ fileLink: trimmed }, () => setEditingDelivery(false))
+  }
+
+  /**
+   * Submits a video for review from the Delivery card: the same initiate → PUT to R2 → complete sequence as the Video
+   * Review page, so the result shows up in the Review video card and moves the task into review once it's processed.
+   * One video per upload — each is a new version of the task's review asset.
+   */
+  async function uploadDeliveryVideo(files: File[]) {
+    if (!task || deliveryUpload) return
+    const file = files.find((f) => f.type.startsWith("video/"))
+    if (!file) {
+      toast.add({
+        type: "error",
+        title: "Only video files can be submitted",
+        description: "Drop a video to send it for review. Use the delivery link for anything else.",
+      })
+      return
+    }
+    if (files.length > 1) {
+      toast.add({
+        type: "info",
+        title: "One video at a time",
+        description: `Uploading "${file.name}" — add others as new versions once it's done.`,
+      })
+    }
+
+    const targetTaskId = task.id
+    const controller = new AbortController()
+    deliveryAbortRef.current = controller
+    setDeliveryUpload({
+      taskId: targetTaskId,
+      fileName: file.name,
+      progress: { loadedBytes: 0, totalBytes: file.size },
+      sessionId: null,
+      cancelling: false,
+    })
+    try {
+      await uploadFileForTaskReview(
+        file,
+        { workspaceId: task.workspaceId, taskId: targetTaskId },
+        (progress) => setDeliveryUpload((prev) => (prev && prev.taskId === targetTaskId ? { ...prev, progress } : prev)),
+        {
+          signal: controller.signal,
+          onSessionReady: (sessionId) => {
+            setDeliveryUpload((prev) => (prev && prev.taskId === targetTaskId ? { ...prev, sessionId } : prev))
+            // The new version exists now — have the Review video card pick it up and mirror this upload's progress.
+            setReviewVideoRefreshKey((key) => key + 1)
+          },
+        }
+      )
+      toast.add({
+        type: "success",
+        title: "Video submitted",
+        description: "It's processing now and goes into review when it's ready.",
+      })
+      setReviewVideoRefreshKey((key) => key + 1)
+    } catch (err) {
+      // A deliberate cancel already reset the UI — don't flash an error for it.
+      if (!(err instanceof UploadAbortedError)) {
+        toast.add({
+          type: "error",
+          title: "Upload failed",
+          description: err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Please try again.",
+        })
+      }
+    } finally {
+      deliveryAbortRef.current = null
+      setDeliveryUpload(null)
+    }
+  }
+
+  /** Stops the in-flight PUT and releases the upload session server-side (best-effort — it also expires on its own). */
+  async function cancelDeliveryUpload() {
+    const sessionId = deliveryUpload?.sessionId
+    setDeliveryUpload((prev) => (prev ? { ...prev, cancelling: true } : prev))
+    deliveryAbortRef.current?.abort()
+    if (sessionId) {
+      try {
+        await abortReviewUpload(sessionId)
+      } catch {
+        // The session expires by itself; the client-side abort already stopped the upload.
+      }
+    }
+  }
+
+  /**
+   * A version finished processing. The backend moves the task into review in a listener that commits a moment later,
+   * so re-read the task a few times until its status changes — then tell the list/board (onUpdated).
+   */
+  function handleReviewVersionReady() {
+    const watchedTaskId = taskId
+    const statusBefore = task?.status
+    if (!watchedTaskId) return
+    const attemptsMax = 4
+    let attempts = 0
+    const tick = async () => {
+      if (currentTaskIdRef.current !== watchedTaskId) return
+      attempts++
+      try {
+        const { data } = await getTask(watchedTaskId)
+        if (currentTaskIdRef.current !== watchedTaskId) return
+        setTask(data)
+        if (data.status !== statusBefore) {
+          onUpdated?.()
+          return
+        }
+      } catch {
+        // Try again on the next tick; reopening the sheet also catches up.
+      }
+      if (attempts < attemptsMax) setTimeout(() => void tick(), 2000)
+      else onUpdated?.()
+    }
+    setTimeout(() => void tick(), 1500)
   }
 
   async function changeAssignee(userId: string | null) {
@@ -876,7 +660,7 @@ export default function TaskDetailModal({
       toast.add({
         type: "error",
         title: "Couldn't update assignee",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: assigneeErrorMessage(err, "Please try again."),
       })
     }
   }
@@ -1090,6 +874,30 @@ export default function TaskDetailModal({
               <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
                   <div className="flex min-w-0 flex-col gap-4 px-5 py-4 lg:flex-1 lg:overflow-y-auto">
                     <TabsContent value="main" className="flex flex-1 flex-col gap-4">
+                      {/* VX-D26: a Document task is written here, not uploaded — no player, no upload. */}
+                      {task.kind === "DOCUMENT" ? (
+                        <>
+                          <TaskDocumentEditor taskId={task.id} />
+                          {/* VX-E04: versions, comments anchored to the text, suggestions and the review decision. */}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5 self-start"
+                            render={<Link href={`/dashboard/tasks/${task.id}/review`} />}
+                          >
+                            <MessageSquareQuote className="size-3.5" />
+                            Review &amp; comments
+                          </Button>
+                        </>
+                      ) : (
+                        <TaskReviewVideoCard
+                          taskId={task.id}
+                          refreshKey={reviewVideoRefreshKey}
+                          onVersionReady={handleReviewVersionReady}
+                          uploadPercent={activeDeliveryUpload ? deliveryUploadPct : null}
+                        />
+                      )}
+
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:grid-rows-2">
                         <EditablePanelMenu
                           enabled={isWorkspaceAdmin && !editingDelivery}
@@ -1156,10 +964,11 @@ export default function TaskDetailModal({
                             <span className="text-sm text-muted-foreground">—</span>
                           )}
 
-                          {isWorkspaceAdmin && (
+                          {isAssignee && task.kind !== "DOCUMENT" ? (
                             <div
                               className="flex flex-col gap-2"
                               onDragOver={(e) => {
+                                if (activeDeliveryUpload) return
                                 e.preventDefault()
                                 setDeliveryDragActive(true)
                               }}
@@ -1168,34 +977,39 @@ export default function TaskDetailModal({
                                 e.preventDefault()
                                 setDeliveryDragActive(false)
                                 const files = Array.from(e.dataTransfer.files ?? [])
-                                if (files.length) setDeliveryFiles((prev) => [...prev, ...files])
+                                if (files.length) void uploadDeliveryVideo(files)
                               }}
                             >
-                              {deliveryFiles.map((file, index) => (
-                                <div
-                                  key={`${file.name}-${index}`}
-                                  className="flex items-center gap-2.5 rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-sm"
-                                >
-                                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                                    <CloudUpload className="size-4" />
-                                  </span>
-                                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-                                    {file.name}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setDeliveryFiles((files) => files.filter((_, i) => i !== index))
-                                    }
-                                    aria-label={`Remove ${file.name}`}
-                                    className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                  >
-                                    <X className="size-3.5" />
-                                  </button>
+                              {activeDeliveryUpload ? (
+                                <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-sm">
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                                      <CloudUpload className="size-4" />
+                                    </span>
+                                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                                      {activeDeliveryUpload.fileName}
+                                    </span>
+                                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                      {activeDeliveryUpload.cancelling ? "Cancelling…" : `${deliveryUploadPct}%`}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => void cancelDeliveryUpload()}
+                                      disabled={activeDeliveryUpload.cancelling}
+                                      aria-label={`Cancel uploading ${activeDeliveryUpload.fileName}`}
+                                      className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                                    >
+                                      <X className="size-3.5" />
+                                    </button>
+                                  </div>
+                                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                    <div
+                                      className="h-full rounded-full bg-primary transition-[width]"
+                                      style={{ width: `${deliveryUploadPct}%` }}
+                                    />
+                                  </div>
                                 </div>
-                              ))}
-
-                              {deliveryFiles.length === 0 ? (
+                              ) : (
                                 <Empty
                                   className={cn(
                                     "border border-dashed py-8 transition-colors",
@@ -1206,9 +1020,10 @@ export default function TaskDetailModal({
                                     <EmptyMedia variant="icon">
                                       <CloudUpload />
                                     </EmptyMedia>
-                                    <EmptyTitle>Upload files</EmptyTitle>
+                                    <EmptyTitle>Submit a video</EmptyTitle>
                                     <EmptyDescription>
-                                      Drag and drop files here, or click to browse.
+                                      Drop a video here, or browse. It uploads for review — each upload is a new
+                                      version.
                                     </EmptyDescription>
                                   </EmptyHeader>
                                   <EmptyContent>
@@ -1223,33 +1038,25 @@ export default function TaskDetailModal({
                                     </Button>
                                   </EmptyContent>
                                 </Empty>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => deliveryFileInputRef.current?.click()}
-                                  className={cn(
-                                    "flex items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground",
-                                    deliveryDragActive && "border-primary/40 bg-muted/20 text-foreground"
-                                  )}
-                                >
-                                  <Plus className="size-4 shrink-0" />
-                                  Add more files
-                                </button>
                               )}
 
                               <input
                                 ref={deliveryFileInputRef}
                                 type="file"
-                                multiple
+                                accept="video/*"
                                 className="hidden"
                                 onChange={(e) => {
                                   const files = Array.from(e.target.files ?? [])
-                                  if (files.length) setDeliveryFiles((prev) => [...prev, ...files])
+                                  if (files.length) void uploadDeliveryVideo(files)
                                   e.target.value = ""
                                 }}
                               />
                             </div>
-                          )}
+                          ) : isWorkspaceAdmin ? (
+                            <p className="text-xs text-muted-foreground">
+                              Only the assignee can upload a video for review.
+                            </p>
+                          ) : null}
                         </EditableCard>
                         </EditablePanelMenu>
 
@@ -1509,6 +1316,32 @@ export default function TaskDetailModal({
                           </TimelineEntry>
                         </ul>
                       </div>
+
+                      {/* VX-OUTPUTS-001 - the separate pieces this task delivers, when it delivers more than one. */}
+                      <TaskOutputsSection
+                        key={`outputs-${task.id}`}
+                        taskId={task.id}
+                        workspaceId={task.workspaceId}
+                        taskType={task.type}
+                      />
+
+                      {/* VX-TASK-DETAIL-001 - the three links this video is made from, named instead of packed. */}
+                      <TaskResourceLinks
+                        key={task.id}
+                        task={task}
+                        canEdit={isWorkspaceAdmin}
+                        onSaved={() => {
+                          void getTask(task.id).then(({ data }) => setTask(data))
+                          onUpdated?.()
+                        }}
+                      />
+
+                      <TaskTagsSection
+                        key={task.id}
+                        taskId={task.id}
+                        workspaceId={task.workspaceId}
+                        canEdit={isWorkspaceAdmin}
+                      />
 
                       <Section title="Finance">
                         <Row label="Job price" value={task.jobPriceUSD != null ? formatUsd(task.jobPriceUSD) : null} />

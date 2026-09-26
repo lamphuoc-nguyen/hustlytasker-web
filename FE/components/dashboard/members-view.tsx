@@ -40,7 +40,7 @@ import {
 import { Frame, FrameFooter, FrameHeader, FramePanel } from "@/components/reui/frame"
 import { Badge } from "@/components/reui/badge"
 import { Filters } from "@/components/reui/filters/filters"
-import { createFilterQuery, createFilterRule, flattenFilterRules } from "@/components/reui/filters/filters-query"
+import { createFilterQuery, flattenFilterRules } from "@/components/reui/filters/filters-query"
 import type { FilterField, FilterOption, FilterQuery } from "@/components/reui/filters/filters-types"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"

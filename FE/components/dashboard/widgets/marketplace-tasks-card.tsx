@@ -10,7 +10,7 @@ import { ApiError, claimTask, getMarketplaceTasks } from "@/lib/api"
 import type { TaskListItemResponse } from "@/lib/api"
 import type { BoardWidgetSizePreset } from "@/lib/hooks/use-widget-preferences"
 import { EXTERNAL_TASK_DRAG_TYPE, type ExternalTaskDragPayload } from "@/lib/kanban-drop"
-import { mockMarketplaceTasks } from "@/lib/mock/dashboard"
+import { notifyTasksChanged } from "@/lib/task-events"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -67,26 +67,15 @@ export default function MarketplaceTasksCard({
     }
   }, [workspaceId, taskFetchSize])
 
-  // Falls back to sample tasks only once the real fetch has actually
-  // settled empty — never while still loading, so the widget doesn't flash
-  // placeholder content before the real (possibly non-empty) list arrives.
-  const displayTasks = (!error && loaded && tasks.length === 0 ? mockMarketplaceTasks : tasks).filter(
-    (task) => !dismissedIds.has(task.id)
-  )
+  const displayTasks = tasks.filter((task) => !dismissedIds.has(task.id))
 
   async function handleAccept(task: TaskListItemResponse) {
-    if (task.id.startsWith("mock-")) {
-      toast.add({
-        type: "info",
-        title: "This is sample data",
-        description: "Nothing to claim yet.",
-      })
-      return
-    }
     setClaimingId(task.id)
     try {
       await claimTask(task.id, task.version)
       setTasks((prev) => prev.filter((t) => t.id !== task.id))
+      // The board refetches on drop, before this claim lands — tell it again once it has.
+      notifyTasksChanged()
       toast.add({
         type: "success",
         title: "Task claimed",

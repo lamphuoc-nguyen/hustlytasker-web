@@ -1,21 +1,27 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 
-import { ApiError, getClients } from "@/lib/api"
 import type { ClientResponse, ClientTier } from "@/lib/api"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import type { BoardWidgetSizePreset } from "@/lib/hooks/use-widget-preferences"
 import { USD_FORMATTER } from "@/lib/format-money"
 import { cn } from "@/lib/utils"
-import { avatarStyle, TierBadge, tierLabels } from "@/components/dashboard/clients-view"
-import ClientDetailSheet from "@/components/dashboard/client-detail-sheet"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal"
+import { avatarStyle, TierBadge, tierLabels } from "@/components/dashboard/client-tier"
+import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
+
+// Client-only and loaded on first open — the sheet (billing, payments, recent
+// tasks) is far heavier than this card and most board visits never open it.
+const ClientDetailSheet = dynamic(() => import("@/components/dashboard/client-detail-sheet"), {
+  ssr: false,
+})
 
 const TIER_ORDER: ClientTier[] = ["DIAMOND", "GOLD", "SILVER", "standard", "WARNING"]
 
@@ -49,35 +55,14 @@ export default function ClientsCard({
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
 
-  const [clients, setClients] = useState<ClientResponse[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  // The dashboard already fetched this list once for the whole shell; asking again here made
+  // the board request it a second time (and a third, from GuestRequestsCard) on every load.
+  const { clients, loading, error, applyUpdate } = useClientTree()
   const [selectedClient, setSelectedClient] = useState<ClientResponse | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!workspaceId) {
-      setLoading(false)
-      return
-    }
-    let cancelled = false
-    async function run() {
-      setLoading(true)
-      setError(null)
-      try {
-        const res = await getClients(workspaceId!)
-        if (!cancelled) setClients(res.data)
-      } catch (err) {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load clients.")
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    }
-    run()
-    return () => {
-      cancelled = true
-    }
-  }, [workspaceId])
+  // Latches on first open so the lazy sheet stays mounted and can animate closed.
+  const [sheetOpened, setSheetOpened] = useState(false)
+  if (selectedClient && !sheetOpened) setSheetOpened(true)
 
   const isExpanded = preset === "expanded"
   const visibleClients = clients.slice(0, WIDGET_CLIENT_COUNT)
@@ -104,7 +89,7 @@ export default function ClientsCard({
       {error && <p className="px-1.5 py-2 text-sm text-destructive">{error}</p>}
 
       {!error && !loading && clients.length === 0 && (
-        <p className="px-1.5 py-2 text-sm text-muted-foreground">No clients yet.</p>
+        <p className="px-1.5 py-2 text-sm text-muted-foreground">No brands yet.</p>
       )}
 
       {!error &&
@@ -171,16 +156,20 @@ export default function ClientsCard({
 
       {workspaceId && (
         <>
-          <ClientDetailSheet
-            client={selectedClient}
-            onOpenChange={(open) => !open && setSelectedClient(null)}
-            workspaceId={workspaceId}
-            onOpenTask={setSelectedTaskId}
-            onRenamed={(updated) => {
-              setSelectedClient(updated)
-              setClients((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
-            }}
-          />
+          {sheetOpened && (
+            <ClientDetailSheet
+              client={selectedClient}
+              onOpenChange={(open) => !open && setSelectedClient(null)}
+              workspaceId={workspaceId}
+              onOpenTask={setSelectedTaskId}
+              onUpdated={(updated) => {
+                setSelectedClient(updated)
+                // The edit came back from the server, so patch the shared tree in place — the
+                // sidebar and every other reader see it too, with nothing refetched.
+                applyUpdate(updated)
+              }}
+            />
+          )}
           <TaskDetailModal
             taskId={selectedTaskId}
             onOpenChange={(open) => !open && setSelectedTaskId(null)}

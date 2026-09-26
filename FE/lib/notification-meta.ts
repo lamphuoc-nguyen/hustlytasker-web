@@ -1,6 +1,7 @@
 import { isToday, isYesterday, format } from "date-fns"
 import {
   Bell,
+  Building,
   CheckCircle2,
   Clock,
   Film,
@@ -28,6 +29,7 @@ const DEADLINE: NotificationMeta = { icon: Clock, className: "bg-amber-500/10 te
 const COMMENT: NotificationMeta = { icon: MessageSquare, className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" }
 const VIDEO: NotificationMeta = { icon: Film, className: "bg-violet-500/10 text-violet-600 dark:text-violet-400" }
 const WORKSPACE: NotificationMeta = { icon: UserPlus, className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" }
+const HQ: NotificationMeta = { icon: Building, className: "bg-slate-500/10 text-slate-600 dark:text-slate-300" }
 const MARKETPLACE: NotificationMeta = { icon: Store, className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" }
 
 /**
@@ -55,6 +57,18 @@ export const NOTIFICATION_TYPE_META: Partial<Record<NotificationType, Notificati
   WORKSPACE_INVITATION_RECEIVED: WORKSPACE,
   TASK_CLAIMED: MARKETPLACE,
   TASK_RETURNED: MARKETPLACE,
+  HQ_ITEM_UPDATED: HQ,
+  DISCUSSION_MENTION: COMMENT,
+}
+
+/**
+ * Where a notification opens: its task, or the in-app path the API gives (HQ items, a project's discussion). Null
+ * when it opens nothing.
+ */
+export function notificationHref(n: { taskId: string | null; link?: string | null }): string | null {
+  if (n.taskId) return `/dashboard/tasks/${n.taskId}`
+  // The API builds `link` from ids; still only follow in-app paths.
+  return n.link && n.link.startsWith("/dashboard/") ? n.link : null
 }
 
 export const DEFAULT_NOTIFICATION_META: NotificationMeta = { icon: Bell, className: "bg-muted text-muted-foreground" }

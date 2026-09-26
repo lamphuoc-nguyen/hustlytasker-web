@@ -1,0 +1,345 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { Gauge, Lock } from "lucide-react"
+
+import { getProductionAnalytics } from "@/lib/api"
+import type { ProductionAnalytics, ProductionStage } from "@/lib/api"
+import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { useEntitlements } from "@/lib/hooks/use-entitlements"
+import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
+import { cn, getInitials } from "@/lib/utils"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Card } from "@/components/ui/card"
+import { FormAlert } from "@/components/ui/form-alert"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { DateField } from "@/components/ui/date-field"
+
+const ALL = "all"
+
+type RangePreset = "period" | "thisMonth" | "lastMonth" | "last30" | "custom"
+
+const RANGE_ITEMS: { value: RangePreset; label: string }[] = [
+  { value: "period", label: "Whole workspace" },
+  { value: "thisMonth", label: "This month" },
+  { value: "lastMonth", label: "Last month" },
+  { value: "last30", label: "Last 30 days" },
+  { value: "custom", label: "Custom range" },
+]
+
+/** The pipeline's stages as the project board names them, top to bottom. */
+const STAGES: { key: ProductionStage; label: string }[] = [
+  { key: "waiting", label: "Waiting to assign" },
+  { key: "assigned", label: "Assigned" },
+  { key: "inProgress", label: "In progress" },
+  { key: "review", label: "Internal review" },
+  { key: "clientReview", label: "Client review" },
+  { key: "overdue", label: "Overdue" },
+  { key: "completed", label: "Completed" },
+]
+
+const iso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+
+/** A preset's dates, worked out when it's picked (not on every render). */
+function rangeOf(preset: RangePreset): { from: string; to: string } {
+  const now = new Date()
+  if (preset === "thisMonth") {
+    return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(new Date(now.getFullYear(), now.getMonth() + 1, 0)) }
+  }
+  if (preset === "lastMonth") {
+    return { from: iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: iso(new Date(now.getFullYear(), now.getMonth(), 0)) }
+  }
+  if (preset === "last30") return { from: iso(new Date(now.getTime() - 29 * 86_400_000)), to: iso(now) }
+  return { from: "", to: "" }
+}
+
+/**
+ * Velox production analytics (VX-D25): the workspace's pipeline in numbers — tasks, on-time delivery, what waits on a
+ * review, what's overdue, where work sits and who carries it. Every card says what it counts, so a good-looking number
+ * can be checked rather than trusted.
+ */
+export default function ProductionAnalyticsView() {
+  const { profile, workspaceId } = useActiveWorkspace()
+  const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
+  const { roots, byId } = useClientTree()
+  const { hasFeature } = useEntitlements(profile?.id ?? null)
+
+  const [preset, setPreset] = useState<RangePreset>("period")
+  const [range, setRange] = useState({ from: "", to: "" })
+  const [assignee, setAssignee] = useState<string>(ALL)
+  const [client, setClient] = useState<string>(ALL)
+  const [result, setResult] = useState<{ key: string; data: ProductionAnalytics } | null>(null)
+  const [error, setError] = useState<{ key: string; message: string } | null>(null)
+
+  const key = [workspaceId, range.from, range.to, assignee, client].join("|")
+  useEffect(() => {
+    if (!workspaceId) return
+    if (range.from && range.to && range.from > range.to) return
+    let cancelled = false
+    getProductionAnalytics(workspaceId, {
+      from: range.from || undefined,
+      to: range.to || undefined,
+      assigneeId: assignee === ALL ? undefined : assignee,
+      clientId: client === ALL ? undefined : Number(client),
+    })
+      .then(({ data }) => !cancelled && setResult({ key, data }))
+      .catch(() => !cancelled && setError({ key, message: "Couldn't load production analytics." }))
+    return () => {
+      cancelled = true
+    }
+  }, [key, workspaceId, range.from, range.to, assignee, client])
+
+  const data = result?.key === key ? result.data : null
+  const failed = error?.key === key ? error.message : null
+  const badRange = Boolean(range.from && range.to && range.from > range.to)
+
+  const memberItems = [
+    { value: ALL, label: "All members" },
+    ...members.map((m) => ({ value: m.userId, label: memberDisplayName(m) })),
+  ]
+  const clientItems = [
+    { value: ALL, label: "All clients" },
+    ...roots.flatMap((root) => [
+      { value: String(root.id), label: root.name },
+      ...root.children.map((c) => ({ value: String(c.id), label: `${root.name} / ${c.name}` })),
+    ]),
+  ]
+
+  // VX-E17: Global View, a brand (with its campaigns) or one campaign — and whose tasks.
+  const scopeClient = client === ALL ? null : byId.get(Number(client))
+  const scopeParent = scopeClient?.parentId != null ? byId.get(scopeClient.parentId) : null
+  const scopeTitle = !scopeClient ? "Global View" : scopeParent ? `${scopeParent.name} / ${scopeClient.name}` : scopeClient.name
+  const scopeMember = assignee === ALL ? null : members.find((m) => m.userId === assignee)
+  const scopeDetail = [
+    !scopeClient ? "Every client in this workspace" : scopeParent ? "One project" : "A brand, with its campaigns",
+    scopeMember ? `${memberDisplayName(scopeMember)}'s tasks` : "Everyone's tasks",
+  ].join(" · ")
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterSelect
+          label="Date range"
+          items={RANGE_ITEMS}
+          value={preset}
+          width="w-44"
+          onChange={(v) => {
+            const next = v as RangePreset
+            setPreset(next)
+            if (next !== "custom") setRange(rangeOf(next))
+          }}
+        />
+        {preset === "custom" && (
+          <>
+            <DateField aria-label="From" className="w-40" value={range.from} max={range.to || undefined} onChange={(from) => setRange({ ...range, from })} />
+            <span className="text-xs text-muted-foreground">to</span>
+            <DateField aria-label="To" className="w-40" value={range.to} min={range.from || undefined} onChange={(to) => setRange({ ...range, to })} />
+          </>
+        )}
+        <FilterSelect label="Member" items={memberItems} value={assignee} width="w-44" onChange={setAssignee} />
+        <FilterSelect label="Client" items={clientItems} value={client} width="w-52" onChange={setClient} />
+      </div>
+      {/* VX-E17: the scope in words — what this report is about changes with the filters, and says so. */}
+      <div className="-mt-2 flex flex-wrap items-baseline gap-x-2">
+        <h2 className="font-heading text-lg font-semibold">{scopeTitle}</h2>
+        <span className="text-xs text-muted-foreground">{scopeDetail}</span>
+      </div>
+      <p className="-mt-3 text-xs text-muted-foreground">
+        {preset === "period"
+          ? "Every task in this workspace."
+          : "Tasks due in this range — tasks with no due date, by when they were created."}{" "}
+        Each task counts once; its outputs and versions aren&apos;t extra tasks. Cancelled tasks are left out.
+      </p>
+
+      {badRange ? (
+        <FormAlert variant="error">The start date is after the end date.</FormAlert>
+      ) : failed ? (
+        <FormAlert variant="error">{failed}</FormAlert>
+      ) : !data ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-28 rounded-xl" />
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Stat
+              label="Tasks"
+              value={String(data.tasks)}
+              detail={`${data.completed} completed · ${data.tasks - data.completed} open · parents counted once, outputs aren't tasks`}
+            />
+            <Stat
+              label="On-time delivery"
+              value={data.completedWithDueDate ? `${Math.round((data.onTimeCompleted / data.completedWithDueDate) * 100)}%` : "—"}
+              detail={
+                data.completedWithDueDate
+                  ? `${data.onTimeCompleted} of ${data.completedWithDueDate} finished by the due date they had`
+                  : "Nothing to rate: no completed task with a due date here — that's not a low score"
+              }
+              // VX-E17: how "on time" is decided, so the number can be trusted.
+              hint={`On time = completed at or before the due date the task had when it was completed${data.timeZone ? ` (times in ${data.timeZone})` : ""}. Completed tasks without a due date then aren't counted either way.`}
+            />
+            <Stat
+              label="Awaiting review"
+              value={String(data.awaitingInternalReview + data.awaitingClientReview)}
+              detail={`${data.awaitingInternalReview} internal + ${data.awaitingClientReview} client`}
+            />
+            <Stat
+              label="Overdue"
+              value={String(data.overdue)}
+              detail="Open tasks past their due date"
+              tone={data.overdue > 0 ? "warn" : undefined}
+            />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <Card className="flex flex-col gap-4 p-5">
+              <h2 className="font-heading text-lg font-semibold">Pipeline health</h2>
+              {data.tasks === 0 ? (
+                <p className="text-sm text-muted-foreground">No tasks match these filters.</p>
+              ) : (
+                <ul className="flex flex-col gap-3">
+                  {STAGES.map((stage) => {
+                    const count = data.pipeline[stage.key] ?? 0
+                    return (
+                      <li key={stage.key} className="grid grid-cols-[8rem_minmax(0,1fr)_2.5rem] items-center gap-3 text-sm">
+                        <span className="text-muted-foreground">{stage.label}</span>
+                        <span className="h-2 overflow-hidden rounded-full bg-muted">
+                          <span
+                            className={cn("block h-full rounded-full", stage.key === "overdue" ? "bg-destructive/70" : "bg-primary")}
+                            style={{ width: `${(count / data.tasks) * 100}%` }}
+                          />
+                        </span>
+                        <span className="text-right tabular-nums">{count}</span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </Card>
+
+            <Card className="flex flex-col gap-4 p-5">
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="font-heading text-lg font-semibold">Open work per person</h2>
+                <span className="text-xs text-muted-foreground">Task counts</span>
+              </div>
+              {/* VX-E17: capacity (hours against estimates) isn't available — say so, and keep what is. */}
+              <p className="flex items-start gap-1.5 rounded-lg bg-muted px-2.5 py-2 text-xs text-muted-foreground">
+                <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                Team capacity isn&apos;t available — tasks carry no hour estimates. These are open task counts.
+              </p>
+              {data.team.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nobody has tasks in this view.</p>
+              ) : (
+                <ul className="flex flex-col gap-4">
+                  {data.team.map((m) => {
+                    const busiest = Math.max(1, ...data.team.map((t) => t.open))
+                    return (
+                      <li key={m.userId} className="flex items-center gap-3">
+                        <Avatar size="sm">
+                          {m.avatarUrl && <AvatarImage src={m.avatarUrl} alt="" />}
+                          <AvatarFallback>{getInitials(m.name)}</AvatarFallback>
+                        </Avatar>
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex items-baseline justify-between gap-2 text-sm">
+                            <span className="truncate font-medium">{m.name}</span>
+                            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                              {m.open} open{m.overdue ? ` · ${m.overdue} overdue` : ""} · {m.completed} done
+                            </span>
+                          </div>
+                          <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+                            <span className="block h-full rounded-full bg-primary" style={{ width: `${(m.open / busiest) * 100}%` }} />
+                          </span>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+              {data.unassignedOpen > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {data.unassignedOpen} open {data.unassignedOpen === 1 ? "task has" : "tasks have"} nobody on it.
+                </p>
+              )}
+            </Card>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-secondary px-5 py-4 text-secondary-foreground">
+            <div>
+              <p className="font-heading text-base font-semibold">Review your production flow</p>
+              <p className="text-sm opacity-80">
+                Use the filters to find delayed work and deliverables waiting for a review — then open them from the project board.
+              </p>
+            </div>
+            <Link
+              href="/dashboard/team-performance"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+              title={hasFeature("ANALYTICS") ? undefined : "Team performance is part of a higher plan"}
+            >
+              {hasFeature("ANALYTICS") ? <Gauge className="size-4" /> : <Lock className="size-4" />}
+              Team performance
+            </Link>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function FilterSelect({
+  label,
+  items,
+  value,
+  width,
+  onChange,
+}: {
+  label: string
+  items: { value: string; label: string }[]
+  value: string
+  width: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Select items={items} value={value} onValueChange={(v) => v && onChange(v as string)}>
+      <SelectTrigger className={cn("h-9", width)} aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+function Stat({
+  label,
+  value,
+  detail,
+  tone,
+  hint,
+}: {
+  label: string
+  value: string
+  detail: string
+  tone?: "warn"
+  /** How the figure is worked out, shown under it. */
+  hint?: string
+}) {
+  return (
+    <Card className="flex flex-col gap-1.5 p-4">
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <span className={cn("font-heading text-3xl font-semibold tabular-nums", tone === "warn" && "text-destructive")}>{value}</span>
+      <span className="text-[11px] text-muted-foreground">{detail}</span>
+      {hint && <span className="border-t border-border pt-1.5 text-[10px] leading-snug text-muted-foreground/80">{hint}</span>}
+    </Card>
+  )
+}

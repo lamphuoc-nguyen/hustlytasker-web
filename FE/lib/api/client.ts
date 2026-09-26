@@ -17,7 +17,28 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Fired on `window` when a request comes back 401 and the session can't be
+ * renewed — the dashboard shell listens and sends the user to /login.
+ */
+export const SESSION_EXPIRED_EVENT = "ht:session-expired";
+
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * A 401 from these means bad credentials or a bad guest/portal token, not an
+ * expired access token — refreshing the session wouldn't help.
+ */
+const NO_REFRESH_PREFIXES = [
+  "/api/auth/",
+  "/api/mobile/",
+  "/api/v1/review/share/",
+  "/api/v1/portal/share/",
+  "/api/v1/notifications/unsubscribe",
+];
+
+const REFRESH_LOCK_NAME = "ht:auth-refresh";
+const REFRESHED_AT_KEY = "ht:auth-refreshed-at";
 
 /**
  * Reads the `XSRF-TOKEN` cookie the backend sets on every non-CSRF-exempt
@@ -32,6 +53,103 @@ function readXsrfToken(): string | undefined {
   return match ? decodeURIComponent(match[1]) : undefined;
 }
 
+function send(path: string, init: RequestInit): Promise<Response> {
+  const method = (init.method ?? "GET").toUpperCase();
+  // Read per attempt — a retry after refreshing must echo the current token.
+  const xsrfToken = SAFE_METHODS.has(method) ? undefined : readXsrfToken();
+
+  return fetch(`${BASE_URL}${path}`, {
+    ...init,
+    credentials: "include", // send/receive HttpOnly auth cookies
+    headers: {
+      // A FormData body needs the browser to write the multipart boundary itself.
+      ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : {}),
+      ...(init.headers ?? {}),
+    },
+  });
+}
+
+function canRefresh(path: string, init: RequestInit): boolean {
+  if (NO_REFRESH_PREFIXES.some((prefix) => path.startsWith(prefix))) return false;
+  // Bearer-token callers (mobile) manage their own tokens.
+  return !new Headers(init.headers).has("Authorization");
+}
+
+function readRefreshedAt(): number {
+  try {
+    return Number(localStorage.getItem(REFRESHED_AT_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeRefreshedAt(timestamp: number): void {
+  try {
+    localStorage.setItem(REFRESHED_AT_KEY, String(timestamp));
+  } catch {
+    // Storage unavailable — cross-tab dedupe degrades to the Web Lock alone.
+  }
+}
+
+async function withRefreshLock(fn: () => Promise<boolean>): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.locks?.request) {
+    return await navigator.locks.request(REFRESH_LOCK_NAME, fn);
+  }
+  return fn();
+}
+
+/**
+ * Runs `fn` while holding the same cross-tab lock as a session refresh.
+ * Impersonate and revert revoke the current refresh token; a refresh racing
+ * them would present that token again, which the backend treats as theft and
+ * answers by revoking every session of the user.
+ */
+export async function runWithAuthLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks?.request) {
+    return await navigator.locks.request(REFRESH_LOCK_NAME, fn);
+  }
+  return fn();
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+/**
+ * Renews the session after a 401. The backend rotates the refresh token on
+ * every call and treats a second use of the old one as theft — it revokes
+ * EVERY session of the user — so concurrent refreshes must collapse into one:
+ * a shared promise within the tab, and a Web Lock across tabs. A tab that
+ * waited on the lock skips its own refresh when another tab already refreshed
+ * after its request was sent, since the cookie jar is shared.
+ */
+function refreshAccessToken(requestStartedAt: number): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = withRefreshLock(async () => {
+      if (readRefreshedAt() > requestStartedAt) return true;
+      try {
+        const response = await fetch(`${BASE_URL}/api/auth/refresh`, {
+          method: "POST",
+          credentials: "include",
+        });
+        if (!response.ok) return false;
+        writeRefreshedAt(Date.now());
+        return true;
+      } catch {
+        return false;
+      }
+    }).finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+function notifySessionExpired(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
+}
+
 /**
  * Core fetch wrapper.
  *
@@ -39,26 +157,29 @@ function readXsrfToken(): string | undefined {
  * - Includes cookies for web auth (credentials: "include").
  * - Echoes the `XSRF-TOKEN` cookie back as `X-XSRF-TOKEN` on mutating
  *   requests — required by the backend's CSRF protection.
+ * - On a 401, renews the 15-minute access token with the refresh cookie and
+ *   retries once; if that fails, fires `SESSION_EXPIRED_EVENT`.
  * - Parses the standard `ApiResponse<T>` envelope and returns `data`.
  * - Throws `ApiError` on non-2xx HTTP status or when `code !== 200`.
  */
+async function sendWithRefresh(path: string, init: RequestInit): Promise<Response> {
+  const startedAt = Date.now();
+  let response = await send(path, init);
+
+  if (response.status === 401 && canRefresh(path, init)) {
+    if (await refreshAccessToken(startedAt)) {
+      response = await send(path, init);
+    }
+    if (response.status === 401) notifySessionExpired();
+  }
+  return response;
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<ApiResponse<T>> {
-  const url = `${BASE_URL}${path}`;
-  const method = (init.method ?? "GET").toUpperCase();
-  const xsrfToken = SAFE_METHODS.has(method) ? undefined : readXsrfToken();
-
-  const response = await fetch(url, {
-    ...init,
-    credentials: "include", // send/receive HttpOnly auth cookies
-    headers: {
-      "Content-Type": "application/json",
-      ...(xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : {}),
-      ...(init.headers ?? {}),
-    },
-  });
+  const response = await sendWithRefresh(path, init);
 
   // Try to parse the JSON body even on error responses so we can surface the
   // backend's human-readable message to the caller.
@@ -82,6 +203,48 @@ export async function apiFetch<T>(
   }
 
   return body;
+}
+
+/**
+ * For the few endpoints that answer with a bare JSON body (no `ApiResponse` envelope) or no body at all — the cloud
+ * integrations module does both. Same auth, refresh and CSRF handling as `apiFetch`; errors still come back as the
+ * usual envelope, so `ApiError` carries the backend code.
+ */
+export async function apiFetchBare<T>(path: string, init: RequestInit = {}): Promise<T | null> {
+  const response = await sendWithRefresh(path, init);
+  const text = await response.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
+
+  if (!response.ok) {
+    const envelope = body as { message?: string; code?: number } | null;
+    throw new ApiError(response.status, envelope?.message ?? response.statusText, envelope?.code);
+  }
+  return body as T | null;
+}
+
+/**
+ * For endpoints that answer with a file (e.g. a rendered PDF). Same auth, refresh and CSRF handling as `apiFetch`;
+ * a failure still comes back as the JSON envelope, so `ApiError` carries the backend code.
+ */
+export async function apiFetchBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  const response = await sendWithRefresh(path, init);
+  if (!response.ok) {
+    let envelope: { message?: string; code?: number } | null = null;
+    try {
+      envelope = (await response.json()) as { message?: string; code?: number };
+    } catch {
+      envelope = null;
+    }
+    throw new ApiError(response.status, envelope?.message ?? response.statusText, envelope?.code);
+  }
+  return response.blob();
 }
 
 /**

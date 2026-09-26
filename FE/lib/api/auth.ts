@@ -6,10 +6,11 @@
  * Mobile auth → tokens returned in the response body.
  */
 
-import { apiFetch, apiFetchWithToken, BASE_URL } from "./client";
+import { apiFetch, apiFetchWithToken, BASE_URL, runWithAuthLock } from "./client";
 import type {
   ApiResponse,
   AuthResponse,
+  ChangePasswordRequest,
   ForgotPasswordRequest,
   LoginRequest,
   MobileLoginRequest,
@@ -17,6 +18,8 @@ import type {
   MobileRefreshRequest,
   ResetPasswordRequest,
   SignupRequest,
+  UpdateMyProfileRequest,
+  UserPublicResponse,
   UserResponse,
   VerifyOtpData,
   VerifyOtpRequest,
@@ -91,6 +94,25 @@ export async function logout(): Promise<ApiResponse<null>> {
  */
 export async function logoutAllDevices(): Promise<ApiResponse<null>> {
   return apiFetch<null>("/api/auth/logout-all-devices", { method: "POST" });
+}
+
+/**
+ * System ADMIN only: switch this browser's session to `targetUserId`. Refused
+ * for other admins (1346) and locked accounts (1251); 20 attempts an hour.
+ * Until `revertImpersonation`, `GET /users/me` carries `impersonator`.
+ */
+export async function impersonate(targetUserId: string): Promise<ApiResponse<null>> {
+  return runWithAuthLock(() =>
+    apiFetch<null>("/api/auth/impersonate", {
+      method: "POST",
+      body: JSON.stringify({ targetUserId }),
+    }),
+  );
+}
+
+/** End an impersonation and get the admin's own session back. */
+export async function revertImpersonation(): Promise<ApiResponse<null>> {
+  return runWithAuthLock(() => apiFetch<null>("/api/auth/impersonate/revert", { method: "POST" }));
 }
 
 /**
@@ -206,6 +228,61 @@ export async function getCurrentUser(
 }
 
 /**
+ * Change the signed-in user's password (web only). On success every OTHER
+ * session is revoked and this browser gets fresh auth cookies in the response,
+ * so the caller stays signed in. Google accounts that never set a password are
+ * rejected with `PASSWORD_NOT_SET_GOOGLE_ACCOUNT` (use forgot-password instead).
+ */
+export async function changePassword(
+  payload: ChangePasswordRequest,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>("/api/v1/users/me/password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Update the signed-in user's nickname and phone number. Overwrites both, so
+ * send the current value of a field you aren't changing or it gets cleared.
+ */
+export async function updateMyProfile(
+  payload: UpdateMyProfileRequest,
+): Promise<ApiResponse<UserResponse>> {
+  return apiFetch<UserResponse>("/api/v1/users/me", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Replace the signed-in user's avatar. The server crops it to a 512×512 square
+ * and converts it to WebP. JPG, PNG, WebP, HEIC or AVIF, 10 MB max.
+ */
+export async function uploadAvatar(file: File): Promise<ApiResponse<UserResponse>> {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch<UserResponse>("/api/v1/users/me/avatar", { method: "POST", body });
+}
+
+/**
+ * Replace the signed-in user's payout QR together with their bank name and
+ * account number — the backend writes all three at once, so the image is
+ * required even when only the bank details change, and an empty field clears
+ * that value. JPG, PNG, WebP, HEIC or AVIF, 4 MB max; kept lossless.
+ */
+export async function uploadPaymentQr(
+  file: File,
+  details: { bankName: string; accountNum: string },
+): Promise<ApiResponse<UserResponse>> {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("bankName", details.bankName);
+  body.append("accountNum", details.accountNum);
+  return apiFetch<UserResponse>("/api/v1/users/me/payment-qr", { method: "POST", body });
+}
+
+/**
  * Fetch public profile information for a user by username.
  * Requires authentication (cookie or Bearer token).
  *
@@ -215,10 +292,10 @@ export async function getCurrentUser(
 export async function getUserProfile(
   username: string,
   accessToken?: string,
-): Promise<ApiResponse<UserResponse>> {
+): Promise<ApiResponse<UserPublicResponse>> {
   const path = `/api/v1/users/${encodeURIComponent(username)}`;
   if (accessToken) {
-    return apiFetchWithToken<UserResponse>(path, accessToken);
+    return apiFetchWithToken<UserPublicResponse>(path, accessToken);
   }
-  return apiFetch<UserResponse>(path);
+  return apiFetch<UserPublicResponse>(path);
 }

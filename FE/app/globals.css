@@ -2,7 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+/* `.light` inside a dark app (the portal preview's theme switch) opts its subtree back out of dark: styles. */
+@custom-variant dark (&:is(.dark *):not(.light *));
 
 @theme inline {
   --color-background: var(--background);
@@ -56,37 +57,34 @@
   --shadow-lg: var(--shadow-lg);
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
-
-  /* components/modern-ui/rainbow-button.tsx */
-  --animate-rainbow: rainbow var(--speed, 2s) infinite linear;
-  @keyframes rainbow {
-    0% {
-      background-position: 0%;
-    }
-    100% {
-      background-position: 200%;
-    }
-  }
 }
 
-:root {
+/* `.light` re-applies the light tokens to a subtree — a light preview framed inside the dark app. */
+:root,
+.light {
   --background: #faf9f5;
   --foreground: #0a0a0a;
   --card: #faf9f5;
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: #0a0a0a;
   --popover: #ffffff;
   --popover-foreground: #28261b;
   --primary: #90a1b9;
-  --primary-foreground: #ffffff;
+  /* Dark text on the slate accent: white was 2.6:1 (New task, selected toggles); #0f172b is 6.8:1. */
+  --primary-foreground: #0f172b;
   --secondary: #cad5e2;
   --secondary-foreground: #314158;
   --muted: #e7e5e4;
-  --muted-foreground: #79716b;
+  /* Secondary text must stay >= 4.5:1 on every light fill it sits on (background, muted, accent, sidebar);
+     #79716b dipped to 3.8:1 on muted and accent. */
+  --muted-foreground: #6b645e;
   --accent: #e9e6dc;
   --accent-foreground: #1b1d27;
-  --destructive: #141413;
+  /* Red in both themes: near-black read as ordinary text, so Decline, overdue dates and delete actions lost their
+     warning in light mode. red-700 keeps >= 5:1 on background, muted and accent fills (red-600 dipped to 3.8:1 on muted). */
+  --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
-  --border: #d6d3d1;
+  /* Row and field outlines: a touch firmer than #d6d3d1 (1.4:1) so list rows separate clearly (1.9:1). */
+  --border: #bdb7b1;
   --input: #e5e5e5;
   --ring: #62748e;
   --chart-1: #8ec5ff;
@@ -101,7 +99,7 @@
   --sidebar-primary-foreground: #fbfbfb;
   --sidebar-accent: #e9e6dc;
   --sidebar-accent-foreground: #343434;
-  --sidebar-border: #cad5e2;
+  --sidebar-border: #bdb7b1;
   --sidebar-ring: #90a1b9;
   --shadow-x: 0;
   --shadow-y: 1px;
@@ -119,33 +117,29 @@
   --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
   --tracking-normal: 0em;
   --spacing: 0.22rem;
-
-  /* components/modern-ui/rainbow-button.tsx — HSL triplets, no hsl() wrapper */
-  --color-1: 0 100% 63%;
-  --color-2: 270 100% 63%;
-  --color-3: 210 100% 63%;
-  --color-4: 195 100% 63%;
-  --color-5: 90 100% 63%;
 }
 
 .dark {
   --background: #262624;
   --foreground: #c3c0b6;
   --card: #262624;
-  --card-foreground: #faf9f5;
+  --card-foreground: #c3c0b6;
   --popover: #30302e;
   --popover-foreground: #e5e5e2;
   --primary: #b8e6fe;
   --primary-foreground: #0a0a0a;
-  --secondary: #faf9f5;
-  --secondary-foreground: #30302e;
+  /* A raised dark surface, not the old near-white #faf9f5: secondary badges, buttons and avatar fallbacks came out as
+     bright white chips on the dark UI. */
+  --secondary: #3a3935;
+  --secondary-foreground: #e5e5e2;
   --muted: #1b1b19;
   --muted-foreground: #b7b5a9;
   --accent: #1a1915;
   --accent-foreground: #f5f4ee;
   --destructive: #ef4444;
   --destructive-foreground: #ffffff;
-  --border: #3e3e38;
+  /* Same step as light: 1.4:1 -> 2.0:1 against the dark background. */
+  --border: #55544c;
   --input: #52514a;
   --ring: #cad5e2;
   --chart-1: #00bcff;
@@ -159,7 +153,7 @@
   --sidebar-primary-foreground: #fbfbfb;
   --sidebar-accent: #0f0f0e;
   --sidebar-accent-foreground: #c3c0b6;
-  --sidebar-border: #ebebeb;
+  --sidebar-border: #55544c;
   --sidebar-ring: #b5b5b5;
   --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
   --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
@@ -183,6 +177,15 @@
   }
   html {
     @apply font-sans;
+  }
+
+  /*
+   * Plus Jakarta Sans for headings by default (page title 24–28 px,
+   * panel title 18–23 px). :where() keeps specificity at zero so any
+   * font-* utility on the element still wins.
+   */
+  :where(h1, h2, h3, h4) {
+    font-family: var(--font-jakarta), system-ui, sans-serif;
   }
 
   * {
@@ -238,3 +241,46 @@
     display: none;
   }
 }
+
+/*
+ * Checklists in rich text (HQ item documents): `<ul data-checklist>` lines get a box in their left gutter; a ticked
+ * line (`data-checked="true"`) is filled and struck through. Clicking the box toggles it (NotesEditor).
+ */
+.rich-checklist ul[data-checklist] {
+  list-style: none;
+  padding-left: 0;
+}
+.rich-checklist ul[data-checklist] > li {
+  position: relative;
+  padding-left: 1.75rem;
+  margin: 0.35rem 0;
+}
+.rich-checklist ul[data-checklist] > li::before {
+  content: "";
+  position: absolute;
+  left: 0.2rem;
+  top: 0.2em;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  background: var(--background);
+  cursor: pointer;
+}
+.rich-checklist ul[data-checklist] > li[data-checked="true"]::before {
+  border-color: var(--primary);
+  background: var(--primary)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E")
+    center / 0.75rem no-repeat;
+}
+.rich-checklist ul[data-checklist] > li[data-checked="true"] {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+.rich-checklist h2 {
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0.5rem 0 0.75rem;
+}
+

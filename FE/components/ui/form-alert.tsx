@@ -5,14 +5,16 @@ import { cn } from "@/lib/utils";
 const VARIANTS = {
   error: {
     role: "alert" as const,
-    container: "border-red-200 bg-red-50 text-red-800",
-    iconWrap: "bg-red-100 text-red-600",
+    // Light fills alone came out as a pale pink card in the dark theme; the dark: pair tints the dark surface instead.
+    container: "border-red-200 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300",
+    iconWrap: "bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-400",
     icon: AlertCircle,
   },
   success: {
     role: "status" as const,
-    container: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    iconWrap: "bg-emerald-100 text-emerald-600",
+    container:
+      "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300",
+    iconWrap: "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400",
     icon: CheckCircle2,
   },
 };

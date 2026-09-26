@@ -9,27 +9,13 @@ import {
   LinkedinIcon,
   GithubIcon,
 } from "@/components/icons/brand-icons";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 
-const FOOTER_LINKS = {
-  product: [
-    { label: "Features", href: "/features" },
-    { label: "Pricing", href: "/pricing" },
-    { label: "Changelog", href: "/changelog" },
-    { label: "Roadmap", href: "/roadmap" },
-  ],
-  company: [
-    { label: "About", href: "/about" },
-    { label: "Blog", href: "/blog" },
-    { label: "Careers", href: "/careers" },
-    { label: "Contact", href: "/contact" },
-  ],
-  support: [
-    { label: "Help center", href: "/help" },
-    { label: "Documentation", href: "/docs" },
-    { label: "Status", href: "/status" },
-    { label: "Community", href: "/community" },
-  ],
-} as const;
+// Only destinations that exist. Product, company and help pages haven't been built, so they aren't linked.
+const ACCOUNT_LINKS = [
+  { label: "Log in", href: "/login" },
+  { label: "Sign up", href: "/signup" },
+];
 
 const LEGAL_LINKS = [
   { label: "Terms and Conditions", href: "/terms" },
@@ -61,7 +47,7 @@ export default function Footer() {
             <Link
               href="/"
               className="flex items-center gap-2.5 font-semibold text-foreground"
-              aria-label="HustlyTasker home"
+              aria-label="Velox home"
             >
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                 <CheckSquare className="size-4.5" />
@@ -92,12 +78,11 @@ export default function Footer() {
           </div>
 
           {/* Link columns */}
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 sm:gap-16">
-            {/* Product links */}
+          <div className="grid grid-cols-2 gap-8 sm:gap-16">
             <div>
-              <h3 className="text-sm font-semibold text-foreground">Product</h3>
+              <h3 className="text-sm font-semibold text-foreground">Account</h3>
               <ul className="mt-4 space-y-2.5" role="list">
-                {FOOTER_LINKS.product.map(({ label, href }) => (
+                {ACCOUNT_LINKS.map(({ label, href }) => (
                   <li key={label}>
                     <Link
                       href={href}
@@ -110,37 +95,17 @@ export default function Footer() {
               </ul>
             </div>
 
-            {/* Company links */}
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Company</h3>
-              <ul className="mt-4 space-y-2.5" role="list">
-                {FOOTER_LINKS.company.map(({ label, href }) => (
-                  <li key={label}>
-                    <Link
-                      href={href}
-                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      {label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Support links */}
             <div>
               <h3 className="text-sm font-semibold text-foreground">Support</h3>
               <ul className="mt-4 space-y-2.5" role="list">
-                {FOOTER_LINKS.support.map(({ label, href }) => (
-                  <li key={label}>
-                    <Link
-                      href={href}
-                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      {label}
-                    </Link>
-                  </li>
-                ))}
+                <li>
+                  <a
+                    href={SUPPORT_MAILTO}
+                    className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {SUPPORT_EMAIL}
+                  </a>
+                </li>
               </ul>
             </div>
           </div>
@@ -149,7 +114,7 @@ export default function Footer() {
         {/* Bottom bar */}
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 sm:flex-row">
           <p className="text-sm text-muted-foreground">
-            &copy; {currentYear} HustlyTasker. All rights reserved.
+            &copy; {currentYear} Velox. All rights reserved.
           </p>
           <div className="flex items-center gap-6">
             {LEGAL_LINKS.map(({ label, href }) => (

@@ -8,7 +8,6 @@ import { formatExpiry, formatRole } from "@/lib/format-invitation"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
 import type { BoardWidgetSizePreset } from "@/lib/hooks/use-widget-preferences"
-import { mockPendingInvitations } from "@/lib/mock/dashboard"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -37,20 +36,11 @@ export default function InvitationsCard({
   const { switchToWorkspace } = useActiveWorkspace()
   const { invitations, loading, error, respondingId, accept, decline } = useMyInvitations()
 
-  // Falls back to sample invitations only once the real fetch has settled
-  // empty (never while `loading`), same rule as MarketplaceTasksCard's
-  // `displayTasks` — this is layout preview content, not real backend data.
-  const displayInvitations =
-    !error && !loading && invitations.length === 0 ? mockPendingInvitations : invitations
   const widgetInvitationCount =
     preset === "expanded" ? WIDGET_INVITATION_COUNT_EXPANDED : WIDGET_INVITATION_COUNT
-  const visibleInvitations = displayInvitations.slice(0, widgetInvitationCount)
+  const visibleInvitations = invitations.slice(0, widgetInvitationCount)
 
   async function handleAccept(invitationId: string) {
-    if (invitationId.startsWith("mock-")) {
-      toast.add({ type: "info", title: "This is sample data", description: "Nothing to accept yet." })
-      return
-    }
     const result = await accept(invitationId)
     if (!result) return
     toast.add({
@@ -63,10 +53,6 @@ export default function InvitationsCard({
   }
 
   async function handleDecline(invitationId: string) {
-    if (invitationId.startsWith("mock-")) {
-      toast.add({ type: "info", title: "This is sample data", description: "Nothing to decline yet." })
-      return
-    }
     const ok = await decline(invitationId)
     if (ok) {
       toast.add({ type: "info", title: "Invitation declined" })
@@ -82,7 +68,7 @@ export default function InvitationsCard({
         >
           Invitations
         </Link>
-        {!loading && <Badge variant="secondary">{displayInvitations.length}</Badge>}
+        {!loading && <Badge variant="secondary">{invitations.length}</Badge>}
       </div>
 
       <div className="flex flex-col gap-0.5">

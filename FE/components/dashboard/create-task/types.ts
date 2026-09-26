@@ -1,6 +1,22 @@
+import type { ClientResponse, TaskKind } from "@/lib/api"
+
+/**
+ * The Client field's value. `existing` is a client from the Clients page;
+ * `new` is a name typed into ClientPicker that matched no root client — it's
+ * only created (as a root client) when the task is submitted, see
+ * submitTaskWizard.
+ */
+export type ClientSelection =
+  | { kind: "existing"; id: number; label: string }
+  | { kind: "new"; name: string }
+
+/** Lets submitTaskWizard hand a just-created client back to the dialog — see its doc comment. */
+export type OnClientCreated = (client: ClientResponse) => void
+
 export interface CreateTaskFormData {
-  clientId: string
-  editorId: string
+  /** VX-D26 — media, document or parent deliverable; picked from the "New task" menu. */
+  kind: TaskKind
+  client: ClientSelection | null
   managerId: string
   taskType: string
   deadline: string
@@ -18,8 +34,8 @@ export interface CreateTaskFormData {
 }
 
 export const emptyCreateTaskForm: CreateTaskFormData = {
-  clientId: "",
-  editorId: "",
+  kind: "MEDIA",
+  client: null,
   managerId: "",
   taskType: "Short form",
   deadline: "",
@@ -36,9 +52,11 @@ export const emptyCreateTaskForm: CreateTaskFormData = {
   notes: "",
 }
 
-export function getVideoNames(raw: string): string[] {
-  return raw
+/** The names typed in step 2 — one task each. A parent deliverable is one task: only its first line counts. */
+export function getVideoNames(raw: string, kind: TaskKind = "MEDIA"): string[] {
+  const names = raw
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
+  return kind === "PARENT" ? names.slice(0, 1) : names
 }

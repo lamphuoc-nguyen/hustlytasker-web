@@ -22,12 +22,22 @@ function DialogContent({
   className,
   children,
   showClose = true,
+  forceBackdrop = false,
   ...props
-}: DialogPrimitive.Popup.Props & { showClose?: boolean }) {
+}: DialogPrimitive.Popup.Props & {
+  showClose?: boolean
+  /**
+   * Base UI skips the backdrop of a dialog opened inside another dialog/sheet,
+   * so a click outside lands on the parent popup and never dismisses this one.
+   * Forcing it gives outside clicks something to hit.
+   */
+  forceBackdrop?: boolean
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop
         data-slot="dialog-backdrop"
+        forceRender={forceBackdrop}
         className="fixed inset-0 z-50 bg-black/50 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
       />
       <DialogPrimitive.Popup

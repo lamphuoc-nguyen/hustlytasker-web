@@ -38,6 +38,8 @@ interface ActiveWorkspaceContextValue extends ActiveWorkspaceState {
   addWorkspace: (workspace: WorkspaceResponse) => void
   /** Register a just-created profile as the active one — the creator is always its OWNER. */
   addProfile: (profile: ProfileResponse) => void
+  /** Apply an edit to one of `profiles` (a rename, a new logo) without reloading everything. */
+  updateProfile: (profileId: string, changes: Partial<Pick<ProfileResponse, "name" | "logoUrl" | "bannerUrl">>) => void
   /**
    * Make `workspaceId` the active workspace, re-fetching every Profile the
    * caller can access first — unlike `selectWorkspace`, this also picks up a
@@ -184,6 +186,17 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
     }))
   }, [])
 
+  const updateProfile = useCallback(
+    (profileId: string, changes: Partial<Pick<ProfileResponse, "name" | "logoUrl" | "bannerUrl">>) => {
+      setState((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) => (p.id === profileId ? { ...p, ...changes } : p)),
+        profile: prev.profile?.id === profileId ? { ...prev.profile, ...changes } : prev.profile,
+      }))
+    },
+    []
+  )
+
   const switchToWorkspace = useCallback(async (workspaceId: string) => {
     setState((prev) => ({ ...prev, loading: true, error: null }))
     try {
@@ -208,8 +221,8 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
   }, [])
 
   const value = useMemo(
-    () => ({ ...state, reload, selectWorkspace, addWorkspace, addProfile, switchToWorkspace }),
-    [state, reload, selectWorkspace, addWorkspace, addProfile, switchToWorkspace]
+    () => ({ ...state, reload, selectWorkspace, addWorkspace, addProfile, updateProfile, switchToWorkspace }),
+    [state, reload, selectWorkspace, addWorkspace, addProfile, updateProfile, switchToWorkspace]
   )
 
   return <ActiveWorkspaceContext.Provider value={value}>{children}</ActiveWorkspaceContext.Provider>

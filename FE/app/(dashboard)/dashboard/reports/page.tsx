@@ -1,10 +1,11 @@
 import AdminOnlyGate from "@/components/dashboard/admin-only-gate"
-import FinanceReportView from "@/components/dashboard/finance-report-view"
+import ReportsView from "@/components/dashboard/reports/reports-view"
 
-export default function ReportsPage() {
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+  const { view } = await searchParams
   return (
     <AdminOnlyGate allowWorkspaceManager>
-      <FinanceReportView />
+      <ReportsView tab={view === "finance" ? "finance" : "production"} />
     </AdminOnlyGate>
   )
 }

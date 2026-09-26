@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { AlertTriangle, ArrowRightLeft, Box, LogOut, RotateCcw, Trash2 } from "lucide-react"
 
@@ -34,14 +35,33 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
+import TeamAccessPanel from "@/components/dashboard/team-access-panel"
+import IntegrationsPanel, { integrationName } from "@/components/dashboard/integrations-panel"
+import DownloadPolicyPanel from "@/components/dashboard/settings/download-policy-panel"
+import PortalAppearancePanel from "@/components/dashboard/settings/portal-appearance-panel"
+import PlanFeatureRow from "@/components/dashboard/settings/plan-feature-row"
+import TeamPermissionsPanel from "@/components/dashboard/settings/team-permissions-panel"
+import MediaWorkflowPanel from "@/components/dashboard/settings/media-workflow-panel"
+import WorkloadCapacityPanel from "@/components/dashboard/settings/workload-capacity-panel"
+import NotificationMatrixPanel from "@/components/dashboard/settings/notification-matrix-panel"
+import { useEntitlements } from "@/lib/hooks/use-entitlements"
 
-type Tab = "general" | "trash"
+export type WorkspaceSettingsTab = "general" | "team" | "portal" | "media" | "notifications" | "trash"
+type Tab = WorkspaceSettingsTab
 
-export default function WorkspaceSettingsView() {
+export default function WorkspaceSettingsView({
+  initialTab,
+  integrationResult,
+}: {
+  initialTab?: Tab
+  /** Set when coming back from a Google Drive / Dropbox consent screen. */
+  integrationResult?: { provider: string; status: string } | null
+} = {}) {
   const router = useRouter()
   const { user: currentUser } = useCurrentUser()
   const {
     profile,
+    profiles,
     workspaces,
     workspaceId,
     workspaceRole,
@@ -51,9 +71,26 @@ export default function WorkspaceSettingsView() {
     switchToWorkspace,
   } = useActiveWorkspace()
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
+  const { entitlements, hasFeature } = useEntitlements(profile?.id ?? null)
 
-  const [tab, setTab] = useState<Tab>("general")
+  const [tab, setTab] = useState<Tab>(initialTab ?? "general")
   const [error, setError] = useState<string | null>(null)
+
+  // Say how the connection went once, then drop the result from the address so a reload doesn't repeat it.
+  const integrationToastShown = useRef(false)
+  useEffect(() => {
+    if (!integrationResult || integrationToastShown.current) return
+    integrationToastShown.current = true
+    const name = integrationName(integrationResult.provider)
+    if (integrationResult.status === "connected") {
+      toast.add({ type: "success", title: `${name} connected` })
+    } else if (integrationResult.status === "cancelled") {
+      toast.add({ type: "info", title: `${name} wasn't connected`, description: "The consent screen was cancelled." })
+    } else {
+      toast.add({ type: "error", title: `Couldn't connect ${name}`, description: "The connection didn't go through. Try again." })
+    }
+    window.history.replaceState(null, "", "/dashboard/settings/workspace?tab=media")
+  }, [integrationResult])
 
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -70,9 +107,13 @@ export default function WorkspaceSettingsView() {
 
   const workspace = workspaces.find((w) => w.id === workspaceId) ?? null
   const isOwner = workspaceRole === "OWNER"
-  const canRollover = canManageWorkspace(workspaceRole)
+  const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
+  const canRollover = isWorkspaceAdmin
   // Only the Profile OWNER can see the trash (`getWorkspaceTrash` is OWNER-only server-side).
   const canSeeTrash = profile?.role === "OWNER"
+  // Cross-team access: managing it needs ADMIN+ on this team; requesting it needs ADMIN+ on any team.
+  const canManageTeamAccess = profile?.role === "OWNER" || profile?.role === "ADMIN"
+  const canRequestTeamAccess = profiles.some((p) => p.role === "OWNER" || p.role === "ADMIN")
 
   const owners = useMemo(() => members.filter((m) => m.role === "OWNER"), [members])
   const isSoleOwner = isOwner && owners.length === 1 && owners[0]?.userId === currentUser?.id
@@ -194,15 +235,21 @@ export default function WorkspaceSettingsView() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div>
-        <p className="text-xs text-muted-foreground">{profile.name}</p>
-        <h1 className="font-heading text-2xl font-semibold text-foreground">Workspace settings</h1>
+        <h1 className="font-heading text-2xl font-semibold text-foreground">Agency settings</h1>
+        {/* Scope first: these apply to the whole workspace — personal preferences are labelled where they appear. */}
+        <p className="text-xs text-muted-foreground">{workspace.name} · Settings apply to this workspace</p>
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
-      <Tabs value={tab} onValueChange={(v) => openTab(v as Tab)} className="self-start">
-        <TabsList>
+      {/* Six tabs don't fit a phone: the strip scrolls sideways instead of pushing the page wider. */}
+      <Tabs value={tab} onValueChange={(v) => openTab(v as Tab)} className="max-w-full self-start">
+        <TabsList className="no-scrollbar max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="general">General</TabsTrigger>
+          <TabsTrigger value="team">Team permissions</TabsTrigger>
+          <TabsTrigger value="portal">Client portal</TabsTrigger>
+          <TabsTrigger value="media">Media &amp; workflow</TabsTrigger>
+          <TabsTrigger value="notifications">Notifications</TabsTrigger>
           {canSeeTrash && <TabsTrigger value="trash">Trash</TabsTrigger>}
         </TabsList>
       </Tabs>
@@ -235,6 +282,14 @@ export default function WorkspaceSettingsView() {
               </span>
             </div>
           </Card>
+
+          {/* VX-E16: shown locked — no plan has workload, and nothing calculates capacity yet. */}
+          <WorkloadCapacityPanel
+            workspaceId={workspaceId}
+            members={members}
+            canReadTeam={isWorkspaceAdmin}
+            available={hasFeature("WORKLOAD")}
+          />
 
           {canRollover && (
             <Card className="flex items-center justify-between gap-4 p-5">
@@ -302,6 +357,120 @@ export default function WorkspaceSettingsView() {
         </div>
       )}
 
+      {tab === "team" && (
+        <div className="flex flex-col gap-8">
+          <TeamPermissionsPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
+          {(canManageTeamAccess || canRequestTeamAccess) && (
+            <section className="flex flex-col gap-3">
+              <div>
+                <h2 className="font-heading text-lg font-semibold">Access from other teams</h2>
+                <p className="text-xs text-muted-foreground">Applies to this team&apos;s profile, across its workspaces.</p>
+              </div>
+              <TeamAccessPanel
+                key={profile.id}
+                profile={profile}
+                canManage={canManageTeamAccess}
+                canRequest={canRequestTeamAccess}
+                currentUserId={currentUser?.id ?? null}
+              />
+            </section>
+          )}
+        </div>
+      )}
+
+      {tab === "portal" && (
+        <div className="flex flex-col gap-3">
+          {profile && <PortalAppearancePanel key={profile.id} profileId={profile.id} />}
+          {workspaceId && (
+            <div className="mt-4">
+              <DownloadPolicyPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
+            </div>
+          )}
+          <div className="mt-4">
+            <h2 className="font-heading text-lg font-semibold">Portal features</h2>
+            <p className="text-xs text-muted-foreground">
+              What clients can see and do. Portal access itself is switched on per client, on the Clients page.
+            </p>
+          </div>
+          <PlanFeatureRow
+            title="Client portal"
+            description="Clients sign in to follow their projects, send requests and approve work."
+            available={hasFeature("CLIENT_PORTAL")}
+            detail={
+              entitlements?.portalClients != null ? `Up to ${entitlements.portalClients} clients` : "Unlimited clients"
+            }
+            href="/dashboard/clients"
+            hrefLabel="Manage portal access per client"
+          />
+          <PlanFeatureRow
+            title="Password-protected portal links"
+            description="Put a password on the portal links you give clients."
+            available={hasFeature("SHARE_LINK_PROTECTION")}
+          />
+          <PlanFeatureRow
+            title="White label"
+            description="Remove “Powered by Velox” from the portal and from review links."
+            available={hasFeature("WHITE_LABEL")}
+          />
+          <PlanFeatureRow
+            title="Client intake"
+            description="Turn requests clients send from the portal into tasks with one click."
+            available={hasFeature("CLIENT_INTAKE")}
+            href="/dashboard/task-requests"
+            hrefLabel="Open task requests"
+          />
+          <PlanLink />
+        </div>
+      )}
+
+      {tab === "media" && (
+        <div className="flex flex-col gap-6">
+          <MediaWorkflowPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
+          <section className="flex flex-col gap-3">
+            <div>
+              <h2 className="font-heading text-lg font-semibold">Review</h2>
+              <p className="text-xs text-muted-foreground">How cuts are reviewed on the task review page.</p>
+            </div>
+            <PlanFeatureRow
+              title="Version compare"
+              description="Play two versions of a cut side by side while reviewing."
+              available={hasFeature("VERSION_COMPARE")}
+            />
+            <PlanLink />
+          </section>
+          <section className="flex flex-col gap-3">
+            <div>
+              <h2 className="font-heading text-lg font-semibold">Storage connections</h2>
+              <p className="text-xs text-muted-foreground">Bring footage in from the drives your team already uses.</p>
+            </div>
+            <IntegrationsPanel key={workspaceId} workspaceId={workspaceId} />
+          </section>
+        </div>
+      )}
+
+      {tab === "notifications" && profile && (
+        <NotificationMatrixPanel key={profile.id} profileId={profile.id} canEdit={canManageTeamAccess} />
+      )}
+
+      {tab === "notifications" && (
+        <Card className="flex flex-col gap-2 p-5">
+          <span className="w-fit rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            Personal · only you
+          </span>
+          <h2 className="text-sm font-semibold">Your notifications</h2>
+          <p className="text-xs text-muted-foreground">
+            Notifications are set per person, not for the whole workspace — changing them here doesn&apos;t affect
+            anyone else on the team.
+          </p>
+          <Link
+            href="/dashboard/notifications/preferences"
+            className="w-fit text-sm font-medium underline underline-offset-2"
+          >
+            Open your notification preferences
+          </Link>
+        </Card>
+      )}
+
       {tab === "trash" && canSeeTrash && (
         <div className="flex flex-col gap-3">
           <p className="text-xs text-muted-foreground">
@@ -324,7 +493,8 @@ export default function WorkspaceSettingsView() {
                     </Avatar>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-foreground">{w.name}</p>
-                      <p className="text-xs text-muted-foreground">Deleted {formatDateLabel(w.createdAt)}</p>
+                      {/* The trash list carries no deletion date — only when the workspace was created. */}
+                      <p className="text-xs text-muted-foreground">Created {formatDateLabel(w.createdAt)}</p>
                     </div>
                     <Button
                       variant="outline"
@@ -423,5 +593,14 @@ export default function WorkspaceSettingsView() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/** Where a locked plan feature can be unlocked. */
+function PlanLink() {
+  return (
+    <Link href="/dashboard/settings/billing" className="w-fit text-xs text-muted-foreground underline underline-offset-2">
+      See plans and billing
+    </Link>
   )
 }

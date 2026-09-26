@@ -40,6 +40,8 @@ interface LeaderboardCardProps {
   // out of the props by default (plain text) since this component is
   // reusable and doesn't own a page of its own — the caller supplies it.
   titleHref?: string
+  /** Small control shown at the right of the header, e.g. a refresh button. */
+  action?: React.ReactNode
   fromDate?: string
   toDate?: string
   currentUserId?: string
@@ -53,14 +55,19 @@ interface LeaderboardCardProps {
   // "dominate the panel" surfaces real extra content, not just a wider
   // podium the same 3 people already filled.
   expanded?: boolean
+  // Formats `value` everywhere it's shown. Defaults to "N pts" on the podium
+  // and a plain number in the list; pass one when `value` is money.
+  formatValue?: (value: number) => string
 }
 
 function RankingRow({
   entry,
   currentUserId,
+  formatValue,
 }: {
   entry: LeaderboardRankingEntry
   currentUserId?: string
+  formatValue: (value: number) => string
 }) {
   const isCurrentUser = entry.userId === currentUserId
 
@@ -88,7 +95,7 @@ function RankingRow({
         )}
       </div>
       <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
-        {entry.value.toLocaleString()}
+        {formatValue(entry.value)}
       </span>
     </div>
   )
@@ -142,6 +149,7 @@ function formatDateRange(from: string, to: string) {
 export function LeaderboardCard({
   title = "Leaderboard",
   titleHref,
+  action,
   fromDate,
   toDate,
   currentUserId,
@@ -149,8 +157,11 @@ export function LeaderboardCard({
   rankings,
   className,
   expanded = false,
+  formatValue,
 }: LeaderboardCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const formatPodiumValue = formatValue ?? ((value: number) => `${value.toLocaleString()} pts`)
+  const formatRowValue = formatValue ?? ((value: number) => value.toLocaleString())
 
   const sortedRankings = [...rankings].sort((a, b) => a.rank - b.rank)
   const extraRankings = expanded
@@ -172,10 +183,15 @@ export function LeaderboardCard({
             title
           )}
         </CardTitle>
-        {fromDate && toDate && (
-          <span className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-            {formatDateRange(fromDate, toDate)}
-          </span>
+        {(action || (fromDate && toDate)) && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {fromDate && toDate && (
+              <span className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                {formatDateRange(fromDate, toDate)}
+              </span>
+            )}
+            {action}
+          </div>
         )}
       </CardHeader>
 
@@ -220,7 +236,7 @@ export function LeaderboardCard({
                   {person.userName}
                 </span>
                 <span className="w-full truncate text-center text-[10px] text-muted-foreground @sm:text-[11px]">
-                  {person.value.toLocaleString()} pts
+                  {formatPodiumValue(person.value)}
                 </span>
               </button>
 
@@ -239,7 +255,12 @@ export function LeaderboardCard({
       {extraRankings.length > 0 && (
         <div className="flex flex-col gap-0.5">
           {extraRankings.map((entry) => (
-            <RankingRow key={entry.userId} entry={entry} currentUserId={currentUserId} />
+            <RankingRow
+              key={entry.userId}
+              entry={entry}
+              currentUserId={currentUserId}
+              formatValue={formatRowValue}
+            />
           ))}
         </div>
       )}
@@ -255,7 +276,12 @@ export function LeaderboardCard({
 
           <div className="flex max-h-96 flex-col gap-1 overflow-y-auto">
             {sortedRankings.map((entry) => (
-              <RankingRow key={entry.userId} entry={entry} currentUserId={currentUserId} />
+              <RankingRow
+                key={entry.userId}
+                entry={entry}
+                currentUserId={currentUserId}
+                formatValue={formatRowValue}
+              />
             ))}
           </div>
         </DialogContent>

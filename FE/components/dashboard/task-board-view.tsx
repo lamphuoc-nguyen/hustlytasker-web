@@ -10,16 +10,30 @@ import {
   type DragEvent,
 } from "react"
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core"
-import { Trash2Icon } from "lucide-react"
+import { InboxIcon, Trash2Icon } from "lucide-react"
 
 import { Badge } from "@/components/reui/badge"
 import { canManageWorkspace } from "@/lib/access"
 import { isKnownTaskStatus } from "@/lib/constants/task"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { memberDisplayName, useWorkspaceMembers, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { useCommentUnreadCounts } from "@/lib/hooks/use-comment-unread-counts"
 import { ApiError, getTasks, updateTaskStatus } from "@/lib/api"
 import type { TaskListItemResponse, TaskStatusValue } from "@/lib/api"
-import { EXTERNAL_TASK_DRAG_TYPE, type ExternalTaskDragPayload } from "@/lib/kanban-drop"
+import {
+  EXTERNAL_TASK_DRAG_TYPE,
+  GUEST_REQUEST_DRAG_TYPE,
+  type ExternalTaskDragPayload,
+} from "@/lib/kanban-drop"
+import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
+import {
+  COLUMN_BADGE_STYLES,
+  COLUMN_TITLES,
+  DROP_COLUMN_TO_STATUS,
+  READ_STATUS_TO_COLUMN,
+  READONLY_COLUMNS,
+  type TaskColumn,
+} from "@/lib/task-status"
 import {
   Kanban,
   KanbanBoard,
@@ -40,7 +54,8 @@ import {
 } from "@/components/ui/context-menu"
 import { toast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal"
+import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
+import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import {
   NoProfile,
   NoWorkspace,
@@ -62,43 +77,7 @@ interface BoardTask {
 
 const TASKS_PAGE_SIZE = 200
 
-/**
- * Mirrors the dashboard's real task pipeline (see TASK_STATUS_LABELS in
- * lib/constants/task.ts): "assigned" is the "Nhận task" status, "review" and
- * "clientReview" each roll up several internal/client review sub-statuses
- * into one column, matching the 6-column board shown on the dashboard home.
- * "Đang đợi giao" (unassigned/waiting) tasks live in the Marketplace widget
- * instead of a board column, and "Đã huỷ" (cancelled) tasks drop off the
- * board entirely — neither has a column here.
- */
-const READ_STATUS_TO_COLUMN: Partial<Record<TaskStatusValue, string>> = {
-  "Nhận task": "assigned",
-  "Đang thực hiện": "inProgress",
-  Revision: "inProgress",
-  "Đã nộp video (nội bộ)": "review",
-  "Đang sửa feedback (nội bộ)": "review",
-  "Đã sửa feedback (nội bộ)": "review",
-  "Đã gửi video (khách)": "clientReview",
-  "Đã nhận feedback (khách)": "clientReview",
-  "Đã sửa feedback (khách)": "clientReview",
-  "Quá hạn": "overdue",
-  "Hoàn tất": "completed",
-}
 
-/**
- * The status a plain drag-to-column move writes. Only the 4 "plain" columns
- * are valid drop targets — "review"/"clientReview" map to several guarded
- * review-pipeline sub-statuses each (see REVIEW_PIPELINE_STATUSES in
- * lib/constants/task.ts) that trigger side effects (client share links,
- * notifications) only their own dedicated flow on the Video Review page
- * triggers correctly, so a plain status write must not target them.
- */
-const DROP_COLUMN_TO_STATUS: Partial<Record<string, TaskStatusValue>> = {
-  assigned: "Nhận task",
-  inProgress: "Đang thực hiện",
-  overdue: "Quá hạn",
-  completed: "Hoàn tất",
-}
 
 function bucketTasks(
   tasks: TaskListItemResponse[],
@@ -115,7 +94,7 @@ function bucketTasks(
   for (const task of tasks) {
     if (!isKnownTaskStatus(task.status)) continue
     const column = READ_STATUS_TO_COLUMN[task.status]
-    if (!column) continue
+    if (!column || column === "waiting") continue
     const member = task.assigneeId ? membersById.get(task.assigneeId) : undefined
     columns[column].push({
       id: task.id,
@@ -141,37 +120,8 @@ const dueDateFormatter = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
 })
 
-const COLUMN_TITLES: Record<string, string> = {
-  assigned: "Assigned",
-  inProgress: "In Progress",
-  review: "Internal Review",
-  clientReview: "Client Review",
-  overdue: "Overdue",
-  completed: "Completed",
-}
 
-/**
- * Same bordered-tint pattern as `roleFilterTones` in members-view.tsx: a
- * status pill needs a border (not just a tint) to read at this small a size,
- * and violet/indigo have no theme token so they're raw Tailwind hues here too.
- */
-const COLUMN_BADGE_STYLES: Record<string, string> = {
-  assigned:
-    "border-sky-500/20 bg-sky-500/10 text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/15 dark:text-sky-300",
-  inProgress:
-    "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
-  review:
-    "border-violet-500/20 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/15 dark:text-violet-300",
-  clientReview:
-    "border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-300",
-  overdue:
-    "border-destructive/20 bg-destructive/10 text-destructive dark:border-destructive/40 dark:bg-destructive/15",
-  completed:
-    "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
-}
 
-/** Review-pipeline columns aren't valid drag targets — see DROP_COLUMN_TO_STATUS. */
-const READONLY_COLUMNS = new Set(["review", "clientReview"])
 
 interface TaskCardProps
   extends Omit<ComponentProps<typeof KanbanItem>, "value" | "children"> {
@@ -181,6 +131,7 @@ interface TaskCardProps
   canCancel?: boolean
   onOpen?: (taskId: string) => void
   onCancel?: (taskId: string) => void
+  unreadComments?: number
 }
 
 function TaskCard({
@@ -190,6 +141,7 @@ function TaskCard({
   canCancel,
   onOpen,
   onCancel,
+  unreadComments,
   ...props
 }: TaskCardProps) {
   const card = (
@@ -217,12 +169,15 @@ function TaskCard({
             </TooltipTrigger>
             <TooltipContent>{task.title}</TooltipContent>
           </Tooltip>
-          <Badge
-            variant="default"
-            className="pointer-events-none h-5 shrink-0 rounded-sm px-1.5 text-[11px]"
-          >
-            {task.type}
-          </Badge>
+          <div className="flex shrink-0 items-center gap-1">
+            <CommentUnreadBadge count={unreadComments} />
+            <Badge
+              variant="default"
+              className="pointer-events-none h-5 shrink-0 rounded-sm px-1.5 text-[11px]"
+            >
+              {task.type}
+            </Badge>
+          </div>
         </div>
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           {task.assignee && (
@@ -278,6 +233,19 @@ interface TaskColumnProps
   onOpen?: (taskId: string) => void
   onCancel?: (taskId: string) => void
   onDropExternalTask?: (columnValue: string, payload: ExternalTaskDragPayload) => void
+  /** A guest request is being dragged over the board — this is the column it will land in. */
+  isGuestDropTarget?: boolean
+  /** Unread comment count per task id. Kept out of BoardTask so a poll doesn't reset the board mid-drag. */
+  unreadCounts?: Record<string, number>
+}
+
+/**
+ * Column drops are for marketplace tasks. A guest request bubbles past the
+ * column to the board itself, which takes it anywhere (see GUEST_REQUEST_DRAG_TYPE).
+ */
+function isColumnDrag(e: DragEvent): boolean {
+  const { types } = e.dataTransfer
+  return types.includes(EXTERNAL_TASK_DRAG_TYPE) && !types.includes(GUEST_REQUEST_DRAG_TYPE)
 }
 
 function TaskColumn({
@@ -288,22 +256,24 @@ function TaskColumn({
   onOpen,
   onCancel,
   onDropExternalTask,
+  isGuestDropTarget = false,
+  unreadCounts,
   ...props
 }: TaskColumnProps) {
-  // Accepts a marketplace task or guest request dragged in from
-  // board-widgets-panel.tsx (see lib/kanban-drop.ts) — a separate concern
-  // from this column's own dnd-kit sortable drop target, so it's plain
-  // native DnD state rather than anything routed through <Kanban>.
+  // Accepts a marketplace task dragged in from board-widgets-panel.tsx (see
+  // lib/kanban-drop.ts) — a separate concern from this column's own dnd-kit
+  // sortable drop target, so it's plain native DnD state rather than anything
+  // routed through <Kanban>.
   const [isExternalDropTarget, setIsExternalDropTarget] = useState(false)
 
   function handleDragEnter(e: DragEvent) {
-    if (!e.dataTransfer.types.includes(EXTERNAL_TASK_DRAG_TYPE)) return
+    if (!isColumnDrag(e)) return
     e.preventDefault()
     setIsExternalDropTarget(true)
   }
 
   function handleDragOver(e: DragEvent) {
-    if (!e.dataTransfer.types.includes(EXTERNAL_TASK_DRAG_TYPE)) return
+    if (!isColumnDrag(e)) return
     e.preventDefault()
     e.dataTransfer.dropEffect = "move"
   }
@@ -314,6 +284,7 @@ function TaskColumn({
   }
 
   function handleDrop(e: DragEvent) {
+    if (!isColumnDrag(e)) return
     const raw = e.dataTransfer.getData(EXTERNAL_TASK_DRAG_TYPE)
     if (!raw) return
     e.preventDefault()
@@ -334,7 +305,7 @@ function TaskColumn({
         onDrop={handleDrop}
         className={cn(
           "mb-2.5 transition-colors",
-          isExternalDropTarget && "ring-2 ring-primary/50 bg-primary/[0.03]"
+          (isExternalDropTarget || isGuestDropTarget) && "ring-2 ring-primary/50 bg-primary/[0.03]"
         )}
       >
         <CardHeader className="p-0">
@@ -349,10 +320,10 @@ function TaskColumn({
                   radius="full"
                   className={cn(
                     "h-6 px-2.5 text-xs font-semibold",
-                    COLUMN_BADGE_STYLES[value]
+                    COLUMN_BADGE_STYLES[value as TaskColumn]
                   )}
                 >
-                  {COLUMN_TITLES[value]}
+                  {COLUMN_TITLES[value as TaskColumn]}
                 </Badge>
                 <Badge variant="outline">{tasks.length}</Badge>
               </div>
@@ -360,6 +331,11 @@ function TaskColumn({
           />
         </CardHeader>
         <CardContent>
+          {isGuestDropTarget && (
+            <div className="mb-2.5 flex h-16 items-center justify-center rounded-lg border border-dashed border-primary/50 bg-primary/5 text-xs font-medium text-primary duration-150 animate-in fade-in-0">
+              New task lands here
+            </div>
+          )}
           <KanbanColumnContent
             value={value}
             className="flex flex-col gap-2.5 p-0.5"
@@ -372,6 +348,7 @@ function TaskColumn({
                 canCancel={canCancel}
                 onOpen={onOpen}
                 onCancel={onCancel}
+                unreadComments={unreadCounts?.[task.id]}
               />
             ))}
           </KanbanColumnContent>
@@ -381,7 +358,8 @@ function TaskColumn({
   )
 }
 
-export default function TaskBoardView() {
+/** `clientId` narrows the board to one project (a brand includes its campaigns) — the project page's Kanban view. */
+export default function TaskBoardView({ clientId }: { clientId?: number } = {}) {
   const {
     profile,
     workspaceId,
@@ -395,6 +373,8 @@ export default function TaskBoardView() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
 
   const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
+  const taskIds = useMemo(() => tasks.map((t) => t.id), [tasks])
+  const { counts: unreadComments, clearTask: clearUnreadComments } = useCommentUnreadCounts(workspaceId, taskIds)
 
   const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
 
@@ -421,7 +401,7 @@ export default function TaskBoardView() {
   const loadTasks = useCallback(async () => {
     if (!workspaceId) return
     try {
-      const res = await getTasks(workspaceId, { size: TASKS_PAGE_SIZE })
+      const res = await getTasks(workspaceId, { size: TASKS_PAGE_SIZE, clientId })
       setTasks(res.data.content)
     } catch (err) {
       toast.add({
@@ -430,7 +410,7 @@ export default function TaskBoardView() {
         description: err instanceof ApiError ? err.message : "Failed to load tasks.",
       })
     }
-  }, [workspaceId])
+  }, [workspaceId, clientId])
 
   useEffect(() => {
     async function run() {
@@ -439,6 +419,13 @@ export default function TaskBoardView() {
     }
     run()
   }, [workspaceId, loadTasks])
+
+  // A board widget just created or claimed a task (see lib/task-events.ts) — pick it up.
+  useEffect(() => {
+    const onTasksChanged = () => void loadTasks()
+    window.addEventListener(TASKS_CHANGED_EVENT, onTasksChanged)
+    return () => window.removeEventListener(TASKS_CHANGED_EVENT, onTasksChanged)
+  }, [loadTasks])
 
   const dragStartColumnRef = useRef<string | null>(null)
 
@@ -507,12 +494,54 @@ export default function TaskBoardView() {
 
   // Turns a dragged-in marketplace task or guest request (see
   // lib/kanban-drop.ts) into a card on whichever column it was dropped on.
-  // The claim/approve API call and removal from the source widget's own
-  // list happen over there, in that widget's `onDragEnd` — this just
-  // refetches so the newly-claimed task's real status places it correctly.
+  // The claim/accept API call and removal from the source widget's own
+  // list happen over there, in that widget's `onDragEnd` — which runs after
+  // this drop, so this early refetch can miss the new task; the widget's
+  // TASKS_CHANGED_EVENT (listener above) is what reliably places it.
   const handleDropExternalTask = useCallback(() => {
     void loadTasks()
   }, [loadTasks])
+
+  // A guest request can be dropped anywhere on the board, not just on a column: accepting it always assigns the
+  // new task to whoever dragged it, which puts it in Assigned no matter where it was let go (see
+  // GUEST_REQUEST_DRAG_TYPE). The accept itself still runs in the widget's `onDragEnd`.
+  const [guestDropActive, setGuestDropActive] = useState(false)
+
+  function isGuestRequestDrag(e: DragEvent): boolean {
+    return e.dataTransfer.types.includes(GUEST_REQUEST_DRAG_TYPE)
+  }
+
+  function handleBoardDragOver(e: DragEvent) {
+    if (!isGuestRequestDrag(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = "move"
+    setGuestDropActive(true)
+  }
+
+  function handleBoardDragLeave(e: DragEvent) {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+    setGuestDropActive(false)
+  }
+
+  function handleBoardDrop(e: DragEvent) {
+    if (!isGuestRequestDrag(e)) return
+    e.preventDefault()
+    setGuestDropActive(false)
+    handleDropExternalTask()
+  }
+
+  // dragleave doesn't reliably fire when a drag is cancelled (Esc) or released over the board edge, so clear the
+  // highlight whenever any drag finishes.
+  useEffect(() => {
+    if (!guestDropActive) return
+    const clear = () => setGuestDropActive(false)
+    window.addEventListener("dragend", clear)
+    window.addEventListener("drop", clear)
+    return () => {
+      window.removeEventListener("dragend", clear)
+      window.removeEventListener("drop", clear)
+    }
+  }, [guestDropActive])
 
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
@@ -527,31 +556,52 @@ export default function TaskBoardView() {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <KanbanBoard
+      <div
+        onDragEnter={handleBoardDragOver}
+        onDragOver={handleBoardDragOver}
+        onDragLeave={handleBoardDragLeave}
+        onDrop={handleBoardDrop}
         className={cn(
-          "grid h-full items-start overflow-auto pb-2",
-          // Auto-fit: as many 200px-min columns as fit per row, each stretched
-          // to share the leftover width evenly — extra columns wrap to a new
-          // row instead of forcing endless horizontal scroll. 200px (not the
-          // app's usual min-w-72 ≈ 253px) so all 6 statuses have a realistic
-          // shot at fitting in one row on a wide screen; a literal rem value
-          // rather than a spacing-var multiple, since this track size isn't
-          // meant to track the app's global --spacing scale.
-          "grid-cols-[repeat(auto-fit,minmax(12.5rem,1fr))]"
+          "relative h-full rounded-xl transition-[background-color,box-shadow] duration-150",
+          guestDropActive && "bg-primary/[0.03] ring-2 ring-primary/40 ring-inset"
         )}
       >
-        {Object.entries(columns).map(([columnValue, columnTasks]) => (
-          <TaskColumn
-            key={columnValue}
-            value={columnValue}
-            tasks={columnTasks}
-            canCancel={isWorkspaceAdmin}
-            onOpen={setSelectedTaskId}
-            onCancel={handleCancel}
-            onDropExternalTask={handleDropExternalTask}
-          />
-        ))}
-      </KanbanBoard>
+        {guestDropActive && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
+            <div className="flex items-center gap-2 rounded-full border border-primary/30 bg-background/95 px-3.5 py-1.5 text-xs font-medium text-foreground shadow-lg backdrop-blur duration-150 animate-in fade-in-0 slide-in-from-bottom-2">
+              <InboxIcon className="size-3.5 text-primary" />
+              Drop anywhere to accept — it lands in Assigned, on you
+            </div>
+          </div>
+        )}
+        <KanbanBoard
+          className={cn(
+            "grid h-full items-start overflow-auto pb-2",
+            // Auto-fit: as many 200px-min columns as fit per row, each stretched
+            // to share the leftover width evenly — extra columns wrap to a new
+            // row instead of forcing endless horizontal scroll. 200px (not the
+            // app's usual min-w-72 ≈ 253px) so all 6 statuses have a realistic
+            // shot at fitting in one row on a wide screen; a literal rem value
+            // rather than a spacing-var multiple, since this track size isn't
+            // meant to track the app's global --spacing scale.
+            "grid-cols-[repeat(auto-fit,minmax(12.5rem,1fr))]"
+          )}
+        >
+          {Object.entries(columns).map(([columnValue, columnTasks]) => (
+            <TaskColumn
+              key={columnValue}
+              value={columnValue}
+              tasks={columnTasks}
+              canCancel={isWorkspaceAdmin}
+              onOpen={setSelectedTaskId}
+              onCancel={handleCancel}
+              onDropExternalTask={handleDropExternalTask}
+              isGuestDropTarget={guestDropActive && columnValue === "assigned"}
+              unreadCounts={unreadComments}
+            />
+          ))}
+        </KanbanBoard>
+      </div>
       <KanbanOverlay>
         {({ value, variant }) => {
           if (variant === "column") {
@@ -571,7 +621,12 @@ export default function TaskBoardView() {
 
       <TaskDetailModal
         taskId={selectedTaskId}
-        onOpenChange={(open) => !open && setSelectedTaskId(null)}
+        onOpenChange={(open) => {
+          if (open) return
+          // Opening the task marked its comments read server-side.
+          if (selectedTaskId) clearUnreadComments(selectedTaskId)
+          setSelectedTaskId(null)
+        }}
         members={members}
         isWorkspaceAdmin={isWorkspaceAdmin}
         onUpdated={loadTasks}

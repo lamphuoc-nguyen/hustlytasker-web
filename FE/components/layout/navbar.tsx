@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { SUPPORT_MAILTO } from "@/lib/support";
+
 /* ─────────────────────────────────────────────
-   HustlyTasker Logo Mark SVG
+   Velox Logo Mark SVG
 ───────────────────────────────────────────── */
 function LogoMark({ dark = false }: { dark?: boolean }) {
   return (
@@ -60,19 +62,18 @@ function HamburgerIcon({ open, dark }: { open: boolean; dark: boolean }) {
 /* ─────────────────────────────────────────────
    Nav links config
 ───────────────────────────────────────────── */
+// Only destinations that exist: there are no product/about pages yet, and contact is the support inbox.
 const NAV_LINKS = [
   { label: "Home", href: "/" },
-  { label: "Products", href: "/products" },
-  { label: "About Us", href: "/about" },
-  { label: "Contact Us", href: "/contact" },
+  { label: "Contact Us", href: SUPPORT_MAILTO },
 ];
 
 /* ─────────────────────────────────────────────
    Props
 ───────────────────────────────────────────── */
 interface NavbarProps {
-  /** "light" = white glassmorphism (login page), "dark" = dark glassmorphism (signup page).
-   *  Omit to auto-select based on the current route. */
+  /** "light" = white glassmorphism (the default on every public page), "dark" = dark glassmorphism for a page that
+   *  is dark edge to edge. */
   theme?: "light" | "dark";
 }
 
@@ -81,7 +82,8 @@ interface NavbarProps {
 ───────────────────────────────────────────── */
 export default function Navbar({ theme }: NavbarProps) {
   const pathname = usePathname();
-  const resolvedTheme = theme ?? (pathname === "/signup" ? "dark" : "light");
+  // Signup used "dark", but its form half is white like login's, so the dark glass read as a grey band across it.
+  const resolvedTheme = theme ?? "light";
   const isDark = resolvedTheme === "dark";
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -92,10 +94,12 @@ export default function Navbar({ theme }: NavbarProps) {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Close mobile menu on route change
-  useEffect(() => {
+  // Close mobile menu on route change — adjusted during render, not in an effect, to avoid a second pass.
+  const [menuPathname, setMenuPathname] = useState(pathname);
+  if (menuPathname !== pathname) {
+    setMenuPathname(pathname);
     setMenuOpen(false);
-  }, [pathname]);
+  }
 
   const textColor = isDark ? "rgba(255,255,255,0.7)" : "#4b5563";
   const textHoverColor = isDark ? "#fff" : "#111827";
@@ -324,10 +328,10 @@ export default function Navbar({ theme }: NavbarProps) {
       >
         <div className="ht-navbar-inner">
           {/* Logo */}
-          <Link href="/" className="ht-navbar-logo" aria-label="HustlyTasker home">
+          <Link href="/" className="ht-navbar-logo" aria-label="Velox home">
             <LogoMark dark={isDark} />
             <span className="ht-navbar-logo-text" style={{ color: logoText }}>
-              hustlytasker.
+              velox.
             </span>
           </Link>
 

@@ -10,10 +10,11 @@ import {
   type SortingState,
 } from "@tanstack/react-table"
 import {
+  CalendarRange,
+  Check,
   DownloadIcon,
   Filter,
   Lock,
-  MoreHorizontal,
   Sparkles,
   Unlock,
   User,
@@ -31,6 +32,7 @@ import {
   getPayrollData,
   revertMonthlyBonus,
   revertPayrollPayment,
+  rolloverWorkspace,
   updateBonusConfig,
 } from "@/lib/api"
 import type { BonusConfigResponse, PayrollDataResponse, PayrollEditorRow } from "@/lib/api"
@@ -38,6 +40,7 @@ import { toast } from "@/components/ui/toast"
 import {
   DataGrid,
   dataGridFeatures,
+  useDataGrid,
   type DataGridFeatures,
 } from "@/components/reui/data-grid/data-grid"
 import { DataGridColumnHeader } from "@/components/reui/data-grid/data-grid-column-header"
@@ -51,6 +54,7 @@ import {
   DataGridTableRowSelectAll,
 } from "@/components/reui/data-grid/data-grid-table"
 import { Badge } from "@/components/reui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -80,6 +84,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
+import { PageError } from "@/components/errors/page-error"
+import { toCsv } from "@/lib/csv"
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -89,22 +95,26 @@ const MONTH_NAMES = [
 type StatusFilter = "ALL" | "PAID" | "UNPAID"
 
 function editorName(row: PayrollEditorRow): string {
-  return row.nickname || row.username
+  return row.nickname || row.username || "Unknown editor"
+}
+
+/** `rank` is null until bonuses are calculated — show it the same as UNRANKED. */
+function rankLabel(rank: string | null): string {
+  return !rank || rank === "UNRANKED" ? "Unranked" : rank
 }
 
 function downloadCsv(rows: PayrollEditorRow[], month: number | undefined, year: number | undefined) {
-  const header = ["Editor", "Rank", "Revenue (VND)", "Penalty", "Bonus (VND)", "Status"]
+  const header = ["Editor", "Rank", "Base salary (VND)", "Penalty", "Bonus (VND)", "Status"]
   const lines = rows.map((r) => [
     editorName(r),
-    r.rank === "UNRANKED" ? "Unranked" : r.rank,
-    String(r.completedRevenue),
+    rankLabel(r.rank),
+    String(r.paidBaseSalary ?? r.completedRevenue),
     String(r.totalPenalty),
     String(r.bonus?.bonusAmount ?? 0),
     r.paidTotalAmount != null ? "Paid" : "Unpaid",
   ])
-  const csv = [header, ...lines]
-    .map((line) => line.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(","))
-    .join("\n")
+  // toCsv neutralises formula-looking cells — editorName is a nickname any editor sets on their own profile.
+  const csv = toCsv([header, ...lines])
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
   const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
@@ -114,10 +124,91 @@ function downloadCsv(rows: PayrollEditorRow[], month: number | undefined, year: 
   URL.revokeObjectURL(url)
 }
 
+type FooterAggregates = {
+  count: number
+  avgRevenue: number
+  minRevenue: number
+  maxRevenue: number
+  avgPenalty: number
+  minPenalty: number
+  maxPenalty: number
+  avgBonus: number
+  minBonus: number
+  maxBonus: number
+}
+
+function FooterStat({ avg, range }: { avg: string; range: string }) {
+  return (
+    <div className="flex flex-col items-end gap-0.5">
+      <span className="text-muted-foreground">Avg</span>
+      <span className="tabular-nums">{avg}</span>
+      <span className="text-muted-foreground tabular-nums">{range}</span>
+    </div>
+  )
+}
+
+/**
+ * One footer cell per visible column, in the start/center/end order the body
+ * rows use, so hiding, reordering or pinning a column keeps each summary under
+ * its own header. Reads the table from grid context, which re-renders on
+ * column layout changes.
+ */
+function PayrollFooterRow({ aggregates: a }: { aggregates: FooterAggregates }) {
+  const { table } = useDataGrid()
+  const columns = [
+    ...table.getStartVisibleLeafColumns(),
+    ...table.getCenterVisibleLeafColumns(),
+    ...table.getEndVisibleLeafColumns(),
+  ]
+
+  function content(columnId: string) {
+    switch (columnId) {
+      case "name":
+        return (
+          <div className="flex flex-col gap-0.5">
+            <span className="text-muted-foreground">Summary</span>
+            <span className="font-medium text-foreground">This cycle</span>
+            <span className="text-muted-foreground tabular-nums">{a.count} editors</span>
+          </div>
+        )
+      case "revenue":
+        return (
+          <FooterStat
+            avg={formatVnd(a.avgRevenue)}
+            range={`${formatVnd(a.minRevenue)} - ${formatVnd(a.maxRevenue)}`}
+          />
+        )
+      case "penalty":
+        return <FooterStat avg={a.avgPenalty.toFixed(1)} range={`${a.minPenalty} - ${a.maxPenalty}`} />
+      case "bonus":
+        return (
+          <FooterStat
+            avg={formatVnd(a.avgBonus)}
+            range={`${formatVnd(a.minBonus)} - ${formatVnd(a.maxBonus)}`}
+          />
+        )
+      default:
+        return null
+    }
+  }
+
+  return (
+    <DataGridTableFootRow>
+      {columns.map((column) => (
+        <DataGridTableFootRowCell key={column.id}>{content(column.id)}</DataGridTableFootRowCell>
+      ))}
+    </DataGridTableFootRow>
+  )
+}
+
 export default function SalaryView() {
   const {
     profile,
     workspaceId,
+    workspaceRole,
+    workspaces,
+    selectWorkspace,
+    switchToWorkspace,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
@@ -133,11 +224,16 @@ export default function SalaryView() {
 
   const [paymentTarget, setPaymentTarget] = useState<PayrollEditorRow | null>(null)
   const [paymentBase, setPaymentBase] = useState("")
-  const [paymentBonus, setPaymentBonus] = useState("")
   const [submittingPayment, setSubmittingPayment] = useState(false)
 
   const [revertPaymentTarget, setRevertPaymentTarget] = useState<PayrollEditorRow | null>(null)
   const [revertingPayment, setRevertingPayment] = useState(false)
+
+  // VX-PAYROLL — "Payroll periods"; VX-CYCLE — its confirmation.
+  const [periodsOpen, setPeriodsOpen] = useState(false)
+  const [nextPeriodOpen, setNextPeriodOpen] = useState(false)
+  const [reviewed, setReviewed] = useState(false)
+  const [rollingOver, setRollingOver] = useState(false)
 
   const [query, setQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL")
@@ -199,16 +295,33 @@ export default function SalaryView() {
     }
   }, [profile])
 
+  /**
+   * VX-PAYROLL's three figures. Base salary is not a stored number in this system: an editor's pay for a cycle is
+   * the value of the tasks they completed in it, which is what the payment form prefills — so a row that has been
+   * paid counts the amount actually recorded, and one that hasn't counts what it would be paid today.
+   */
   const totals = useMemo(() => {
-    if (!payroll) return { paidOut: 0, bonuses: 0 }
+    if (!payroll) return { paidOut: 0, bonuses: 0, base: 0, paidCount: 0 }
     let paidOut = 0
     let bonuses = 0
+    let base = 0
+    let paidCount = 0
     for (const e of payroll.editors) {
-      if (e.paidTotalAmount != null) paidOut += e.paidTotalAmount
+      if (e.paidTotalAmount != null) {
+        paidOut += e.paidTotalAmount
+        paidCount += 1
+      }
       if (e.bonus) bonuses += e.bonus.bonusAmount
+      base += e.paidBaseSalary ?? e.completedRevenue
     }
-    return { paidOut, bonuses }
+    return { paidOut, bonuses, base, paidCount }
   }, [payroll])
+
+  // Payments are recorded only after bonuses lock the cycle, and bonuses can't
+  // be reverted while any payment stands — the backend enforces both
+  // (PAYROLL_CYCLE_NOT_LOCKED / PAYROLL_HAS_PAYMENTS).
+  const locked = payroll?.lockStatus.isLocked ?? false
+  const hasPayments = payroll?.editors.some((e) => e.paidTotalAmount != null) ?? false
 
   // Column aggregates for the grid footer — always over the full cycle
   // (not the search/status filter), same scope as the summary strip above.
@@ -262,44 +375,56 @@ export default function SalaryView() {
     setPagination((prev) => ({ ...prev, pageIndex: 0 }))
   }
 
-  const selectedIds = useMemo(() => Object.keys(rowSelection), [rowSelection])
+  // Only selected rows the current search/status filter shows count — a row
+  // selected before filtering it out of view must not get paid in bulk.
+  const selectedRows = useMemo(
+    () => filtered.filter((r) => rowSelection[r.userId]),
+    [filtered, rowSelection]
+  )
 
   function clearSelection() {
     setRowSelection({})
   }
 
   const selectedUnpaid = useMemo(
-    () => (payroll?.editors ?? []).filter((r) => selectedIds.includes(r.userId) && r.paidTotalAmount == null),
-    [payroll, selectedIds]
+    () => selectedRows.filter((r) => r.paidTotalAmount == null),
+    [selectedRows]
   )
 
   async function recordSelectedPayments() {
-    if (!workspaceId || selectedUnpaid.length === 0) return
+    if (!workspaceId || !locked || selectedUnpaid.length === 0) return
     setBulkPaying(true)
-    try {
-      await Promise.all(
-        selectedUnpaid.map((r) => {
-          const bonus = r.bonus?.bonusAmount ?? 0
-          return confirmPayrollPayment(workspaceId, {
-            userId: r.userId,
-            baseSalary: r.completedRevenue,
-            bonus,
-            totalAmount: r.completedRevenue + bonus,
-          })
+    const results = await Promise.allSettled(
+      selectedUnpaid.map((r) => {
+        const bonus = r.bonus?.bonusAmount ?? 0
+        return confirmPayrollPayment(workspaceId, {
+          userId: r.userId,
+          baseSalary: r.completedRevenue,
+          bonus,
+          totalAmount: r.completedRevenue + bonus,
         })
-      )
-      await loadPayroll()
-      toast.add({ type: "success", title: `Recorded payment for ${selectedUnpaid.length} editor(s)` })
-    } catch (err) {
-      toast.add({
-        type: "error",
-        title: "Couldn't record all payments",
-        description: err instanceof ApiError ? err.message : "Please try again.",
       })
-    } finally {
-      setBulkPaying(false)
+    )
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected")
+    const succeeded = results.length - failures.length
+    // Reload even on failure — a partial run still marked some editors paid.
+    await loadPayroll()
+    setBulkPaying(false)
+    if (failures.length === 0) {
+      toast.add({ type: "success", title: `Recorded payment for ${succeeded} editor(s)` })
       clearSelection()
+      return
     }
+    // Keep the selection: after the reload only the editors that failed are
+    // still unpaid, so "Record payments" retries just those.
+    const reason = failures[0].reason
+    toast.add({
+      type: "error",
+      title: succeeded > 0
+        ? `Recorded ${succeeded} of ${results.length} payments`
+        : "Couldn't record payments",
+      description: reason instanceof ApiError ? reason.message : "Please try again.",
+    })
   }
 
   async function handleCalculateBonus() {
@@ -308,7 +433,11 @@ export default function SalaryView() {
     try {
       await calculateMonthlyBonus(workspaceId)
       await loadPayroll()
-      toast.add({ type: "success", title: "Bonuses calculated", description: "This cycle is now locked." })
+      toast.add({
+        type: "success",
+        title: "Bonuses calculated",
+        description: "The cycle is locked — you can record payments now.",
+      })
     } catch (err) {
       toast.add({
         type: "error",
@@ -339,13 +468,56 @@ export default function SalaryView() {
     }
   }
 
+  /**
+   * A payroll period *is* a workspace: each one holds a month's books, and rollover opens the next month's rather
+   * than moving a pointer. So the period list is this profile's cycle workspaces, and switching period is switching
+   * workspace — there is no endpoint that reads another month's payroll from where you are.
+   */
+  const periods = useMemo(
+    () =>
+      workspaces
+        .filter((w) => w.profileId === profile?.id && w.cycleMonth != null && w.cycleYear != null)
+        .sort((a, b) => (b.cycleYear ?? 0) - (a.cycleYear ?? 0) || (b.cycleMonth ?? 0) - (a.cycleMonth ?? 0)),
+    [workspaces, profile?.id]
+  )
+  const canRollOver = workspaceRole === "ADMIN" || workspaceRole === "OWNER"
+  // Next month by the same rule the server uses: the cycle's month + 1, rolling into January.
+  const nextPeriodLabel = payroll
+    ? `${MONTH_NAMES[payroll.month % 12]} ${payroll.month === 12 ? payroll.year + 1 : payroll.year}`
+    : "The next period"
+  const unpaidCount = payroll?.editors.filter((e) => e.paidTotalAmount == null).length ?? 0
+
+  async function startNextPeriod() {
+    if (!workspaceId) return
+    setRollingOver(true)
+    try {
+      const { data } = await rolloverWorkspace(workspaceId)
+      // Rollover creates the workspace; switching to it is what puts you in the new period's books.
+      await switchToWorkspace(data.newWorkspaceId)
+      setNextPeriodOpen(false)
+      setPeriodsOpen(false)
+      setReviewed(false)
+      toast.add({ type: "success", title: `${data.newWorkspaceName} is open`, description: "You're now in the new period." })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't start the next period",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    } finally {
+      setRollingOver(false)
+    }
+  }
+
   function openPaymentModal(row: PayrollEditorRow) {
     setPaymentTarget(row)
     setPaymentBase(String(row.completedRevenue))
-    setPaymentBonus(String(row.bonus?.bonusAmount ?? 0))
   }
 
-  const paymentTotal = (Number(paymentBase) || 0) + (Number(paymentBonus) || 0)
+  // Not editable — the server rejects anything but this cycle's calculated
+  // bonus (PAYROLL_BONUS_MISMATCH).
+  const paymentBonus = paymentTarget?.bonus?.bonusAmount ?? 0
+  const paymentTotal = (Number(paymentBase) || 0) + paymentBonus
 
   async function submitPayment() {
     if (!workspaceId || !paymentTarget) return
@@ -354,7 +526,7 @@ export default function SalaryView() {
       await confirmPayrollPayment(workspaceId, {
         userId: paymentTarget.userId,
         baseSalary: Number(paymentBase) || 0,
-        bonus: Number(paymentBonus) || 0,
+        bonus: paymentBonus,
         totalAmount: paymentTotal,
       })
       setPaymentTarget(null)
@@ -444,7 +616,7 @@ export default function SalaryView() {
                 className="text-xs text-muted-foreground"
                 title="Grading isn't live yet — always shows Unranked"
               >
-                {row.original.rank === "UNRANKED" ? "Unranked" : row.original.rank}
+                {rankLabel(row.original.rank)}
               </span>
             </div>
           </div>
@@ -465,12 +637,20 @@ export default function SalaryView() {
         },
       },
       {
-        accessorKey: "completedRevenue",
+        accessorFn: (row) => row.paidBaseSalary ?? row.completedRevenue,
         id: "revenue",
-        header: ({ column }) => <DataGridColumnHeader title="Revenue" visibility column={column} />,
+        header: ({ column }) => <DataGridColumnHeader title="Base salary" visibility column={column} />,
+        // Paid: the amount recorded. Unpaid: this cycle's completed task value, which is what the form starts from.
         cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => (
-          <div className="text-right font-medium tabular-nums text-foreground">
-            {formatVnd(row.original.completedRevenue)}
+          <div
+            className="text-right font-medium tabular-nums text-foreground"
+            title={
+              row.original.paidBaseSalary != null
+                ? "The base salary recorded with this payment"
+                : "Value of this editor's completed tasks in this cycle"
+            }
+          >
+            {formatVnd(row.original.paidBaseSalary ?? row.original.completedRevenue)}
           </div>
         ),
         size: 140,
@@ -514,6 +694,24 @@ export default function SalaryView() {
         meta: { skeleton: <Skeleton className="ml-auto h-4 w-16" /> },
       },
       {
+        accessorFn: (row) =>
+          row.paidTotalAmount ?? (row.paidBaseSalary ?? row.completedRevenue) + (row.bonus?.bonusAmount ?? 0),
+        id: "total",
+        header: ({ column }) => <DataGridColumnHeader title="Total" visibility column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
+          const r = row.original
+          const total = r.paidTotalAmount ?? (r.paidBaseSalary ?? r.completedRevenue) + (r.bonus?.bonusAmount ?? 0)
+          return (
+            <div className="flex flex-col items-end">
+              <span className="font-semibold tabular-nums text-foreground">{formatVnd(total)}</span>
+              {r.paidTotalAmount == null && <span className="text-[11px] text-muted-foreground">If paid now</span>}
+            </div>
+          )
+        },
+        size: 150,
+        meta: { skeleton: <Skeleton className="ml-auto h-4 w-20" /> },
+      },
+      {
         accessorFn: (row) => (row.paidTotalAmount != null ? 1 : 0),
         id: "status",
         header: ({ column }) => <DataGridColumnHeader title="Status" visibility column={column} />,
@@ -527,39 +725,46 @@ export default function SalaryView() {
         meta: { skeleton: <Skeleton className="h-6 w-16 rounded-full" /> },
       },
       {
+        // VX-PAYROLL — the action is the column: one button per editor, in the state that editor is in.
         id: "actions",
-        header: "",
+        header: "Payment",
         cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
           const paid = row.original.paidTotalAmount != null
-          return (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" />}
-              >
-                <MoreHorizontal className="size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                {paid ? (
+          if (paid) {
+            return (
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="w-full gap-1.5" />}>
+                  <Check className="size-3.5" />
+                  Paid
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
                   <DropdownMenuItem variant="destructive" onClick={() => setRevertPaymentTarget(row.original)}>
                     Revert payment
                   </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem onClick={() => openPaymentModal(row.original)}>
-                    Record payment
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )
+          }
+          return (
+            <Button
+              size="sm"
+              className="w-full"
+              disabled={!locked}
+              title={locked ? undefined : "Calculate bonuses to lock this period first"}
+              onClick={() => openPaymentModal(row.original)}
+            >
+              Record payment
+            </Button>
           )
         },
         enableSorting: false,
         enableHiding: false,
         enableResizing: false,
-        size: 50,
-        meta: { skeleton: <Skeleton className="size-8 rounded-md" /> },
+        size: 150,
+        meta: { skeleton: <Skeleton className="h-8 w-full rounded-md" /> },
       },
     ],
-    []
+    [locked]
   )
 
   const table = useTable({
@@ -574,51 +779,21 @@ export default function SalaryView() {
     onRowSelectionChange: setRowSelection,
   })
 
-  const footer = footerAggregates && (
-    <DataGridTableFootRow>
-      <DataGridTableFootRowCell colSpan={2}>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-muted-foreground">Summary</span>
-          <span className="font-medium text-foreground">This cycle</span>
-          <span className="text-muted-foreground tabular-nums">{footerAggregates.count} editors</span>
-        </div>
-      </DataGridTableFootRowCell>
-      <DataGridTableFootRowCell>
-        <div className="flex flex-col items-end gap-0.5">
-          <span className="text-muted-foreground">Avg</span>
-          <span className="tabular-nums">{formatVnd(footerAggregates.avgRevenue)}</span>
-          <span className="text-muted-foreground tabular-nums">
-            {formatVnd(footerAggregates.minRevenue)} - {formatVnd(footerAggregates.maxRevenue)}
-          </span>
-        </div>
-      </DataGridTableFootRowCell>
-      <DataGridTableFootRowCell>
-        <div className="flex flex-col items-end gap-0.5">
-          <span className="text-muted-foreground">Avg</span>
-          <span className="tabular-nums">{footerAggregates.avgPenalty.toFixed(1)}</span>
-          <span className="text-muted-foreground tabular-nums">
-            {footerAggregates.minPenalty} - {footerAggregates.maxPenalty}
-          </span>
-        </div>
-      </DataGridTableFootRowCell>
-      <DataGridTableFootRowCell>
-        <div className="flex flex-col items-end gap-0.5">
-          <span className="text-muted-foreground">Avg</span>
-          <span className="tabular-nums">{formatVnd(footerAggregates.avgBonus)}</span>
-          <span className="text-muted-foreground tabular-nums">
-            {formatVnd(footerAggregates.minBonus)} - {formatVnd(footerAggregates.maxBonus)}
-          </span>
-        </div>
-      </DataGridTableFootRowCell>
-    </DataGridTableFootRow>
-  )
-
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
 
-  const locked = payroll?.lockStatus.isLocked ?? false
+  // First load failed (commonly: not a Profile admin, or no PAYROLL_FULL plan) —
+  // show only the error, not a live "Calculate bonuses" button over an empty grid.
+  if (!payroll && error) {
+    return (
+      <div className="flex w-full flex-col gap-5">
+        <h1 className="font-heading text-2xl font-semibold text-foreground">Salary</h1>
+        <PageError title="Couldn't load payroll" message={error} onRetry={loadPayroll} />
+      </div>
+    )
+  }
 
   return (
     <div className="flex w-full flex-col gap-5">
@@ -626,10 +801,14 @@ export default function SalaryView() {
         <div>
           <h1 className="font-heading text-2xl font-semibold text-foreground">Salary</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {payroll ? `${MONTH_NAMES[payroll.month - 1]} ${payroll.year} — current cycle` : "Current cycle"}
+            {payroll ? `${MONTH_NAMES[payroll.month - 1]} ${payroll.year} · Payroll period` : "Current payroll period"}
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="outline" className="gap-1.5" onClick={() => setPeriodsOpen(true)}>
+            <CalendarRange className="size-4" />
+            Payroll periods
+          </Button>
           <span
             className={cn(
               "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
@@ -639,14 +818,19 @@ export default function SalaryView() {
             )}
           >
             {locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
-            {locked ? "Locked" : "Open"}
+            {locked ? "Period locked" : "Period open"}
           </span>
           {locked ? (
-            <Button variant="outline" className="gap-1.5" onClick={() => setRevertBonusOpen(true)}>
+            <Button
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => setRevertBonusOpen(true)}
+              disabled={hasPayments}
+            >
               Revert bonuses
             </Button>
           ) : (
-            <Button className="gap-1.5" onClick={handleCalculateBonus} disabled={calculating}>
+            <Button className="gap-1.5" onClick={handleCalculateBonus} disabled={calculating || loading || !payroll}>
               <Sparkles className="size-4" />
               {calculating ? "Calculating..." : "Calculate bonuses"}
             </Button>
@@ -657,26 +841,47 @@ export default function SalaryView() {
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
       {payroll && (
-        <div className="flex overflow-hidden rounded-xl border border-border">
-          <div className="flex-1 border-r border-border p-4">
-            <p className="font-heading text-xl font-bold text-foreground tabular-nums">
-              {formatVnd(totals.paidOut)}
-            </p>
-            <p className="text-xs text-muted-foreground">Paid out</p>
+        <p className="text-sm text-muted-foreground">
+          {!locked
+            ? "Calculate bonuses to lock this cycle before recording payments."
+            : hasPayments
+              ? "Bonuses are locked in. To revert them, revert every payment first."
+              : "Bonuses are locked in — record each editor's payment."}
+        </p>
+      )}
+
+      {payroll && (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-border p-4">
+              <p className="text-xs text-muted-foreground">Base salaries</p>
+              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{formatVnd(totals.base)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {payroll.editors.length} {payroll.editors.length === 1 ? "editor" : "editors"} in this period
+              </p>
+            </div>
+            <div className="rounded-xl border border-border p-4">
+              <p className="text-xs text-muted-foreground">Bonuses</p>
+              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{formatVnd(totals.bonuses)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {locked ? "Calculated for this period" : "Not calculated yet"}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border p-4">
+              <p className="text-xs text-muted-foreground">Payments recorded</p>
+              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{formatVnd(totals.paidOut)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {totals.paidCount} of {payroll.editors.length} paid
+              </p>
+            </div>
           </div>
-          <div className="flex-1 border-r border-border p-4">
-            <p className="font-heading text-xl font-bold text-foreground tabular-nums">
-              {formatVnd(totals.bonuses)}
-            </p>
-            <p className="text-xs text-muted-foreground">Bonuses awarded</p>
-          </div>
-          <div className="flex-1 p-4">
-            <p className="font-heading text-xl font-bold text-foreground tabular-nums">
-              {payroll.editors.length}
-            </p>
-            <p className="text-xs text-muted-foreground">Editors</p>
-          </div>
-        </div>
+          {/* The drawing's footnote, as it applies here: nothing on this page is automatic. A base salary is the
+              value of the tasks an editor completed in this period, and it becomes money owed only when recorded. */}
+          <p className="rounded-xl border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+            Base salary is the value of this period&apos;s completed tasks — finishing a task never records a payment
+            on its own. A payment exists only once you record it here, and can be reverted.
+          </p>
+        </>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -725,16 +930,18 @@ export default function SalaryView() {
         </div>
       </div>
 
-      {selectedIds.length > 0 && (
+      {selectedRows.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
           <div>
             <p className="text-sm font-semibold text-foreground">
-              {selectedIds.length} {selectedIds.length === 1 ? "editor" : "editors"} selected
+              {selectedRows.length} {selectedRows.length === 1 ? "editor" : "editors"} selected
             </p>
             <p className="text-xs text-muted-foreground">
-              {selectedUnpaid.length > 0
-                ? `Record this cycle's payment for ${selectedUnpaid.length} unpaid ${selectedUnpaid.length === 1 ? "editor" : "editors"}.`
-                : "Everyone selected is already paid this cycle."}
+              {!locked
+                ? "Calculate bonuses to lock this cycle before recording payments."
+                : selectedUnpaid.length > 0
+                  ? `Record this cycle's payment for ${selectedUnpaid.length} unpaid ${selectedUnpaid.length === 1 ? "editor" : "editors"}.`
+                  : "Everyone selected is already paid this cycle."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -743,7 +950,7 @@ export default function SalaryView() {
               size="sm"
               className="gap-1.5"
               onClick={recordSelectedPayments}
-              disabled={selectedUnpaid.length === 0 || bulkPaying}
+              disabled={!locked || selectedUnpaid.length === 0 || bulkPaying}
             >
               {bulkPaying ? "Recording..." : `Record payment${selectedUnpaid.length === 1 ? "" : "s"}`}
             </Button>
@@ -790,7 +997,11 @@ export default function SalaryView() {
               </CardHeader>
               <CardContent className="border-y px-0">
                 <DataGridScrollArea>
-                  <DataGridTable footerContent={footer || undefined} />
+                  <DataGridTable
+                    footerContent={
+                      footerAggregates ? <PayrollFooterRow aggregates={footerAggregates} /> : undefined
+                    }
+                  />
                 </DataGridScrollArea>
               </CardContent>
               <CardFooter className="border-none bg-transparent! px-3.5 py-2">
@@ -863,7 +1074,7 @@ export default function SalaryView() {
           <DialogHeader>
             <DialogTitle>Revert this cycle&apos;s bonuses?</DialogTitle>
             <DialogDescription>
-              Removes every calculated bonus and unlocks the cycle so tasks can move again.
+              Deletes every calculated bonus and reopens the cycle so bonuses can be recalculated.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -881,34 +1092,40 @@ export default function SalaryView() {
       <Dialog open={!!paymentTarget} onOpenChange={(open) => !open && setPaymentTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Record payment{paymentTarget ? ` — ${editorName(paymentTarget)}` : ""}</DialogTitle>
-            <DialogDescription>Base and bonus are prefilled from this cycle — adjust if needed.</DialogDescription>
+            <DialogTitle>Record payment</DialogTitle>
+            <DialogDescription>
+              {paymentTarget ? editorName(paymentTarget) : ""}
+              {payroll ? ` · ${MONTH_NAMES[payroll.month - 1]} ${payroll.year}` : ""}
+            </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium text-foreground">Base salary</label>
+            {/* VX-PAYROLL-CONFIRM — the three amounts, in the order they add up. Base salary stays editable: it is
+                the one figure the server takes from us, and a correction has nowhere else to go. */}
+            <label className="flex items-center justify-between gap-3 px-1 text-sm">
+              <span className="text-muted-foreground">Base salary</span>
               <input
                 type="number"
                 min={0}
                 value={paymentBase}
                 onChange={(e) => setPaymentBase(e.target.value)}
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                aria-label="Base salary"
+                className="h-9 w-40 rounded-lg border border-border bg-background px-3 text-right text-sm font-medium tabular-nums text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               />
+            </label>
+            <div className="flex items-center justify-between px-1 text-sm">
+              <span className="text-muted-foreground">
+                Bonus{paymentTarget?.bonus ? ` (rank #${paymentTarget.bonus.rank})` : ""}
+              </span>
+              <span className="font-medium text-foreground tabular-nums">{formatVnd(paymentBonus)}</span>
             </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium text-foreground">Bonus</label>
-              <input
-                type="number"
-                min={0}
-                value={paymentBonus}
-                onChange={(e) => setPaymentBonus(e.target.value)}
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-sm">
-              <span className="text-muted-foreground">Total</span>
+            <div className="flex items-center justify-between border-t border-border px-1 pt-3 text-sm">
+              <span className="text-muted-foreground">Total payment</span>
               <span className="font-semibold text-foreground tabular-nums">{formatVnd(paymentTotal)}</span>
             </div>
+            <p className="px-1 text-xs text-muted-foreground">
+              Record the payment after checking the amounts. The bonus is this period&apos;s calculated figure — the
+              server refuses any other.
+            </p>
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setPaymentTarget(null)} disabled={submittingPayment}>
@@ -916,6 +1133,112 @@ export default function SalaryView() {
             </Button>
             <Button onClick={submitPayment} disabled={submittingPayment}>
               {submittingPayment ? "Recording..." : "Record payment"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* VX-PAYROLL — Payroll periods */}
+      <Dialog open={periodsOpen} onOpenChange={(open) => !open && !rollingOver && setPeriodsOpen(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Payroll periods</DialogTitle>
+            <DialogDescription>
+              A period is a workspace of its own — payroll always shows the period you are in, so opening an older
+              one means switching to it.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex max-h-72 flex-col overflow-y-auto rounded-lg border border-border">
+            {periods.length === 0 ? (
+              <p className="px-3 py-4 text-sm text-muted-foreground">
+                This workspace has no month on it, so it isn&apos;t part of a period series.
+              </p>
+            ) : (
+              periods.map((period) => {
+                const current = period.id === workspaceId
+                return (
+                  <button
+                    key={period.id}
+                    type="button"
+                    disabled={current}
+                    onClick={() => {
+                      selectWorkspace(period.id)
+                      setPeriodsOpen(false)
+                    }}
+                    className={cn(
+                      "flex items-center justify-between gap-3 border-b border-border px-3 py-2.5 text-left text-sm last:border-b-0",
+                      current ? "bg-muted/40" : "hover:bg-muted/30"
+                    )}
+                  >
+                    <span className="flex flex-col">
+                      <span className="font-medium text-foreground">
+                        {MONTH_NAMES[(period.cycleMonth ?? 1) - 1]} {period.cycleYear}
+                      </span>
+                      <span className="text-xs text-muted-foreground">{period.name}</span>
+                    </span>
+                    {current && <Badge variant="secondary">Current</Badge>}
+                  </button>
+                )
+              })
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPeriodsOpen(false)} disabled={rollingOver}>
+              Close
+            </Button>
+            {/* Rollover creates next month's workspace and carries its owners over; it does not close this one. */}
+            <Button
+              onClick={() => {
+                setReviewed(false)
+                setNextPeriodOpen(true)
+              }}
+              disabled={!canRollOver || rollingOver || !payroll}
+              title={canRollOver ? undefined : "Workspace admins only"}
+            >
+              Start next period
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* VX-CYCLE — the one irreversible step on this page, so it states what changes and what doesn't. */}
+      <Dialog open={nextPeriodOpen} onOpenChange={(open) => !open && !rollingOver && setNextPeriodOpen(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Start the next payroll period?</DialogTitle>
+            <DialogDescription>
+              {payroll
+                ? `${MONTH_NAMES[payroll.month - 1]} ${payroll.year} → ${nextPeriodLabel}`
+                : "The next period"}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2 text-sm text-foreground">
+            <p>Review and close {payroll ? MONTH_NAMES[payroll.month - 1] : "this period’s"} payroll.</p>
+            <p className="text-muted-foreground">Projects and tasks stay in their existing folders.</p>
+            <p className="text-muted-foreground">{nextPeriodLabel} payroll will open as a separate period.</p>
+            {/* Said plainly because the page can't undo it: rollover has no inverse here, and the old period stays
+                readable rather than being closed — it is a workspace of its own, still there in the list. */}
+            <p className="text-muted-foreground">
+              {payroll ? `${MONTH_NAMES[payroll.month - 1]} ${payroll.year}` : "This period"} stays open for
+              corrections — you can switch back to it from Payroll periods. Starting the next one can&apos;t be
+              undone from here.
+            </p>
+            {unpaidCount > 0 && (
+              <p className="text-destructive">
+                {unpaidCount} {unpaidCount === 1 ? "editor has" : "editors have"} no payment recorded yet.
+              </p>
+            )}
+          </div>
+          <label className="flex items-center gap-2.5 text-sm text-foreground">
+            <Checkbox checked={reviewed} onCheckedChange={(next) => setReviewed(next === true)} />
+            I have reviewed {payroll ? MONTH_NAMES[payroll.month - 1] : "this period’s"} payroll.
+          </label>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setNextPeriodOpen(false)} disabled={rollingOver}>
+              Cancel
+            </Button>
+            <Button onClick={startNextPeriod} disabled={!reviewed || rollingOver}>
+              {rollingOver ? "Opening..." : "Open next period"}
             </Button>
           </DialogFooter>
         </DialogContent>

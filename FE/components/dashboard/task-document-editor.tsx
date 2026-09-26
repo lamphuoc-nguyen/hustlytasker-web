@@ -1,0 +1,289 @@
+"use client"
+
+import { useEffect, useEffectEvent, useImperativeHandle, useState } from "react"
+import type { RefObject } from "react"
+import { FileText, Loader2 } from "lucide-react"
+
+import { ApiError, TASK_DOCUMENT_CONFLICT, getTaskDocument, saveTaskDocument } from "@/lib/api"
+import type { TaskDocumentResponse } from "@/lib/api"
+import { sanitizeDocumentHtml } from "@/lib/sanitize-html"
+import { Button } from "@/components/ui/button"
+import NotesEditor from "@/components/dashboard/create-task/notes-editor"
+
+/** Pause after the last keystroke before saving. */
+const AUTOSAVE_DELAY_MS = 1500
+
+/** Ready-made structures for the usual documents. */
+const DOCUMENT_TEMPLATES = [
+  {
+    label: "Script",
+    html: "<h2>Hook</h2><p></p><h2>Body</h2><p></p><h2>Call to action</h2><p></p>",
+  },
+  {
+    label: "Brief",
+    html: "<h2>Goal</h2><p></p><h2>Audience</h2><p></p><h2>Deliverables</h2><ul><li></li></ul><h2>Tone &amp; references</h2><p></p>",
+  },
+]
+
+const cleaned = (html: string | null) => sanitizeDocumentHtml(html ?? "")
+
+/** True when the HTML has no visible text (an emptied editor still leaves `<br>`/`<div>` behind). */
+function isBlank(html: string) {
+  return html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() === ""
+}
+
+function savedLabel(savedAt: number, now: number, by: string | undefined) {
+  const minutes = Math.floor((now - savedAt) / 60_000)
+  const when =
+    minutes < 1
+      ? "just now"
+      : minutes < 60
+        ? `${minutes} min ago`
+        : `at ${new Date(savedAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
+  return by ? `Saved ${when} by ${by}` : `Saved ${when}`
+}
+
+type SaveState =
+  | { kind: "idle" }
+  | { kind: "saving" }
+  | { kind: "saved" }
+  | { kind: "error"; message: string }
+  /** Someone else saved meanwhile — `theirs` is the document as it is now. */
+  | { kind: "conflict"; theirs: TaskDocumentResponse }
+
+/** VX-E04 — what the review page asks of the editor. */
+export interface DocumentEditorHandle {
+  /** Saves what's in the editor now (skipping the autosave pause). False when the save failed or conflicted. */
+  flush: () => Promise<boolean>
+}
+
+interface EmbedProps {
+  /** Without the "Document" card chrome — the review page frames it itself. */
+  bare?: boolean
+  /** Wraps the text (editable or read-only), so a reviewer's selection and the comment highlights can find it. */
+  surfaceRef?: RefObject<HTMLDivElement | null>
+  handleRef?: RefObject<DocumentEditorHandle | null>
+  onLoaded?: (doc: TaskDocumentResponse) => void
+}
+
+/**
+ * A Document task's text (VX-D26) — loads it, then hands it to the editor keyed by task so a different task starts
+ * clean.
+ */
+export default function TaskDocumentEditor({ taskId, bare, surfaceRef, handleRef, onLoaded }: { taskId: string } & EmbedProps) {
+  const [loaded, setLoaded] = useState<{ taskId: string; doc: TaskDocumentResponse } | null>(null)
+  const [loadError, setLoadError] = useState<{ taskId: string; message: string } | null>(null)
+
+  const onLoadedEvent = useEffectEvent((doc: TaskDocumentResponse) => onLoaded?.(doc))
+
+  useEffect(() => {
+    let cancelled = false
+    getTaskDocument(taskId)
+      .then((res) => {
+        if (cancelled) return
+        setLoaded({ taskId, doc: res.data })
+        onLoadedEvent(res.data)
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError({ taskId, message: err instanceof ApiError ? err.message : "Couldn't load the document." })
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [taskId])
+
+  const doc = loaded?.taskId === taskId ? loaded.doc : null
+  const error = loadError?.taskId === taskId ? loadError.message : null
+
+  const body = doc ? (
+    <DocumentBody key={taskId} taskId={taskId} initial={doc} surfaceRef={surfaceRef} handleRef={handleRef} />
+  ) : error ? (
+    <p className="text-sm text-destructive">{error}</p>
+  ) : (
+    <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+      <Loader2 className="size-3.5 animate-spin" />
+      Loading document…
+    </p>
+  )
+  if (bare) return body
+
+  return (
+    <section aria-label="Document" className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+        <FileText className="size-4 text-muted-foreground" />
+        Document
+      </h3>
+      {body}
+    </section>
+  )
+}
+
+/**
+ * Saved on its own a moment after typing stops, against the version it started from — two people saving over each
+ * other is caught and shown, never merged silently. People who can't edit (not an admin, not the assignee) read it.
+ */
+function DocumentBody({
+  taskId,
+  initial,
+  surfaceRef,
+  handleRef,
+}: {
+  taskId: string
+  initial: TaskDocumentResponse
+  surfaceRef?: RefObject<HTMLDivElement | null>
+  handleRef?: RefObject<DocumentEditorHandle | null>
+}) {
+  const [base, setBase] = useState(() => cleaned(initial.html))
+  const [draft, setDraft] = useState(base)
+  const [version, setVersion] = useState(initial.documentVersion)
+  const [savedAt, setSavedAt] = useState<number | null>(
+    initial.documentUpdatedAt ? new Date(initial.documentUpdatedAt).getTime() : null
+  )
+  const [savedBy, setSavedBy] = useState(initial.documentUpdatedBy?.name)
+  const [state, setState] = useState<SaveState>(initial.documentUpdatedAt ? { kind: "saved" } : { kind: "idle" })
+  const [now, setNow] = useState(() => Date.now())
+  const dirty = draft !== base
+
+  /** `text` = what to save when it isn't the rendered draft yet (a change made to the editor this very moment). */
+  async function write(baseVersion: number, text: string = draft): Promise<boolean> {
+    const html = isBlank(text) ? "" : text
+    setState({ kind: "saving" })
+    try {
+      const { data } = await saveTaskDocument(taskId, html, baseVersion)
+      setBase(text)
+      setVersion(data.documentVersion)
+      setSavedAt(Date.now())
+      setSavedBy(data.documentUpdatedBy?.name)
+      setState({ kind: "saved" })
+      return true
+    } catch (err) {
+      if (err instanceof ApiError && err.code === TASK_DOCUMENT_CONFLICT) {
+        try {
+          const { data: latest } = await getTaskDocument(taskId)
+          setState({ kind: "conflict", theirs: latest })
+          return false
+        } catch {
+          // Fall through to the plain error.
+        }
+      }
+      setState({ kind: "error", message: err instanceof ApiError ? err.message : "Couldn't save the document." })
+      return false
+    }
+  }
+
+  async function save() {
+    if (!dirty || state.kind === "saving" || state.kind === "conflict") return
+    await write(version)
+  }
+
+  // VX-E04: the review page saves on demand (before freezing a version, after applying a suggestion) — from the editor
+  // itself, since a change made a moment ago may not have reached `draft` yet.
+  useImperativeHandle(handleRef, () => ({
+    flush: async () => {
+      if (state.kind === "conflict") return false
+      const el = surfaceRef?.current?.querySelector<HTMLElement>("[contenteditable]")
+      const current = el ? cleaned(el.innerHTML) : draft
+      if (current === base) return state.kind !== "error"
+      setDraft(current)
+      return write(version, current)
+    },
+  }))
+
+  // The effects reach `save` through an Effect Event, so they always see the latest draft and version.
+  const autosave = useEffectEvent(() => {
+    void save()
+  })
+
+  useEffect(() => {
+    if (!dirty || state.kind === "saving" || state.kind === "conflict") return
+    const timer = setTimeout(autosave, AUTOSAVE_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [draft, dirty, state.kind])
+
+  // Closing the task with unsaved edits saves them on the way out.
+  useEffect(() => () => autosave(), [])
+
+  // Keeps "Saved 3 min ago" honest.
+  useEffect(() => {
+    if (savedAt === null) return
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [savedAt])
+
+  if (!initial.canEdit) {
+    return isBlank(base) ? (
+      <p className="text-sm text-muted-foreground">Nothing written yet.</p>
+    ) : (
+      <>
+        <div
+          ref={surfaceRef}
+          className="rich-text max-h-[60vh] overflow-y-auto text-sm text-foreground [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+          dangerouslySetInnerHTML={{ __html: base }}
+        />
+        {savedAt !== null && <p className="text-xs text-muted-foreground">{savedLabel(savedAt, now, savedBy)}</p>}
+      </>
+    )
+  }
+
+  const status =
+    state.kind === "saving"
+      ? "Saving…"
+      : dirty
+        ? "Unsaved changes"
+        : savedAt !== null
+          ? savedLabel(savedAt, now, savedBy)
+          : "Nothing written yet"
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div ref={surfaceRef} className="contents">
+      <NotesEditor
+        value={draft}
+        onChange={(html) => {
+          setDraft(html)
+          if (state.kind === "error") setState({ kind: "idle" })
+        }}
+        onBlur={() => dirty && void save()}
+        sanitize={sanitizeDocumentHtml}
+        checklist
+        templates={DOCUMENT_TEMPLATES}
+        placeholder="Write the script, brief or copy…"
+        className="min-h-72 [&_[contenteditable]]:min-h-64"
+      />
+      </div>
+
+      {state.kind === "conflict" && (
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-border bg-muted/60 p-2.5 text-xs">
+          <span>{state.theirs.documentUpdatedBy?.name ?? "Someone"} saved this document while you were editing.</span>
+          <div className="flex gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                const theirs = cleaned(state.theirs.html)
+                setBase(theirs)
+                setDraft(theirs)
+                setVersion(state.theirs.documentVersion)
+                setSavedAt(state.theirs.documentUpdatedAt ? new Date(state.theirs.documentUpdatedAt).getTime() : null)
+                setSavedBy(state.theirs.documentUpdatedBy?.name)
+                setState({ kind: "idle" })
+              }}
+            >
+              Use theirs
+            </Button>
+            <Button size="xs" onClick={() => void write(state.theirs.documentVersion)}>
+              Keep mine
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+        {state.kind === "saving" && <Loader2 className="size-3 animate-spin" />}
+        {state.kind === "error" ? <span className="text-destructive">{state.message}</span> : status}
+      </p>
+    </div>
+  )
+}

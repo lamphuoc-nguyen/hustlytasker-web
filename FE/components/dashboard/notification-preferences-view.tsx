@@ -143,7 +143,7 @@ export default function NotificationPreferencesView() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div>
         <Link
           href="/dashboard/notifications"

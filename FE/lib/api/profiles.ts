@@ -17,9 +17,12 @@ import type {
   ProfileAccessRequestResponse,
   ProfileMemberResponse,
   ProfileResponse,
+  ProfileSettingsResponse,
+  ProfileTrashResponse,
   SelectProfileRequest,
   SelectProfileResponse,
   UpdateBonusConfigRequest,
+  UpdateProfileSettingsRequest,
   WorkspaceInvitationResponse,
   WorkspaceResponse,
 } from "./types";
@@ -203,4 +206,61 @@ export async function updateBonusConfig(
     `/api/v1/profiles/${encodeURIComponent(profileId)}/bonus-config`,
     { method: "PATCH", body: JSON.stringify(payload) },
   );
+}
+
+// ─── Team settings & trash ───
+
+/** The team's name, logo, banner and portal colour. Any member can read; `callerRole` says who may edit. */
+export async function getProfileSettings(profileId: string): Promise<ApiResponse<ProfileSettingsResponse>> {
+  return apiFetch<ProfileSettingsResponse>(`/api/v1/profiles/${encodeURIComponent(profileId)}/settings`);
+}
+
+/** OWNER only. Merges — see `UpdateProfileSettingsRequest`. */
+export async function updateProfileSettings(
+  profileId: string,
+  payload: UpdateProfileSettingsRequest,
+): Promise<ApiResponse<ProfileSettingsResponse>> {
+  return apiFetch<ProfileSettingsResponse>(`/api/v1/profiles/${encodeURIComponent(profileId)}/settings`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+function uploadProfileImage(profileId: string, kind: "banner" | "logo", file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch<ProfileSettingsResponse>(`/api/v1/profiles/${encodeURIComponent(profileId)}/${kind}`, {
+    method: "POST",
+    body,
+  });
+}
+
+/** OWNER only. Cropped to 1500×500 and converted to WebP. JPG, PNG, WebP, HEIC or AVIF, 10 MB max. */
+export async function uploadProfileBanner(profileId: string, file: File): Promise<ApiResponse<ProfileSettingsResponse>> {
+  return uploadProfileImage(profileId, "banner", file);
+}
+
+/** OWNER only. Cropped to a 512×512 square and converted to WebP. JPG, PNG, WebP, HEIC or AVIF, 5 MB max. */
+export async function uploadProfileLogo(profileId: string, file: File): Promise<ApiResponse<ProfileSettingsResponse>> {
+  return uploadProfileImage(profileId, "logo", file);
+}
+
+/** Every trashed team the caller owns, newest first — including ones past their restore deadline. */
+export async function getTrashedProfiles(): Promise<ApiResponse<ProfileTrashResponse[]>> {
+  return apiFetch<ProfileTrashResponse[]>("/api/v1/profiles/trash");
+}
+
+/**
+ * OWNER only. Moves the team to trash for 30 days and suspends its workspaces.
+ * Refused (1226) when it's the caller's last team.
+ */
+export async function deleteProfile(profileId: string): Promise<ApiResponse<null>> {
+  return apiFetch<null>(`/api/v1/profiles/${encodeURIComponent(profileId)}`, { method: "DELETE" });
+}
+
+/** OWNER only, within 30 days of deletion. Brings back the workspaces that were suspended with it. */
+export async function restoreProfile(profileId: string): Promise<ApiResponse<ProfileResponse>> {
+  return apiFetch<ProfileResponse>(`/api/v1/profiles/${encodeURIComponent(profileId)}/restore`, {
+    method: "POST",
+  });
 }

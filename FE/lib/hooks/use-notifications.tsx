@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 
 import {
   ApiError,
@@ -13,6 +13,7 @@ import {
 import type { NotificationResponse } from "@/lib/api"
 import { toast } from "@/components/ui/toast"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { usePolling } from "@/lib/hooks/use-polling"
 
 /** How often the bell polls `/unread-count` — matches the backend's own comment ("chuông poll 30 giây một lần"). */
 const UNREAD_POLL_MS = 30_000
@@ -57,7 +58,6 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     error: null,
   })
   const [reloadToken, setReloadToken] = useState(0)
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const reload = useCallback(() => setReloadToken((t) => t + 1), [])
 
@@ -91,21 +91,21 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     }
   }, [user, reloadToken])
 
-  // Cheap polling so the badge count updates without an open socket event for it.
-  useEffect(() => {
-    if (!user) return
-    pollRef.current = setInterval(async () => {
+  // Cheap polling so the badge count updates without an open socket event for it. Paused in a
+  // hidden tab: this hook is mounted on every dashboard page, so it was the app's most constant
+  // background request for a screen nobody was looking at.
+  usePolling(
+    async () => {
       try {
         const { data } = await getUnreadNotificationCount()
         setState((prev) => ({ ...prev, unreadCount: data.unreadCount }))
       } catch {
         // Non-fatal — the badge just stays stale until the next successful poll.
       }
-    }, UNREAD_POLL_MS)
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current)
-    }
-  }, [user])
+    },
+    UNREAD_POLL_MS,
+    Boolean(user)
+  )
 
   const markRead = useCallback(async (id: string) => {
     setState((prev) => {

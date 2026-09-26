@@ -1,41 +1,48 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 
-export type Theme = "light" | "dark" | "system"
+import { THEME_STORAGE_KEY, applyTheme, readStoredTheme, type Theme } from "@/lib/theme"
 
-const STORAGE_KEY = "theme"
+export type { Theme }
 
-function applyTheme(theme: Theme) {
-  const isDark =
-    theme === "dark" ||
-    (theme === "system" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches)
-  document.documentElement.classList.toggle("dark", isDark)
+// Every mounted toggle (dashboard user menu, portal navbar) re-reads on change.
+const listeners = new Set<() => void>()
+
+function subscribe(onChange: () => void) {
+  // Another tab changed the preference — follow it here too.
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== THEME_STORAGE_KEY) return
+    applyTheme(readStoredTheme())
+    onChange()
+  }
+  listeners.add(onChange)
+  window.addEventListener("storage", onStorage)
+  return () => {
+    listeners.delete(onChange)
+    window.removeEventListener("storage", onStorage)
+  }
 }
 
+/**
+ * The selected theme for a toggle UI. Applying the stored theme on page load
+ * is NOT this hook's job — the inline script in `app/layout.tsx` does that
+ * before first paint, so it works even when no toggle is mounted.
+ *
+ * The server snapshot is "system", so an SSR'd toggle hydrates without a
+ * mismatch and then switches to the stored value.
+ */
 export function useTheme() {
-  const [theme, setThemeState] = useState<Theme>("system")
-
-  useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY) as Theme | null
-    const initial = stored ?? "system"
-    setThemeState(initial)
-    applyTheme(initial)
-  }, [])
-
-  useEffect(() => {
-    if (theme !== "system") return
-    const media = window.matchMedia("(prefers-color-scheme: dark)")
-    const listener = () => applyTheme("system")
-    media.addEventListener("change", listener)
-    return () => media.removeEventListener("change", listener)
-  }, [theme])
+  const theme = useSyncExternalStore(subscribe, readStoredTheme, () => "system" as Theme)
 
   const setTheme = useCallback((next: Theme) => {
-    setThemeState(next)
-    localStorage.setItem(STORAGE_KEY, next)
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next)
+    } catch {
+      // Storage unavailable — still switch for this page view.
+    }
     applyTheme(next)
+    listeners.forEach((listener) => listener())
   }, [])
 
   return { theme, setTheme }

@@ -25,6 +25,8 @@ import {
 } from "@/components/ui/select"
 
 const ROLES: WorkspaceRole[] = ["MEMBER", "ADMIN", "OWNER"]
+// Handed to the Select so the closed trigger shows "Member", not the raw "MEMBER" value.
+const ROLE_ITEMS = ROLES.map((r) => ({ value: r, label: formatRole(r) }))
 
 interface InviteDialogProps {
   workspaceId: string
@@ -106,7 +108,7 @@ export default function InviteDialog({ workspaceId, onInvited }: InviteDialogPro
 
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-foreground">Role</span>
-            <Select value={role} onValueChange={(v) => setRole(v as WorkspaceRole)}>
+            <Select items={ROLE_ITEMS} value={role} onValueChange={(v) => setRole(v as WorkspaceRole)}>
               <SelectTrigger className="h-9 w-full justify-between rounded-lg border-border px-3 text-sm font-normal text-foreground">
                 <SelectValue />
               </SelectTrigger>

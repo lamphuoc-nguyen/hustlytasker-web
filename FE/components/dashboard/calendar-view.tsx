@@ -22,7 +22,7 @@ import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { ApiError, getTasks } from "@/lib/api"
 import type { TaskListItemResponse } from "@/lib/api"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal"
+import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
 import {
   NoProfile,
   NoWorkspace,
@@ -267,7 +267,7 @@ export default function CalendarView() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl font-bold text-foreground">Calendar</h1>
+          <h1 className="font-heading text-2xl font-semibold text-foreground">Calendar</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Task deadlines across your team, colored by assignee.
           </p>

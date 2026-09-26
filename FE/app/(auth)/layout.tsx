@@ -8,11 +8,11 @@ import ConditionalFooter from "@/components/layout/conditional-footer";
 export const metadata: Metadata = {
   // Override the root layout title for auth pages
   title: {
-    template: "%s | HustlyTasker",
-    default: "HustlyTasker",
+    template: "%s | Velox",
+    default: "Velox",
   },
   description:
-    "Sign in or create an account to start managing your tasks with HustlyTasker.",
+    "Sign in or create an account to start managing your tasks with Velox.",
 };
 
 /**
