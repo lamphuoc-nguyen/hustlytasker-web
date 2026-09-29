@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -103,8 +104,17 @@ const TASKS_PAGE_SIZE = 200
 const TASKS_PATH = "/dashboard/tasks"
 const GLOBAL_LAYOUT_KEY = "velox-global-task-columns"
 const DEFAULT_COLUMNS: ListColumn[] = ["chat", "brand", "project", "subfolder", "due", "assignee", "status", "revisions"]
-const VIEWS = ["list", "kanban", "folders"] as const
+const VIEWS = ["list", "kanban", "folders", "workload", "calendar", "analytics"] as const
 type View = (typeof VIEWS)[number]
+/** Views that show the workspace's own pages in place, as the reference does, rather than the task list. */
+const PAGE_VIEWS = new Set<View>(["workload", "calendar", "analytics"])
+/** Workspace admins only — the pages behind them are guarded the same way. */
+const ADMIN_VIEWS = new Set<View>(["workload", "analytics", "folders"])
+
+// Loaded only when their view is picked: each is a whole page of its own.
+const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"))
+const CalendarView = dynamic(() => import("@/components/dashboard/calendar-view"))
+const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports-view"))
 
 const dueDateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
@@ -153,7 +163,10 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
   const [media, setMedia] = useState<Record<string, TaskMediaSummaryResponse>>({})
   const [usage, setUsage] = useState<UsageResponse | null>(null)
 
-  const [view, setView] = useStoredPreference<View>("velox-global-view", "list", VIEWS)
+  const [storedView, setView] = useStoredPreference<View>("velox-global-view", "list", VIEWS)
+  // A view remembered from an admin session falls back to the list for anyone who can't open it.
+  const view: View = ADMIN_VIEWS.has(storedView) && !isWorkspaceAdmin ? "list" : storedView
+  const pageView = PAGE_VIEWS.has(view)
   const [showCancelled, setShowCancelled] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -521,6 +534,8 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
 
       <div className="flex flex-wrap items-center gap-2">
         {isWorkspaceAdmin && <NewTaskMenu workspaceId={workspaceId} members={members} onCreated={() => loadTasks()} />}
+        {!pageView && (
+          <>
         <ToolbarSearch value={query} onChange={setQuery} />
         <TaskFilterPopover
           value={filters}
@@ -567,6 +582,8 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
         {isWorkspaceAdmin && (
           <ImportCloudFolderDialog compact workspaceId={workspaceId} onImported={() => void loadTasks()} />
         )}
+          </>
+        )}
 
         <div className="ml-auto flex items-center gap-1">
           {view === "kanban" && !showCancelled && (
@@ -579,7 +596,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
               ]}
             />
           )}
-          {isWorkspaceAdmin && (
+          {isWorkspaceAdmin && !pageView && (
             <Button
               variant={showCancelled ? "secondary" : "ghost"}
               size="sm"
@@ -612,14 +629,41 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
                 onClick={() => pickView("folders")}
               />
             )}
-            {isWorkspaceAdmin && <ViewIconButton label="Workload" icon={Users} href="/dashboard/team-performance" />}
-            <ViewIconButton label="Calendar" icon={CalendarDays} href="/dashboard/calendar" />
-            {isWorkspaceAdmin && <ViewIconButton label="Analytics" icon={BarChart3} href="/dashboard/reports" />}
+            {isWorkspaceAdmin && (
+              <ViewIconButton
+                label="Workload"
+                icon={Users}
+                active={!showCancelled && view === "workload"}
+                onClick={() => pickView("workload")}
+              />
+            )}
+            <ViewIconButton
+              label="Calendar"
+              icon={CalendarDays}
+              active={!showCancelled && view === "calendar"}
+              onClick={() => pickView("calendar")}
+            />
+            {isWorkspaceAdmin && (
+              <ViewIconButton
+                label="Analytics"
+                icon={BarChart3}
+                active={!showCancelled && view === "analytics"}
+                onClick={() => pickView("analytics")}
+              />
+            )}
           </ViewIcons>
         </div>
       </div>
 
-      {showCancelled && isWorkspaceAdmin ? (
+      {pageView && !showCancelled ? (
+        view === "workload" ? (
+          <TeamPerformanceView />
+        ) : view === "calendar" ? (
+          <CalendarView />
+        ) : (
+          <ReportsView tab="production" />
+        )
+      ) : showCancelled && isWorkspaceAdmin ? (
         <CancelledTasksPanel
           key={workspaceId}
           workspaceId={workspaceId}

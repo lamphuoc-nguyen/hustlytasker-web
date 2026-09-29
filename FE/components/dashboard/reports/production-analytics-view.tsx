@@ -30,15 +30,18 @@ const RANGE_ITEMS: { value: RangePreset; label: string }[] = [
   { value: "custom", label: "Custom range" },
 ]
 
-/** The pipeline's stages as the project board names them, top to bottom. */
+/**
+ * The pipeline's stages in the names the list and board use (To Do … Approved), top to bottom. The server counts To
+ * Do in two (nobody on it yet / assigned) and overdue work on its own, so those keep their own rows.
+ */
 const STAGES: { key: ProductionStage; label: string }[] = [
-  { key: "waiting", label: "Waiting to assign" },
-  { key: "assigned", label: "Assigned" },
-  { key: "inProgress", label: "In progress" },
-  { key: "review", label: "Internal review" },
-  { key: "clientReview", label: "Client review" },
+  { key: "waiting", label: "To Do · unassigned" },
+  { key: "assigned", label: "To Do · assigned" },
+  { key: "inProgress", label: "In Progress" },
+  { key: "review", label: "Supervisor Approval" },
+  { key: "clientReview", label: "Client Approval" },
   { key: "overdue", label: "Overdue" },
-  { key: "completed", label: "Completed" },
+  { key: "completed", label: "Approved" },
 ]
 
 const iso = (d: Date) =>
@@ -207,7 +210,7 @@ export default function ProductionAnalyticsView() {
                   {STAGES.map((stage) => {
                     const count = data.pipeline[stage.key] ?? 0
                     return (
-                      <li key={stage.key} className="grid grid-cols-[8rem_minmax(0,1fr)_2.5rem] items-center gap-3 text-sm">
+                      <li key={stage.key} className="grid grid-cols-[10rem_minmax(0,1fr)_2.5rem] items-center gap-3 text-sm">
                         <span className="text-muted-foreground">{stage.label}</span>
                         <span className="h-2 overflow-hidden rounded-full bg-muted">
                           <span
