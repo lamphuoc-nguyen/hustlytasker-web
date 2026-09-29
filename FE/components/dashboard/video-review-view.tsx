@@ -124,6 +124,7 @@ import VersionSelect, { versionLabel } from "@/components/dashboard/review/versi
 import PdfPageView from "@/components/dashboard/review/pdf-page-view"
 import VersionCompare from "@/components/dashboard/review/version-compare"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
+import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
 
 /* ─────────────────────────────────────────────
    Review-pipeline status constants
@@ -1107,16 +1108,6 @@ export default function VideoReviewView({
         <span className="rounded-lg border border-border px-2.5 py-1 text-sm">Version {reviewAsset.versionNumber}</span>
       )
     ) : null
-  const statusPill = status ? (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium",
-        isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-      )}
-    >
-      {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
-    </span>
-  ) : null
   const assetStatusControl =
     reviewAsset && isReady ? (
       <ReviewAssetStatus
@@ -1158,7 +1149,7 @@ export default function VideoReviewView({
           status={
             <>
               {assetStatusControl}
-              {statusPill}
+              {task && <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />}
             </>
           }
           rightActions={clientLinkButton}
