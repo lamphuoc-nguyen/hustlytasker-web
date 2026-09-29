@@ -1,14 +1,16 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { hotkeysCoreFeature, syncDataLoaderFeature } from "@headless-tree/core"
 import { useTree } from "@headless-tree/react"
 import {
+  ArrowUpDown,
   Building2,
+  LayoutList,
+  ListFilter,
   Check,
-  ChevronDown,
   ChevronLeft,
   ExternalLink,
   FolderClosed,
@@ -121,6 +123,30 @@ const byName = (a: ClientNode, b: ClientNode) => a.name.localeCompare(b.name)
  * The Projects panel beside the rail: groups → brands (root clients) → campaigns (sub-clients). A
  * campaign is a sub-client for now (decision A) — the page it opens is `/dashboard/projects/{clientId}`.
  */
+/** Global View's two levels: tasks (the default) or projects on a board (`?level=project`). */
+function LevelToggle() {
+  const pathname = usePathname()
+  const params = useSearchParams()
+  return <LevelToggleLink projectLevel={pathname === "/dashboard/tasks" && params.get("level") === "project"} />
+}
+
+function LevelToggleLink({ projectLevel }: { projectLevel: boolean }) {
+  return (
+    <Link
+      href={projectLevel ? "/dashboard/tasks" : "/dashboard/tasks?level=project"}
+      className={cn(
+        "flex h-8 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors",
+        projectLevel
+          ? "border-primary/40 bg-primary/10 text-foreground"
+          : "border-sidebar-border text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+      )}
+    >
+      {projectLevel ? <LayoutList className="size-3.5" /> : <FolderOpen className="size-3.5" />}
+      {projectLevel ? "Task Level View" : "Project Level View"}
+    </Link>
+  )
+}
+
 export default function ProjectTreePanel({
   brand,
   onMinimize,
@@ -779,28 +805,38 @@ export default function ProjectTreePanel({
         )}
       </div>
 
-      <div className="mx-3 border-t border-sidebar-border py-3 text-xs">
-        <p className="mb-2 text-sm font-semibold">Project Level View</p>
-        <p className="py-1 text-muted-foreground">Filter: Active</p>
-        <button
-          type="button"
-          onClick={() => setSort((s) => (s === "custom" ? "name" : "custom"))}
-          className="flex w-full items-center gap-1 py-1 text-muted-foreground hover:text-foreground"
-        >
-          Sort: {sort === "custom" ? "Custom" : "A–Z"}
-          <ChevronDown className="size-3" />
-        </button>
-        <div className="flex justify-end pt-1">
+      {/* As on the reference: the level toggle, then Filter · Sort · Minimize in one row. */}
+      <div className="mx-3 flex flex-col gap-2 border-t border-sidebar-border py-3 text-xs">
+        <Suspense fallback={<LevelToggleLink projectLevel={false} />}>
+          <LevelToggle />
+        </Suspense>
+        <div className="flex items-center gap-1.5">
+          <span
+            className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md border border-sidebar-border px-2 text-muted-foreground"
+            title="Filter: active brands and projects (archived ones are in Trash)"
+          >
+            <ListFilter className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Active</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSort((s) => (s === "custom" ? "name" : "custom"))}
+            title={`Sort: ${sort === "custom" ? "Custom" : "A–Z"}`}
+            className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md border border-sidebar-border px-2 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+          >
+            <ArrowUpDown className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{sort === "custom" ? "Custom" : "A–Z"}</span>
+          </button>
           <button
             type="button"
             onClick={onMinimize}
             aria-expanded
+            aria-label="Minimize sidebar"
             aria-keyshortcuts={SIDEBAR_TOGGLE_SHORTCUT.aria}
             title={`Collapse to the icon rail (${SIDEBAR_TOGGLE_SHORTCUT.label})`}
-            className="flex items-center gap-0.5 text-muted-foreground hover:text-foreground"
+            className="flex size-7 shrink-0 items-center justify-center rounded-md border border-sidebar-border text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
           >
-            Minimize
-            <ChevronLeft className="size-3" />
+            <ChevronLeft className="size-3.5" />
           </button>
         </div>
       </div>

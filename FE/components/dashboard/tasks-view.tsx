@@ -69,6 +69,7 @@ import FirstBrandCard from "@/components/dashboard/first-brand-card"
 import GettingStartedCard from "@/components/dashboard/getting-started-card"
 import ProjectsOverview from "@/components/dashboard/projects-overview"
 import ProjectTimelineSheet from "@/components/dashboard/project-timeline-sheet"
+import ProjectLevelBoard from "@/components/dashboard/project-level-board"
 import ImportCloudFolderDialog from "@/components/dashboard/import-cloud-folder-dialog"
 import CancelledTasksPanel from "@/components/dashboard/cancelled-tasks-panel"
 import {
@@ -135,7 +136,14 @@ function isOverdue(task: TaskListItemResponse, now: number) {
  * `initialTaskId` is the old `/dashboard/tasks/<id>` address notifications link to: it opens that task in the task
  * view over this page.
  */
-export default function TasksView({ initialTaskId }: { initialTaskId?: string } = {}) {
+export default function TasksView({
+  initialTaskId,
+  projectLevel = false,
+}: {
+  initialTaskId?: string
+  /** The Project Level View: projects on a board by where they stand, instead of tasks. */
+  projectLevel?: boolean
+} = {}) {
   const router = useRouter()
   const { user: currentUser } = useCurrentUser()
   const {
@@ -532,6 +540,10 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
         />
       )}
 
+      {projectLevel && clientTree.enabled ? (
+        <ProjectLevelBoard tasks={tasks} members={members} />
+      ) : (
+      <>
       <div className="flex flex-wrap items-center gap-2">
         {isWorkspaceAdmin && <NewTaskMenu workspaceId={workspaceId} members={members} onCreated={() => loadTasks()} />}
         {!pageView && (
@@ -728,6 +740,9 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
             onDropFiles={isWorkspaceAdmin ? (column, files) => setAddToStage({ column, files }) : undefined}
           />
         </>
+      )}
+
+      </>
       )}
 
       <SelectProjectDialog
