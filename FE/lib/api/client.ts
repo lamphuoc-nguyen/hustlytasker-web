@@ -175,6 +175,24 @@ async function sendWithRefresh(path: string, init: RequestInit): Promise<Respons
   return response;
 }
 
+/** A zone-less ISO date-time: `2026-09-29T18:11:23` with optional fraction, and no `Z` or `+07:00` after it. */
+const NAIVE_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
+/**
+ * JSON reviver for the server's moments in time. The backend keeps `LocalDateTime` on the server clock, which is UTC
+ * (the containers run `TZ=UTC`), and writes it without a zone — so `new Date("2026-09-29T18:11")` read it as the
+ * viewer's local time and every "created"/"updated" label was off by the viewer's offset ("Updated 7 hours ago" for
+ * something made a second earlier, in Vietnam). Fields named `...At` are those moments; they get their `Z` back.
+ * Calendar values (`deadline`, `startDate`, `dueDate`) are dates, not moments, and are left alone.
+ */
+function reviveServerMoment(key: string, value: unknown): unknown {
+  return typeof value === "string" && key.endsWith("At") && NAIVE_DATE_TIME.test(value) ? `${value}Z` : value;
+}
+
+function parseApiJson(text: string): unknown {
+  return JSON.parse(text, reviveServerMoment);
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
@@ -185,7 +203,7 @@ export async function apiFetch<T>(
   // backend's human-readable message to the caller.
   let body: ApiResponse<T> | undefined;
   try {
-    body = (await response.json()) as ApiResponse<T>;
+    body = parseApiJson(await response.text()) as ApiResponse<T>;
   } catch {
     // Not JSON — fall through and use HTTP status text.
   }
@@ -216,7 +234,7 @@ export async function apiFetchBare<T>(path: string, init: RequestInit = {}): Pro
   let body: unknown = null;
   if (text) {
     try {
-      body = JSON.parse(text);
+      body = parseApiJson(text);
     } catch {
       body = null;
     }
