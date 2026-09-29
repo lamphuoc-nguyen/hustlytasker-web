@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { FolderOpen } from "lucide-react"
+import { FolderOpen, Trash2 } from "lucide-react"
 
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
@@ -42,10 +42,19 @@ export default function TrashView() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-[26px] font-semibold tracking-tight">Trash</h1>
-        <p className="text-sm text-muted-foreground">Cancelled tasks, deleted brands and deleted files.</p>
-      </div>
+      <section
+        aria-label="Trash"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-4 py-3"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
+          <Trash2 className="size-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Workspace</p>
+          <h1 className="font-heading text-xl font-semibold text-foreground">Trash</h1>
+        </div>
+        <p className="ml-auto text-xs text-muted-foreground">Cancelled tasks, deleted brands and deleted files.</p>
+      </section>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as TrashTab)}>
         <TabsList>
@@ -75,7 +84,13 @@ export default function TrashView() {
               Deleted files and folders stay in Storage&apos;s Recently deleted, where they can be restored into their
               folders.
             </p>
-            <Button variant="outline" size="sm" className="gap-1.5" render={<Link href="/dashboard/files?section=trash" />}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              nativeButton={false}
+              render={<Link href="/dashboard/files?section=trash" />}
+            >
               <FolderOpen className="size-3.5" />
               Open Recently deleted
             </Button>

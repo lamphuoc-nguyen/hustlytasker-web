@@ -1132,7 +1132,7 @@ export default function FilesView({
   const sectionTitle = isFolderSection(section)
     ? folderById.get(section.folderId)?.name ?? "Folder"
     : section === "assets"
-      ? "Files & storage"
+      ? "Storage Management"
       : section === "recently-deleted"
         ? "Recently Deleted"
         : "Share Links"
@@ -1189,9 +1189,14 @@ export default function FilesView({
               ))}
             </nav>
           )}
+          {section === "assets" && (
+            <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Workspace</p>
+          )}
           <h1 className="truncate font-heading text-2xl font-semibold text-foreground">{sectionTitle}</h1>
           {section === "assets" && (
-            <p className="text-xs text-muted-foreground">Agency files · sources, deliverables and versions</p>
+            <p className="text-xs text-muted-foreground">
+              Everything you clean goes to Trash first — restore it from there before it&apos;s deleted for good.
+            </p>
           )}
         </div>
         {section !== "recently-deleted" && (

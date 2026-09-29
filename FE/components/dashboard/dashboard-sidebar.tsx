@@ -259,9 +259,9 @@ export default function DashboardSidebar({
     },
   ]
 
-  // Discussion brings its own list of conversations where this panel would be, as on the reference — a second
-  // column of unrelated pages beside it would only push the conversation off the screen.
-  const hasPanel = section !== "discussion"
+  // Discussion (its conversations), Storage (its folders) and Trash bring their own lists where this panel would be,
+  // as on the reference — a second column of unrelated pages beside them only pushed the page off the screen.
+  const hasPanel = section === "projects" || section === "hq"
 
   const panel = (onMinimize: () => void) =>
     section === "projects" ? (
