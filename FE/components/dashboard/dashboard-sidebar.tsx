@@ -259,6 +259,10 @@ export default function DashboardSidebar({
     },
   ]
 
+  // Discussion brings its own list of conversations where this panel would be, as on the reference — a second
+  // column of unrelated pages beside it would only push the conversation off the screen.
+  const hasPanel = section !== "discussion"
+
   const panel = (onMinimize: () => void) =>
     section === "projects" ? (
       <ProjectTreePanel brand={BRAND} onMinimize={onMinimize} />
@@ -305,7 +309,7 @@ export default function DashboardSidebar({
           bottomItems={railBottomItems}
           footer={account}
         />
-        {minimized ? (
+        {!hasPanel ? null : minimized ? (
           <>
             {/* The rail stays; this edge strip is the way back — a real button, labelled, reachable by Tab. */}
             <div className="flex w-6 shrink-0 flex-col items-center border-r border-sidebar-border bg-sidebar pt-3">

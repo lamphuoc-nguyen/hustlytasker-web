@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, AtSign, Activity, Eye, Lock, MessageCircle, Search, Users } from "lucide-react"
+import { ArrowLeft, AtSign, Activity, Eye, Folder, Lock, MessageCircle, Search, Users } from "lucide-react"
 
 import {
   ApiError,
@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils"
 import { EmptyDiscussionsIllustration } from "@/components/dashboard/empty-discussions-illustration"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
+import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import ChannelThread, {
   MessageRefs,
   authorName,
@@ -181,7 +183,12 @@ export default function DiscussionsView({
     [roots, tasks, channelClientId]
   )
 
-  const openTask = (id: string) => router.push(`/dashboard/tasks/${id}`)
+  // A referenced task opens in the task view over this page — the conversation stays where it is underneath.
+  const openTask = useOpenTask()
+  const unreadByKey = useMemo(() => new Map((channels ?? []).map((c) => [c.key, c.unread])), [channels])
+  // The Brands tree: every brand's conversation and each of its projects' channels, whether or not anyone has
+  // written there yet — the reference lists them all, so there's always somewhere to start.
+  const brandTree = roots.filter((r) => !needle || r.name.toLowerCase().includes(needle) || r.children.some((c) => c.name.toLowerCase().includes(needle)))
 
   if (!profileId) {
     return <p className="text-sm text-muted-foreground">Loading…</p>
@@ -189,11 +196,7 @@ export default function DiscussionsView({
 
   return (
     <div className="flex h-[calc(100dvh-7rem)] min-h-[28rem] flex-col gap-4">
-      <header className={cn("flex flex-col gap-0.5", selection && "max-md:hidden")}>
-        <h1 className="text-[26px] font-semibold tracking-tight">Discussions</h1>
-        <p className="text-sm text-muted-foreground">Conversations connected to your projects</p>
-      </header>
-
+      <h1 className="sr-only">Discussion</h1>
       <div className="flex min-h-0 flex-1 gap-4">
         {/* ---- the left column ---- */}
         <nav
@@ -243,10 +246,13 @@ export default function DiscussionsView({
               />
             )}
 
-            <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-              Conversations
-            </p>
-            {channels === null && !channelsError ? (
+            {/* With nothing written anywhere yet, the Brands tree below is where to start — no empty heading above it. */}
+            {!(channels?.length === 0 && brandTree.length > 0 && !needle) && (
+              <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                Conversations
+              </p>
+            )}
+            {channels?.length === 0 && brandTree.length > 0 && !needle ? null : channels === null && !channelsError ? (
               <p className="flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
                 <Spinner className="size-3" /> Loading…
               </p>
@@ -269,6 +275,47 @@ export default function DiscussionsView({
                   onClick={() => select({ type: "channel", key: c.key })}
                 />
               ))
+            )}
+
+            {brandTree.length > 0 && (
+              <>
+                <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  Brands
+                </p>
+                {brandTree.map((brand) => {
+                  // A client brand's own row is its client conversation; an internal one has no client, so its
+                  // row is the brand's team channel.
+                  const brandKey = brand.raw.brandKind === "INTERNAL" ? `project:${brand.id}` : `client:${brand.id}`
+                  return (
+                    <div key={brand.id} className="flex flex-col">
+                      <TreeRow
+                        active={channelKey === brandKey}
+                        label={brand.name}
+                        avatar
+                        unread={unreadByKey.get(brandKey) ?? 0}
+                        title={brand.raw.brandKind === "INTERNAL" ? "Team channel" : "Client conversation — the client reads this"}
+                        onClick={() => select({ type: "channel", key: brandKey })}
+                      />
+                      {(brand.children.length > 0 ? brand.children : brand.raw.brandKind === "INTERNAL" ? [] : [brand]).map(
+                        (project) => {
+                          const key = `project:${project.id}`
+                          return (
+                            <TreeRow
+                              key={key}
+                              active={channelKey === key}
+                              label={project.id === brand.id ? "Team channel" : project.name}
+                              indent
+                              unread={unreadByKey.get(key) ?? 0}
+                              title="Project · Team only"
+                              onClick={() => select({ type: "channel", key })}
+                            />
+                          )
+                        }
+                      )}
+                    </div>
+                  )
+                })}
+              </>
             )}
 
             {startable.length > 0 && (
@@ -451,6 +498,52 @@ function ListItem({
       </span>
       {unread > 0 && (
         <span className="mt-0.5 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
+          {unread > 99 ? "99+" : unread}
+          <span className="sr-only"> unread</span>
+        </span>
+      )}
+    </button>
+  )
+}
+
+/** One row of the Brands tree: a brand (letter avatar) or, indented, one of its projects (folder). */
+function TreeRow({
+  active,
+  label,
+  avatar = false,
+  indent = false,
+  unread,
+  title,
+  onClick,
+}: {
+  active: boolean
+  label: string
+  avatar?: boolean
+  indent?: boolean
+  unread: number
+  title: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-lg py-1.5 pr-2 text-left text-sm transition-colors",
+        indent ? "pl-7 text-muted-foreground" : "pl-2 font-medium",
+        active ? "bg-primary/10 text-foreground" : "hover:bg-muted"
+      )}
+    >
+      {avatar ? (
+        <LetterAvatar label={label} className="size-5 text-[10px]" />
+      ) : (
+        <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+      )}
+      <span className={cn("min-w-0 flex-1 truncate", unread > 0 && "font-semibold text-foreground")}>{label}</span>
+      {unread > 0 && (
+        <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
           {unread > 99 ? "99+" : unread}
           <span className="sr-only"> unread</span>
         </span>
