@@ -23,6 +23,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Upload,
 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
@@ -196,6 +197,8 @@ export interface ProjectTaskListProps {
   onDeleteColumn?: (column: TaskColumnView) => void
   /** A stage heading's "+": an Untitled task created straight into that stage. */
   onAddToGroup?: (column: TaskColumn) => void
+  /** Files dropped on a stage: one task per file, named after it, in that stage. */
+  onDropFiles?: (column: TaskColumn, files: File[]) => void
 }
 
 const NO_CUSTOM_COLUMNS: TaskColumnView[] = []
@@ -212,9 +215,13 @@ export const projectListLayoutKey = (clientId: number) => `velox-project-task-co
 export default function ProjectTaskList(props: ProjectTaskListProps) {
   const { tasks, members, columns, canManage, selected, onSelectedChange } = props
   const customColumns = props.customColumns ?? NO_CUSTOM_COLUMNS
-  // What the viewer opened or closed by hand; anything untouched follows the default — a stage with work is open,
-  // an empty one sits closed as a one-line heading.
+  // What the viewer opened or closed by hand; anything untouched follows the default — a stage with work is open, and
+  // so is an empty one you can add to (it shows where to drop files); one you can't add to sits closed as a heading.
   const [toggled, setToggled] = useState<Map<TaskColumn, boolean>>(new Map())
+  // The stage a file is being dragged over, to light it up as the drop target.
+  const [dropTarget, setDropTarget] = useState<TaskColumn | null>(null)
+  const canCreateIn = (column: TaskColumn) =>
+    canManage && !!CAN_ADD_TO[column] && (!!props.onAddToGroup || !!props.onDropFiles)
   // One lookup table for every row, instead of each row scanning the roster.
   const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
   // VX-TASK-COLUMN-RESIZE-001 — the same resizable, reorderable header the global task list uses.
@@ -306,20 +313,56 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
           }}
         />
 
-        {tasks.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No tasks match.</p>}
+        {tasks.length === 0 && !groups.some((g) => canCreateIn(g.column)) && (
+          <p className="py-10 text-center text-sm text-muted-foreground">No tasks match.</p>
+        )}
 
-        {tasks.length > 0 &&
+        {(tasks.length > 0 || groups.some((g) => canCreateIn(g.column))) &&
           groups.map(({ column, tasks: groupTasks }) => {
-            const isCollapsed = !(toggled.get(column) ?? groupTasks.length > 0)
+            const creatable = canCreateIn(column)
+            const isCollapsed = !(toggled.get(column) ?? (groupTasks.length > 0 || creatable))
             const groupIds = groupTasks.map((t) => t.id)
             const groupAllSelected = groupIds.length > 0 && groupIds.every((id) => selected.has(id))
             const title = COLUMN_TITLES[column]
             const toggle = () => setToggled(new Map(toggled).set(column, isCollapsed))
+            const acceptsFiles = creatable && !!props.onDropFiles
             return (
               // Each stage is a block with its colour down the left edge: the heading, then its rows.
               <section
                 key={column}
-                className={cn("flex flex-col gap-1 rounded-lg border-l-[3px] pl-2", COLUMN_ACCENTS[column].bar)}
+                aria-label={title}
+                className={cn(
+                  "flex flex-col gap-1 rounded-lg border-l-[3px] pl-2 transition-colors",
+                  COLUMN_ACCENTS[column].bar,
+                  dropTarget === column && "bg-primary/5 ring-2 ring-primary/40"
+                )}
+                onDragOver={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.dataTransfer.types.includes("Files")) return
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = "copy"
+                        if (dropTarget !== column) setDropTarget(column)
+                      }
+                    : undefined
+                }
+                onDragLeave={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null)
+                      }
+                    : undefined
+                }
+                onDrop={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.dataTransfer.files.length) return
+                        e.preventDefault()
+                        setDropTarget(null)
+                        props.onDropFiles?.(column, Array.from(e.dataTransfer.files))
+                      }
+                    : undefined
+                }
               >
                 <div className="group/stage flex items-center gap-2 py-1.5">
                   <button
@@ -366,10 +409,73 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                   groupTasks.map((task) => (
                     <TaskRow key={task.id} {...props} membersById={membersById} task={task} layout={layout} />
                   ))}
+                {!isCollapsed && groupTasks.length === 0 && creatable && (
+                  <EmptyStage
+                    title={title}
+                    acceptsFiles={acceptsFiles}
+                    onFiles={(files) => props.onDropFiles?.(column, files)}
+                    onCreate={props.onAddToGroup ? () => props.onAddToGroup?.(column) : undefined}
+                  />
+                )}
               </section>
             )
           })}
       </div>
+    </div>
+  )
+}
+
+/** An empty stage you can add to: drop files here (one task each), or make an empty task. */
+function EmptyStage({
+  title,
+  acceptsFiles,
+  onFiles,
+  onCreate,
+}: {
+  title: string
+  acceptsFiles: boolean
+  onFiles: (files: File[]) => void
+  onCreate?: () => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">
+      {acceptsFiles && (
+        <>
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
+          >
+            <Upload className="size-3.5" aria-hidden="true" />
+            Drop files to create tasks
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept="video/*"
+            className="hidden"
+            aria-label={`Files to create tasks from in ${title}`}
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? [])
+              e.target.value = ""
+              if (files.length > 0) onFiles(files)
+            }}
+          />
+        </>
+      )}
+      {acceptsFiles && onCreate && <span aria-hidden="true">or</span>}
+      {onCreate && (
+        <button
+          type="button"
+          onClick={onCreate}
+          className="flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+          Create empty task
+        </button>
+      )}
     </div>
   )
 }

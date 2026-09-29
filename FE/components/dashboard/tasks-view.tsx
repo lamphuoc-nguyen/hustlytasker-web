@@ -78,6 +78,7 @@ import {
   UNTITLED_TASK,
 } from "@/components/dashboard/create-task/new-task-menu"
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
+import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
 import { ProgressRing } from "@/components/dashboard/project/project-progress"
 import ProjectKanban, { ALL_CARD_FIELDS, type CardField } from "@/components/dashboard/project/project-kanban"
 import ProjectTaskList, {
@@ -157,8 +158,8 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
   const [columns, setColumns] = useState<ListColumn[]>(DEFAULT_COLUMNS)
   const [cardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  /** A stage's "+" on Global View asks which project first, like New Task does. */
-  const [addToStage, setAddToStage] = useState<TaskColumn | null>(null)
+  /** A stage's "+" (or files dropped on it) on Global View asks which project first, like New Task does. */
+  const [addToStage, setAddToStage] = useState<{ column: TaskColumn; files?: File[] } | null>(null)
 
   const { open: marketplaceOpen, toggle: toggleMarketplaceOpen } = useMarketplaceStatus(workspaceId)
   const [poolTasks, setPoolTasks] = useState<TaskListItemResponse[]>([])
@@ -205,6 +206,8 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
   const taskIdsKey = taskIds.join(",")
   const { counts: unreadComments, clearTask: clearUnreadComments } = useCommentUnreadCounts(workspaceId, taskIds)
 
+  // Bumped when a file lands on a task the list already shows (dropped files), so its poster and version appear.
+  const [mediaNonce, setMediaNonce] = useState(0)
   // Posters, outputs and the latest version come from the review side, one call per page of tasks.
   useEffect(() => {
     if (!workspaceId || !taskIdsKey) return
@@ -219,7 +222,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
     return () => {
       cancelled = true
     }
-  }, [workspaceId, taskIdsKey])
+  }, [workspaceId, taskIdsKey, mediaNonce])
 
   // The header's storage figure — the agency's plan usage; hidden when it can't be read (not the owner, no plan).
   const profileId = profile?.id ?? null
@@ -624,7 +627,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
           onOpen={openTask}
           onSetStatus={setStatus}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}
-          onAddTask={(column) => setAddToStage(column)}
+          onAddTask={(column) => setAddToStage({ column })}
         />
       ) : (
         <>
@@ -660,7 +663,8 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
             layoutKey={GLOBAL_LAYOUT_KEY}
             placeOf={placeOf}
             onReloadTasks={() => void loadTasks()}
-            onAddToGroup={isWorkspaceAdmin ? (column) => setAddToStage(column) : undefined}
+            onAddToGroup={isWorkspaceAdmin ? (column) => setAddToStage({ column }) : undefined}
+            onDropFiles={isWorkspaceAdmin ? (column, files) => setAddToStage({ column, files }) : undefined}
           />
         </>
       )}
@@ -670,9 +674,24 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
         onOpenChange={(open) => !open && setAddToStage(null)}
         workspaceId={workspaceId}
         onContinue={async (scope) => {
-          const column = addToStage
+          const pending = addToStage
           setAddToStage(null)
-          if (column) await addToProjectStage(scope.clientId, column)
+          if (!pending) return
+          if (pending.files && currentUser) {
+            await createTasksFromFiles({
+              workspaceId,
+              scope,
+              column: pending.column,
+              files: pending.files,
+              assigneeId: currentUser.id,
+              onEach: async () => {
+                await loadTasks()
+                setMediaNonce((n) => n + 1)
+              },
+            })
+          } else {
+            await addToProjectStage(scope.clientId, pending.column)
+          }
         }}
       />
 

@@ -77,6 +77,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 import ProjectTimelineControl from "@/components/dashboard/project/project-timeline-control"
+import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
 import { ToolbarCount, ToolbarSearch, ViewIconButton, ViewIcons } from "@/components/dashboard/task-toolbar"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
@@ -428,6 +429,8 @@ export default function ProjectView({
   // Keyed by the id list, not the array: a reload that returns the same tasks doesn't refetch posters.
   const taskIdsKey = taskIds.join(",")
 
+  // Bumped when a file lands on a task the list already shows (dropped files), so its poster and version appear.
+  const [mediaNonce, setMediaNonce] = useState(0)
   // Outputs, latest version and posters come from the review side, one call per page of tasks.
   useEffect(() => {
     if (!workspaceId || !taskIdsKey) return
@@ -442,7 +445,7 @@ export default function ProjectView({
     return () => {
       cancelled = true
     }
-  }, [workspaceId, taskIdsKey])
+  }, [workspaceId, taskIdsKey, mediaNonce])
   const { counts: unreadComments, clearTask: clearUnreadComments } = useCommentUnreadCounts(workspaceId, taskIds)
   // Opening a task shows the full-screen task view over this page (`?task=`); its unread badge clears as it opens.
   const openTask = (taskId: string) => {
@@ -1061,6 +1064,22 @@ export default function ProjectView({
           onReloadTasks={() => void loadTasks()}
           onRenameColumn={(column) => setColumnDialog({ type: column.type, column })}
           onAddToGroup={(column) => void addTaskToColumn(column)}
+          onDropFiles={
+            workspaceId && currentUser
+              ? (column, files) =>
+                  void createTasksFromFiles({
+                    workspaceId,
+                    scope: taskScope,
+                    column,
+                    files,
+                    assigneeId: currentUser.id,
+                    onEach: async () => {
+                      await loadTasks()
+                      setMediaNonce((n) => n + 1)
+                    },
+                  })
+              : undefined
+          }
           onDeleteColumn={setColumnToDelete}
         />
       ) : (
