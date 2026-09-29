@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, AtSign, Activity, Eye, Folder, Lock, MessageCircle, Search, Users } from "lucide-react"
+import { ArrowLeft, AtSign, Activity, Eye, Folder, Globe, Lock, MessageCircle, Search, Users } from "lucide-react"
 
 import {
   ApiError,
@@ -44,7 +44,11 @@ const KIND_LABELS: Record<DiscussionChannelKind, string> = {
   PROJECT: "Project · Team only",
   CLIENT: "Client conversation",
   DIRECT: "Direct message",
+  GLOBAL: "Everyone on the team",
 }
+
+/** The agency-wide team channel. */
+const GLOBAL_KEY = "global"
 
 function selectionFrom(channel: string | null, view: string | null, q: string): Selection | null {
   if (channel) return { type: "channel", key: channel }
@@ -145,7 +149,10 @@ export default function DiscussionsView({
   }, [roots, members, currentUser?.id, channels])
 
   const needle = query.trim().toLowerCase()
-  const visibleChannels = (channels ?? []).filter((c) => !needle || c.title.toLowerCase().includes(needle))
+  // Global has its own row under Activity, so the conversations list leaves it out.
+  const visibleChannels = (channels ?? []).filter(
+    (c) => c.key !== GLOBAL_KEY && (!needle || c.title.toLowerCase().includes(needle))
+  )
   const startable = needle ? suggestions.filter((s) => s.title.toLowerCase().includes(needle)).slice(0, 8) : []
 
   const channelKey = shown.type === "channel" ? shown.key : null
@@ -153,8 +160,16 @@ export default function DiscussionsView({
   const suggested = channelKey ? suggestions.find((s) => s.key === channelKey) : undefined
   const header = channelKey
     ? {
-        title: titles[channelKey]?.title ?? listed?.title ?? suggested?.title ?? "Conversation",
-        kind: titles[channelKey]?.kind ?? listed?.kind ?? suggested?.kind ?? "PROJECT",
+        title:
+          titles[channelKey]?.title ??
+          listed?.title ??
+          suggested?.title ??
+          (channelKey === GLOBAL_KEY ? "Global" : "Conversation"),
+        kind:
+          titles[channelKey]?.kind ??
+          listed?.kind ??
+          suggested?.kind ??
+          (channelKey === GLOBAL_KEY ? ("GLOBAL" as const) : ("PROJECT" as const)),
         guestsCanSee:
           titles[channelKey]?.guestsCanSee ?? listed?.guestsCanSee ?? (suggested?.kind === "CLIENT" ? true : false),
       }
@@ -234,6 +249,14 @@ export default function DiscussionsView({
               title="Activity"
               subtitle="Everything new, all channels"
               onClick={() => select({ type: "activity" })}
+            />
+            <ListItem
+              active={channelKey === GLOBAL_KEY}
+              icon={<Globe className="size-4" />}
+              title="Global"
+              subtitle="Everyone on the team"
+              unread={unreadByKey.get(GLOBAL_KEY) ?? 0}
+              onClick={() => select({ type: "channel", key: GLOBAL_KEY })}
             />
 
             {needle.length >= 2 && (
@@ -426,6 +449,7 @@ export default function DiscussionsView({
 }
 
 function ChannelIcon({ kind }: { kind: DiscussionChannelKind }) {
+  if (kind === "GLOBAL") return <Globe className="size-4" />
   if (kind === "CLIENT") return <Users className="size-4" />
   if (kind === "DIRECT") return <MessageCircle className="size-4" />
   return <Lock className="size-4" />
@@ -448,7 +472,9 @@ function AudienceChip({ kind, guestsCanSee }: { kind: DiscussionChannelKind; gue
         ? "The client reads and replies on their portal."
         : kind === "DIRECT"
           ? "Just the two of you."
-          : "Clients and guests never see this channel."}
+          : kind === "GLOBAL"
+            ? "Everyone on the team reads this; clients and guests never do."
+            : "Clients and guests never see this channel."}
     </p>
   )
 }

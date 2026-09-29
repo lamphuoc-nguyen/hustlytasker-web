@@ -51,7 +51,7 @@ import {
 } from "@/lib/api"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, TaskStatusValue, UsageResponse } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
 import { Switch } from "@/components/ui/switch"
@@ -74,6 +74,7 @@ import GettingStartedCard from "@/components/dashboard/getting-started-card"
 import ProjectsOverview from "@/components/dashboard/projects-overview"
 import ProjectTimelineSheet from "@/components/dashboard/project-timeline-sheet"
 import ProjectLevelBoard from "@/components/dashboard/project-level-board"
+import DiscussionDock from "@/components/dashboard/project/discussion-dock"
 import ImportCloudFolderDialog from "@/components/dashboard/import-cloud-folder-dialog"
 import CancelledTasksPanel from "@/components/dashboard/cancelled-tasks-panel"
 import {
@@ -184,6 +185,8 @@ export default function TasksView({
   const pageView = PAGE_VIEWS.has(view)
   const [showCancelled, setShowCancelled] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
+  // The agency's Global channel, docked over the page as on the reference.
+  const [discussionOpen, setDiscussionOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [sort, setSort] = useState<TaskSort>(NO_SORT)
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS)
@@ -455,10 +458,16 @@ export default function TasksView({
               Timeline
             </Button>
           )}
-          <Link href="/dashboard/discussions" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5")}>
+          <Button
+            variant={discussionOpen ? "secondary" : "outline"}
+            size="sm"
+            className="gap-1.5"
+            aria-pressed={discussionOpen}
+            onClick={() => setDiscussionOpen((open) => !open)}
+          >
             <MessagesSquare className="size-4" aria-hidden="true" />
             Discussion
-          </Link>
+          </Button>
           {overdueCount > 0 && (
             <button
               type="button"
@@ -765,6 +774,22 @@ export default function TasksView({
 
       {isWorkspaceAdmin && clientTree.enabled && (
         <ProjectTimelineSheet open={timelineOpen} onOpenChange={setTimelineOpen} workspaceId={workspaceId} />
+      )}
+
+      {discussionOpen && (
+        <DiscussionDock
+          profileId={profile.id}
+          channelKey="global"
+          projectName="Global"
+          subtitle="Synced with Discussions"
+          emptyHint="Talk to the whole team — everyone on it reads Global."
+          members={members}
+          currentUserId={currentUser?.id ?? null}
+          tasks={tasks}
+          onOpenTask={openTask}
+          onClose={() => setDiscussionOpen(false)}
+          onRead={() => {}}
+        />
       )}
     </div>
   )

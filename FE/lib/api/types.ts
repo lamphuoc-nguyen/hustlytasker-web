@@ -3170,7 +3170,8 @@ export interface DocumentCommentRequest {
  * PROJECT: the team's talk about a project ("project:{clientId}"). CLIENT: a brand's conversation its client also
  * sees on the portal ("client:{brandId}"). DIRECT: two teammates ("dm:{otherUserId}").
  */
-export type DiscussionChannelKind = "PROJECT" | "CLIENT" | "DIRECT";
+/** GLOBAL is the agency-wide team channel, key "global". */
+export type DiscussionChannelKind = "PROJECT" | "CLIENT" | "DIRECT" | "GLOBAL";
 
 export interface DiscussionPerson {
   userId: string;

@@ -26,6 +26,9 @@ export default function DiscussionDock({
   profileId,
   projectId,
   projectName,
+  channelKey: channelKeyProp,
+  subtitle = "Team discussion",
+  emptyHint = "Discuss this project with your team.",
   members,
   currentUserId,
   tasks,
@@ -34,8 +37,12 @@ export default function DiscussionDock({
   onRead,
 }: {
   profileId: string
-  projectId: number
+  /** The project whose team channel this is; omit with a `channelKey` for another channel (Global View's "global"). */
+  projectId?: number
   projectName: string
+  channelKey?: string
+  subtitle?: string
+  emptyHint?: string
   members: WorkspaceMemberRow[]
   currentUserId: string | null
   /** The project's tasks — what "#" can reference besides brands and projects. */
@@ -48,7 +55,7 @@ export default function DiscussionDock({
   const [sync, setSync] = useState<SyncState>("loading")
   const { roots } = useClientTree()
   const references = useMemo(() => ({ projects: projectReferences(roots), tasks }), [roots, tasks])
-  const channelKey = `project:${projectId}`
+  const channelKey = channelKeyProp ?? `project:${projectId}`
 
   return (
     <section
@@ -59,7 +66,7 @@ export default function DiscussionDock({
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{projectName}</h2>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            Team discussion
+            {subtitle}
             <span aria-hidden>·</span>
             <span className="flex items-center gap-1" aria-live="polite">
               <span
@@ -96,7 +103,7 @@ export default function DiscussionDock({
         onOpenTask={onOpenTask}
         onRead={onRead}
         onSync={setSync}
-        emptyHint="Discuss this project with your team."
+        emptyHint={emptyHint}
       />
     </section>
   )
