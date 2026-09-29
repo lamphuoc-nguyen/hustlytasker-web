@@ -209,6 +209,8 @@ export default function ProjectView({
   const project = trail.nodes.at(-1)
   const trailLabel = [trail.folder?.name ?? "Brands", ...trail.nodes.map((n) => n.name)].join(" / ")
   const brandNode = trail.nodes[0]
+  // A brand with projects under it opens as the brand's page (CLIENT · name · PROJECTS n), as on the reference.
+  const isBrandPage = project != null && project.parentId == null && project.children.length > 0
   // VX-E01: an internal brand (and its campaigns) is the team's own — no portal to preview or share.
   const isInternal = trail.nodes[0]?.raw.brandKind === "INTERNAL"
   // VX-E03: the ready-made example brand (and its campaign) — labelled, and removable in one step.
@@ -250,7 +252,11 @@ export default function ProjectView({
   // Until someone picks columns, the list follows the sidebar: collapsed to the rail, the wider page also shows Revisions.
   const [columnChoice, setColumnChoice] = useState<ListColumn[] | null>(null)
   const [sidebarMinimized] = useSidebarMinimized()
-  const columns = columnChoice ?? (sidebarMinimized ? WIDE_LIST_COLUMNS : DEFAULT_LIST_COLUMNS)
+  // A brand's page lists the tasks of all its projects, so it can also say which project each is in.
+  const columnOptions: ListColumn[] = isBrandPage ? ["chat", "project", ...ALL_LIST_COLUMNS.slice(1)] : ALL_LIST_COLUMNS
+  const defaultColumns = sidebarMinimized ? WIDE_LIST_COLUMNS : DEFAULT_LIST_COLUMNS
+  const columns =
+    columnChoice ?? (isBrandPage ? ["chat", "project", ...defaultColumns.filter((c) => c !== "chat")] : defaultColumns)
   const [cardFields, setCardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   // Remembered per browser: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
@@ -722,9 +728,13 @@ export default function ProjectView({
           >
             {resourcesCompact ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
           </button>
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
-            <FolderOpen className="size-5" aria-hidden="true" />
-          </span>
+          {isBrandPage ? (
+            <LetterAvatar label={project.name} className="size-10 text-base" />
+          ) : (
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
+              <FolderOpen className="size-5" aria-hidden="true" />
+            </span>
+          )}
           <div className="min-w-0">
             <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold tracking-tight">
               <span className="truncate">{openFolder ? openFolder.name : project.name}</span>
@@ -747,7 +757,7 @@ export default function ProjectView({
             </h1>
             <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={trailLabel}>
               <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
-                {openFolder ? "Sub-folder" : "Project view"}
+                {openFolder ? "Sub-folder" : isBrandPage ? (isInternal ? "Internal" : "Client") : "Project view"}
               </span>
               {brandNode && brandNode.id !== project.id && (
                 <>
@@ -793,7 +803,13 @@ export default function ProjectView({
                 </span>
               )}
             </Button>
-            {workspaceId && (
+            {isBrandPage && (
+              <span className="flex h-8 items-center gap-1.5 px-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                Projects
+                <span className="text-sm text-foreground tabular-nums normal-case">{project.children.length}</span>
+              </span>
+            )}
+            {workspaceId && !isBrandPage && (
               <ProjectTimelineControl
                 workspaceId={workspaceId}
                 project={project.raw}
@@ -921,13 +937,13 @@ export default function ProjectView({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48">
             {view === "list"
-              ? ALL_LIST_COLUMNS.map((column) => (
+              ? columnOptions.map((column) => (
                 <DropdownMenuCheckboxItem
                   key={column}
                   checked={columns.includes(column)}
-                  // Kept in ALL_LIST_COLUMNS order, whatever order they're toggled in.
+                  // Kept in the options' order, whatever order they're toggled in.
                   onCheckedChange={(on) =>
-                    setColumnChoice(ALL_LIST_COLUMNS.filter((c) => (c === column ? on : columns.includes(c))))
+                    setColumnChoice(columnOptions.filter((c) => (c === column ? on : columns.includes(c))))
                   }
                 >
                   {LIST_COLUMN_LABELS[column]}

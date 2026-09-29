@@ -180,21 +180,21 @@ describe("ProjectTaskList", () => {
     expect(screen.queryByLabelText("Select all tasks in Approved")).not.toBeInTheDocument()
   })
 
-  it("opens an empty stage you can add to, with a drop zone and 'Create empty task'", () => {
+  it("keeps an empty To Do open with a drop zone and 'Create empty task'; later empty stages stay closed", () => {
     const onAddToGroup = vi.fn()
     const onDropFiles = vi.fn()
-    render(<ProjectTaskList {...props({ onAddToGroup, onDropFiles })} />)
-    expect(toggleFor("Approved")).toHaveAttribute("aria-expanded", "true")
-    fireEvent.click(stage("Approved").getByText("Create empty task"))
-    expect(onAddToGroup).toHaveBeenCalledWith("approved")
+    render(<ProjectTaskList {...props({ tasks: [task("t2", IN_PROGRESS)], onAddToGroup, onDropFiles })} />)
+    expect(toggleFor("To Do")).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(stage("To Do").getByText("Create empty task"))
+    expect(onAddToGroup).toHaveBeenCalledWith("todo")
+    expect(toggleFor("Approved")).toHaveAttribute("aria-expanded", "false")
 
+    // A closed stage still takes a drop.
     const video = new File(["x"], "Intro cut.mp4", { type: "video/mp4" })
     fireEvent.drop(screen.getByRole("region", { name: "Approved" }), {
       dataTransfer: { files: [video], types: ["Files"] },
     })
     expect(onDropFiles).toHaveBeenCalledWith("approved", [video])
-    // Posted can't be added to — it stays a closed heading.
-    expect(toggleFor("Posted")).toHaveAttribute("aria-expanded", "false")
   })
 
   it("says so plainly when nothing matches, instead of showing seven empty stages", () => {

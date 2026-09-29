@@ -320,7 +320,10 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         {(tasks.length > 0 || groups.some((g) => canCreateIn(g.column))) &&
           groups.map(({ column, tasks: groupTasks }) => {
             const creatable = canCreateIn(column)
-            const isCollapsed = !(toggled.get(column) ?? (groupTasks.length > 0 || creatable))
+            // As on the reference, the stages work starts in (To Do, In Progress) stay open even when empty, showing
+            // where to drop files; the later ones sit closed until something reaches them.
+            const openWhenEmpty = creatable && (column === "todo" || column === "inProgress")
+            const isCollapsed = !(toggled.get(column) ?? (groupTasks.length > 0 || openWhenEmpty))
             const groupIds = groupTasks.map((t) => t.id)
             const groupAllSelected = groupIds.length > 0 && groupIds.every((id) => selected.has(id))
             const title = COLUMN_TITLES[column]
