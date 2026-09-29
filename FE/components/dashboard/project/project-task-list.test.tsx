@@ -49,7 +49,7 @@ function props(overrides: Partial<ProjectTaskListProps> = {}): ProjectTaskListPr
     onSetRawFootage: vi.fn(async () => null),
     onPickRawFiles: vi.fn(),
     workspaceId: "ws-1",
-    clientId: 10,
+    layoutKey: "test-columns",
     customColumns: [],
     customValues: new Map(),
     onSetColumnValue: vi.fn(async () => null),

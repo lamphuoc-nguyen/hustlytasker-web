@@ -6,7 +6,7 @@ import { FolderKanban } from "lucide-react"
 
 import { getProjectProgress } from "@/lib/api"
 import type { ProjectProgressResponse } from "@/lib/api"
-import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { useClientTree, type ClientNode } from "@/lib/hooks/use-client-tree"
 
 const MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -15,14 +15,84 @@ const MONTHS = [
 /** How many projects fetch their progress. Past this the table still lists them, without the bar. */
 const PROGRESS_LIMIT = 30
 
-interface Row {
+export interface ProjectRow {
   id: number
   name: string
+  brandId: number
   brand: string
   subfolders: number
   /** VX-NAV-TIMELINE — the project's own period, when it was given one. */
   startDate: string | null
   endDate: string | null
+}
+type Row = ProjectRow
+
+/**
+ * Every project in the tree, brand by brand. A project is a campaign under a brand; a brand with no campaigns is its
+ * own project, which is how a one-off job is filed.
+ */
+export function projectRows(
+  roots: ClientNode[],
+  foldersByClient: Map<number, unknown[]>,
+  { brandId = null, brandFolderId = null }: { brandId?: number | null; brandFolderId?: string | null } = {}
+): ProjectRow[] {
+  const rows: ProjectRow[] = []
+  for (const root of roots) {
+    if (brandId != null && root.id !== brandId) continue
+    if (brandFolderId != null && root.brandFolderId !== brandFolderId) continue
+    const projects = root.children.length === 0 ? [root] : root.children
+    for (const node of projects) {
+      rows.push({
+        id: node.id,
+        name: node.name,
+        brandId: root.id,
+        brand: root.name,
+        subfolders: foldersByClient.get(node.id)?.length ?? 0,
+        startDate: node.raw.startDate ?? null,
+        endDate: node.raw.endDate ?? null,
+      })
+    }
+  }
+  return rows
+}
+
+/** Each project's progress (and automatic period), one read per project for the first PROGRESS_LIMIT of them. */
+export function useProjectProgress(workspaceId: string | null, rows: ProjectRow[]) {
+  const [progress, setProgress] = useState<{ key: string; byId: Map<number, ProjectProgressResponse> } | null>(null)
+  const ids = rows.slice(0, PROGRESS_LIMIT).map((row) => row.id)
+  const progressKey = workspaceId && ids.length > 0 ? `${workspaceId}#${ids.join(",")}` : null
+
+  useEffect(() => {
+    if (!progressKey || !workspaceId) return
+    let cancelled = false
+    const wanted = progressKey.split("#")[1].split(",").map(Number)
+    Promise.all(
+      wanted.map((clientId) =>
+        getProjectProgress(workspaceId, clientId)
+          .then(({ data }) => [clientId, data] as const)
+          .catch(() => null)
+      )
+    ).then((answers) => {
+      if (cancelled) return
+      const byId = new Map<number, ProjectProgressResponse>()
+      for (const answer of answers) if (answer) byId.set(answer[0], answer[1])
+      setProgress({ key: progressKey, byId })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [progressKey, workspaceId])
+
+  return progress?.key === progressKey ? progress.byId : null
+}
+
+/** A project's period as dates: the ones it was given, else its tasks' deadlines, else none. */
+export function projectPeriod(row: ProjectRow, bar: ProjectProgressResponse | undefined) {
+  if (row.startDate && row.endDate) return { start: row.startDate, end: row.endDate, automatic: false }
+  if (bar?.firstDeadline && bar.lastDeadline) {
+    return { start: bar.firstDeadline.slice(0, 10), end: bar.lastDeadline.slice(0, 10), automatic: true }
+  }
+  return null
 }
 
 function day(iso: string) {
@@ -75,59 +145,8 @@ export default function ProjectsOverview({
   emptyMessage?: string
 }) {
   const { roots, foldersByClient, loading, enabled } = useClientTree()
-  const [progress, setProgress] = useState<{ key: string; byId: Map<number, ProjectProgressResponse> } | null>(null)
-
-  const rows: Row[] = []
-  for (const root of roots) {
-    if (brandId != null && root.id !== brandId) continue
-    if (brandFolderId != null && root.brandFolderId !== brandFolderId) continue
-    if (root.children.length === 0) {
-      rows.push({
-        id: root.id,
-        name: root.name,
-        brand: root.name,
-        subfolders: foldersByClient.get(root.id)?.length ?? 0,
-        startDate: root.raw.startDate ?? null,
-        endDate: root.raw.endDate ?? null,
-      })
-      continue
-    }
-    for (const child of root.children) {
-      rows.push({
-        id: child.id,
-        name: child.name,
-        brand: root.name,
-        subfolders: foldersByClient.get(child.id)?.length ?? 0,
-        startDate: child.raw.startDate ?? null,
-        endDate: child.raw.endDate ?? null,
-      })
-    }
-  }
-
-  const ids = rows.slice(0, PROGRESS_LIMIT).map((row) => row.id)
-  const progressKey = ids.length > 0 ? `${workspaceId}#${ids.join(",")}` : null
-  const bars = progress?.key === progressKey ? progress.byId : null
-
-  useEffect(() => {
-    if (!progressKey) return
-    let cancelled = false
-    const wanted = progressKey.split("#")[1].split(",").map(Number)
-    Promise.all(
-      wanted.map((clientId) =>
-        getProjectProgress(workspaceId, clientId)
-          .then(({ data }) => [clientId, data] as const)
-          .catch(() => null)
-      )
-    ).then((answers) => {
-      if (cancelled) return
-      const byId = new Map<number, ProjectProgressResponse>()
-      for (const answer of answers) if (answer) byId.set(answer[0], answer[1])
-      setProgress({ key: progressKey, byId })
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [progressKey, workspaceId])
+  const rows = projectRows(roots, foldersByClient, { brandId, brandFolderId })
+  const bars = useProjectProgress(workspaceId, rows)
 
   if (!enabled) return null
 

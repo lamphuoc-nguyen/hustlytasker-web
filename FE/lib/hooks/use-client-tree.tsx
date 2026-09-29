@@ -268,6 +268,32 @@ export function projectIdFromPath(pathname: string): number | null {
   return match ? Number(match[1]) : null
 }
 
+/** Where a task sits in the tree, for the task list's Brand / Project / Sub-folder columns. */
+export interface TaskPlace {
+  brand: { id: number; name: string } | null
+  /** The campaign under the brand; null for a task filed straight on a brand (its own project). */
+  project: { id: number; name: string } | null
+  subfolder: string | null
+}
+
+export function taskPlace(
+  byId: Map<number, ClientNode>,
+  foldersByClient: Map<number, ProjectFolderResponse[]>,
+  clientId: number | null,
+  projectFolderId: string | null
+): TaskPlace {
+  const node = clientId == null ? undefined : byId.get(clientId)
+  if (!node) return { brand: null, project: null, subfolder: null }
+  const parent = node.parentId == null ? undefined : byId.get(node.parentId)
+  const root = parent ?? node
+  const folder = projectFolderId ? foldersByClient.get(node.id)?.find((f) => f.id === projectFolderId) : undefined
+  return {
+    brand: { id: root.id, name: root.name },
+    project: parent ? { id: node.id, name: node.name } : null,
+    subfolder: folder?.name ?? null,
+  }
+}
+
 /**
  * Breadcrumb trail for a project: its brand folder (if it is in one), its parent brand (for a campaign), then
  * itself. Empty when the id isn't in the tree (still loading, or not visible to this user).

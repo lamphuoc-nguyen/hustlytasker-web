@@ -3,9 +3,18 @@
 import { useMemo, useState } from "react"
 import { ListPlus, Plus } from "lucide-react"
 
-import { ApiError, bulkSetTaskFolder, createClient, createTask, createTaskBatch, getTask } from "@/lib/api"
+import {
+  ApiError,
+  bulkSetTaskFolder,
+  bulkUpdateTaskStatus,
+  createClient,
+  createTask,
+  createTaskBatch,
+  getTask,
+} from "@/lib/api"
 import type { TaskKind } from "@/lib/api"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { COLUMN_TITLES, CREATE_COLUMN_TO_STATUS, type TaskColumn } from "@/lib/task-status"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { cn } from "@/lib/utils"
@@ -89,6 +98,37 @@ export async function createTasksInScope(
     return { ids }
   } catch (err) {
     return { error: assigneeErrorMessage(err, "Couldn't create the task.") }
+  }
+}
+
+/**
+ * A stage's "+": new tasks start in To Do, then move to that stage's status. Only the move can fail at that point —
+ * the tasks exist either way, so that's a toast, not a form error.
+ */
+export async function moveTasksToStage(workspaceId: string, taskIds: string[], column: TaskColumn) {
+  const status = CREATE_COLUMN_TO_STATUS[column]
+  // To Do is where a new task starts anyway (and Posted has no status yet) — nothing to move.
+  if (taskIds.length === 0 || !status) return
+  try {
+    // Each new task read directly (fresh version — assigning at creation bumps it), not looked up in a list page
+    // that may not include it in a big project.
+    const created = (await Promise.all(taskIds.map((id) => getTask(id)))).map((res) => res.data)
+    const items = created.filter((t) => t.status !== status).map((t) => ({ taskId: t.id, version: t.version }))
+    if (items.length === 0) return
+    const { data } = await bulkUpdateTaskStatus(workspaceId, { items, status })
+    if (data.failed > 0) {
+      toast.add({
+        type: "error",
+        title: `Created, but ${data.failed} couldn't move to ${COLUMN_TITLES[column]}`,
+        description: data.results.find((r) => !r.ok)?.message ?? undefined,
+      })
+    }
+  } catch (err) {
+    toast.add({
+      type: "error",
+      title: `Created, but couldn't move to ${COLUMN_TITLES[column]}`,
+      description: err instanceof ApiError ? err.message : undefined,
+    })
   }
 }
 
@@ -189,7 +229,7 @@ export function NewTaskMenu({
 }
 
 /** "Select Project for Task" — Brand, then one of its projects (or a new one made right here). */
-function SelectProjectDialog({
+export function SelectProjectDialog({
   open,
   onOpenChange,
   workspaceId,

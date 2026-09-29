@@ -23,9 +23,12 @@ import { integrationErrorMessage, integrationName } from "@/components/dashboard
 export default function ImportCloudFolderDialog({
   workspaceId,
   onImported,
+  compact = false,
 }: {
   workspaceId: string | null
   onImported: () => void
+  /** An icon-only trigger, for a toolbar that is already full. */
+  compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [link, setLink] = useState("")
@@ -61,9 +64,16 @@ export default function ImportCloudFolderDialog({
 
   return (
     <>
-      <Button variant="outline" className="gap-1.5" disabled={!workspaceId} onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        size={compact ? "sm" : "default"}
+        className="gap-1.5"
+        disabled={!workspaceId}
+        title={compact ? "Import tasks from a folder" : undefined}
+        onClick={() => setOpen(true)}
+      >
         <FolderDown className="size-4" />
-        Import from folder
+        <span className={compact ? "sr-only" : undefined}>Import from folder</span>
       </Button>
       <Dialog
         open={open}

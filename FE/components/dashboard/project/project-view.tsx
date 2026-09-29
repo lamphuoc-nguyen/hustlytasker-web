@@ -23,7 +23,6 @@ import {
   ApiError,
   assignTask,
   bulkSetTaskFolder,
-  bulkUpdateTaskStatus,
   createProjectFolder,
   deleteProjectFolder,
   renameProjectFolder,
@@ -32,7 +31,6 @@ import {
   getClientBrief,
   getProjectProgress,
   getClientLinks,
-  getTask,
   getTaskMediaSummary,
   getTasks,
   unassignTask,
@@ -57,7 +55,7 @@ import type {
   TaskStatusValue,
 } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
-import { projectFolderHref, projectTrail, useClientTree } from "@/lib/hooks/use-client-tree"
+import { projectFolderHref, projectTrail, taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCommentUnreadCounts } from "@/lib/hooks/use-comment-unread-counts"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useLastProject } from "@/lib/hooks/use-last-project"
@@ -67,7 +65,8 @@ import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspac
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
-import { COLUMN_TITLES, CREATE_COLUMN_TO_STATUS, type TaskColumn } from "@/lib/task-status"
+import type { TaskColumn } from "@/lib/task-status"
+import { sortTasks, TASK_SORT_LABELS, type TaskSortKey } from "@/lib/task-sort"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -87,7 +86,12 @@ import { ShareClientLinkDialog } from "@/components/dashboard/client/share-clien
 import ShareProjectDialog from "@/components/dashboard/project/share-project-dialog"
 import DiscussionDock from "@/components/dashboard/project/discussion-dock"
 import WhereFilesGo from "@/components/dashboard/where-files-go"
-import { createTasksInScope, NewTaskMenu, UNTITLED_TASK } from "@/components/dashboard/create-task/new-task-menu"
+import {
+  createTasksInScope,
+  moveTasksToStage,
+  NewTaskMenu,
+  UNTITLED_TASK,
+} from "@/components/dashboard/create-task/new-task-menu"
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import ProjectBriefSheet from "@/components/dashboard/project/project-brief-sheet"
 import ProjectFoldersView from "@/components/dashboard/project/project-folders-view"
@@ -113,6 +117,7 @@ import TaskFilterPopover, {
 import ProjectTaskList, {
   ALL_LIST_COLUMNS,
   LIST_COLUMN_LABELS,
+  projectListLayoutKey,
   type ListColumn,
 } from "@/components/dashboard/project/project-task-list"
 import SampleProjectBanner from "@/components/dashboard/project/sample-project-banner"
@@ -126,29 +131,12 @@ const DISCUSSION_UNREAD_POLL_MS = 30_000
 /** Backend TASK_VERSION_CONFLICT — the task changed after this page loaded it. */
 const TASK_VERSION_CONFLICT = 1128
 const NO_FOLDERS: ProjectFolderResponse[] = []
-const DEFAULT_LIST_COLUMNS: ListColumn[] = ["assignee", "due", "status", "raw"]
-const WIDE_LIST_COLUMNS: ListColumn[] = ["assignee", "due", "status", "revisions", "raw"]
+const DEFAULT_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "status", "raw"]
+const WIDE_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "status", "revisions", "raw"]
 
 type View = "list" | "kanban" | "folders"
-type SortKey = "deadline" | "title" | "created"
-
-const SORT_LABELS: Record<SortKey, string> = {
-  deadline: "Due date",
-  title: "Name",
-  created: "Newest",
-}
-
-function sortTasks(tasks: TaskListItemResponse[], key: SortKey) {
-  const copy = [...tasks]
-  if (key === "title") return copy.sort((a, b) => a.title.localeCompare(b.title))
-  if (key === "created") return copy.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  // No deadline sorts last, not first.
-  return copy.sort((a, b) => {
-    if (!a.deadline) return b.deadline ? 1 : 0
-    if (!b.deadline) return -1
-    return a.deadline.localeCompare(b.deadline)
-  })
-}
+type SortKey = TaskSortKey
+const SORT_LABELS = TASK_SORT_LABELS
 
 /** First ~140 characters of the brief as plain text, for the card. */
 function briefPreview(html: string | null) {
@@ -480,39 +468,8 @@ export default function ProjectView({
       toast.add({ type: "error", title: result.error })
       return
     }
-    await moveCreatedTasks(workspaceId, result.ids, column)
+    await moveTasksToStage(workspaceId, result.ids, column)
     await loadTasks()
-  }
-
-  // "Add task" from a board column: the task is created where it normally lands, then its status is set to the
-  // column's. Only the move can fail at that point — the tasks exist either way, so that's a toast, not a form error.
-  async function moveCreatedTasks(ws: string, taskIds: string[], column: TaskColumn) {
-    const status = CREATE_COLUMN_TO_STATUS[column]
-    // To Do is where a new task starts anyway (and Posted has no status yet) — nothing to move.
-    if (taskIds.length === 0 || !status) return
-    try {
-      // Each new task read directly (fresh version — assigning at creation bumps it), not looked up in a list page
-      // that may not include it in a big project.
-      const created = (await Promise.all(taskIds.map((id) => getTask(id)))).map((res) => res.data)
-      const items = created
-        .filter((t) => t.status !== status)
-        .map((t) => ({ taskId: t.id, version: t.version }))
-      if (items.length === 0) return
-      const { data } = await bulkUpdateTaskStatus(ws, { items, status })
-      if (data.failed > 0) {
-        toast.add({
-          type: "error",
-          title: `Created, but ${data.failed} couldn't move to ${COLUMN_TITLES[column]}`,
-          description: data.results.find((r) => !r.ok)?.message ?? undefined,
-        })
-      }
-    } catch (err) {
-      toast.add({
-        type: "error",
-        title: `Created, but couldn't move to ${COLUMN_TITLES[column]}`,
-        description: err instanceof ApiError ? err.message : undefined,
-      })
-    }
   }
 
   async function setStatus(task: TaskListItemResponse, status: TaskStatusValue) {
@@ -1021,7 +978,8 @@ export default function ProjectView({
           onSetRawFootage={setRawFootage}
           onPickRawFiles={(task, columnId, link) => setRawPicker({ task, columnId, link })}
           workspaceId={workspaceId}
-          clientId={clientId}
+          layoutKey={projectListLayoutKey(clientId)}
+          placeOf={(task) => taskPlace(byId, foldersByClient, task.clientId, task.projectFolderId)}
           onAddColumn={(type) => setColumnDialog({ type })}
           customColumns={customColumns}
           customValues={customValues}

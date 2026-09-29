@@ -47,8 +47,11 @@ export default function ProjectBulkBar({
   tasks: TaskListItemResponse[]
   members: WorkspaceMemberRow[]
   currentUserId?: string | null
-  /** This project's subfolders — "Move to folder" files the selection into one (or back to the top level). */
-  folders: ProjectFolderResponse[]
+  /**
+   * This project's subfolders — "Move to folder" files the selection into one (or back to the top level). Absent on
+   * Global View, where a selection can span projects and a folder belongs to one.
+   */
+  folders?: ProjectFolderResponse[]
   /** Called after any bulk call, successful or not — the caller reloads and clears the selection. */
   onDone: () => void
   onClear: () => void
@@ -122,6 +125,7 @@ export default function ProjectBulkBar({
           ))}
         </SelectContent>
       </Select>
+      {folders && (
       <Select
         items={[{ value: TOP_LEVEL, label: "Project top level" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]}
         value={null}
@@ -144,6 +148,7 @@ export default function ProjectBulkBar({
           ))}
         </SelectContent>
       </Select>
+      )}
       {/* VX-TASK-MULTISELECT-001 — "Set deadline". The bulk route already took a deadline; nothing asked for one.
           A date input rather than a menu: there is no list of sensible dates, and each task keeps everything else. */}
       <label className="flex items-center gap-1.5 text-xs text-muted-foreground">

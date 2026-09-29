@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import {
   useColumnLayout,
   type ColumnLayout,
@@ -18,6 +19,7 @@ import {
   FolderOpen,
   Link2,
   Loader2,
+  MessageSquare,
   Pencil,
   Plus,
   Trash2,
@@ -34,12 +36,14 @@ import type {
 } from "@/lib/api"
 import {
   EDITABLE_STATUS_ITEMS,
+  MEMBER_STATUS_ITEMS,
   REVIEW_PIPELINE_STATUSES,
   TASK_STATUS_LABELS,
   TASK_STATUS_STYLES,
   isKnownTaskStatus,
 } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import type { TaskPlace } from "@/lib/hooks/use-client-tree"
 import {
   COLUMN_ACCENTS,
   COLUMN_TITLES,
@@ -59,6 +63,7 @@ import {
 } from "@/components/ui/context-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
+import { avatarStyle } from "@/components/dashboard/client-tier"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
@@ -66,33 +71,63 @@ import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
 import FootageCell, { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
 
 /** Optional columns — Task is always shown. Order here is display order. */
-export type ListColumn = "type" | "assignee" | "due" | "status" | "revisions" | "raw"
+export type ListColumn =
+  | "chat"
+  | "brand"
+  | "project"
+  | "subfolder"
+  | "type"
+  | "due"
+  | "assignee"
+  | "status"
+  | "revisions"
+  | "raw"
 
 export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
+  chat: "Chat",
+  brand: "Brand",
+  project: "Project",
+  subfolder: "Sub-folder",
   type: "Type",
-  assignee: "Assignee",
-  due: "Due date",
+  due: "Deadline",
+  assignee: "Assignees",
   status: "Status",
   revisions: "Revisions",
   raw: "Raw footage",
 }
 
-export const ALL_LIST_COLUMNS: ListColumn[] = ["type", "assignee", "due", "status", "revisions", "raw"]
+/** A project's own list: every task is in this project, so where it sits is only its sub-folder. */
+export const ALL_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "type", "due", "assignee", "status", "revisions", "raw"]
+
+/** Global View spans every brand and project, so it can also say whose work each task is. */
+export const GLOBAL_LIST_COLUMNS: ListColumn[] = [
+  "chat",
+  "brand",
+  "project",
+  "subfolder",
+  "type",
+  "due",
+  "assignee",
+  "status",
+  "revisions",
+]
 
 const COLUMN_WIDTHS: Record<ListColumn, number> = {
+  chat: 72,
+  brand: 150,
+  project: 150,
+  subfolder: 130,
   type: 96,
+  due: 96,
   assignee: 168,
-  due: 88,
   status: 168,
   revisions: 112,
   raw: 160,
 }
 
+
 /** A custom column's starting width — the same for all of them, until someone drags one. */
 const CUSTOM_COLUMN_WIDTH = 140
-
-/** Per project, so a layout arranged for one project's columns doesn't follow you to another. */
-const columnsStorageKey = (clientId: number) => `velox-project-task-columns:${clientId}`
 
 const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
@@ -126,36 +161,48 @@ export interface ProjectTaskListProps {
   onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue) => void
   onSetAssignee: (task: TaskListItemResponse, assigneeId: string | null) => void
   onCancel: (task: TaskListItemResponse) => void
-  /** Resolves to what went wrong, or null once saved. */
-  onSetRawFootage: (task: TaskListItemResponse, url: string) => Promise<CellSaveFailure | null>
+  /** Resolves to what went wrong, or null once saved. Without it the Raw footage column only reads. */
+  onSetRawFootage?: (task: TaskListItemResponse, url: string) => Promise<CellSaveFailure | null>
   /**
    * VX-TASK-LIST-001 — "Choose raw files": opens the project's storage folders for this task. `columnId` names a
-   * custom Link column; without it the built-in Raw footage column is the target.
+   * custom Link column; without it the built-in Raw footage column is the target. Absent where no project is open.
    */
-  onPickRawFiles: (task: TaskListItemResponse, columnId?: string, link?: { folderId: string; assetId: string | null; label: string }) => void
+  onPickRawFiles?: (
+    task: TaskListItemResponse,
+    columnId?: string,
+    link?: { folderId: string; assetId: string | null; label: string }
+  ) => void
   /** The active workspace — the footage cell's "Download all" needs it. */
   workspaceId: string | null
-  /** The project these tasks belong to — its column layout is remembered per project. */
-  clientId: number
+  /** Where the viewer's column widths and order are remembered — one key per project, one for Global View. */
+  layoutKey: string
+  /** Brand / Project / Sub-folder of a task; without it those columns show a dash. */
+  placeOf?: (task: TaskListItemResponse) => TaskPlace
   /** VX-TASK-COLUMN-MENU-001 — opens the "new column" dialog for one of the six types. */
   onAddColumn?: (type: TaskColumnType) => void
   /** VX-TASK-COLUMN-MENU-001 — the project's custom columns, in their saved order. */
-  customColumns: TaskColumnView[]
+  customColumns?: TaskColumnView[]
   /** `taskId -> columnId -> value`; a missing entry is an empty cell. */
-  customValues: Map<string, Map<string, string>>
+  customValues?: Map<string, Map<string, string>>
   /** Resolves to what went wrong, or null once saved. An empty value clears the cell. */
-  onSetColumnValue: (
+  onSetColumnValue?: (
     task: TaskListItemResponse,
     column: TaskColumnView,
     value: string
   ) => Promise<CellSaveFailure | null>
   /** VX-RESOURCE-CONFLICT-001 — re-reads the list after a save lost a race. */
   onReloadTasks: () => void
-  onRenameColumn: (column: TaskColumnView) => void
-  onDeleteColumn: (column: TaskColumnView) => void
+  onRenameColumn?: (column: TaskColumnView) => void
+  onDeleteColumn?: (column: TaskColumnView) => void
   /** A stage heading's "+": an Untitled task created straight into that stage. */
   onAddToGroup?: (column: TaskColumn) => void
 }
+
+const NO_CUSTOM_COLUMNS: TaskColumnView[] = []
+const NO_CUSTOM_VALUES = new Map<string, Map<string, string>>()
+
+/** Per project, so a layout arranged for one project's columns doesn't follow you to another. */
+export const projectListLayoutKey = (clientId: number) => `velox-project-task-columns:${clientId}`
 
 /**
  * The project page's list view: tasks grouped by pipeline stage (same buckets as the board), one row per
@@ -164,6 +211,7 @@ export interface ProjectTaskListProps {
  */
 export default function ProjectTaskList(props: ProjectTaskListProps) {
   const { tasks, members, columns, canManage, selected, onSelectedChange } = props
+  const customColumns = props.customColumns ?? NO_CUSTOM_COLUMNS
   // What the viewer opened or closed by hand; anything untouched follows the default — a stage with work is open,
   // an empty one sits closed as a one-line heading.
   const [toggled, setToggled] = useState<Map<TaskColumn, boolean>>(new Map())
@@ -177,7 +225,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       ...(canManage ? [{ id: "select", label: "", width: 36, fixed: true } satisfies ColumnSpec] : []),
       { id: "task", label: "Task", width: 320, minWidth: 180 },
       ...columns.map((c) => ({ id: c, label: LIST_COLUMN_LABELS[c], width: COLUMN_WIDTHS[c], minWidth: 72 })),
-      ...props.customColumns.map((column) => ({
+      ...customColumns.map((column) => ({
         id: `custom:${column.id}`,
         label: column.name,
         width: CUSTOM_COLUMN_WIDTH,
@@ -186,13 +234,10 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       // The slack lives at the end, so dragging a seam moves that seam (see ColumnSpec.spacer).
       { id: "filler", label: "", width: 0, spacer: true },
     ],
-    [canManage, columns, props.customColumns]
+    [canManage, columns, customColumns]
   )
-  const layout = useColumnLayout(columnsStorageKey(props.clientId), specs)
-  const customById = useMemo(
-    () => new Map(props.customColumns.map((c) => [`custom:${c.id}`, c])),
-    [props.customColumns]
-  )
+  const layout = useColumnLayout(props.layoutKey, specs)
+  const customById = useMemo(() => new Map(customColumns.map((c) => [`custom:${c.id}`, c])), [customColumns])
 
   // VX-E11, widened: every stage of the pipeline gets its own list and stays on it whether or not it
   // holds anything. A stage that only appeared once it had work in it made the list a different shape
@@ -223,7 +268,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       <div className="flex min-w-[640px] flex-col gap-4">
         <DataTableHeader
           layout={layout}
-          className="overflow-hidden rounded-lg border-b-0 bg-muted normal-case"
+          className="overflow-hidden rounded-lg border-b-0 bg-muted"
           fixedCell={(column) =>
             column.id === "select" ? (
               <Checkbox
@@ -248,11 +293,11 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
             return (
               <>
                 <ContextMenuSeparator />
-                <ContextMenuItem onClick={() => props.onRenameColumn(custom)}>
+                <ContextMenuItem onClick={() => props.onRenameColumn?.(custom)}>
                   <Pencil aria-hidden="true" />
                   {custom.type === "SELECT" ? "Rename or edit choices" : "Rename column"}
                 </ContextMenuItem>
-                <ContextMenuItem variant="destructive" onClick={() => props.onDeleteColumn(custom)}>
+                <ContextMenuItem variant="destructive" onClick={() => props.onDeleteColumn?.(custom)}>
                   <Trash2 aria-hidden="true" />
                   Delete column
                 </ContextMenuItem>
@@ -356,10 +401,11 @@ function TaskRow({
   onSetRawFootage,
   onPickRawFiles,
   workspaceId,
-  customColumns,
-  customValues,
+  customColumns = NO_CUSTOM_COLUMNS,
+  customValues = NO_CUSTOM_VALUES,
   onSetColumnValue,
   onReloadTasks,
+  placeOf,
   membersById,
 }: ProjectTaskListProps & {
   task: TaskListItemResponse
@@ -377,8 +423,11 @@ function TaskRow({
 
   const status = isKnownTaskStatus(task.status) ? task.status : null
   const inReviewPipeline = status !== null && REVIEW_PIPELINE_STATUSES.includes(status)
-  // Review-pipeline stages move only through the review page's guarded actions (see EDITABLE_STATUS_ITEMS).
-  const statusEditable = canManage && status !== null && !inReviewPipeline
+  // Review-pipeline stages move only through the review page's guarded actions (see EDITABLE_STATUS_ITEMS). A member
+  // moves their own task along, never into a terminal status (the server's rule).
+  const ownTask = !canManage && !!currentUserId && task.assigneeId === currentUserId
+  const statusEditable = (canManage || ownTask) && status !== null && !inReviewPipeline
+  const statusItems = canManage ? EDITABLE_STATUS_ITEMS : MEMBER_STATUS_ITEMS
   const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
   const assigneeName = assignee ? memberDisplayName(assignee) : null
   const isSelected = selected.has(task.id)
@@ -446,6 +495,59 @@ function TaskRow({
   }
 
   function renderColumn(column: ListColumn) {
+    if (column === "chat") {
+      const unread = unreadComments[task.id] ?? 0
+      return (
+        <Cell>
+          <button
+            type="button"
+            onClick={() => onOpen(task.id)}
+            aria-label={unread > 0 ? `Open chat, ${unread} unread` : "Open chat"}
+            title="Open chat"
+            className="flex items-center gap-1 rounded-md px-1.5 py-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <MessageSquare className="size-4" aria-hidden="true" />
+            {unread > 0 && <CommentUnreadBadge count={unread} />}
+          </button>
+        </Cell>
+      )
+    }
+    if (column === "brand" || column === "project" || column === "subfolder") {
+      const place = placeOf?.(task)
+      if (column === "subfolder") {
+        return place?.subfolder ? (
+          <span className="truncate text-sm text-muted-foreground" title={place.subfolder}>
+            {place.subfolder}
+          </span>
+        ) : (
+          <span className="text-sm text-muted-foreground">—</span>
+        )
+      }
+      const node = column === "brand" ? place?.brand : place?.project
+      if (!node) return <span className="text-sm text-muted-foreground">—</span>
+      return (
+        <Cell>
+          <Link
+            href={`/dashboard/projects/${node.id}`}
+            className="flex min-w-0 items-center gap-2 text-sm hover:underline"
+            title={node.name}
+          >
+            {column === "brand" && (
+              <span
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                  avatarStyle(node.id)
+                )}
+                aria-hidden="true"
+              >
+                {node.name.charAt(0).toUpperCase()}
+              </span>
+            )}
+            <span className="truncate">{node.name}</span>
+          </Link>
+        </Cell>
+      )
+    }
     if (column === "type") {
       return <span className="truncate text-xs text-muted-foreground">{task.type || "—"}</span>
     }
@@ -466,9 +568,9 @@ function TaskRow({
           <FootageCell
             label="Raw footage"
             value={task.rawFootageUrl || null}
-            canManage={canManage}
-            onSave={(url) => onSetRawFootage(task, url)}
-            onPickRawFiles={(link) => onPickRawFiles(task, undefined, link)}
+            canManage={canManage && !!onSetRawFootage}
+            onSave={(url) => onSetRawFootage?.(task, url) ?? Promise.resolve(null)}
+            onPickRawFiles={(link) => onPickRawFiles?.(task, undefined, link)}
             workspaceId={workspaceId}
             onReload={onReloadTasks}
             editing={rawEditing}
@@ -513,7 +615,7 @@ function TaskRow({
       return (
         <Cell>
           <Select
-            items={EDITABLE_STATUS_ITEMS}
+            items={statusItems}
             value={status}
             onValueChange={(value) => value && onSetStatus(task, value as TaskStatusValue)}
           >
@@ -521,7 +623,7 @@ function TaskRow({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {EDITABLE_STATUS_ITEMS.map((item) => (
+              {statusItems.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
                 </SelectItem>
@@ -567,7 +669,7 @@ function TaskRow({
       title="Open task"
       className="relative shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <TaskPoster type={task.type} kind={task.kind} summary={summary} className="h-9 w-14 rounded-md" />
+      <TaskPoster type={task.type} kind={task.kind} summary={summary} className="h-8 w-12 rounded-md" />
       {(unreadComments[task.id] ?? 0) > 0 && (
         <span className="absolute -top-1.5 -left-1.5">
           <CommentUnreadBadge count={unreadComments[task.id]} />
@@ -669,7 +771,7 @@ function TaskRow({
           <div
             key={spec.id}
             className={cn(
-              "flex h-full min-w-0 items-center border-r border-border/60 py-2.5 last:border-r-0",
+              "flex h-full min-w-0 items-center border-r border-border/60 py-1.5 last:border-r-0",
               // Furniture and the spacer are narrow; they take the header's tighter padding so the
               // checkbox sits centred in its 36px track instead of being squeezed out of it.
               spec.fixed || spec.spacer ? "px-2" : "px-3",
@@ -688,9 +790,9 @@ function TaskRow({
                 <TaskColumnCell
                   column={custom}
                   value={customValues.get(task.id)?.get(custom.id) ?? null}
-                  canManage={canManage}
-                  onSave={(next) => onSetColumnValue(task, custom, next)}
-                  onPickRawFiles={(link) => onPickRawFiles(task, custom.id, link)}
+                  canManage={canManage && !!onSetColumnValue}
+                  onSave={(next) => onSetColumnValue?.(task, custom, next) ?? Promise.resolve(null)}
+                  onPickRawFiles={(link) => onPickRawFiles?.(task, custom.id, link)}
                   workspaceId={workspaceId}
                   onReload={onReloadTasks}
                 />
@@ -718,14 +820,18 @@ function TaskRow({
               <Pencil />
               Rename
             </ContextMenuItem>
-            <ContextMenuItem onClick={() => onPickRawFiles(task)}>
-              <FolderOpen aria-hidden="true" />
-              Choose raw files
-            </ContextMenuItem>
-            <ContextMenuItem onClick={() => setRawEditing(true)}>
-              <Link2 />
-              {task.rawFootageUrl ? "Change raw footage link" : "Add raw footage link"}
-            </ContextMenuItem>
+            {onPickRawFiles && (
+              <ContextMenuItem onClick={() => onPickRawFiles(task)}>
+                <FolderOpen aria-hidden="true" />
+                Choose raw files
+              </ContextMenuItem>
+            )}
+            {onSetRawFootage && (
+              <ContextMenuItem onClick={() => setRawEditing(true)}>
+                <Link2 />
+                {task.rawFootageUrl ? "Change raw footage link" : "Add raw footage link"}
+              </ContextMenuItem>
+            )}
             <ContextMenuSeparator />
             <ContextMenuItem variant="destructive" onClick={() => onCancel(task)}>
               <Trash2 />
