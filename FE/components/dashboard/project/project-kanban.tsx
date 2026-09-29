@@ -9,14 +9,18 @@ import { cn, getInitials } from "@/lib/utils"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, TaskStatusValue } from "@/lib/api"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import {
-  COLUMN_BADGE_STYLES,
+  COLUMN_ACCENTS,
   COLUMN_TITLES,
+  CREATE_COLUMN_TO_STATUS,
   DROP_COLUMN_TO_STATUS,
   LIST_GROUPS,
   READONLY_COLUMNS,
   taskColumnOf,
   type TaskColumn,
 } from "@/lib/task-status"
+
+/** A column's "+" makes a task there: To Do is where tasks start, the rest need a status to move it into. */
+const canAddTo = (column: TaskColumn) => column === "todo" || CREATE_COLUMN_TO_STATUS[column] !== undefined
 import {
   Kanban,
   KanbanBoard,
@@ -177,15 +181,20 @@ export default function ProjectKanban({
             locked
             className="flex max-h-[calc(100dvh-16rem)] min-h-40 w-[264px] shrink-0 flex-col rounded-xl bg-muted/60 p-2.5"
           >
-            <div className="flex items-center gap-2 px-1 pb-2.5">
-              <span
-                className={cn(
-                  "rounded-full border px-2 py-0.5 text-xs font-semibold",
-                  COLUMN_BADGE_STYLES[column]
-                )}
-              >
-                {COLUMN_TITLES[column]}
-              </span>
+            {/* As on the reference: "+", the stage's dot and name, its count — and its colour as a line underneath. */}
+            <div className={cn("mb-2.5 flex items-center gap-2 border-b-2 px-1 pb-2", COLUMN_ACCENTS[column].underline)}>
+              {canManage && canAddTo(column) && (
+                <button
+                  type="button"
+                  onClick={() => onAddTask(column)}
+                  aria-label={`Add a task to ${COLUMN_TITLES[column]}`}
+                  className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              )}
+              <span className={cn("size-2 shrink-0 rounded-full", COLUMN_ACCENTS[column].dot)} aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{COLUMN_TITLES[column]}</span>
               <span className="text-xs text-muted-foreground tabular-nums">{columns[column]?.length ?? 0}</span>
             </div>
             <KanbanColumnContent value={column} className="min-h-0 flex-1 gap-2.5 overflow-y-auto p-0.5">
@@ -197,7 +206,7 @@ export default function ProjectKanban({
                 </KanbanItem>
               ))}
             </KanbanColumnContent>
-            {canManage && (
+            {canManage && canAddTo(column) && (
               <button
                 type="button"
                 onClick={() => onAddTask(column)}

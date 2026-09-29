@@ -80,7 +80,12 @@ import {
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
 import { ProgressRing } from "@/components/dashboard/project/project-progress"
-import ProjectKanban, { ALL_CARD_FIELDS, type CardField } from "@/components/dashboard/project/project-kanban"
+import ProjectKanban, {
+  ALL_CARD_FIELDS,
+  BOARD_DENSITIES,
+  type CardField,
+} from "@/components/dashboard/project/project-kanban"
+import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import ProjectTaskList, {
   GLOBAL_LIST_COLUMNS,
   LIST_COLUMN_LABELS,
@@ -157,6 +162,8 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
   const [overdueOnly, setOverdueOnly] = useState(false)
   const [columns, setColumns] = useState<ListColumn[]>(DEFAULT_COLUMNS)
   const [cardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
+  // Shared with the project board: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
+  const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   /** A stage's "+" (or files dropped on it) on Global View asks which project first, like New Task does. */
   const [addToStage, setAddToStage] = useState<{ column: TaskColumn; files?: File[] } | null>(null)
@@ -562,6 +569,16 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
         )}
 
         <div className="ml-auto flex items-center gap-1">
+          {view === "kanban" && !showCancelled && (
+            <SegmentedToggle
+              value={density}
+              onChange={setDensity}
+              options={[
+                { value: "comfortable", label: "Comfortable" },
+                { value: "compact", label: "Compact" },
+              ]}
+            />
+          )}
           {isWorkspaceAdmin && (
             <Button
               variant={showCancelled ? "secondary" : "ghost"}
@@ -621,7 +638,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
           projectNameOf={(id) => byId.get(id)?.name ?? null}
           media={media}
           unreadComments={unreadComments}
-          density="comfortable"
+          density={density}
           fields={cardFields}
           canManage={isWorkspaceAdmin}
           onOpen={openTask}

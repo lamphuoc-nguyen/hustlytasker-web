@@ -66,15 +66,15 @@ export const COLUMN_TITLES: Record<TaskColumn, string> = {
   posted: "Posted",
 }
 
-/** Each stage's colour: the dot on its heading, the bar down its left edge, its badge. */
-export const COLUMN_ACCENTS: Record<TaskColumn, { dot: string; bar: string }> = {
-  todo: { dot: "bg-slate-400", bar: "border-l-slate-400/70" },
-  inProgress: { dot: "bg-blue-500", bar: "border-l-blue-500" },
-  revisions: { dot: "bg-orange-500", bar: "border-l-orange-500" },
-  supervisor: { dot: "bg-cyan-500", bar: "border-l-cyan-500" },
-  client: { dot: "bg-amber-500", bar: "border-l-amber-500" },
-  approved: { dot: "bg-emerald-500", bar: "border-l-emerald-500" },
-  posted: { dot: "bg-pink-500", bar: "border-l-pink-500" },
+/** Each stage's colour: the dot on its heading, the bar down its left edge (list), the line under it (board). */
+export const COLUMN_ACCENTS: Record<TaskColumn, { dot: string; bar: string; underline: string }> = {
+  todo: { dot: "bg-slate-400", bar: "border-l-slate-400/70", underline: "border-b-slate-400/70" },
+  inProgress: { dot: "bg-blue-500", bar: "border-l-blue-500", underline: "border-b-blue-500" },
+  revisions: { dot: "bg-orange-500", bar: "border-l-orange-500", underline: "border-b-orange-500" },
+  supervisor: { dot: "bg-cyan-500", bar: "border-l-cyan-500", underline: "border-b-cyan-500" },
+  client: { dot: "bg-amber-500", bar: "border-l-amber-500", underline: "border-b-amber-500" },
+  approved: { dot: "bg-emerald-500", bar: "border-l-emerald-500", underline: "border-b-emerald-500" },
+  posted: { dot: "bg-pink-500", bar: "border-l-pink-500", underline: "border-b-pink-500" },
 }
 
 /**

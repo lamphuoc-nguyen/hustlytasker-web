@@ -909,7 +909,7 @@ export default function ProjectView({
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
             <Columns3 className="size-3.5" />
-            {view === "list" ? "Columns" : "Card fields"}
+            {view === "list" ? "Columns" : "Fields"}
             <ToolbarCount count={view === "list" ? columns.length + customColumns.length : cardFields.length} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48">
@@ -966,6 +966,16 @@ export default function ProjectView({
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="ml-auto flex items-center gap-2">
+          {view === "kanban" && (
+            <SegmentedToggle
+              value={density}
+              onChange={setDensity}
+              options={[
+                { value: "comfortable", label: "Comfortable" },
+                { value: "compact", label: "Compact" },
+              ]}
+            />
+          )}
           <ViewIcons>
             <ViewIconButton label="List" icon={List} active={view === "list"} onClick={() => changeView("list")} />
             <ViewIconButton
@@ -986,20 +996,6 @@ export default function ProjectView({
           </ViewIcons>
         </div>
       </div>
-
-      {view === "kanban" && (
-        <div className="-mt-2 flex items-center gap-3">
-          <span className="text-xs text-muted-foreground">Board density</span>
-          <SegmentedToggle
-            value={density}
-            onChange={setDensity}
-            options={[
-              { value: "comfortable", label: "Comfortable" },
-              { value: "compact", label: "Compact" },
-            ]}
-          />
-        </div>
-      )}
 
       {view === "list" && workspaceId && selectedTasks.length > 0 && (
         <ProjectBulkBar
