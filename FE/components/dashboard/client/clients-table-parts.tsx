@@ -278,7 +278,7 @@ export function DraggableCell({
           {!isSubBrand && onCreateSubClient && (
             <ContextMenuItem onClick={onCreateSubClient}>
               <Plus aria-hidden="true" />
-              Create sub-client
+              New project
             </ContextMenuItem>
           )}
           {isSubBrand && onPromoteToRoot && (

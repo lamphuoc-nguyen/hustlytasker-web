@@ -529,7 +529,7 @@ export default function ClientsView() {
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => openAddSubClient(row.original)}>
                     <Plus aria-hidden="true" />
-                    Add sub-client
+                    New project
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem

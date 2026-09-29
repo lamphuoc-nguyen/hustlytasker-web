@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useId, useRef, useState } from "react"
-import { Building2, Plus, Users } from "lucide-react"
+import { Building2, ChevronDown, Users } from "lucide-react"
 
 import { ApiError, createClient, createClientShareLink, setClientBrief, uploadClientLogo } from "@/lib/api"
 import type { BrandKind, ClientResponse } from "@/lib/api"
@@ -17,8 +17,9 @@ import {
 } from "@/components/ui/dialog"
 import { FormAlert } from "@/components/ui/form-alert"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
+import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
+import { LetterAvatar, SearchPicker } from "@/components/dashboard/create-task/search-picker"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { toast } from "@/components/ui/toast"
 import { DateField } from "@/components/ui/date-field"
@@ -90,18 +91,22 @@ export default function CreateClientDialog({
   const [logo, setLogo] = useState<{ file: File; preview: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const picking = brandOptions !== undefined
+  const isBrand = parent == null && !picking
   // VX-NAV-BRAND-APPROVER-001 — step 2, and only for a client brand: an internal one has nobody outside to invite.
-  const [step, setStep] = useState<"details" | "approver">("details")
+  // A project from the tree's + starts one step earlier: "Select Brand for Project".
+  const firstStep = picking ? "brand" : "details"
+  const [step, setStep] = useState<"brand" | "details" | "approver">(firstStep)
   const [approverEmail, setApproverEmail] = useState("")
   const [pickedBrandId, setPickedBrandId] = useState<number | null>(null)
   // VX-NAV-PROJECT-CREATE-001 — a project's own period is opt-in; off, its tasks' deadlines describe it.
   const [timelineOn, setTimelineOn] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [startDate, setStartDate] = useState("")
   const [endDate, setEndDate] = useState("")
   const [brief, setBrief] = useState("")
-  const picking = brandOptions !== undefined
-  const isBrand = parent == null && !picking
   const needsApprover = isBrand && kind === "CLIENT"
+  const brandName = picking ? brandOptions?.find((b) => b.id === pickedBrandId)?.name ?? null : parent?.name ?? null
 
   // The preview is an object URL — released when replaced or when the dialog lets go of it.
   useEffect(() => () => {
@@ -113,10 +118,11 @@ export default function CreateClientDialog({
     setKind("CLIENT")
     setLogo(null)
     setError(null)
-    setStep("details")
+    setStep(firstStep)
     setApproverEmail("")
     setPickedBrandId(null)
     setTimelineOn(false)
+    setAdvancedOpen(false)
     setStartDate("")
     setEndDate("")
     setBrief("")
@@ -139,6 +145,10 @@ export default function CreateClientDialog({
    */
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (step === "brand") {
+      if (pickedBrandId !== null) setStep("details")
+      return
+    }
     if (needsApprover && step === "details") {
       if (!name.trim()) return
       if (!error) setStep("approver")
@@ -219,7 +229,7 @@ export default function CreateClientDialog({
       onOpenChange(false)
       onCreated(created)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create brand.")
+      setError(err instanceof ApiError ? err.message : isBrand ? "Failed to create brand." : "Failed to create project.")
     } finally {
       setSubmitting(false)
     }
@@ -238,24 +248,59 @@ export default function CreateClientDialog({
           <DialogTitle>
             {step === "approver"
               ? "Invite brand approver"
-              : picking
-                ? "New project"
-                : parent
-                  ? `Add sub-brand under ${parent.name}`
-                  : "Create a new Brand"}
+              : step === "brand"
+                ? "Select Brand for Project"
+                : isBrand
+                  ? "Create a new Brand"
+                  : "Create Project"}
           </DialogTitle>
-          <DialogDescription className={cn(isBrand && step === "details" && "sr-only")}>
+          <DialogDescription className={cn(step === "details" && "sr-only")}>
             {step === "approver"
               ? `${name.trim()} · Add the main contact who will review and approve work.`
-              : picking
-                ? "A project lives inside a brand and holds its tasks."
-                : parent
-                  ? "Create a sub-brand under this brand."
-                  : "A brand holds its projects, campaigns and tasks."}
+              : step === "brand"
+                ? "Choose the brand under which to create the new project."
+                : isBrand
+                  ? "A brand holds its projects, campaigns and tasks."
+                  : "A project lives inside a brand and holds its tasks."}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          {step === "approver" ? (
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={(e) => {
+            // Ctrl/⌘ + Enter creates from anywhere in the form, the brief editor included.
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault()
+              e.currentTarget.requestSubmit()
+            }
+          }}
+          className="flex flex-col gap-4"
+        >
+          {step === "brand" ? (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium">
+                  Brand <span className="text-destructive">*</span>
+                </span>
+                <SearchPicker
+                  items={(brandOptions ?? []).map((b) => ({ id: b.id, label: b.name }))}
+                  value={pickedBrandId}
+                  onChange={setPickedBrandId}
+                  placeholder="Pick brand"
+                  searchPlaceholder="Search brands..."
+                  emptyText="No brands yet — create one first."
+                  avatar
+                />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={pickedBrandId === null}>
+                  Continue
+                </Button>
+              </DialogFooter>
+            </>
+          ) : step === "approver" ? (
             <>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={`${inputId}-approver`}>Email *</Label>
@@ -297,23 +342,12 @@ export default function CreateClientDialog({
             </>
           ) : (
           <>
-          {picking && (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${inputId}-brand`}>Brand *</Label>
-              <select
-                id={`${inputId}-brand`}
-                value={pickedBrandId ?? ""}
-                onChange={(e) => setPickedBrandId(e.target.value ? Number(e.target.value) : null)}
-                className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-sm text-foreground outline-none focus-visible:border-ring"
-              >
-                <option value="">Pick a brand...</option>
-                {brandOptions?.map((brand) => (
-                  <option key={brand.id} value={brand.id}>
-                    {brand.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {!isBrand && brandName && (
+            <span className="flex w-fit items-center gap-2 rounded-full border border-border bg-muted/40 py-1 pr-3 pl-1 text-xs">
+              <LetterAvatar label={brandName} />
+              <span className="font-medium">{brandName}</span>
+              <span className="text-muted-foreground">· Brand</span>
+            </span>
           )}
           {isBrand && (
             <div className="flex flex-col items-center gap-1.5">
@@ -351,13 +385,13 @@ export default function CreateClientDialog({
           )}
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={inputId}>{isBrand ? "Brand Name *" : "Sub-brand name"}</Label>
+            <Label htmlFor={inputId}>{isBrand ? "Brand Name *" : "Project Name *"}</Label>
             <input
               id={inputId}
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={isBrand ? "e.g. Northstar Studio" : "e.g. Dawn Foods"}
+              placeholder={isBrand ? "e.g. Northstar Studio" : "Enter project name"}
               className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               required
             />
@@ -403,23 +437,51 @@ export default function CreateClientDialog({
           {!isBrand && (
             <>
               <div className="flex flex-col gap-1.5">
-                <span className="flex items-center justify-between gap-3">
-                  <Label htmlFor={`${inputId}-timeline`}>Project timeline</Label>
-                  <Switch
-                    id={`${inputId}-timeline`}
-                    checked={timelineOn}
-                    onCheckedChange={(next) => {
-                      setTimelineOn(next === true)
-                      setError(null)
-                    }}
-                  />
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {timelineOn
-                    ? "Choose a start date and end date."
-                    : "Dates will be calculated automatically from task deadlines."}
-                </span>
+                <Label>
+                  Brief <span className="font-normal text-muted-foreground">(Optional)</span>
+                </Label>
+                <NotesEditor value={brief} onChange={setBrief} />
               </div>
+
+              <div className="rounded-lg border border-border">
+                <button
+                  type="button"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((open) => !open)}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm"
+                >
+                  <span className="font-medium">Advanced settings</span>
+                  <span className="text-muted-foreground">· Timeline</span>
+                  <ChevronDown
+                    className={cn("ml-auto size-4 text-muted-foreground transition-transform", advancedOpen && "rotate-180")}
+                    aria-hidden="true"
+                  />
+                </button>
+                {advancedOpen && (
+                  <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-sm font-medium">Timeline</span>
+                        <span className="text-xs text-muted-foreground">
+                          {timelineOn
+                            ? "Choose a start date and end date."
+                            : "Dates will be calculated automatically from task deadlines."}
+                        </span>
+                      </div>
+                      <span className="shrink-0">
+                      <SegmentedToggle
+                        value={timelineOn ? "set" : "auto"}
+                        onChange={(next) => {
+                          setTimelineOn(next === "set")
+                          setError(null)
+                        }}
+                        options={[
+                          { value: "auto", label: "Auto" },
+                          { value: "set", label: "Set dates" },
+                        ]}
+                      />
+                      </span>
+                    </div>
 
               {timelineOn && (
                 <div className="grid grid-cols-2 gap-3">
@@ -450,34 +512,37 @@ export default function CreateClientDialog({
                   </div>
                 </div>
               )}
-
-              <div className="flex flex-col gap-1.5">
-                <Label>Brief</Label>
-                <NotesEditor value={brief} onChange={setBrief} />
-                <span className="text-xs text-muted-foreground">
-                  The shared requirements every task in this project inherits as context.
-                </span>
+                  </div>
+                )}
               </div>
             </>
           )}
 
           {error && <FormAlert variant="error">{error}</FormAlert>}
           <DialogFooter>
+            {picking && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto"
+                disabled={submitting}
+                onClick={() => {
+                  setStep("brand")
+                  setError(null)
+                }}
+              >
+                Back
+              </Button>
+            )}
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
               Cancel
             </Button>
             {/* "Next" only when there IS a next step — an internal brand and a project are created by this button. */}
-            <Button type="submit" className="gap-1.5" disabled={!name.trim() || submitting}>
-              {!isBrand && !picking && <Plus className="size-3.5" />}
-              {submitting
-                ? isBrand || picking
-                  ? "Creating..."
-                  : "Adding..."
-                : needsApprover
-                  ? "Next"
-                  : isBrand || picking
-                    ? "Create"
-                    : "Add sub-brand"}
+            <Button type="submit" className="gap-2" disabled={!name.trim() || submitting}>
+              {submitting ? "Creating..." : needsApprover ? "Next" : "Create"}
+              {!submitting && !needsApprover && (
+                <kbd className="rounded bg-primary-foreground/15 px-1 font-sans text-[10px]">Ctrl ↵</kbd>
+              )}
             </Button>
           </DialogFooter>
           </>
