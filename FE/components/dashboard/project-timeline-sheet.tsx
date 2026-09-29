@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 
 import { cn } from "@/lib/utils"
@@ -41,10 +42,15 @@ export default function ProjectTimelineSheet({
   )
 }
 
+/** The window's width, in days from a week before today — the reference's 30d / 60d / 90d / 180d. */
+const RANGES = [30, 60, 90, 180] as const
+type Range = (typeof RANGES)[number]
+
 function TimelineBody({ workspaceId, onNavigate }: { workspaceId: string; onNavigate: () => void }) {
   const { roots, foldersByClient, loading } = useClientTree()
   const rows = projectRows(roots, foldersByClient)
   const bars = useProjectProgress(workspaceId, rows)
+  const [range, setRange] = useState<Range>(90)
 
   const dated = rows.flatMap((row) => {
     const period = projectPeriod(row, bars?.get(row.id))
@@ -55,14 +61,16 @@ function TimelineBody({ workspaceId, onNavigate }: { workspaceId: string; onNavi
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   const now = today.getTime()
-  // The window: a little before the earliest start (or today) to a little after the latest end, at least eight weeks.
-  const first = Math.min(now, ...dated.map((d) => d.start)) - 7 * DAY_MS
-  const last = Math.max(now + 8 * 7 * DAY_MS, ...dated.map((d) => d.end + 7 * DAY_MS))
+  // The window: from a week before today, `range` days wide. Bars that start or end outside it are clipped at its edges.
+  const first = now - 7 * DAY_MS
+  const last = first + range * DAY_MS
   const firstMonday = first - ((new Date(first).getDay() + 6) % 7) * DAY_MS
   const span = last - firstMonday
   const at = (t: number) => `${((t - firstMonday) / span) * 100}%`
   const ticks: number[] = []
-  for (let t = firstMonday; t <= last; t += TICK_DAYS * DAY_MS) ticks.push(t)
+  // Weekly ticks on the 30-day window, fortnightly on the wider ones.
+  const tickDays = range <= 30 ? 7 : TICK_DAYS
+  for (let t = firstMonday; t <= last; t += tickDays * DAY_MS) ticks.push(t)
 
   const brands = new Map<number, { name: string; items: typeof dated }>()
   for (const item of dated) {
@@ -77,6 +85,24 @@ function TimelineBody({ workspaceId, onNavigate }: { workspaceId: string; onNavi
 
   return (
     <div className="min-h-0 flex-1 overflow-auto">
+      <div className="flex justify-end px-5 pt-3">
+        <div className="flex items-center gap-0.5 rounded-lg border border-border p-0.5" role="group" aria-label="Range">
+          {RANGES.map((days) => (
+            <button
+              key={days}
+              type="button"
+              aria-pressed={range === days}
+              onClick={() => setRange(days)}
+              className={cn(
+                "rounded-md px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground",
+                range === days && "bg-muted font-medium text-foreground"
+              )}
+            >
+              {days}d
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="grid min-w-[640px] grid-cols-[180px_1fr]">
         {/* Axis */}
         <div className="sticky top-0 z-10 border-b border-border bg-card" />
@@ -112,12 +138,17 @@ function TimelineBody({ workspaceId, onNavigate }: { workspaceId: string; onNavi
                 >
                   {row.name}
                 </Link>
-                <div className="relative py-2">
+                <div className="relative overflow-hidden py-2">
                   <TodayLine left={at(now)} />
+                  {/* Clipped to the window; a period wholly outside it shows no bar. */}
+                  {end + DAY_MS > firstMonday && start < last && (
                   <Link
                     href={`/dashboard/projects/${row.id}`}
                     onClick={onNavigate}
-                    style={{ left: at(start), width: `max(0.5rem, calc(${at(end + DAY_MS)} - ${at(start)}))` }}
+                    style={{
+                      left: at(Math.max(start, firstMonday)),
+                      width: `max(0.5rem, calc(${at(Math.min(end + DAY_MS, last))} - ${at(Math.max(start, firstMonday))}))`,
+                    }}
                     title={`${row.name} · ${tickFormatter.format(new Date(start))} – ${tickFormatter.format(
                       new Date(end)
                     )}${automatic ? " (from task deadlines)" : ""}`}
@@ -126,6 +157,7 @@ function TimelineBody({ workspaceId, onNavigate }: { workspaceId: string; onNavi
                       automatic && "bg-primary/60"
                     )}
                   />
+                  )}
                 </div>
               </div>
             ))}
