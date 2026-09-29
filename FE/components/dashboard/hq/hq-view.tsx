@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { ClipboardList, FolderPlus, Plus } from "lucide-react"
+import { Building, ClipboardList, FolderPlus, LayoutGrid, Lock, Plus } from "lucide-react"
 
 import {
   ApiError,
@@ -25,6 +25,7 @@ import { NoProfile, WorkspaceError, WorkspaceLoading } from "@/components/dashbo
 import { BoardDialog, ConfirmDialog, NameDialog, hqErrorMessage } from "@/components/dashboard/hq/hq-dialogs"
 import { notifyHqBoardsChanged } from "@/components/dashboard/hq/hq-board-tree"
 import { BoardTile, FolderChip, NewBoardTile } from "@/components/dashboard/hq/hq-board-tile"
+import { ToolbarSearch } from "@/components/dashboard/task-toolbar"
 
 /** Folder filter value for "every board". */
 const ALL = "all"
@@ -64,6 +65,7 @@ function Headquarters({ profileId }: { profileId: string }) {
   const [reloadKey, setReloadKey] = useState(0)
   const [folderFilter, setFolderFilter] = useState<string>(ALL)
   const [dialog, setDialog] = useState<DialogState | null>(null)
+  const [query, setQuery] = useState("")
 
   useEffect(() => {
     let cancelled = false
@@ -95,40 +97,33 @@ function Headquarters({ profileId }: { profileId: string }) {
 
   // A folder filter pointing at a folder that's gone (deleted here or elsewhere) falls back to every board.
   const activeFolder = data?.folders.find((f) => f.id === folderFilter) ?? null
+  const needle = query.trim().toLowerCase()
   const boards = data
-    ? activeFolder
-      ? data.boards.filter((b) => b.folderId === activeFolder.id)
-      : data.boards
+    ? (activeFolder ? data.boards.filter((b) => b.folderId === activeFolder.id) : data.boards).filter(
+        (b) => !needle || b.name.toLowerCase().includes(needle) || (b.description ?? "").toLowerCase().includes(needle)
+      )
     : []
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold text-foreground">Headquarters</h1>
+    <div className="flex w-full flex-col gap-4">
+      {/* The reference's header card: what this place is, who can see it, and the two ways to add to it. */}
+      <section
+        aria-label="HQ"
+        className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border bg-card px-4 py-3"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
+          <Building className="size-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">HQ</p>
+          <h1 className="font-heading text-xl font-semibold text-foreground">Your headquarters.</h1>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* VX-R13: the scope, at the entry point — every HQ read and write asks for an agency team role, so a
               client account or a share link never reaches any of this. */}
-          <p className="text-xs text-muted-foreground">
-            Private · team only — clients and share links never see HQ.
-          </p>
-        </div>
-        <Button
-          className="gap-1.5"
-          disabled={!data || boardsFull}
-          title={boardsFull ? `HQ holds ${MAX_BOARDS} boards — delete one to add another.` : undefined}
-          onClick={() => setDialog({ kind: "new-board" })}
-        >
-          <Plus className="size-4" />
-          New board
-        </Button>
-      </div>
-
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="flex items-baseline gap-2">
-            <h2 className="text-sm font-semibold text-foreground">Boards</h2>
-            {/* Only worth the space once it's close: the real cap, not a decorative one. */}
-            {quotaNote && <span className="text-xs text-muted-foreground">{quotaNote}</span>}
+          <span className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+            <Lock className="size-3" aria-hidden="true" />
+            Private · team only
           </span>
           <Button
             variant="outline"
@@ -141,6 +136,31 @@ function Headquarters({ profileId }: { profileId: string }) {
             <FolderPlus className="size-3.5" />
             New folder
           </Button>
+          <Button
+            size="sm"
+            className="gap-1.5"
+            disabled={!data || boardsFull}
+            title={boardsFull ? `HQ holds ${MAX_BOARDS} boards — delete one to add another.` : undefined}
+            onClick={() => setDialog({ kind: "new-board" })}
+          >
+            <Plus className="size-4" />
+            New board
+          </Button>
+        </div>
+      </section>
+      <p className="-mt-1 text-sm text-muted-foreground">
+        Your team&apos;s back-office. Nothing here is ever visible to clients or guests.
+      </p>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ToolbarSearch value={query} onChange={setQuery} />
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums" title="Boards shown / in HQ">
+            <LayoutGrid className="size-3.5" aria-hidden="true" />
+            {boards.length} / {boardCount}
+            {/* Only worth the space once it's close: the real cap, not a decorative one. */}
+            {quotaNote && <span>· {quotaNote}</span>}
+          </span>
         </div>
 
         {data && data.folders.length > 0 && (
@@ -179,7 +199,7 @@ function Headquarters({ profileId }: { profileId: string }) {
             </button>
           </FormAlert>
         ) : !data ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-36 rounded-xl" />
             ))}
@@ -188,7 +208,11 @@ function Headquarters({ profileId }: { profileId: string }) {
           <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-6 py-10 text-center">
             <ClipboardList className="size-6 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              {activeFolder ? `Nothing in ${activeFolder.name} yet.` : "No boards yet — start with your handbook or onboarding playbook."}
+              {needle
+                ? "No board matches."
+                : activeFolder
+                  ? `Nothing in ${activeFolder.name} yet.`
+                  : "No boards yet — start with your handbook or onboarding playbook."}
             </p>
             <Button size="sm" className="gap-1.5" disabled={boardsFull} onClick={() => setDialog({ kind: "new-board" })}>
               <Plus className="size-4" />
@@ -196,7 +220,7 @@ function Headquarters({ profileId }: { profileId: string }) {
             </Button>
           </div>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {boards.map((board) => (
               <li key={board.id}>
                 <BoardTile
@@ -224,11 +248,6 @@ function Headquarters({ profileId }: { profileId: string }) {
             </li>
           </ul>
         )}
-      </section>
-
-      <section className="rounded-xl bg-muted px-5 py-5">
-        <h2 className="font-heading text-base font-semibold text-foreground">A shared place for how your agency works</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Keep internal knowledge separate from client deliverables.</p>
       </section>
 
       {data && dialog?.kind === "new-board" && (
