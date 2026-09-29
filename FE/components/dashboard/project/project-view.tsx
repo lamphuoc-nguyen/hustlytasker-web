@@ -56,7 +56,6 @@ import type {
   ProjectFolderResponse,
   TaskListItemResponse,
   TaskMediaSummaryResponse,
-  ReviewMediaKind,
   TaskStatusValue,
 } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
@@ -122,6 +121,7 @@ import ProjectKanban, {
 } from "@/components/dashboard/project/project-kanban"
 import TaskFilterPopover, {
   EMPTY_TASK_FILTERS,
+  matchesTaskFilters,
   type TaskFilters,
 } from "@/components/dashboard/project/task-filter-popover"
 import ProjectTaskList, {
@@ -472,18 +472,15 @@ export default function ProjectView({
     [tasks, membersById]
   )
 
+  // "Created today / last 7 days" is measured from when the page opened — near enough, and stable across renders.
+  const [now] = useState(() => Date.now())
   const visibleTasks = useMemo(() => {
     const needle = query.trim().toLowerCase()
     const filtered = tasks.filter(
-      (t) =>
-        (!needle || t.title.toLowerCase().includes(needle)) &&
-        (filters.formats.size === 0 || filters.formats.has(t.type)) &&
-        // Any output of the wanted kind; a task with nothing uploaded has no media type.
-        (filters.mediaKinds.size === 0 ||
-          (media[t.id]?.outputs ?? []).some((o) => o.mediaKind && filters.mediaKinds.has(o.mediaKind as ReviewMediaKind)))
+      (t) => (!needle || t.title.toLowerCase().includes(needle)) && matchesTaskFilters(t, media[t.id], filters, now)
     )
     return sortTasks(filtered, sort)
-  }, [tasks, query, sort, filters.formats, filters.mediaKinds, media])
+  }, [tasks, query, sort, filters, media, now])
 
   // A reload can drop tasks (cancelled, moved to another project) — keep only ids still on screen.
   const selectedTasks = visibleTasks.filter((t) => selected.has(t.id))

@@ -93,10 +93,13 @@ import ProjectTaskList, {
   LIST_COLUMN_LABELS,
   type ListColumn,
 } from "@/components/dashboard/project/project-task-list"
-import TaskFilterPopover, { EMPTY_TASK_FILTERS, type TaskFilters } from "@/components/dashboard/project/task-filter-popover"
+import TaskFilterPopover, {
+  EMPTY_TASK_FILTERS,
+  matchesTaskFilters,
+  type TaskFilters,
+} from "@/components/dashboard/project/task-filter-popover"
 import { TASK_PARAM, useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
-import type { ReviewMediaKind } from "@/lib/api"
 
 // Fetched in one page — there's no pagination UI yet, so this is the practical
 // ceiling on how many of a workspace's tasks show up here at once.
@@ -342,12 +345,10 @@ export default function TasksView({
       (t) =>
         (!needle || t.title.toLowerCase().includes(needle)) &&
         (!overdueOnly || isOverdue(t, now)) &&
-        (filters.formats.size === 0 || filters.formats.has(t.type)) &&
-        (filters.mediaKinds.size === 0 ||
-          (media[t.id]?.outputs ?? []).some((o) => o.mediaKind && filters.mediaKinds.has(o.mediaKind as ReviewMediaKind)))
+        matchesTaskFilters(t, media[t.id], filters, now)
     )
     return sortTasks(filtered, sort)
-  }, [tasks, query, overdueOnly, now, sort, filters.formats, filters.mediaKinds, media])
+  }, [tasks, query, overdueOnly, now, sort, filters, media])
 
   const selectedTasks = visibleTasks.filter((t) => selected.has(t.id))
 
