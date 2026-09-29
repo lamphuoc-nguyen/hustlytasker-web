@@ -1,9 +1,12 @@
 "use client"
 
 import Link from "next/link"
-import { Search, X } from "lucide-react"
+import { ArrowUpDown, Search, X } from "lucide-react"
 
+import { TASK_SORT_LABELS, type SortDirection, type TaskSort, type TaskSortKey } from "@/lib/task-sort"
 import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /** The task toolbar's search box: narrow until it's used. */
@@ -33,6 +36,48 @@ export function ToolbarCount({ count }: { count: number }) {
     <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">
       {count}
     </span>
+  )
+}
+
+/** "Sort by [column] [Ascending | Descending]", as on the reference. */
+export function SortPopover({ value, onChange }: { value: TaskSort; onChange: (next: TaskSort) => void }) {
+  const active = value.key !== "none"
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
+        <ArrowUpDown className="size-3.5" />
+        Sort
+        {active && <span className="text-muted-foreground">: {TASK_SORT_LABELS[value.key as Exclude<TaskSortKey, "none">]}</span>}
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-auto gap-2 p-3">
+        <PopoverTitle className="text-xs font-semibold text-muted-foreground">Sort by</PopoverTitle>
+        <div className="flex items-center gap-2">
+          <select
+            aria-label="Sort column"
+            value={value.key}
+            onChange={(e) => onChange({ ...value, key: e.target.value as TaskSortKey })}
+            className="h-8 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
+          >
+            <option value="none">Choose column</option>
+            {(Object.keys(TASK_SORT_LABELS) as Exclude<TaskSortKey, "none">[]).map((key) => (
+              <option key={key} value={key}>
+                {TASK_SORT_LABELS[key]}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Sort direction"
+            value={value.dir}
+            disabled={!active}
+            onChange={(e) => onChange({ ...value, dir: e.target.value as SortDirection })}
+            className="h-8 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring disabled:opacity-50"
+          >
+            <option value="asc">Ascending</option>
+            <option value="desc">Descending</option>
+          </select>
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
 

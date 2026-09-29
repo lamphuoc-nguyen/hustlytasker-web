@@ -5,7 +5,6 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   ArrowLeft,
-  ArrowUpDown,
   BarChart3,
   CalendarDays,
   ChevronDown,
@@ -70,14 +69,20 @@ import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import type { TaskColumn } from "@/lib/task-status"
-import { sortTasks, TASK_SORT_LABELS, type TaskSortKey } from "@/lib/task-sort"
+import { NO_SORT, sortTasks, type TaskSort } from "@/lib/task-sort"
 import { cn, getInitials } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 import ProjectTimelineControl from "@/components/dashboard/project/project-timeline-control"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
-import { ToolbarCount, ToolbarSearch, ViewIconButton, ViewIcons } from "@/components/dashboard/task-toolbar"
+import {
+  SortPopover,
+  ToolbarCount,
+  ToolbarSearch,
+  ViewIconButton,
+  ViewIcons,
+} from "@/components/dashboard/task-toolbar"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
@@ -145,8 +150,6 @@ const DEFAULT_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assigne
 const WIDE_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "status", "revisions", "raw"]
 
 type View = "list" | "kanban" | "folders"
-type SortKey = TaskSortKey
-const SORT_LABELS = TASK_SORT_LABELS
 
 /** First ~140 characters of the brief as plain text, for the card. */
 function briefPreview(html: string | null) {
@@ -246,7 +249,7 @@ export default function ProjectView({
     }
   }
   const [query, setQuery] = useState("")
-  const [sort, setSort] = useState<SortKey>("deadline")
+  const [sort, setSort] = useState<TaskSort>(NO_SORT)
   // VX-D27 — assignees and task kinds go to the server; media type and format are applied here.
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS)
   // Until someone picks columns, the list follows the sidebar: collapsed to the rail, the wider page also shows Revisions.
@@ -912,20 +915,7 @@ export default function ProjectView({
           people={members.map((m) => ({ id: m.userId, name: memberDisplayName(m) }))}
           formats={taskTypes}
         />
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
-            <ArrowUpDown className="size-3.5" />
-            Sort
-            {sort !== "deadline" && <span className="text-muted-foreground">: {SORT_LABELS[sort]}</span>}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
-              <DropdownMenuItem key={key} onClick={() => setSort(key)}>
-                {SORT_LABELS[key]}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <SortPopover value={sort} onChange={setSort} />
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
             <Columns3 className="size-3.5" />

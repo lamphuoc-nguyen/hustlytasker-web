@@ -5,7 +5,6 @@ import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
-  ArrowUpDown,
   Ban,
   BarChart3,
   Building2,
@@ -36,7 +35,7 @@ import { useStoredPreference } from "@/lib/hooks/use-stored-preference"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import { taskColumnOf, type TaskColumn } from "@/lib/task-status"
-import { sortTasks, TASK_SORT_LABELS, type TaskSortKey } from "@/lib/task-sort"
+import { NO_SORT, sortTasks, type TaskSort } from "@/lib/task-sort"
 import {
   ApiError,
   assignTask,
@@ -61,10 +60,15 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ToolbarCount, ToolbarSearch, ViewIconButton, ViewIcons } from "@/components/dashboard/task-toolbar"
+import {
+  SortPopover,
+  ToolbarCount,
+  ToolbarSearch,
+  ViewIconButton,
+  ViewIcons,
+} from "@/components/dashboard/task-toolbar"
 import FirstBrandCard from "@/components/dashboard/first-brand-card"
 import GettingStartedCard from "@/components/dashboard/getting-started-card"
 import ProjectsOverview from "@/components/dashboard/projects-overview"
@@ -181,7 +185,7 @@ export default function TasksView({
   const [showCancelled, setShowCancelled] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [query, setQuery] = useState("")
-  const [sort, setSort] = useState<TaskSortKey>("deadline")
+  const [sort, setSort] = useState<TaskSort>(NO_SORT)
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS)
   const [overdueOnly, setOverdueOnly] = useState(false)
   const [columns, setColumns] = useState<ListColumn[]>(DEFAULT_COLUMNS)
@@ -556,20 +560,7 @@ export default function TasksView({
           people={members.map((m) => ({ id: m.userId, name: memberDisplayName(m) }))}
           formats={taskTypes}
         />
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
-            <ArrowUpDown className="size-3.5" />
-            Sort
-            {sort !== "deadline" && <span className="text-muted-foreground">: {TASK_SORT_LABELS[sort]}</span>}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {(Object.keys(TASK_SORT_LABELS) as TaskSortKey[]).map((key) => (
-              <DropdownMenuItem key={key} onClick={() => setSort(key)}>
-                {TASK_SORT_LABELS[key]}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <SortPopover value={sort} onChange={setSort} />
         {view === "list" && !showCancelled && (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
