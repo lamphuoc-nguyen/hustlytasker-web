@@ -2,12 +2,13 @@
 
 import { useRef, useState } from "react"
 import Link from "next/link"
-import { ExternalLink, Info, MoreVertical, Pencil, X } from "lucide-react"
+import { ExternalLink, Info, MoreVertical, Pencil, Trash2, X } from "lucide-react"
 
-import { ApiError, updateTask } from "@/lib/api"
+import { ApiError, updateTask, updateTaskStatus } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,6 +52,27 @@ export default function TaskViewHeader({
   const [draft, setDraft] = useState("")
   const [saving, setSaving] = useState(false)
   const discarding = useRef(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  async function deleteTask() {
+    if (!task) return
+    setDeleting(true)
+    try {
+      await updateTaskStatus(task.id, { status: "Đã huỷ", version: task.version })
+      toast.add({ type: "success", title: "Task moved to Trash", description: task.title })
+      setConfirmDelete(false)
+      onClose()
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't delete the task",
+        description: err instanceof ApiError ? err.message : undefined,
+      })
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   function startRename() {
     if (!task || !canRename) return
@@ -156,8 +178,33 @@ export default function TaskViewHeader({
               </DropdownMenuItem>
             </>
           )}
+          {task && canRename && task.status !== "Đã huỷ" && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+                <Trash2 />
+                Delete task
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {/* Velox's delete is a cancel: the task goes to Trash, where it can be restored. */}
+      <Dialog open={confirmDelete} onOpenChange={(open) => !deleting && setConfirmDelete(open)}>
+        <DialogContent className="max-w-sm">
+          <DialogTitle>Delete “{task?.title}”?</DialogTitle>
+          <DialogDescription>It moves to Trash with the other cancelled tasks — restore it from there.</DialogDescription>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="outline" disabled={deleting} onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" disabled={deleting} onClick={() => void deleteTask()}>
+              {deleting ? "Deleting..." : "Delete task"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {task?.clientId != null && projectName && (
         <Link
