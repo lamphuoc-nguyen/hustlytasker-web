@@ -16,7 +16,6 @@ import {
   List,
   Lock,
   MessagesSquare,
-  Search,
   Store,
   Users,
   X,
@@ -64,7 +63,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ToolbarCount, ToolbarSearch, ViewIconButton, ViewIcons } from "@/components/dashboard/task-toolbar"
 import FirstBrandCard from "@/components/dashboard/first-brand-card"
 import GettingStartedCard from "@/components/dashboard/getting-started-card"
 import ProjectsOverview from "@/components/dashboard/projects-overview"
@@ -79,6 +78,7 @@ import {
   UNTITLED_TASK,
 } from "@/components/dashboard/create-task/new-task-menu"
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
+import { ProgressRing } from "@/components/dashboard/project/project-progress"
 import ProjectKanban, { ALL_CARD_FIELDS, type CardField } from "@/components/dashboard/project/project-kanban"
 import ProjectTaskList, {
   GLOBAL_LIST_COLUMNS,
@@ -450,7 +450,12 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
                 {formatBytes(usage.storageUsedBytes)}
                 {usage.storageLimitBytes ? ` / ${formatBytes(usage.storageLimitBytes)}` : ""}
               </span>
-              {storagePercent !== null && <ProgressRing percent={storagePercent} />}
+              {storagePercent !== null && (
+                <span className="flex items-center gap-1 text-xs font-semibold text-foreground normal-case tabular-nums">
+                  <ProgressRing percent={storagePercent} />
+                  {storagePercent}%
+                </span>
+              )}
             </Link>
           )}
           {isWorkspaceAdmin ? (
@@ -506,21 +511,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
 
       <div className="flex flex-wrap items-center gap-2">
         {isWorkspaceAdmin && <NewTaskMenu workspaceId={workspaceId} members={members} onCreated={() => loadTasks()} />}
-        <label className="flex h-8 w-40 items-center gap-2 rounded-lg border border-border bg-background px-2.5 focus-within:w-56 transition-[width]">
-          <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search"
-            aria-label="Search tasks"
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-          {query && (
-            <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="text-muted-foreground">
-              <X className="size-3.5" />
-            </button>
-          )}
-        </label>
+        <ToolbarSearch value={query} onChange={setQuery} />
         <TaskFilterPopover
           value={filters}
           onApply={setFilters}
@@ -546,9 +537,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
             <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
               <Columns3 className="size-3.5" />
               Columns
-              <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">
-                {columns.length}
-              </span>
+              <ToolbarCount count={columns.length} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-48">
               {GLOBAL_LIST_COLUMNS.map((column) => (
@@ -582,26 +571,31 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
               Cancelled
             </Button>
           )}
-          <div className="flex items-center gap-0.5 rounded-lg border border-border p-0.5" role="group" aria-label="View">
-            <ViewButton label="List" icon={List} active={!showCancelled && view === "list"} onClick={() => pickView("list")} />
-            <ViewButton
+          <ViewIcons>
+            <ViewIconButton
+              label="List"
+              icon={List}
+              active={!showCancelled && view === "list"}
+              onClick={() => pickView("list")}
+            />
+            <ViewIconButton
               label="Kanban"
               icon={KanbanSquare}
               active={!showCancelled && view === "kanban"}
               onClick={() => pickView("kanban")}
             />
             {clientTree.enabled && (
-              <ViewButton
+              <ViewIconButton
                 label="Folders"
                 icon={FolderKanban}
                 active={!showCancelled && view === "folders"}
                 onClick={() => pickView("folders")}
               />
             )}
-            {isWorkspaceAdmin && <ViewButton label="Workload" icon={Users} href="/dashboard/team-performance" />}
-            <ViewButton label="Calendar" icon={CalendarDays} href="/dashboard/calendar" />
-            {isWorkspaceAdmin && <ViewButton label="Analytics" icon={BarChart3} href="/dashboard/reports" />}
-          </div>
+            {isWorkspaceAdmin && <ViewIconButton label="Workload" icon={Users} href="/dashboard/team-performance" />}
+            <ViewIconButton label="Calendar" icon={CalendarDays} href="/dashboard/calendar" />
+            {isWorkspaceAdmin && <ViewIconButton label="Analytics" icon={BarChart3} href="/dashboard/reports" />}
+          </ViewIcons>
         </div>
       </div>
 
@@ -689,65 +683,6 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
   )
 }
 
-function ViewButton({
-  label,
-  icon: Icon,
-  active = false,
-  onClick,
-  href,
-}: {
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-  active?: boolean
-  onClick?: () => void
-  href?: string
-}) {
-  const className = cn(
-    "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-    active && "bg-muted text-foreground"
-  )
-  const icon = <Icon className="size-4" />
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          href ? (
-            <Link href={href} aria-label={label} className={className} />
-          ) : (
-            <button type="button" aria-label={label} aria-pressed={active} onClick={onClick} className={className} />
-          )
-        }
-      >
-        {icon}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-/** A small ring, filled to `percent`. */
-function ProgressRing({ percent }: { percent: number }) {
-  const r = 7
-  const c = 2 * Math.PI * r
-  return (
-    <span className="flex items-center gap-1 text-xs font-semibold text-foreground normal-case tabular-nums">
-      <svg viewBox="0 0 18 18" className="size-[18px] -rotate-90" aria-hidden="true">
-        <circle cx="9" cy="9" r={r} fill="none" strokeWidth="2.5" className="stroke-muted" />
-        <circle
-          cx="9"
-          cy="9"
-          r={r}
-          fill="none"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeDasharray={`${(percent / 100) * c} ${c}`}
-          className="stroke-primary"
-        />
-      </svg>
-      {percent}%
-    </span>
-  )
-}
 
 /** A member's view of the marketplace: work posted for anyone to claim. */
 function MarketplacePool({

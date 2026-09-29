@@ -6,16 +6,21 @@ import { useRouter } from "next/navigation"
 import {
   ArrowLeft,
   ArrowUpDown,
+  BarChart3,
+  CalendarDays,
   ChevronDown,
   ChevronUp,
   Columns3,
   Eye,
   FileText,
+  FolderKanban,
   FolderOpen,
+  KanbanSquare,
   Link2,
+  List,
   MessagesSquare,
-  Search,
   Share2,
+  Users,
 } from "lucide-react"
 
 import { canManageWorkspace } from "@/lib/access"
@@ -67,8 +72,12 @@ import { assigneeErrorMessage } from "@/lib/task-errors"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import type { TaskColumn } from "@/lib/task-status"
 import { sortTasks, TASK_SORT_LABELS, type TaskSortKey } from "@/lib/task-sort"
-import { cn } from "@/lib/utils"
+import { cn, getInitials } from "@/lib/utils"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
+import ProjectTimelineControl from "@/components/dashboard/project/project-timeline-control"
+import { ToolbarCount, ToolbarSearch, ViewIconButton, ViewIcons } from "@/components/dashboard/task-toolbar"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
@@ -182,6 +191,7 @@ export default function ProjectView({
     foldersLoaded,
     reloadFolders,
     setActiveFolderId,
+    applyUpdate: applyClientUpdate,
   } = useClientTree()
   const projectFolders = foldersByClient.get(clientId) ?? NO_FOLDERS
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
@@ -194,6 +204,7 @@ export default function ProjectView({
   const trail = projectTrail(byId, clientId, brandFolders)
   const project = trail.nodes.at(-1)
   const trailLabel = [trail.folder?.name ?? "Brands", ...trail.nodes.map((n) => n.name)].join(" / ")
+  const brandNode = trail.nodes[0]
   // VX-E01: an internal brand (and its campaigns) is the team's own — no portal to preview or share.
   const isInternal = trail.nodes[0]?.raw.brandKind === "INTERNAL"
   // VX-E03: the ready-made example brand (and its campaign) — labelled, and removable in one step.
@@ -440,6 +451,14 @@ export default function ProjectView({
   }
 
   const taskTypes = useMemo(() => [...new Set(tasks.map((t) => t.type).filter(Boolean))].sort(), [tasks])
+  // Who's on this project: everyone assigned one of its tasks.
+  const projectPeople = useMemo(
+    () =>
+      [...new Set(tasks.map((t) => t.assigneeId).filter((id): id is string => !!id))]
+        .map((id) => membersById.get(id))
+        .filter((m): m is NonNullable<typeof m> => !!m),
+    [tasks, membersById]
+  )
 
   const visibleTasks = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -680,121 +699,173 @@ export default function ProjectView({
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate text-xs text-muted-foreground">
-            {/* The sub-folder is part of the path when one is open, so "where am I" is one line, as drawn. */}
-            {openFolder ? `${trailLabel} / ${openFolder.name}` : trailLabel}
-          </p>
-          <h1 className="flex min-w-0 items-center gap-2 text-[26px] font-semibold tracking-tight">
-            <span className="truncate">{openFolder ? openFolder.name : project.name}</span>
-            {isSample && (
-              <span
-                className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-                title="A ready-made example — explore it, then move it to Trash"
-              >
-                Sample
-              </span>
-            )}
-            {isInternal && (
-              <span
-                className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-                title="The team's own brand — no client portal or client review"
-              >
-                Internal
-              </span>
-            )}
-          </h1>
-          {progress && <ProjectProgress progress={progress} />}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {openFolder && (
-            <Button variant="outline" className="gap-1.5" onClick={() => changeView("list")}>
-              <ArrowLeft className="size-4" />
-              Back to project
-            </Button>
-          )}
-          <Button
-            variant={discussionOpen ? "secondary" : "outline"}
-            className="gap-1.5"
-            disabled={!profile}
-            aria-pressed={discussionOpen}
-            onClick={() => setDiscussionOpen((open) => !open)}
-          >
-            <MessagesSquare className="size-4" />
-            Discussion
-            {discussionUnread > 0 && !discussionOpen && (
-              <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
-                {discussionUnread > 99 ? "99+" : discussionUnread}
-                <span className="sr-only"> unread</span>
-              </span>
-            )}
-          </Button>
-          {isWorkspaceAdmin && !isInternal && (
-            <Button variant="outline" className="gap-1.5" onClick={() => setPortalPreviewOpen(true)}>
-              <Eye className="size-4" />
-              Preview portal
-            </Button>
-          )}
-          {isWorkspaceAdmin && !isInternal && (
-            <Button variant="outline" className="gap-1.5" onClick={() => setShareOpen(true)}>
-              <Share2 className="size-4" />
-              Share
-            </Button>
-          )}
-        </div>
-      </header>
-
-      {isSample && <SampleProjectBanner workspaceId={workspaceId} canRemove={canEditProject} />}
-
-      <section aria-label="Project resources" className="flex flex-col gap-2">
-        {/* VX-D31: the cards cost height on a laptop — collapse them to one line, remembered per browser. */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2">
-            <p className="text-xs text-muted-foreground">Project resources</p>
-            <WhereFilesGo />
-          </span>
+      {/* The project at a glance, as on the reference: who it's for, when, how far along, who's on it — and its
+          resources underneath, which fold away (remembered per browser) to give the task list the height. */}
+      <section aria-label="Project" className="rounded-xl border border-border bg-card">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4">
           <button
             type="button"
             aria-expanded={!resourcesCompact}
+            aria-label={resourcesCompact ? "Show project resources" : "Hide project resources"}
             onClick={() => setResourcesLayout(resourcesCompact ? "cards" : "compact")}
-            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            {resourcesCompact ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
-            {resourcesCompact ? "Show details" : "Compact"}
+            {resourcesCompact ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
           </button>
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
+            <FolderOpen className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold tracking-tight">
+              <span className="truncate">{openFolder ? openFolder.name : project.name}</span>
+              {isSample && (
+                <span
+                  className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+                  title="A ready-made example — explore it, then move it to Trash"
+                >
+                  Sample
+                </span>
+              )}
+              {isInternal && (
+                <span
+                  className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+                  title="The team's own brand — no client portal or client review"
+                >
+                  Internal
+                </span>
+              )}
+            </h1>
+            <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={trailLabel}>
+              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
+                {openFolder ? "Sub-folder" : "Project view"}
+              </span>
+              {brandNode && brandNode.id !== project.id && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <Link
+                    href={`/dashboard/projects/${brandNode.id}`}
+                    className="flex min-w-0 items-center gap-1.5 hover:text-foreground hover:underline"
+                  >
+                    <LetterAvatar label={brandNode.name} className="size-4 text-[9px]" />
+                    <span className="truncate">{brandNode.name}</span>
+                  </Link>
+                </>
+              )}
+              {openFolder && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="truncate">{project.name}</span>
+                </>
+              )}
+            </p>
+          </div>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {openFolder && (
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => changeView("list")}>
+                <ArrowLeft className="size-4" />
+                Back to project
+              </Button>
+            )}
+            <Button
+              variant={discussionOpen ? "secondary" : "outline"}
+              size="sm"
+              className="gap-1.5"
+              disabled={!profile}
+              aria-pressed={discussionOpen}
+              onClick={() => setDiscussionOpen((open) => !open)}
+            >
+              <MessagesSquare className="size-4" />
+              Discussion
+              {discussionUnread > 0 && !discussionOpen && (
+                <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
+                  {discussionUnread > 99 ? "99+" : discussionUnread}
+                  <span className="sr-only"> unread</span>
+                </span>
+              )}
+            </Button>
+            {workspaceId && (
+              <ProjectTimelineControl
+                workspaceId={workspaceId}
+                project={project.raw}
+                progress={progress}
+                canEdit={canEditProject}
+                onSaved={applyClientUpdate}
+              />
+            )}
+            {progress && <ProjectProgress progress={progress} variant="ring" />}
+            {projectPeople.length > 0 && (
+              <span className="flex items-center -space-x-1.5" title={projectPeople.map(memberDisplayName).join(", ")}>
+                {projectPeople.slice(0, 3).map((m) => (
+                  <Avatar key={m.userId} className="size-6 ring-2 ring-card">
+                    <AvatarImage src={m.avatarUrl ?? undefined} alt="" />
+                    <AvatarFallback className="bg-secondary text-[9px] font-semibold text-secondary-foreground">
+                      {getInitials(memberDisplayName(m))}
+                    </AvatarFallback>
+                  </Avatar>
+                ))}
+                {projectPeople.length > 3 && (
+                  <span className="flex size-6 items-center justify-center rounded-full bg-muted text-[9px] font-semibold ring-2 ring-card">
+                    +{projectPeople.length - 3}
+                  </span>
+                )}
+              </span>
+            )}
+            {isWorkspaceAdmin && !isInternal && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1.5"
+                title="See what the client sees"
+                onClick={() => setPortalPreviewOpen(true)}
+              >
+                <Eye className="size-4" />
+                <span className="sr-only sm:not-sr-only">Preview</span>
+              </Button>
+            )}
+            {isWorkspaceAdmin && !isInternal && (
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setShareOpen(true)}>
+                <Share2 className="size-4" />
+                Share
+              </Button>
+            )}
+          </div>
         </div>
-        <div className={resourcesCompact ? "flex flex-wrap gap-2" : "grid gap-3 md:grid-cols-3"}>
-          <ResourceCard
-            compact={resourcesCompact}
-            icon={FileText}
-            title="Project brief"
-            description={briefText ?? "Campaign goals, audience and deliverables"}
-            onClick={isWorkspaceAdmin ? () => setBriefOpen(true) : undefined}
-          />
-          <ResourceCard
-            compact={resourcesCompact}
-            icon={FolderOpen}
-            title="Raw files & assets"
-            description={openingFolder ? "Opening folder..." : "Uploads go to storage — they don't create tasks"}
-            onClick={isWorkspaceAdmin && !openingFolder ? () => void openProjectFolder() : undefined}
-          />
-          <ResourceCard
-            compact={resourcesCompact}
-            icon={Link2}
-            title="Links & resources"
-            description={
-              links.length === 0
-                ? "Drive, moodboards and reference accounts"
-                : `${links.length} link${links.length === 1 ? "" : "s"} · ${links
-                    .slice(0, 2)
-                    .map((l) => l.label)
-                    .join(", ")}${links.length > 2 ? "…" : ""}`
-            }
-            onClick={isWorkspaceAdmin ? () => setLinksOpen(true) : undefined}
-          />
-        </div>
+
+        {!resourcesCompact && (
+          <div className="flex gap-3 overflow-x-auto border-t border-border px-3 py-3 sm:px-4">
+            <ResourceGroupLabel icon={FolderOpen}>Production</ResourceGroupLabel>
+            <ResourceCard
+              icon={FileText}
+              title="Brief"
+              description={briefText ?? "Campaign goals, audience and deliverables"}
+              onClick={isWorkspaceAdmin ? () => setBriefOpen(true) : undefined}
+            />
+            <ResourceCard
+              icon={FolderOpen}
+              title="Raw files & Assets"
+              description={openingFolder ? "Opening folder..." : "Uploads go to storage — they don't create tasks"}
+              onClick={isWorkspaceAdmin && !openingFolder ? () => void openProjectFolder() : undefined}
+              extra={<WhereFilesGo />}
+            />
+            <ResourceGroupLabel icon={Link2}>Management</ResourceGroupLabel>
+            <ResourceCard
+              icon={Link2}
+              title="Links"
+              description={
+                links.length === 0
+                  ? "No links yet."
+                  : links
+                      .slice(0, 3)
+                      .map((l) => l.label)
+                      .join(" · ") + (links.length > 3 ? ` · +${links.length - 3}` : "")
+              }
+              onClick={isWorkspaceAdmin ? () => setLinksOpen(true) : undefined}
+            />
+          </div>
+        )}
       </section>
+
+      {isSample && <SampleProjectBanner workspaceId={workspaceId} canRemove={canEditProject} />}
 
       {/* VX-NAV-BRAND-001 - a brand opened shows its projects first: the task list below still holds every task in
           the brand, but which campaigns exist and how far each one is isn't answerable from a mixed list. */}
@@ -811,15 +882,7 @@ export default function ProjectView({
             onCreated={() => loadTasks()}
           />
         )}
-        <label className="flex h-8 w-56 items-center gap-2 rounded-lg border border-border bg-background px-2.5">
-          <Search className="size-3.5 text-muted-foreground" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tasks..."
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-        </label>
+        <ToolbarSearch value={query} onChange={setQuery} />
         <TaskFilterPopover
           value={filters}
           onApply={setFilters}
@@ -828,8 +891,23 @@ export default function ProjectView({
         />
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
+            <ArrowUpDown className="size-3.5" />
+            Sort
+            {sort !== "deadline" && <span className="text-muted-foreground">: {SORT_LABELS[sort]}</span>}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+              <DropdownMenuItem key={key} onClick={() => setSort(key)}>
+                {SORT_LABELS[key]}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
             <Columns3 className="size-3.5" />
             {view === "list" ? "Columns" : "Card fields"}
+            <ToolbarCount count={view === "list" ? columns.length + customColumns.length : cardFields.length} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48">
             {view === "list"
@@ -884,29 +962,25 @@ export default function ProjectView({
               : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
-              <ArrowUpDown className="size-3.5" />
-              Sort: {SORT_LABELS[sort]}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
-                <DropdownMenuItem key={key} onClick={() => setSort(key)}>
-                  {SORT_LABELS[key]}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
         <div className="ml-auto flex items-center gap-2">
-          <SegmentedToggle
-            value={view}
-            onChange={changeView}
-            options={[
-              { value: "list", label: "List" },
-              { value: "kanban", label: "Kanban" },
-              { value: "folders", label: "Folders" },
-            ]}
-          />
+          <ViewIcons>
+            <ViewIconButton label="List" icon={List} active={view === "list"} onClick={() => changeView("list")} />
+            <ViewIconButton
+              label="Kanban"
+              icon={KanbanSquare}
+              active={view === "kanban"}
+              onClick={() => changeView("kanban")}
+            />
+            <ViewIconButton
+              label="Folders"
+              icon={FolderKanban}
+              active={view === "folders"}
+              onClick={() => changeView("folders")}
+            />
+            {isWorkspaceAdmin && <ViewIconButton label="Workload" icon={Users} href="/dashboard/team-performance" />}
+            <ViewIconButton label="Calendar" icon={CalendarDays} href="/dashboard/calendar" />
+            {isWorkspaceAdmin && <ViewIconButton label="Analytics" icon={BarChart3} href="/dashboard/reports" />}
+          </ViewIcons>
         </div>
       </div>
 
@@ -1152,54 +1226,58 @@ export default function ProjectView({
   )
 }
 
+/** A resource card on the project header: its name, and a preview of what's inside. The whole card opens it. */
 function ResourceCard({
   icon: Icon,
   title,
   description,
   onClick,
-  disabledNote,
-  compact = false,
+  extra,
 }: {
-  /** One line — icon and title, the description as a tooltip. */
-  compact?: boolean
   icon: React.ComponentType<{ className?: string }>
   title: string
   description: string
   onClick?: () => void
-  /** Shown instead of acting — for a resource that has no backing data yet. */
-  disabledNote?: string
+  /** A small control at the foot of the card (it sits above the card's own click). */
+  extra?: React.ReactNode
 }) {
-  const interactive = !disabledNote && onClick
-  const note = disabledNote ?? description
-  const className = cn(
-    "min-w-0 rounded-xl border border-border bg-card text-left transition-colors",
-    compact ? "flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium" : "flex flex-col gap-1 px-3.5 py-3",
-    interactive ? "hover:border-ring hover:bg-accent/40" : "cursor-default opacity-70"
-  )
-  const body = compact ? (
-    <>
-      <Icon className="size-3.5 shrink-0" />
-      <span className="truncate">{title}</span>
-    </>
-  ) : (
-    <>
-      <span className="flex items-center gap-2 text-sm font-semibold">
-        <Icon className="size-4 shrink-0" />
-        <span className="truncate">{title}</span>
-      </span>
-      <span className="truncate text-xs text-muted-foreground">{note}</span>
-    </>
-  )
-  if (!interactive) {
-    return (
-      <div className={className} title={compact ? note : undefined}>
-        {body}
-      </div>
-    )
-  }
   return (
-    <button type="button" onClick={onClick} className={className} title={compact ? note : undefined}>
-      {body}
-    </button>
+    <div
+      className={cn(
+        "relative flex h-28 w-60 shrink-0 flex-col gap-1.5 rounded-xl border border-border bg-background/60 px-3.5 py-3 transition-colors",
+        onClick ? "hover:border-ring hover:bg-accent/40" : "opacity-70"
+      )}
+    >
+      <span className="flex items-center gap-2 text-sm font-semibold">
+        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {onClick ? (
+          <button type="button" onClick={onClick} className="truncate text-left after:absolute after:inset-0">
+            {title}
+          </button>
+        ) : (
+          <span className="truncate">{title}</span>
+        )}
+      </span>
+      <span className="line-clamp-3 text-xs text-muted-foreground">{description}</span>
+      {extra && <span className="relative z-10 mt-auto w-fit">{extra}</span>}
+    </div>
+  )
+}
+
+/** "PRODUCTION" / "MANAGEMENT", written up the side of their group of cards. */
+function ResourceGroupLabel({
+  icon: Icon,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>
+  children: React.ReactNode
+}) {
+  return (
+    <span className="flex w-5 shrink-0 flex-col items-center gap-1.5 pt-1 text-muted-foreground">
+      <Icon className="size-3.5" aria-hidden="true" />
+      <span className="text-[10px] font-semibold tracking-wider uppercase [writing-mode:vertical-rl] rotate-180">
+        {children}
+      </span>
+    </span>
   )
 }
