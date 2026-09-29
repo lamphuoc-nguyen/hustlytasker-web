@@ -17,6 +17,7 @@ export default async function ProjectPage({
       key={clientId}
       clientId={Number(clientId)}
       folderView={view === "folders" || folder !== undefined}
+      initialView={view === "kanban" || view === "list" ? view : undefined}
       folderId={folder ?? null}
       openDiscussion={discussion === "1"}
     />

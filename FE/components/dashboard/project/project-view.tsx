@@ -166,8 +166,11 @@ export default function ProjectView({
   folderView = false,
   folderId = null,
   openDiscussion = false,
+  initialView,
 }: {
   clientId: number
+  /** `?view=kanban` / `?view=list` — the view in the address, so a reload or a shared link opens on it. */
+  initialView?: "list" | "kanban"
   /** Open on the Folders view (`?view=folders`, or any `?folder=`). */
   folderView?: boolean
   /** The subfolder in the URL (`?folder=`) — the Folders view shows it; null = the project's top level. */
@@ -213,8 +216,8 @@ export default function ProjectView({
 
   // VX-R02: this account's own default view, once it arrives — a URL that names a folder still wins, and so does
   // any switch the person makes on the page.
-  const [view, setView] = useState<View>(folderView ? "folders" : "list")
-  const [viewTouched, setViewTouched] = useState(folderView)
+  const [view, setView] = useState<View>(folderView ? "folders" : initialView ?? "list")
+  const [viewTouched, setViewTouched] = useState(folderView || initialView !== undefined)
   useEffect(() => {
     let cancelled = false
     getUserPreferences()
@@ -539,12 +542,16 @@ export default function ProjectView({
     }
   }
 
-  // Leaving the Folders view drops `?folder=` from the URL, so a reload doesn't land back in the subfolder.
+  // The view goes in the address (`?view=kanban`), so a reload or a shared link opens on it. Leaving the Folders view
+  // drops `?folder=` too, so a reload doesn't land back in the subfolder.
   function changeView(next: View) {
     setView(next)
     // A choice made here wins over this account's default landing view, which may still be loading.
     setViewTouched(true)
-    if (next !== "folders" && (folderId || folderView)) router.replace(`/dashboard/projects/${clientId}`)
+    const url = new URL(window.location.href)
+    if (next !== "folders") url.searchParams.delete("folder")
+    url.searchParams.set("view", next)
+    router.replace(`${url.pathname}${url.search}`, { scroll: false })
   }
 
   async function createFolder(name: string) {
