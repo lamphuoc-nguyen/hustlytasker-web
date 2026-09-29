@@ -82,11 +82,14 @@ export function ClientTreeProvider({
   children: React.ReactNode
 }) {
   const [reloadKey, setReloadKey] = useState(0)
-  // Each result remembers which request it answers; anything else (another workspace, an older reload)
-  // reads as "still loading" rather than showing the wrong workspace's clients.
+  // Each result remembers which request it answers. Another workspace's result reads as "still loading" rather
+  // than showing the wrong clients, but a reload of the same workspace keeps the list it has until the new one
+  // lands: blanking it made every reader (the project page) drop to its loading state and unmount what it held
+  // open — the create-task dialog then reopened, reloaded again, and looped.
   const requestKey = workspaceId && enabled ? `${workspaceId}#${reloadKey}` : null
   const [result, setResult] = useState<{ key: string; clients: ClientResponse[]; error: string | null } | null>(null)
-  const current = result && result.key === requestKey ? result : null
+  const current =
+    result && requestKey && workspaceId && result.key.startsWith(`${workspaceId}#`) ? result : null
   const clients = useMemo(() => current?.clients ?? [], [current])
   const error = current?.error ?? null
   const loading = requestKey !== null && current === null
