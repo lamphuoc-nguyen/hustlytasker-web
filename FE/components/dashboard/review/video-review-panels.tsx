@@ -12,6 +12,7 @@ import {
   Download,
   Loader2,
   MessageSquareWarning,
+  Plus,
   Upload,
   X,
 } from "lucide-react"
@@ -48,31 +49,70 @@ export function EmptyState({
   hasAssignee,
   assigneeName,
   onPick,
+  onDropFile,
+  fill = false,
 }: {
   canUpload: boolean
   hasAssignee: boolean
   assigneeName: string | null
   onPick: () => void
+  /** A file dropped on the zone — same path as one picked with "Browse files". */
+  onDropFile?: (file: File) => void
+  /** Fill the space it's given (the full-screen task view) instead of a fixed-height block. */
+  fill?: boolean
 }) {
+  const [over, setOver] = useState(false)
   return (
-    <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-muted/20 text-center">
-      <Upload className="size-8 text-muted-foreground" strokeWidth={1.5} />
-      <div>
-        <p className="text-sm font-medium text-foreground">Nothing submitted yet</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {canUpload
-            ? "Upload a cut of this task's deliverable to start the review."
-            : hasAssignee
-              ? `Only ${assigneeName ?? "the assignee"} can submit a video or PDF for this task.`
-              : "Assign this task to someone before a video or PDF can be submitted."}
-        </p>
+    <div className={cn("flex items-center justify-center", fill ? "min-h-80 flex-1" : "h-64")}>
+      <div
+        onDragOver={(e) => {
+          if (!canUpload || !onDropFile) return
+          e.preventDefault()
+          setOver(true)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          if (!canUpload || !onDropFile) return
+          e.preventDefault()
+          setOver(false)
+          const file = e.dataTransfer.files?.[0]
+          if (file) onDropFile(file)
+        }}
+        onClick={canUpload ? onPick : undefined}
+        className={cn(
+          "flex w-full max-w-md flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-colors",
+          over ? "border-primary bg-primary/5" : "border-border",
+          canUpload && "cursor-pointer hover:border-primary/60"
+        )}
+      >
+        <Plus className="size-8 text-muted-foreground" strokeWidth={1.25} />
+        <div>
+          <p className="text-sm font-semibold text-foreground">
+            {canUpload ? "Drop your file here, or click to browse" : "Nothing submitted yet"}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {canUpload
+              ? "Upload a video or PDF for review"
+              : hasAssignee
+                ? `Only ${assigneeName ?? "the assignee"} can submit a video or PDF for this task.`
+                : "Assign this task to someone before a video or PDF can be submitted."}
+          </p>
+        </div>
+        {canUpload && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            onClick={(e) => {
+              e.stopPropagation()
+              onPick()
+            }}
+          >
+            <Plus className="size-3.5" />
+            Browse files
+          </Button>
+        )}
       </div>
-      {canUpload && (
-        <Button size="sm" className="gap-1.5" onClick={onPick}>
-          <Upload className="size-3.5" />
-          Upload video or PDF
-        </Button>
-      )}
     </div>
   )
 }

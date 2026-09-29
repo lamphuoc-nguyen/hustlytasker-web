@@ -23,6 +23,7 @@ import ImpersonateDialog from "@/components/dashboard/impersonate-dialog"
 import ImpersonationBanner from "@/components/dashboard/impersonation-banner"
 import { IDENTITY_CHANGED_KEY } from "@/lib/identity-events"
 import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
+import TaskViewOverlay from "@/components/dashboard/task-view/task-view-overlay"
 
 export default function DashboardShell({
   children,
@@ -174,6 +175,7 @@ function DashboardShellContent({
                 setCreateWorkspaceOpen(true)
               }}
             />
+            <TaskViewOverlay />
           </>
         }
       >

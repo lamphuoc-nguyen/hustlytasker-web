@@ -88,7 +88,7 @@ import ShareProjectDialog from "@/components/dashboard/project/share-project-dia
 import DiscussionDock from "@/components/dashboard/project/discussion-dock"
 import WhereFilesGo from "@/components/dashboard/where-files-go"
 import { createTasksInScope, NewTaskMenu, UNTITLED_TASK } from "@/components/dashboard/create-task/new-task-menu"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
+import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import ProjectBriefSheet from "@/components/dashboard/project/project-brief-sheet"
 import ProjectFoldersView from "@/components/dashboard/project/project-folders-view"
 import PortalPreviewDialog from "@/components/dashboard/project/portal-preview-dialog"
@@ -252,7 +252,7 @@ export default function ProjectView({
   // Remembered per browser: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const openTaskView = useOpenTask()
   const [linksOpen, setLinksOpen] = useState(false)
   const [briefOpen, setBriefOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -445,6 +445,11 @@ export default function ProjectView({
     }
   }, [workspaceId, taskIdsKey])
   const { counts: unreadComments, clearTask: clearUnreadComments } = useCommentUnreadCounts(workspaceId, taskIds)
+  // Opening a task shows the full-screen task view over this page (`?task=`); its unread badge clears as it opens.
+  const openTask = (taskId: string) => {
+    clearUnreadComments(taskId)
+    openTaskView(taskId)
+  }
 
   const taskTypes = useMemo(() => [...new Set(tasks.map((t) => t.type).filter(Boolean))].sort(), [tasks])
 
@@ -990,7 +995,7 @@ export default function ProjectView({
           fields={cardFields}
           canManage={isWorkspaceAdmin}
           onOpenFolder={(id) => router.push(projectFolderHref(clientId, id))}
-          onOpenTask={setSelectedTaskId}
+          onOpenTask={openTask}
           onCreateFolder={createFolder}
           onRenameFolder={renameFolder}
           onDeleteFolder={removeFolder}
@@ -1008,7 +1013,7 @@ export default function ProjectView({
           canManage={isWorkspaceAdmin}
           selected={selected}
           onSelectedChange={setSelected}
-          onOpen={setSelectedTaskId}
+          onOpen={openTask}
           onRename={renameTask}
           onSetStatus={setStatus}
           onSetAssignee={setAssignee}
@@ -1036,24 +1041,12 @@ export default function ProjectView({
           density={density}
           fields={cardFields}
           canManage={isWorkspaceAdmin}
-          onOpen={setSelectedTaskId}
+          onOpen={openTask}
           onSetStatus={setStatus}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}
           onAddTask={(column) => void addTaskToColumn(column)}
         />
       )}
-
-      <TaskDetailModal
-        taskId={selectedTaskId}
-        onOpenChange={(open) => {
-          if (open) return
-          if (selectedTaskId) clearUnreadComments(selectedTaskId)
-          setSelectedTaskId(null)
-        }}
-        members={members}
-        isWorkspaceAdmin={isWorkspaceAdmin}
-        onUpdated={loadTasks}
-      />
 
       {workspaceId && (
         <ProjectBriefSheet
@@ -1094,7 +1087,7 @@ export default function ProjectView({
           members={members}
           currentUserId={currentUser?.id ?? null}
           tasks={tasks}
-          onOpenTask={setSelectedTaskId}
+          onOpenTask={openTask}
           onClose={() => setDiscussionOpen(false)}
           onRead={() => setDiscussionUnread(0)}
         />

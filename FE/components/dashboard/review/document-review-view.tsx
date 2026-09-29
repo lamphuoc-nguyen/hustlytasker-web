@@ -39,6 +39,7 @@ import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspa
 import TaskDocumentEditor from "@/components/dashboard/task-document-editor"
 import type { DocumentEditorHandle } from "@/components/dashboard/task-document-editor"
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
+import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 
 const REVIEW_A2 = "Đã nộp video (nội bộ)" // submitted for internal review
 const REVIEW_A3 = "Đang sửa feedback (nội bộ)" // reviewer asked for changes
@@ -74,7 +75,21 @@ function errorMessage(err: unknown, fallback: string) {
  * words they're about (quote + context + offset + version, so "the second paragraph" can't drift), suggestions only
  * the writer's side may accept, and the internal decision. Documents don't go to the client portal.
  */
-export default function DocumentReviewView({ taskId, initialTask }: { taskId: string; initialTask: TaskResponse }) {
+export default function DocumentReviewView({
+  taskId,
+  initialTask,
+  variant = "page",
+  onClose,
+  onOpenDetails,
+}: {
+  taskId: string
+  initialTask: TaskResponse
+  /** "overlay" is the full-screen task view opened from a list (`?task=`), with its own top bar. */
+  variant?: "page" | "overlay"
+  onClose?: () => void
+  onOpenDetails?: () => void
+}) {
+  const overlay = variant === "overlay"
   const { profile, workspaceId, workspaceRole, loading: workspaceLoading, error: workspaceError, reload: reloadWorkspace } =
     useActiveWorkspace()
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
@@ -475,11 +490,69 @@ export default function DocumentReviewView({ taskId, initialTask }: { taskId: st
       ? !!pendingQuote && suggestion !== pendingQuote.quote
       : body.trim().length > 0
 
+  const versionPicker = (
+    <select
+      aria-label="Version"
+      value={viewing === "draft" ? "draft" : String(viewing)}
+      onChange={(e) => {
+        const v = e.target.value
+        setViewing(v === "draft" ? "draft" : Number(v))
+        setViewChosen(true)
+        setPendingQuote(null)
+      }}
+      className={cn("rounded-lg border border-border bg-background px-2", overlay ? "h-7 text-xs" : "h-8 text-sm")}
+    >
+      <option value="draft">{canEdit ? "Current draft (editing)" : "Current draft"}</option>
+      {versions.map((v) => (
+        <option key={v.number} value={v.number}>
+          Version {v.number} · {when(v.createdAt)}
+        </option>
+      ))}
+    </select>
+  )
+  const newVersionButton = canEdit ? (
+    <Button
+      size="sm"
+      variant={overlay ? "outline" : "default"}
+      className="gap-1.5"
+      disabled={actionLoading !== null}
+      onClick={newVersion}
+    >
+      {actionLoading === "version" ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+      New version
+    </Button>
+  ) : null
+  const statusPill = (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium",
+        isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
+      )}
+    >
+      {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
+    </span>
+  )
+
   return (
-    <div className="flex flex-col gap-3">
+    <div className={cn("flex flex-col", overlay ? "h-full min-h-0" : "gap-3")}>
       <style href="velox-document-highlights" precedence="default">
         {HIGHLIGHT_CSS}
       </style>
+      {overlay && (
+        <TaskViewHeader
+          task={task}
+          projectName={clientName}
+          canRename={isWorkspaceAdmin}
+          onClose={() => onClose?.()}
+          onRenamed={(next) => setTask(next)}
+          onOpenDetails={onOpenDetails}
+          version={versionPicker}
+          leftActions={newVersionButton}
+          status={statusPill}
+        />
+      )}
+      <div className={cn("flex flex-col gap-3", overlay && "min-h-0 flex-1 overflow-y-auto p-4")}>
+      {!overlay && (
       <div className="flex flex-col gap-2">
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           <Link href="/dashboard/tasks" className="hover:text-foreground">
@@ -521,33 +594,12 @@ export default function DocumentReviewView({ taskId, initialTask }: { taskId: st
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Version"
-              value={viewing === "draft" ? "draft" : String(viewing)}
-              onChange={(e) => {
-                const v = e.target.value
-                setViewing(v === "draft" ? "draft" : Number(v))
-                setViewChosen(true)
-                setPendingQuote(null)
-              }}
-              className="h-8 rounded-lg border border-border bg-background px-2 text-sm"
-            >
-              <option value="draft">{canEdit ? "Current draft (editing)" : "Current draft"}</option>
-              {versions.map((v) => (
-                <option key={v.number} value={v.number}>
-                  Version {v.number} · {when(v.createdAt)}
-                </option>
-              ))}
-            </select>
-            {canEdit && (
-              <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={newVersion}>
-                {actionLoading === "version" ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-                New version
-              </Button>
-            )}
+            {versionPicker}
+            {newVersionButton}
           </div>
         </div>
       </div>
+      )}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -838,6 +890,7 @@ export default function DocumentReviewView({ taskId, initialTask }: { taskId: st
             </>
           )}
         </aside>
+      </div>
       </div>
     </div>
   )

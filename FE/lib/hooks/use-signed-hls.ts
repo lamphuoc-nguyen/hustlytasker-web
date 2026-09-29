@@ -60,14 +60,16 @@ export function useSignedHlsPlayback(
         video.addEventListener("loadedmetadata", () => (video.currentTime = resumeAt), { once: true })
       }
 
-      if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        video.src = src
-        return
-      }
-
+      // hls.js whenever the browser has Media Source Extensions; native HLS only where it doesn't (iOS Safari).
+      // Recent Chrome also answers "maybe" to the HLS mime type, and its native player didn't play Mux's signed
+      // streams — asking canPlayType first sent every up-to-date Chrome down that path to "Playback stopped".
       const { default: Hls } = await import("hls.js")
       if (cancelled) return
       if (!Hls.isSupported()) {
+        if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          video.src = src
+          return
+        }
         fail("This browser can't play back this video.")
         return
       }

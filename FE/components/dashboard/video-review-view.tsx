@@ -13,6 +13,7 @@ import {
   Pause,
   PenLine,
   Play,
+  Plus,
   RotateCcw,
   RotateCw,
   Scan,
@@ -122,6 +123,7 @@ import ReviewInstructions from "@/components/dashboard/review/review-instruction
 import VersionSelect, { versionLabel } from "@/components/dashboard/review/version-select"
 import PdfPageView from "@/components/dashboard/review/pdf-page-view"
 import VersionCompare from "@/components/dashboard/review/version-compare"
+import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 
 /* ─────────────────────────────────────────────
    Review-pipeline status constants
@@ -172,11 +174,19 @@ function SkipButton({
 export default function VideoReviewView({
   taskId,
   assetId = null,
+  variant = "page",
+  onClose,
+  onOpenDetails,
 }: {
   taskId: string
   /** VX-OUTPUTS-001 — which of the task's outputs to review; null opens its most recent upload. */
   assetId?: string | null
+  /** "overlay" is the full-screen task view opened from a list (`?task=`): its own top bar, the body fills the screen. */
+  variant?: "page" | "overlay"
+  onClose?: () => void
+  onOpenDetails?: () => void
 }) {
+  const overlay = variant === "overlay"
   const { user: currentUser } = useCurrentUser()
   const {
     profile,
@@ -319,7 +329,8 @@ export default function VideoReviewView({
   const loadReviewAsset = useCallback(async () => {
     try {
       const res = await getReviewAssetForTask(taskId, assetId)
-      setReviewAsset(res.data)
+      // A task with nothing uploaded answers without `data` at all — that's "no video", not "still loading".
+      setReviewAsset(res.data ?? null)
       setAssetError(null)
       if (res.data && isInFlight(res.data.pipelineStatus)) setSyncVersionId(res.data.versionId)
     } catch (err) {
@@ -348,7 +359,7 @@ export default function VideoReviewView({
     getReviewAssetForTask(taskId, assetId)
       .then((res) => {
         if (cancelled) return
-        setReviewAsset(res.data)
+        setReviewAsset(res.data ?? null)
         setAssetError(null)
         if (res.data && isInFlight(res.data.pipelineStatus)) setSyncVersionId(res.data.versionId)
       })
@@ -500,7 +511,13 @@ export default function VideoReviewView({
   // The <video> unmounts while a new file uploads; detach then, and re-attach to the fresh element afterwards.
   // A PDF (VX-E07) has no stream to play — its pages are drawn by PdfPageView.
   const isPdf = reviewAsset?.mediaKind === "PDF"
-  const playerKey = activeVersionId && !uploadingFileName && !isPdf ? activeVersionId : null
+  // Only while the <video> is actually on screen: the hook attaches to the element it finds when the key changes, so a
+  // key set while the task was still loading (or Compare was open) found no element and never attached — a black
+  // player with no stream request at all.
+  // (The workspace gate below returns early too — on a fresh load the workspace is often the last thing to arrive.)
+  const playerMounted =
+    !workspaceLoading && !!profile && !!workspaceId && task !== null && reviewAsset !== undefined && !compareOn
+  const playerKey = activeVersionId && !uploadingFileName && !isPdf && playerMounted ? activeVersionId : null
   // Re-mints the signed ticket if it expires mid-session (they last ~2h) and resumes where playback was.
   const playbackError = useSignedHlsPlayback(videoRef, playerKey, loadPlaybackTicket)
 
@@ -1073,9 +1090,83 @@ export default function VideoReviewView({
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
 
+  const versionControl =
+    versions.length > 1 ? (
+      <VersionSelect
+        versions={versions}
+        value={activeVersionId}
+        onChange={(id) => setViewVersionId(id === readyVersionId ? null : id)}
+        className={overlay ? "h-7 w-32 text-xs" : "h-8 w-40 text-sm"}
+      />
+    ) : reviewAsset ? (
+      overlay ? (
+        <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-foreground">
+          V{reviewAsset.versionNumber}
+        </span>
+      ) : (
+        <span className="rounded-lg border border-border px-2.5 py-1 text-sm">Version {reviewAsset.versionNumber}</span>
+      )
+    ) : null
+  const statusPill = status ? (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium",
+        isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
+      )}
+    >
+      {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
+    </span>
+  ) : null
+  const assetStatusControl =
+    reviewAsset && isReady ? (
+      <ReviewAssetStatus
+        assetId={reviewAsset.assetId}
+        statusId={reviewAsset.statusId}
+        rowVersion={reviewAsset.rowVersion}
+        members={members}
+        onSaved={(next) => setReviewAsset((prev) => (prev ? { ...prev, ...next } : prev))}
+        onConflict={() => void loadReviewAsset()}
+        onParentAdvanced={() => void loadTask()}
+      />
+    ) : null
+  const clientLinkButton = canShowClientLink ? (
+    <Button variant="outline" size="sm" className="gap-1.5" disabled={clientLinkLoading} onClick={() => void showClientLink()}>
+      {clientLinkLoading ? <Loader2 className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
+      Client link
+    </Button>
+  ) : null
+  const uploadButton = canUpload ? (
+    // The backend decides whether a new cut is allowed now (assignee only, review state) — this only offers it.
+    <Button size="sm" variant={overlay ? "outline" : "default"} className="gap-1.5" onClick={pickUploadFile}>
+      {overlay ? <Plus className="size-3.5" /> : <Upload className="size-3.5" />}
+      {reviewAsset ? "New version" : "Upload file"}
+    </Button>
+  ) : null
+
   return (
-    <div className="flex flex-col gap-3">
+    <div className={cn("flex flex-col", overlay ? "h-full min-h-0" : "gap-3")}>
+      {overlay && (
+        <TaskViewHeader
+          task={task}
+          projectName={clientName}
+          canRename={isWorkspaceAdmin}
+          onClose={() => onClose?.()}
+          onRenamed={(next) => setTask(next)}
+          onOpenDetails={onOpenDetails}
+          version={versionControl}
+          leftActions={reviewAsset ? uploadButton : null}
+          status={
+            <>
+              {assetStatusControl}
+              {statusPill}
+            </>
+          }
+          rightActions={clientLinkButton}
+        />
+      )}
+      <div className={cn("flex flex-col gap-3", overlay && "min-h-0 flex-1 overflow-y-auto p-4")}>
       {/* Header: where this is, what it is, which cut */}
+      {!overlay && (
       <div className="flex flex-col gap-2">
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           <Link href="/dashboard/tasks" className="hover:text-foreground">
@@ -1118,50 +1209,14 @@ export default function VideoReviewView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {versions.length > 1 && (
-              <VersionSelect
-                versions={versions}
-                value={activeVersionId}
-                onChange={(id) => setViewVersionId(id === readyVersionId ? null : id)}
-                className="h-8 w-40 text-sm"
-              />
-            )}
-            {versions.length <= 1 && reviewAsset && (
-              <span className="rounded-lg border border-border px-2.5 py-1 text-sm">Version {reviewAsset.versionNumber}</span>
-            )}
-            {reviewAsset && isReady && (
-              <ReviewAssetStatus
-                assetId={reviewAsset.assetId}
-                statusId={reviewAsset.statusId}
-                rowVersion={reviewAsset.rowVersion}
-                members={members}
-                onSaved={(next) => setReviewAsset((prev) => (prev ? { ...prev, ...next } : prev))}
-                onConflict={() => void loadReviewAsset()}
-                onParentAdvanced={() => void loadTask()}
-              />
-            )}
-            {canShowClientLink && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                disabled={clientLinkLoading}
-                onClick={() => void showClientLink()}
-              >
-                {clientLinkLoading ? <Loader2 className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
-                Client link
-              </Button>
-            )}
-            {canUpload && (
-              // The backend decides whether a new cut is allowed now (assignee only, review state) — this only offers it.
-              <Button size="sm" className="gap-1.5" onClick={pickUploadFile}>
-                <Upload className="size-3.5" />
-                {reviewAsset ? "New version" : "Upload file"}
-              </Button>
-            )}
+            {versionControl}
+            {assetStatusControl}
+            {clientLinkButton}
+            {uploadButton}
           </div>
         </div>
       </div>
+      )}
 
       <input
         ref={fileInputRef}
@@ -1245,6 +1300,32 @@ export default function VideoReviewView({
           Loading…
         </div>
       ) : !reviewAsset && !uploadingFileName ? (
+        overlay ? (
+          // Nothing uploaded yet: the drop zone where the player will be, and the brief beside it — the editor reads
+          // what's wanted before there's anything to review.
+          <div className="flex min-h-0 flex-1 flex-col gap-5 lg:h-[calc(100dvh-7rem)] lg:flex-row">
+            <EmptyState
+              fill
+              canUpload={isAssignee}
+              hasAssignee={task?.assigneeId != null}
+              assigneeName={
+                task?.assigneeId ? memberDisplayName(members.find((m) => m.userId === task.assigneeId) ?? { userId: task.assigneeId, role: "MEMBER", username: null, displayName: null, avatarUrl: null }) : null
+              }
+              onPick={() => fileInputRef.current?.click()}
+              onDropFile={(file) => void handleFileSelected(file)}
+            />
+            <aside className="flex w-full shrink-0 flex-col rounded-2xl border border-border bg-card max-lg:min-h-[420px] lg:w-[380px]">
+              <div className="flex items-center gap-1 border-b border-border px-2 pt-2" role="tablist" aria-label="Task panel">
+                <span role="tab" aria-selected className="-mb-px border-b-2 border-foreground px-2.5 pb-2 text-sm font-medium">
+                  Brief
+                </span>
+              </div>
+              <div className="flex-1 overflow-y-auto">
+                <ReviewInstructions task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
+              </div>
+            </aside>
+          </div>
+        ) : (
         <EmptyState
           canUpload={isAssignee}
           hasAssignee={task?.assigneeId != null}
@@ -1252,7 +1333,9 @@ export default function VideoReviewView({
             task?.assigneeId ? memberDisplayName(members.find((m) => m.userId === task.assigneeId) ?? { userId: task.assigneeId, role: "MEMBER", username: null, displayName: null, avatarUrl: null }) : null
           }
           onPick={() => fileInputRef.current?.click()}
+          onDropFile={(file) => void handleFileSelected(file)}
         />
+        )
       ) : uploadingFileName || reviewAsset?.pipelineStatus === "UPLOADING" || reviewAsset?.pipelineStatus === "UPLOADED" ? (
         <ProcessingState
           fileName={uploadingFileName ?? reviewAsset?.fileName ?? ""}
@@ -1293,7 +1376,12 @@ export default function VideoReviewView({
       ) : (
         // Side by side from lg; below it the panel stacks under the player — a fixed 360px panel beside the player
         // squeezed the video column to 0px on a phone.
-        <div className="flex flex-col gap-5 lg:h-[calc(100dvh-16rem)] lg:min-h-[520px] lg:flex-row">
+        <div
+          className={cn(
+            "flex flex-col gap-5 lg:min-h-[520px] lg:flex-row",
+            overlay ? "lg:h-[calc(100dvh-7rem)]" : "lg:h-[calc(100dvh-16rem)]"
+          )}
+        >
           {/* Video column */}
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             {viewingOlder && activeVersion && (
@@ -1621,8 +1709,8 @@ export default function VideoReviewView({
             <div className="flex items-center gap-1 border-b border-border px-2 pt-2" role="tablist" aria-label="Review panel">
               {(
                 [
-                  ["comments", "Comments"],
-                  ["instructions", "Instructions"],
+                  ["comments", "Review"],
+                  ["instructions", "Brief"],
                   // VX-R12 — the workflow, apart from the conversation.
                   ["history", "History"],
                 ] as const
@@ -2060,6 +2148,7 @@ export default function VideoReviewView({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </div>
     </div>
   )
 }
