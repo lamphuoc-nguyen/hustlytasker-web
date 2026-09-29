@@ -77,6 +77,7 @@ export default function DiscussionDock({
           size="icon-sm"
           aria-label="Open in Discussions"
           title="Open in Discussions — search and long threads"
+          nativeButton={false}
           render={<Link href={`/dashboard/discussions?channel=${encodeURIComponent(channelKey)}`} />}
         >
           <Maximize2 className="size-3.5" />

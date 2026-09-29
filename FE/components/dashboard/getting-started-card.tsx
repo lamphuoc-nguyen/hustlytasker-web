@@ -128,7 +128,7 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
               <span className="text-xs text-muted-foreground">{step.detail}</span>
               {step.key === "deliverable" && !isDone && <WhereFilesGo label="Raw footage vs. deliverables" />}
               {action && (
-                <Button size="xs" className="mt-auto self-start" render={<Link href={action.href} />}>
+                <Button size="xs" className="mt-auto self-start" nativeButton={false} render={<Link href={action.href} />}>
                   {action.label}
                 </Button>
               )}

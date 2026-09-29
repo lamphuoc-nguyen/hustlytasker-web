@@ -132,7 +132,15 @@ const EXPAND_BUTTON_ID = "dashboard-side-panel-expand"
 type RailSection = "projects" | "hq" | "discussion" | "storage" | "trash"
 
 function sectionFor(pathname: string): RailSection {
-  if (pathname === "/dashboard/tasks" || pathname.startsWith("/dashboard/projects")) return "projects"
+  // A brand folder's page is part of the project tree too — opening one must not swap the tree for the pages list.
+  if (
+    pathname === "/dashboard/tasks" ||
+    pathname.startsWith("/dashboard/tasks/") ||
+    pathname.startsWith("/dashboard/projects") ||
+    pathname.startsWith("/dashboard/brand-folders")
+  ) {
+    return "projects"
+  }
   if (pathname.startsWith(DISCUSSIONS_HREF)) return "discussion"
   if (pathname.startsWith(FILES_HREF)) return "storage"
   if (pathname.startsWith(TRASH_HREF)) return "trash"
