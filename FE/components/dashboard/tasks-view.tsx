@@ -86,14 +86,12 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
-import CreateTaskDialog from "@/components/dashboard/create-task/create-task-dialog"
+import { NewTaskMenu } from "@/components/dashboard/create-task/new-task-menu"
 import ImportCloudFolderDialog from "@/components/dashboard/import-cloud-folder-dialog"
-import { submitTaskWizard } from "@/components/dashboard/create-task/submit-wizard"
 import MarketplaceSwitcher from "@/components/dashboard/marketplace-switcher"
 import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import CancelledTasksPanel from "@/components/dashboard/cancelled-tasks-panel"
-import type { CreateTaskFormData, OnClientCreated } from "@/components/dashboard/create-task/types"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 
 // Fetched in one page — there's no pagination UI yet, so this is the practical
@@ -499,15 +497,6 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
     }
   }
 
-  async function createTasksFromWizard(
-    form: CreateTaskFormData,
-    onClientCreated: OnClientCreated
-  ): Promise<string | null> {
-    const result = await submitTaskWizard(workspaceId, form, onClientCreated)
-    if (result === null) await loadTasks()
-    return result
-  }
-
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!profile) return <NoProfile />
@@ -530,7 +519,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
         {isWorkspaceAdmin && (
           <div className="flex flex-wrap items-center gap-2">
             <ImportCloudFolderDialog workspaceId={workspaceId} onImported={() => void loadTasks()} />
-            <CreateTaskDialog onCreate={createTasksFromWizard} members={members} />
+            <NewTaskMenu workspaceId={workspaceId} members={members} onCreated={() => loadTasks()} />
           </div>
         )}
       </div>

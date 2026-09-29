@@ -87,9 +87,7 @@ import { ShareClientLinkDialog } from "@/components/dashboard/client/share-clien
 import ShareProjectDialog from "@/components/dashboard/project/share-project-dialog"
 import DiscussionDock from "@/components/dashboard/project/discussion-dock"
 import WhereFilesGo from "@/components/dashboard/where-files-go"
-import CreateTaskDialog from "@/components/dashboard/create-task/create-task-dialog"
-import { submitTaskWizard } from "@/components/dashboard/create-task/submit-wizard"
-import type { CreateTaskFormData, OnClientCreated } from "@/components/dashboard/create-task/types"
+import { createTasksInScope, NewTaskMenu, UNTITLED_TASK } from "@/components/dashboard/create-task/new-task-menu"
 import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
 import ProjectBriefSheet from "@/components/dashboard/project/project-brief-sheet"
 import ProjectFoldersView from "@/components/dashboard/project/project-folders-view"
@@ -253,9 +251,6 @@ export default function ProjectView({
   const [cardFields, setCardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   // Remembered per browser: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
-  const [createOpen, setCreateOpen] = useState(false)
-  // The board column whose "Add task" opened the dialog; null from the toolbar's "New task".
-  const [createColumn, setCreateColumn] = useState<TaskColumn | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
@@ -469,15 +464,19 @@ export default function ProjectView({
   // A reload can drop tasks (cancelled, moved to another project) — keep only ids still on screen.
   const selectedTasks = visibleTasks.filter((t) => selected.has(t.id))
 
-  async function createTasks(form: CreateTaskFormData, onClientCreated: OnClientCreated) {
-    if (!workspaceId) return "No active workspace."
-    let createdIds: string[] = []
-    const result = await submitTaskWizard(workspaceId, form, onClientCreated, (ids) => {
-      createdIds = ids
-    })
-    if (result === null && createColumn) await moveCreatedTasks(workspaceId, createdIds, createColumn)
-    if (result === null) await loadTasks()
-    return result
+  // Where "New Task" puts a task: this project, and the sub-folder open in the Folders view.
+  const taskScope = { clientId, folderId: shownFolderId }
+
+  // A board column's "Add task": an Untitled task of the default kind, moved into that column's status.
+  async function addTaskToColumn(column: TaskColumn) {
+    if (!workspaceId) return
+    const result = await createTasksInScope(workspaceId, taskScope, { kind: "MEDIA", titles: [UNTITLED_TASK] })
+    if ("error" in result) {
+      toast.add({ type: "error", title: result.error })
+      return
+    }
+    await moveCreatedTasks(workspaceId, result.ids, column)
+    await loadTasks()
   }
 
   // "Add task" from a board column: the task is created where it normally lands, then its status is set to the
@@ -852,17 +851,11 @@ export default function ProjectView({
 
       <div className="flex flex-wrap items-center gap-2">
         {isWorkspaceAdmin && (
-          <CreateTaskDialog
-            onCreate={createTasks}
+          <NewTaskMenu
+            workspaceId={workspaceId}
+            scope={taskScope}
             members={members}
-            defaultClient={{ id: project.id, name: project.name }}
-            scopeLabel={trailLabel}
-            triggerLabel="New task"
-            open={createOpen}
-            onOpenChange={(open) => {
-              setCreateOpen(open)
-              if (!open) setCreateColumn(null)
-            }}
+            onCreated={() => loadTasks()}
           />
         )}
         <label className="flex h-8 w-56 items-center gap-2 rounded-lg border border-border bg-background px-2.5">
@@ -1054,10 +1047,7 @@ export default function ProjectView({
           onOpen={setSelectedTaskId}
           onSetStatus={setStatus}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}
-          onAddTask={(column) => {
-            setCreateColumn(column)
-            setCreateOpen(true)
-          }}
+          onAddTask={(column) => void addTaskToColumn(column)}
         />
       )}
 

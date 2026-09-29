@@ -22,7 +22,7 @@ export const TASK_KIND_OPTIONS: readonly TaskKindOption[] = [
   {
     kind: "MEDIA",
     label: "Media",
-    description: "Video, image or audio",
+    description: "Videos, images & audio",
     icon: PlayCircle,
     namesStep: { title: "Media", subtitle: "Name each piece for the editor — one task per line." },
     types: TASK_TYPES,
@@ -30,15 +30,15 @@ export const TASK_KIND_OPTIONS: readonly TaskKindOption[] = [
   {
     kind: "DOCUMENT",
     label: "Document",
-    description: "Script, brief or text content",
+    description: "Scripts, briefs & text content",
     icon: FileText,
     namesStep: { title: "Documents", subtitle: "Name each document — one task per line, written in the app." },
     types: DOCUMENT_TASK_TYPES,
   },
   {
     kind: "PARENT",
-    label: "Parent deliverable",
-    description: "Group main video and extra outputs",
+    label: "Parent",
+    description: "Group variants or subtasks",
     icon: FolderKanban,
     namesStep: {
       title: "Deliverable",
