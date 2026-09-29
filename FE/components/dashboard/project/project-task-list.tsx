@@ -19,6 +19,7 @@ import {
   Link2,
   Loader2,
   Pencil,
+  Plus,
   Trash2,
 } from "lucide-react"
 
@@ -39,7 +40,14 @@ import {
   isKnownTaskStatus,
 } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
-import { COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColumn } from "@/lib/task-status"
+import {
+  COLUMN_ACCENTS,
+  COLUMN_TITLES,
+  CREATE_COLUMN_TO_STATUS,
+  LIST_GROUPS,
+  taskColumnOf,
+  type TaskColumn,
+} from "@/lib/task-status"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -86,36 +94,19 @@ const CUSTOM_COLUMN_WIDTH = 140
 /** Per project, so a layout arranged for one project's columns doesn't follow you to another. */
 const columnsStorageKey = (clientId: number) => `velox-project-task-columns:${clientId}`
 
-/** The dot on each group heading — one hue per bucket, matching the board's badge colours. */
-const GROUP_ACCENTS: Record<TaskColumn, string> = {
-  waiting: "bg-muted-foreground/40",
-  assigned: "bg-sky-500",
-  inProgress: "bg-violet-500",
-  review: "bg-blue-600",
-  clientReview: "bg-indigo-500",
-  overdue: "bg-destructive",
-  completed: "bg-emerald-500",
-}
-
-/** VX-E12 — whose move a review stage is waiting for. */
-const WAITING_ON: Partial<Record<TaskColumn, string>> = {
-  review: "Waiting on the team",
-  clientReview: "Waiting on the client — not done yet",
-}
-
-/**
- * What an empty stage says. Every stage is on the list whether or not it has anything in it, so each
- * one needs a line explaining its emptiness rather than looking like a rendering fault.
- */
-const EMPTY_GROUP_NOTES: Partial<Record<TaskColumn, string>> = {
-  waiting: "Everything here has an owner.",
-  review: "Nothing waiting for the team's review.",
-  clientReview: "Nothing with the client right now.",
-  overdue: "Nothing has run past its deadline.",
-  completed: "Nothing delivered yet.",
-}
-
 const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
+
+/** Stages whose "+" can make a task there: To Do is where tasks start, the rest have a status to move it into. */
+const CAN_ADD_TO: Partial<Record<TaskColumn, boolean>> = {
+  todo: true,
+  ...Object.fromEntries(Object.keys(CREATE_COLUMN_TO_STATUS).map((c) => [c, true])),
+}
+
+/** "09/17" — the day a task was created, first on its subtitle line. */
+function shortDate(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`
+}
 
 export interface ProjectTaskListProps {
   tasks: TaskListItemResponse[]
@@ -162,6 +153,8 @@ export interface ProjectTaskListProps {
   onReloadTasks: () => void
   onRenameColumn: (column: TaskColumnView) => void
   onDeleteColumn: (column: TaskColumnView) => void
+  /** A stage heading's "+": an Untitled task created straight into that stage. */
+  onAddToGroup?: (column: TaskColumn) => void
 }
 
 /**
@@ -171,7 +164,9 @@ export interface ProjectTaskListProps {
  */
 export default function ProjectTaskList(props: ProjectTaskListProps) {
   const { tasks, members, columns, canManage, selected, onSelectedChange } = props
-  const [collapsed, setCollapsed] = useState<Set<TaskColumn>>(new Set())
+  // What the viewer opened or closed by hand; anything untouched follows the default — a stage with work is open,
+  // an empty one sits closed as a one-line heading.
+  const [toggled, setToggled] = useState<Map<TaskColumn, boolean>>(new Map())
   // One lookup table for every row, instead of each row scanning the roster.
   const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
   // VX-TASK-COLUMN-RESIZE-001 — the same resizable, reorderable header the global task list uses.
@@ -270,33 +265,30 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
 
         {tasks.length > 0 &&
           groups.map(({ column, tasks: groupTasks }) => {
-            const isCollapsed = collapsed.has(column)
+            const isCollapsed = !(toggled.get(column) ?? groupTasks.length > 0)
             const groupIds = groupTasks.map((t) => t.id)
             const groupAllSelected = groupIds.length > 0 && groupIds.every((id) => selected.has(id))
             const title = COLUMN_TITLES[column]
-            const toggle = () => {
-              const next = new Set(collapsed)
-              if (next.has(column)) next.delete(column)
-              else next.add(column)
-              setCollapsed(next)
-            }
+            const toggle = () => setToggled(new Map(toggled).set(column, isCollapsed))
             return (
-              <section key={column} className="flex flex-col gap-2">
-                {/* The stage's own bar across the table: collapse, select the stage, then the dot,
-                    its name and how many are in it. */}
-                <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1.5">
+              // Each stage is a block with its colour down the left edge: the heading, then its rows.
+              <section
+                key={column}
+                className={cn("flex flex-col gap-1 rounded-lg border-l-[3px] pl-2", COLUMN_ACCENTS[column].bar)}
+              >
+                <div className="group/stage flex items-center gap-2 py-1.5">
                   <button
                     type="button"
                     onClick={toggle}
                     aria-expanded={!isCollapsed}
                     aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${title}`}
-                    className="flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     {isCollapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
                   </button>
-                  {canManage && (
+                  {canManage && !isCollapsed && (
                     <Checkbox
-                      aria-label={`Select every task in ${title}`}
+                      aria-label={`Select all tasks in ${title}`}
                       disabled={groupIds.length === 0}
                       checked={groupAllSelected}
                       onCheckedChange={(checked) => setGroupSelected(groupIds, checked === true)}
@@ -309,23 +301,22 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                     tabIndex={-1}
                     className="flex min-w-0 items-center gap-2 text-sm font-semibold"
                   >
-                    <span className={cn("size-2 shrink-0 rounded-full", GROUP_ACCENTS[column])} />
+                    <span className={cn("size-2 shrink-0 rounded-full", COLUMN_ACCENTS[column].dot)} />
                     <span className="truncate">{title}</span>
-                    <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                      {groupTasks.length}
-                    </span>
+                    <span className="text-xs font-medium text-muted-foreground tabular-nums">{groupTasks.length}</span>
                   </button>
-                  {/* VX-E12: a stage says whose move it is — sent to the client is waiting, not done. */}
-                  {WAITING_ON[column] && (
-                    <span className="truncate text-xs text-muted-foreground">{WAITING_ON[column]}</span>
+                  {canManage && props.onAddToGroup && CAN_ADD_TO[column] && (
+                    <button
+                      type="button"
+                      onClick={() => props.onAddToGroup?.(column)}
+                      aria-label={`Add a task to ${title}`}
+                      className="ml-2 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/stage:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
+                    >
+                      <Plus className="size-4" />
+                    </button>
                   )}
                 </div>
 
-                {!isCollapsed && groupTasks.length === 0 && (
-                  <p className="px-3 text-xs text-muted-foreground">
-                    {EMPTY_GROUP_NOTES[column] ?? "Nothing at this stage."}
-                  </p>
-                )}
                 {!isCollapsed &&
                   groupTasks.map((task) => (
                     <TaskRow key={task.id} {...props} membersById={membersById} task={task} layout={layout} />
@@ -395,20 +386,18 @@ function TaskRow({
   // VX-E10: a parent's outputs, each with its own saved decision. Open by default once the parent is with the client —
   // that's when "which one still needs approval" is the question.
   const [outputsOverride, setOutputsOverride] = useState<boolean | null>(null)
-  // A parent (created as one, or several outputs — variants, not versions) says so first: "Main deliverable · 3
-  // outputs · V3". A document says what it is: "Document · Script". Otherwise "Short form · V2". The version is the
-  // latest delivered cut, not the task's lock counter.
+  // "09/17 · V2" — the day it was made, then the latest delivered cut (not the task's lock counter). A parent counts
+  // its variants instead: "09/17 · 3 variants".
   const outputCount = summary?.outputCount ?? 0
   const isParent = task.kind === "PARENT" || outputCount > 1
   const subtitle = [
-    isParent ? "Main deliverable" : task.kind === "DOCUMENT" ? "Document" : task.type,
-    isParent ? (outputCount === 0 ? "No outputs yet" : `${outputCount} output${outputCount === 1 ? "" : "s"}`) : null,
-    task.kind === "DOCUMENT" && task.type !== "Document" ? task.type : null,
-    summary?.latestVersion ? `V${summary.latestVersion}` : null,
+    shortDate(task.createdAt),
+    isParent ? `${outputCount} variant${outputCount === 1 ? "" : "s"}` : null,
+    !isParent && summary?.latestVersion ? `V${summary.latestVersion}` : null,
   ]
     .filter(Boolean)
     .join(" · ")
-  const clientPhase = taskColumnOf(task.status) === "clientReview"
+  const clientPhase = taskColumnOf(task.status) === "client"
   const outputs = summary?.outputs ?? []
   const canExpand = isParent && outputs.length > 0
   const outputsOpen = canExpand && (outputsOverride ?? clientPhase)
@@ -570,7 +559,21 @@ function TaskRow({
         </button>
       </Cell>
     )}
-    <TaskPoster type={task.type} kind={task.kind} summary={summary} className="h-10 w-16 rounded-md" />
+    {/* The thumbnail is the way in — the name beside it renames. */}
+    <button
+      type="button"
+      onClick={() => onOpen(task.id)}
+      aria-label="Open task"
+      title="Open task"
+      className="relative shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <TaskPoster type={task.type} kind={task.kind} summary={summary} className="h-9 w-14 rounded-md" />
+      {(unreadComments[task.id] ?? 0) > 0 && (
+        <span className="absolute -top-1.5 -left-1.5">
+          <CommentUnreadBadge count={unreadComments[task.id]} />
+        </span>
+      )}
+    </button>
     <div className="min-w-0 flex-1">
       {editing ? (
         <Cell>
@@ -633,20 +636,6 @@ function TaskRow({
           ) : (
             <span className="truncate text-sm font-semibold">{task.title}</span>
           )}
-          <CommentUnreadBadge count={unreadComments[task.id]} />
-          {/* The viewer's own target, apart from the name — so opening never means aiming past a rename. */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onOpen(task.id)
-            }}
-            aria-label={`Open ${task.title}`}
-            className="ml-auto flex shrink-0 items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
-          >
-            <ExternalLink className="size-3" aria-hidden="true" />
-            Open task
-          </button>
         </span>
       )}
       <p
@@ -660,20 +649,13 @@ function TaskRow({
   </div>
   )
 
+  // The row itself does nothing on click: its controls each do one thing (thumbnail opens, name renames, cells
+  // edit), so a click meant for a cell's menu can never also open the task behind it.
   const row = (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onOpen(task.id)}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault()
-          onOpen(task.id)
-        }
-      }}
       style={{ gridTemplateColumns: layout.gridTemplateColumns }}
       className={cn(
-        "group/row grid cursor-pointer items-stretch overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-accent/50",
+        "group/row grid items-stretch overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-accent/40",
         isSelected && "border-primary/60 bg-primary/5"
       )}
     >
@@ -702,15 +684,17 @@ function TaskRow({
             ) : spec.id === "task" ? (
               taskCell
             ) : custom ? (
-              <TaskColumnCell
-                column={custom}
-                value={customValues.get(task.id)?.get(custom.id) ?? null}
-                canManage={canManage}
-                onSave={(next) => onSetColumnValue(task, custom, next)}
-                onPickRawFiles={(link) => onPickRawFiles(task, custom.id, link)}
-                workspaceId={workspaceId}
-                onReload={onReloadTasks}
-              />
+              <Cell>
+                <TaskColumnCell
+                  column={custom}
+                  value={customValues.get(task.id)?.get(custom.id) ?? null}
+                  canManage={canManage}
+                  onSave={(next) => onSetColumnValue(task, custom, next)}
+                  onPickRawFiles={(link) => onPickRawFiles(task, custom.id, link)}
+                  workspaceId={workspaceId}
+                  onReload={onReloadTasks}
+                />
+              </Cell>
             ) : (
               renderColumn(spec.id as ListColumn)
             )}

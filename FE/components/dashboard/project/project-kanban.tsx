@@ -49,8 +49,8 @@ export const CARD_FIELD_LABELS: Record<CardField, string> = {
 
 export const ALL_CARD_FIELDS: CardField[] = ["type", "due", "version", "assignee", "feedback"]
 
-/** Not drop targets: unassigning isn't a status write, and review stages move only through the review page. */
-const LOCKED_COLUMNS = new Set<string>([...READONLY_COLUMNS, "waiting"])
+/** Not drop targets: the approval stages move only through the review screen, and Posted has no status yet. */
+const LOCKED_COLUMNS = READONLY_COLUMNS
 
 const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
@@ -147,9 +147,9 @@ export default function ProjectKanban({
         type: "error",
         title: "Can't move this task here",
         description:
-          from === "waiting" || to === "waiting"
-            ? "Assign or unassign the task instead — open it or use the list view."
-            : "Review stages change from the Video Review page.",
+          from === "posted" || to === "posted"
+            ? "Posting isn't tracked as a status yet."
+            : "Approval stages change from the task's review screen.",
       })
       return
     }

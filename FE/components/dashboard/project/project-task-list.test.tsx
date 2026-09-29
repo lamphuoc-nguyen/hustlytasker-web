@@ -86,13 +86,13 @@ describe("ProjectTaskList", () => {
   it("puts every stage of the pipeline on the list, empty ones included", () => {
     render(<ProjectTaskList {...props()} />)
     for (const title of [
-      "Waiting to assign",
-      "Assigned",
+      "To Do",
       "In Progress",
-      "Internal Review",
-      "Client Review",
-      "Overdue",
-      "Completed",
+      "In Revisions",
+      "Supervisor Approval",
+      "Client Approval",
+      "Approved",
+      "Posted",
     ]) {
       expect(toggleFor(title)).toBeInTheDocument()
     }
@@ -102,12 +102,22 @@ describe("ProjectTaskList", () => {
     render(<ProjectTaskList {...props()} />)
     expect(screen.getAllByLabelText("Resize Task")).toHaveLength(1)
     // It sits outside the stages, not inside one of them.
-    expect(stage("Waiting to assign").queryByLabelText("Resize Task")).not.toBeInTheDocument()
+    expect(stage("To Do").queryByLabelText("Resize Task")).not.toBeInTheDocument()
   })
 
-  it("says why an empty stage is empty", () => {
+  it("keeps an empty stage closed to its heading, and one with work open", () => {
     render(<ProjectTaskList {...props()} />)
-    expect(stage("Completed").getByText("Nothing delivered yet.")).toBeInTheDocument()
+    expect(toggleFor("Approved")).toHaveAttribute("aria-expanded", "false")
+    expect(toggleFor("In Progress")).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("opens a task from its thumbnail, not from a click on the row", () => {
+    const onOpen = vi.fn()
+    render(<ProjectTaskList {...props({ onOpen })} />)
+    fireEvent.click(gridOf(screen.getByText("t1")))
+    expect(onOpen).not.toHaveBeenCalled()
+    fireEvent.click(within(gridOf(screen.getByText("t1"))).getByLabelText("Open task"))
+    expect(onOpen).toHaveBeenCalledWith("t1")
   })
 
   it("lays every stage's rows out on the header's own grid", () => {
@@ -123,7 +133,7 @@ describe("ProjectTaskList", () => {
     // the values would sit under the wrong headings.
     expect(templateOf(header)).toContain("380px")
     for (const [title, row] of [
-      ["Waiting to assign", "t1"],
+      ["To Do", "t1"],
       ["In Progress", "t2"],
     ]) {
       expect(templateOf(stage(title).getByText(row))).toBe(templateOf(header))
@@ -155,25 +165,24 @@ describe("ProjectTaskList", () => {
     render(<ProjectTaskList {...props()} />)
     fireEvent.click(toggleFor("In Progress"))
     expect(stage("In Progress").queryByText("t2")).not.toBeInTheDocument()
-    expect(stage("Waiting to assign").getByText("t1")).toBeInTheDocument()
+    expect(stage("To Do").getByText("t1")).toBeInTheDocument()
   })
 
   it("selects a whole stage from its heading, and only that stage", () => {
     const onSelectedChange = vi.fn()
     render(<ProjectTaskList {...props({ onSelectedChange })} />)
-    fireEvent.click(screen.getByLabelText("Select every task in In Progress"))
+    fireEvent.click(screen.getByLabelText("Select all tasks in In Progress"))
     expect(onSelectedChange).toHaveBeenCalledWith(new Set(["t2", "t3"]))
   })
 
   it("has nothing to select in an empty stage", () => {
     render(<ProjectTaskList {...props()} />)
-    // base-ui renders its checkbox as a span, so "disabled" is an attribute rather than the property.
-    expect(screen.getByLabelText("Select every task in Completed")).toHaveAttribute("aria-disabled", "true")
+    expect(screen.queryByLabelText("Select all tasks in Approved")).not.toBeInTheDocument()
   })
 
   it("says so plainly when nothing matches, instead of showing seven empty stages", () => {
     render(<ProjectTaskList {...props({ tasks: [] })} />)
     expect(screen.getByText("No tasks match.")).toBeInTheDocument()
-    expect(screen.queryByLabelText(/^(Collapse|Expand) Completed$/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^(Collapse|Expand) Approved$/)).not.toBeInTheDocument()
   })
 })

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { ListPlus, Plus } from "lucide-react"
 
 import { ApiError, bulkSetTaskFolder, createClient, createTask, createTaskBatch, getTask } from "@/lib/api"
@@ -39,7 +39,13 @@ export const UNTITLED_TASK = "Untitled task"
 export async function createTasksInScope(
   workspaceId: string,
   scope: TaskScope,
-  input: { kind: TaskKind; titles: string[]; type?: string; deadline?: string; assigneeId?: string }
+  input: {
+    kind: TaskKind
+    titles: string[]
+    type?: string
+    deadline?: string
+    assigneeId?: string
+  },
 ): Promise<{ ids: string[] } | { error: string }> {
   const type = input.type ?? taskKindOption(input.kind).types[0]
   const deadline = input.deadline ? `${input.deadline}T00:00:00` : undefined
@@ -73,7 +79,10 @@ export async function createTasksInScope(
       // Filing needs each task's current version; a fresh task is 0 unless creating it also assigned it.
       const created = await Promise.all(ids.map((id) => getTask(id)))
       await bulkSetTaskFolder(workspaceId, {
-        items: created.map((r) => ({ taskId: r.data.id, version: r.data.version })),
+        items: created.map((r) => ({
+          taskId: r.data.id,
+          version: r.data.version,
+        })),
         projectFolderId: scope.folderId,
       })
     }
@@ -108,7 +117,10 @@ export function NewTaskMenu({
   async function createOne(kind: TaskKind, target: TaskScope) {
     if (!workspaceId) return
     setBusy(true)
-    const result = await createTasksInScope(workspaceId, target, { kind, titles: [UNTITLED_TASK] })
+    const result = await createTasksInScope(workspaceId, target, {
+      kind,
+      titles: [UNTITLED_TASK],
+    })
     setBusy(false)
     if ("error" in result) {
       toast.add({ type: "error", title: result.error })
@@ -188,44 +200,54 @@ function SelectProjectDialog({
   workspaceId: string | null
   onContinue: (scope: TaskScope) => void | Promise<void>
 }) {
-  const [brandId, setBrandId] = useState<number | null>(null)
-  const [projectId, setProjectId] = useState<number | null>(null)
-  useEffect(() => {
-    if (!open) {
-      setBrandId(null)
-      setProjectId(null)
-    }
-  }, [open])
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
-        <DialogTitle>Select Project for Task</DialogTitle>
-        <DialogDescription>Choose a project where you want to create the new task.</DialogDescription>
-        <ProjectFields
-          workspaceId={workspaceId}
-          brandId={brandId}
-          projectId={projectId}
-          onBrand={(id) => {
-            setBrandId(id)
-            setProjectId(null)
-          }}
-          onProject={setProjectId}
-        />
-        <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={projectId === null}
-            onClick={() => projectId !== null && void onContinue({ clientId: projectId })}
-          >
-            Continue
-          </Button>
-        </div>
+        {/* The form lives inside the popup, which unmounts on close — so every opening starts empty. */}
+        <SelectProjectForm workspaceId={workspaceId} onCancel={() => onOpenChange(false)} onContinue={onContinue} />
       </DialogContent>
     </Dialog>
+  )
+}
+
+function SelectProjectForm({
+  workspaceId,
+  onCancel,
+  onContinue,
+}: {
+  workspaceId: string | null
+  onCancel: () => void
+  onContinue: (scope: TaskScope) => void | Promise<void>
+}) {
+  const [brandId, setBrandId] = useState<number | null>(null)
+  const [projectId, setProjectId] = useState<number | null>(null)
+  return (
+    <>
+      <DialogTitle>Select Project for Task</DialogTitle>
+      <DialogDescription>Choose a project where you want to create the new task.</DialogDescription>
+      <ProjectFields
+        workspaceId={workspaceId}
+        brandId={brandId}
+        projectId={projectId}
+        onBrand={(id) => {
+          setBrandId(id)
+          setProjectId(null)
+        }}
+        onProject={setProjectId}
+      />
+      <div className="mt-5 flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          disabled={projectId === null}
+          onClick={() => projectId !== null && void onContinue({ clientId: projectId })}
+        >
+          Continue
+        </Button>
+      </div>
+    </>
   )
 }
 
@@ -246,8 +268,14 @@ function ProjectFields({
   const { roots, byId, reload } = useClientTree()
   const brands = useMemo(() => roots.map((r) => ({ id: r.id, label: r.name })), [roots])
   const projects = useMemo(
-    () => (brandId === null ? [] : (byId.get(brandId)?.children ?? []).map((c) => ({ id: c.id, label: c.name }))),
-    [brandId, byId]
+    () =>
+      brandId === null
+        ? []
+        : (byId.get(brandId)?.children ?? []).map((c) => ({
+            id: c.id,
+            label: c.name,
+          })),
+    [brandId, byId],
   )
   const [newName, setNewName] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -341,22 +369,27 @@ function ProjectFields({
   )
 }
 
-/** Velox batch: several tasks of one kind at once, one name per line. */
-function BulkCreateDialog({
-  open,
-  onOpenChange,
-  workspaceId,
-  scope,
-  members,
-  onCreated,
-}: {
-  open: boolean
+interface BulkCreateProps {
   onOpenChange: (open: boolean) => void
   workspaceId: string | null
   scope?: TaskScope
   members: WorkspaceMemberRow[]
   onCreated: (taskIds: string[]) => void | Promise<void>
-}) {
+}
+
+/** Velox batch: several tasks of one kind at once, one name per line. */
+function BulkCreateDialog({ open, ...props }: BulkCreateProps & { open: boolean }) {
+  return (
+    <Dialog open={open} onOpenChange={props.onOpenChange}>
+      <DialogContent className="max-w-lg">
+        {/* Inside the popup so closing it unmounts the form — every opening starts empty. */}
+        <BulkCreateForm {...props} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function BulkCreateForm({ onOpenChange, workspaceId, scope, members, onCreated }: BulkCreateProps) {
   const [kind, setKind] = useState<TaskKind>("MEDIA")
   const [type, setType] = useState<string>(taskKindOption("MEDIA").types[0])
   const [names, setNames] = useState("")
@@ -366,18 +399,6 @@ function BulkCreateDialog({
   const [projectId, setProjectId] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (open) return
-    setKind("MEDIA")
-    setType(taskKindOption("MEDIA").types[0])
-    setNames("")
-    setDeadline("")
-    setAssigneeId("")
-    setBrandId(null)
-    setProjectId(null)
-    setError(null)
-  }, [open])
 
   const titles = names
     .split("\n")
@@ -402,103 +423,110 @@ function BulkCreateDialog({
       return
     }
     onOpenChange(false)
-    toast.add({ type: "success", title: `${result.ids.length} task${result.ids.length === 1 ? "" : "s"} created` })
+    toast.add({
+      type: "success",
+      title: `${result.ids.length} task${result.ids.length === 1 ? "" : "s"} created`,
+    })
     await onCreated(result.ids)
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogTitle>Create several tasks</DialogTitle>
-        <DialogDescription>Every line becomes its own task of the same kind.</DialogDescription>
-        <div className="mt-4 flex flex-col gap-4">
-          <SegmentedToggle
-            value={kind}
-            onChange={(next) => {
-              setKind(next)
-              setType(taskKindOption(next).types[0])
+    <>
+      <DialogTitle>Create several tasks</DialogTitle>
+      <DialogDescription>Every line becomes its own task of the same kind.</DialogDescription>
+      <div className="mt-4 flex flex-col gap-4">
+        <SegmentedToggle
+          value={kind}
+          onChange={(next) => {
+            setKind(next)
+            setType(taskKindOption(next).types[0])
+          }}
+          options={TASK_KIND_OPTIONS.map((o) => ({
+            value: o.kind,
+            label: o.label,
+            icon: o.icon,
+          }))}
+        />
+        {!scope && (
+          <ProjectFields
+            workspaceId={workspaceId}
+            brandId={brandId}
+            projectId={projectId}
+            onBrand={(id) => {
+              setBrandId(id)
+              setProjectId(null)
             }}
-            options={TASK_KIND_OPTIONS.map((o) => ({ value: o.kind, label: o.label, icon: o.icon }))}
+            onProject={setProjectId}
           />
-          {!scope && (
-            <ProjectFields
-              workspaceId={workspaceId}
-              brandId={brandId}
-              projectId={projectId}
-              onBrand={(id) => {
-                setBrandId(id)
-                setProjectId(null)
-              }}
-              onProject={setProjectId}
-            />
-          )}
+        )}
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">
+            Task names <span className="text-destructive">*</span>
+          </span>
+          <textarea
+            autoFocus
+            value={names}
+            onChange={(e) => setNames(e.target.value)}
+            rows={6}
+            placeholder={"One task per line, e.g.\nIntro video\nReview video 1\nReview video 2"}
+            className="min-h-32 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring"
+          />
+          <span className="text-xs text-muted-foreground">
+            {titles.length === 0
+              ? "No names yet."
+              : `${titles.length} task${titles.length === 1 ? "" : "s"} will be created.`}
+          </span>
+        </label>
+        <div className="grid grid-cols-3 gap-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">
-              Task names <span className="text-destructive">*</span>
-            </span>
-            <textarea
-              autoFocus
-              value={names}
-              onChange={(e) => setNames(e.target.value)}
-              rows={6}
-              placeholder={"One task per line, e.g.\nIntro video\nReview video 1\nReview video 2"}
-              className="min-h-32 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring"
-            />
-            <span className="text-xs text-muted-foreground">
-              {titles.length === 0 ? "No names yet." : `${titles.length} task${titles.length === 1 ? "" : "s"} will be created.`}
-            </span>
+            <span className="text-sm font-medium">Type</span>
+            <select
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+              className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
+            >
+              {taskKindOption(kind).types.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
           </label>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">Type</span>
-              <select
-                value={type}
-                onChange={(e) => setType(e.target.value)}
-                className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
-              >
-                {taskKindOption(kind).types.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">Deadline</span>
-              <input
-                type="date"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-                className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">Assignee</span>
-              <select
-                value={assigneeId}
-                onChange={(e) => setAssigneeId(e.target.value)}
-                className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
-              >
-                <option value="">Nobody yet</option>
-                {members.map((m) => (
-                  <option key={m.userId} value={m.userId}>
-                    {memberDisplayName(m)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {error && <FormAlert variant="error">{error}</FormAlert>}
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Deadline</span>
+            <input
+              type="date"
+              value={deadline}
+              onChange={(e) => setDeadline(e.target.value)}
+              className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Assignee</span>
+            <select
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
+            >
+              <option value="">Nobody yet</option>
+              {members.map((m) => (
+                <option key={m.userId} value={m.userId}>
+                  {memberDisplayName(m)}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="button" disabled={submitting || !target || titles.length === 0} onClick={() => void submit()}>
-            {submitting ? "Creating..." : titles.length > 1 ? `Create ${titles.length} tasks` : "Create task"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+        {error && <FormAlert variant="error">{error}</FormAlert>}
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          Cancel
+        </Button>
+        <Button type="button" disabled={submitting || !target || titles.length === 0} onClick={() => void submit()}>
+          {submitting ? "Creating..." : titles.length > 1 ? `Create ${titles.length} tasks` : "Create task"}
+        </Button>
+      </div>
+    </>
   )
 }

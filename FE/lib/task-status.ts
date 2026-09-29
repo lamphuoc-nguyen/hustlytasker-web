@@ -1,101 +1,117 @@
 import type { TaskStatusValue } from "@/lib/api"
 
 /**
- * How the task pipeline rolls up into the board's columns and the project page's list groups — one
- * source for both, so a status never lands in a different bucket depending on the view.
+ * How the task pipeline rolls up into the list's groups and the board's columns — one source for every view, so a
+ * status never lands in a different bucket depending on where you look.
+ *
+ * The buckets follow the production flow the way an agency talks about it: To Do → In Progress → In Revisions →
+ * Supervisor Approval → Client Approval → Approved → Posted. The backend keeps its finer statuses; several of them
+ * roll up into one bucket here.
  */
-export type TaskColumn = "waiting" | "assigned" | "inProgress" | "review" | "clientReview" | "overdue" | "completed"
+export type TaskColumn = "todo" | "inProgress" | "revisions" | "supervisor" | "client" | "approved" | "posted"
 
-/** Board column order. "waiting" isn't a board column (it lives in the Marketplace widget). */
-export const BOARD_COLUMNS: TaskColumn[] = ["assigned", "inProgress", "review", "clientReview", "overdue", "completed"]
+/** Board column order — the same stages as the list. */
+export const BOARD_COLUMNS: TaskColumn[] = [
+  "todo",
+  "inProgress",
+  "revisions",
+  "supervisor",
+  "client",
+  "approved",
+  "posted",
+]
 
-/** Project-page list order: the project list shows unassigned work too, first. */
-export const LIST_GROUPS: TaskColumn[] = ["waiting", ...BOARD_COLUMNS]
+/** Project-page and Global View list order. */
+export const LIST_GROUPS: TaskColumn[] = BOARD_COLUMNS
 
 /**
- * Mirrors the dashboard's real task pipeline (see TASK_STATUS_LABELS in
- * lib/constants/task.ts): "assigned" is the "Nhận task" status, "review" and
- * "clientReview" each roll up several internal/client review sub-statuses
- * into one column, matching the 6-column board shown on the dashboard home.
- * "Đang đợi giao" (unassigned) maps to "waiting", a project-list group only —
- * the board leaves those to the Marketplace widget. "Đã huỷ" (cancelled) has
- * no bucket at all.
+ * Backend status → bucket. Unassigned work is To Do (it has no owner yet, but nothing's started either); an overdue
+ * task is still in progress (the deadline cell says it's late). Client-requested changes are revisions like internal
+ * ones — the editor's move either way. "Posted" has no backend status yet. "Đã huỷ" (cancelled) has no bucket.
  */
 export const READ_STATUS_TO_COLUMN: Partial<Record<TaskStatusValue, TaskColumn>> = {
-  "Đang đợi giao": "waiting",
-  "Nhận task": "assigned",
+  "Đang đợi giao": "todo",
+  "Nhận task": "todo",
   "Đang thực hiện": "inProgress",
-  Revision: "inProgress",
-  "Đã nộp video (nội bộ)": "review",
-  "Đang sửa feedback (nội bộ)": "review",
-  "Đã sửa feedback (nội bộ)": "review",
-  "Đã gửi video (khách)": "clientReview",
-  "Đã nhận feedback (khách)": "clientReview",
-  "Đã sửa feedback (khách)": "clientReview",
-  "Quá hạn": "overdue",
-  "Hoàn tất": "completed",
+  "Quá hạn": "inProgress",
+  Revision: "revisions",
+  "Đang sửa feedback (nội bộ)": "revisions",
+  "Đã nhận feedback (khách)": "revisions",
+  "Đã nộp video (nội bộ)": "supervisor",
+  "Đã sửa feedback (nội bộ)": "supervisor",
+  "Đã gửi video (khách)": "client",
+  "Đã sửa feedback (khách)": "client",
+  "Hoàn tất": "approved",
 }
 
 /**
- * The status a plain drag-to-column move writes. Only the 4 "plain" columns
- * are valid drop targets — "review"/"clientReview" map to several guarded
- * review-pipeline sub-statuses each (see REVIEW_PIPELINE_STATUSES in
- * lib/constants/task.ts) that trigger side effects (client share links,
- * notifications) only their own dedicated flow on the Video Review page
- * triggers correctly, so a plain status write must not target them.
+ * The status a plain drag-to-column move writes. The approval columns map to guarded review-pipeline statuses (see
+ * REVIEW_PIPELINE_STATUSES in lib/constants/task.ts) whose side effects — client share links, notifications — only
+ * the review screen's own actions trigger, so a plain status write must not target them.
  */
 export const DROP_COLUMN_TO_STATUS: Partial<Record<string, TaskStatusValue>> = {
-  assigned: "Nhận task",
+  todo: "Nhận task",
   inProgress: "Đang thực hiện",
-  overdue: "Quá hạn",
-  completed: "Hoàn tất",
+  revisions: "Revision",
+  approved: "Hoàn tất",
 }
 
 export const COLUMN_TITLES: Record<TaskColumn, string> = {
-  waiting: "Waiting to assign",
-  assigned: "Assigned",
+  todo: "To Do",
   inProgress: "In Progress",
-  review: "Internal Review",
-  clientReview: "Client Review",
-  overdue: "Overdue",
-  completed: "Completed",
+  revisions: "In Revisions",
+  supervisor: "Supervisor Approval",
+  client: "Client Approval",
+  approved: "Approved",
+  posted: "Posted",
+}
+
+/** Each stage's colour: the dot on its heading, the bar down its left edge, its badge. */
+export const COLUMN_ACCENTS: Record<TaskColumn, { dot: string; bar: string }> = {
+  todo: { dot: "bg-slate-400", bar: "border-l-slate-400/70" },
+  inProgress: { dot: "bg-blue-500", bar: "border-l-blue-500" },
+  revisions: { dot: "bg-orange-500", bar: "border-l-orange-500" },
+  supervisor: { dot: "bg-cyan-500", bar: "border-l-cyan-500" },
+  client: { dot: "bg-amber-500", bar: "border-l-amber-500" },
+  approved: { dot: "bg-emerald-500", bar: "border-l-emerald-500" },
+  posted: { dot: "bg-pink-500", bar: "border-l-pink-500" },
 }
 
 /**
- * Same bordered-tint pattern as `roleFilterTones` in members-view.tsx: a
- * status pill needs a border (not just a tint) to read at this small a size,
- * and violet/indigo have no theme token so they're raw Tailwind hues here too.
+ * Same bordered-tint pattern as `roleFilterTones` in members-view.tsx: a status pill needs a border (not just a tint)
+ * to read at this small a size.
  */
 export const COLUMN_BADGE_STYLES: Record<TaskColumn, string> = {
-  waiting: "border-border bg-muted text-muted-foreground",
-  assigned:
-    "border-sky-500/20 bg-sky-500/10 text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/15 dark:text-sky-300",
+  todo: "border-border bg-muted text-muted-foreground",
   inProgress:
+    "border-blue-500/20 bg-blue-500/10 text-blue-700 dark:border-blue-400/25 dark:bg-blue-400/15 dark:text-blue-300",
+  revisions:
+    "border-orange-500/20 bg-orange-500/10 text-orange-700 dark:border-orange-400/25 dark:bg-orange-400/15 dark:text-orange-300",
+  supervisor:
+    "border-cyan-500/20 bg-cyan-500/10 text-cyan-700 dark:border-cyan-400/25 dark:bg-cyan-400/15 dark:text-cyan-300",
+  client:
     "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
-  review:
-    "border-violet-500/20 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/15 dark:text-violet-300",
-  clientReview:
-    "border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400/25 dark:bg-indigo-400/15 dark:text-indigo-300",
-  overdue:
-    "border-destructive/20 bg-destructive/10 text-destructive dark:border-destructive/40 dark:bg-destructive/15",
-  completed:
+  approved:
     "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
+  posted:
+    "border-pink-500/20 bg-pink-500/10 text-pink-700 dark:border-pink-400/25 dark:bg-pink-400/15 dark:text-pink-300",
 }
 
 /**
- * The status a task created from a board column's "Add task" is moved to — every column, unlike drag. The review
- * columns take the first status of their stage (submitted internally / sent to the client) written directly, which
- * skips the review page's own flow (no client share link or notification is created for it).
- * "waiting" has no status write — it means "no assignee", so the project page unassigns instead.
+ * The status a task created from a column's "+" is moved to. The approval columns take the first status of their
+ * stage written directly, which skips the review screen's own flow (no client share link or notification). To Do is
+ * where a new task starts anyway, and Posted has no status yet.
  */
 export const CREATE_COLUMN_TO_STATUS: Partial<Record<TaskColumn, TaskStatusValue>> = {
-  ...DROP_COLUMN_TO_STATUS,
-  review: "Đã nộp video (nội bộ)",
-  clientReview: "Đã gửi video (khách)",
+  inProgress: "Đang thực hiện",
+  revisions: "Revision",
+  supervisor: "Đã nộp video (nội bộ)",
+  client: "Đã gửi video (khách)",
+  approved: "Hoàn tất",
 }
 
-/** Review-pipeline columns aren't valid drag targets — see DROP_COLUMN_TO_STATUS. */
-export const READONLY_COLUMNS = new Set(["review", "clientReview"])
+/** Columns a drag can't drop into — see DROP_COLUMN_TO_STATUS. */
+export const READONLY_COLUMNS = new Set<string>(["supervisor", "client", "posted"])
 
 /** The list/board bucket for a status string from the API, or null for cancelled/unknown. */
 export function taskColumnOf(status: string): TaskColumn | null {

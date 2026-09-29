@@ -483,21 +483,12 @@ export default function ProjectView({
   // column's. Only the move can fail at that point — the tasks exist either way, so that's a toast, not a form error.
   async function moveCreatedTasks(ws: string, taskIds: string[], column: TaskColumn) {
     const status = CREATE_COLUMN_TO_STATUS[column]
-    if (taskIds.length === 0 || (!status && column !== "waiting")) return
+    // To Do is where a new task starts anyway (and Posted has no status yet) — nothing to move.
+    if (taskIds.length === 0 || !status) return
     try {
       // Each new task read directly (fresh version — assigning at creation bumps it), not looked up in a list page
       // that may not include it in a big project.
       const created = (await Promise.all(taskIds.map((id) => getTask(id)))).map((res) => res.data)
-      if (!status) {
-        // Waiting to assign is "no assignee", not a status — undo an assignee picked in the dialog.
-        const assigned = created.filter((t) => t.assigneeId)
-        const results = await Promise.allSettled(assigned.map((t) => unassignTask(t.id, t.version)))
-        const failed = results.filter((r) => r.status === "rejected").length
-        if (failed > 0) {
-          toast.add({ type: "error", title: `Created, but ${failed} couldn't move to ${COLUMN_TITLES[column]}` })
-        }
-        return
-      }
       const items = created
         .filter((t) => t.status !== status)
         .map((t) => ({ taskId: t.id, version: t.version }))
@@ -1032,6 +1023,7 @@ export default function ProjectView({
           onSetColumnValue={setColumnValue}
           onReloadTasks={() => void loadTasks()}
           onRenameColumn={(column) => setColumnDialog({ type: column.type, column })}
+          onAddToGroup={(column) => void addTaskToColumn(column)}
           onDeleteColumn={setColumnToDelete}
         />
       ) : (

@@ -27,6 +27,7 @@ import {
 } from "@/lib/kanban-drop"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import {
+  BOARD_COLUMNS,
   COLUMN_BADGE_STYLES,
   COLUMN_TITLES,
   DROP_COLUMN_TO_STATUS,
@@ -83,18 +84,11 @@ function bucketTasks(
   tasks: TaskListItemResponse[],
   membersById: Map<string, WorkspaceMemberRow>
 ): Record<string, BoardTask[]> {
-  const columns: Record<string, BoardTask[]> = {
-    assigned: [],
-    inProgress: [],
-    review: [],
-    clientReview: [],
-    overdue: [],
-    completed: [],
-  }
+  const columns: Record<string, BoardTask[]> = Object.fromEntries(BOARD_COLUMNS.map((c) => [c, [] as BoardTask[]]))
   for (const task of tasks) {
     if (!isKnownTaskStatus(task.status)) continue
     const column = READ_STATUS_TO_COLUMN[task.status]
-    if (!column || column === "waiting") continue
+    if (!column) continue
     const member = task.assigneeId ? membersById.get(task.assigneeId) : undefined
     columns[column].push({
       id: task.id,
@@ -596,7 +590,7 @@ export default function TaskBoardView({ clientId }: { clientId?: number } = {}) 
               onOpen={setSelectedTaskId}
               onCancel={handleCancel}
               onDropExternalTask={handleDropExternalTask}
-              isGuestDropTarget={guestDropActive && columnValue === "assigned"}
+              isGuestDropTarget={guestDropActive && columnValue === "todo"}
               unreadCounts={unreadComments}
             />
           ))}
