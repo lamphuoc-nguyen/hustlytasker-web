@@ -2292,6 +2292,8 @@ export interface ClientResponse {
    */
   startDate?: string | null;
   endDate?: string | null;
+  /** V60 — where the project stands, set by hand on the Project Level View; null = read from its tasks. */
+  projectStage?: ProjectStage | null;
   /** VX-E01 — a client's brand or the agency's own; read on the root (a campaign follows its brand). */
   brandKind?: BrandKind;
   /** VX-E01 — the brand's image; null = initials. */
@@ -2324,6 +2326,9 @@ export interface CreateClientRequest {
 }
 
 /** Both null clears the period back to automatic. */
+/** V60 — a project's stage on the Project Level View. */
+export type ProjectStage = "IN_PROGRESS" | "IN_REVISIONS" | "CLIENT_APPROVAL" | "DONE" | "ARCHIVED";
+
 export interface SetClientTimelineRequest {
   startDate: string | null;
   endDate: string | null;

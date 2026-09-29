@@ -5,7 +5,7 @@ import Link from "next/link"
 import { FolderKanban } from "lucide-react"
 
 import { getProjectProgress } from "@/lib/api"
-import type { ProjectProgressResponse } from "@/lib/api"
+import type { ProjectProgressResponse, ProjectStage } from "@/lib/api"
 import { useClientTree, type ClientNode } from "@/lib/hooks/use-client-tree"
 
 const MONTHS = [
@@ -24,6 +24,8 @@ export interface ProjectRow {
   /** VX-NAV-TIMELINE — the project's own period, when it was given one. */
   startDate: string | null
   endDate: string | null
+  /** V60 — its stage set by hand on the Project Level View; null = read from its tasks. */
+  stage: ProjectStage | null
 }
 type Row = ProjectRow
 
@@ -50,6 +52,7 @@ export function projectRows(
         subfolders: foldersByClient.get(node.id)?.length ?? 0,
         startDate: node.raw.startDate ?? null,
         endDate: node.raw.endDate ?? null,
+        stage: node.raw.projectStage ?? null,
       })
     }
   }

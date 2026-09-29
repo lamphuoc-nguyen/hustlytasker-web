@@ -346,6 +346,7 @@ export {
   renameBrandFolder,
   deleteBrandFolder,
   setClientTimeline,
+  setClientStage,
   getClientBrief,
   setClientBrief,
   getClientLinks,
@@ -873,7 +874,7 @@ export type {
 } from "./types";
 
 export { removeClientLogo, setClientBrandKind, uploadClientLogo } from "./clients";
-export type { BrandKind } from "./types";
+export type { BrandKind, ProjectStage } from "./types";
 
 export {
   CLIENT_PAGE_LIMIT,

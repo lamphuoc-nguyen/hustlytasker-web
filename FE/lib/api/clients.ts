@@ -10,7 +10,7 @@
  */
 
 import { apiFetch } from "./client";
-import type { BrandKind, SampleProjectResponse, ShareLinkAccessRequest } from "./types";
+import type { BrandKind, ProjectStage, SampleProjectResponse, ShareLinkAccessRequest } from "./types";
 import type {
   ApiResponse,
   ClientResponse,
@@ -293,6 +293,18 @@ export async function setClientTimeline(
   return apiFetch<ClientResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/crm/clients/${clientId}/timeline`,
     { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+/** V60 — set (or, with null, clear) where a project stands on the Project Level View. Workspace ADMIN+. */
+export async function setClientStage(
+  workspaceId: string,
+  clientId: number,
+  stage: ProjectStage | null,
+): Promise<ApiResponse<ClientResponse>> {
+  return apiFetch<ClientResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/crm/clients/${clientId}/stage`,
+    { method: "PATCH", body: JSON.stringify({ stage }) },
   );
 }
 

@@ -18,9 +18,6 @@ import {
   taskColumnOf,
   type TaskColumn,
 } from "@/lib/task-status"
-
-/** A column's "+" makes a task there: To Do is where tasks start, the rest need a status to move it into. */
-const canAddTo = (column: TaskColumn) => column === "todo" || CREATE_COLUMN_TO_STATUS[column] !== undefined
 import {
   Kanban,
   KanbanBoard,
@@ -52,6 +49,9 @@ export const CARD_FIELD_LABELS: Record<CardField, string> = {
 }
 
 export const ALL_CARD_FIELDS: CardField[] = ["type", "due", "version", "assignee", "feedback"]
+
+/** A column's "+" makes a task there: To Do is where tasks start, the rest need a status to move it into. */
+const canAddTo = (column: TaskColumn) => column === "todo" || CREATE_COLUMN_TO_STATUS[column] !== undefined
 
 /** Not drop targets: the approval stages move only through the review screen, and Posted has no status yet. */
 const LOCKED_COLUMNS = READONLY_COLUMNS

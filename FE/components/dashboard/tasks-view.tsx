@@ -555,7 +555,12 @@ export default function TasksView({
       )}
 
       {projectLevel && clientTree.enabled ? (
-        <ProjectLevelBoard tasks={tasks} members={members} />
+        <ProjectLevelBoard
+          workspaceId={workspaceId}
+          tasks={tasks}
+          members={members}
+          canEdit={profile.role === "OWNER" || profile.role === "ADMIN"}
+        />
       ) : (
       <>
       <div className="flex flex-wrap items-center gap-2">
