@@ -18,6 +18,7 @@ import {
   Link2,
   List,
   MessagesSquare,
+  Plus,
   Share2,
   Users,
 } from "lucide-react"
@@ -35,6 +36,8 @@ import {
   getClientBrief,
   getProjectProgress,
   getClientLinks,
+  getClientPages,
+  createClientPage,
   getTaskMediaSummary,
   getTasks,
   unassignTask,
@@ -52,6 +55,8 @@ import type { ProjectProgressResponse, TaskColumnType, TaskColumnView } from "@/
 import type {
   ClientBriefResponse,
   ClientLinkResponse,
+  ClientPageKind,
+  ClientPageResponse,
   ProjectFolderResponse,
   TaskListItemResponse,
   TaskMediaSummaryResponse,
@@ -76,6 +81,7 @@ import { Button } from "@/components/ui/button"
 import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 import ProjectTimelineControl from "@/components/dashboard/project/project-timeline-control"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
+import { NewPageDialog, pagePreview, ProjectPageSheet } from "@/components/dashboard/project/project-pages"
 import {
   SortPopover,
   ToolbarCount,
@@ -289,6 +295,10 @@ export default function ProjectView({
   const [media, setMedia] = useState<Record<string, TaskMediaSummaryResponse>>({})
   const [openingFolder, setOpeningFolder] = useState(false)
   const [links, setLinks] = useState<ClientLinkResponse[]>([])
+  // "+ New page" — the project's extra document and link-list cards.
+  const [pages, setPages] = useState<ClientPageResponse[]>([])
+  const [newPageOpen, setNewPageOpen] = useState(false)
+  const [openPage, setOpenPage] = useState<ClientPageResponse | null>(null)
   const [brief, setBrief] = useState<ClientBriefResponse | null>(null)
   // VX-E10 — the project's progress, from the server (every task, whatever the list's filters show).
   const [progress, setProgress] = useState<ProjectProgressResponse | null>(null)
@@ -401,6 +411,11 @@ export default function ProjectView({
     getClientLinks(workspaceId, clientId)
       .then((res) => {
         if (!cancelled) setLinks(res.data)
+      })
+      .catch(() => {})
+    getClientPages(workspaceId, clientId)
+      .then((res) => {
+        if (!cancelled) setPages(res.data)
       })
       .catch(() => {})
     getClientBrief(workspaceId, clientId)
@@ -673,6 +688,27 @@ export default function ProjectView({
     }
   }
 
+  // "+ New page": the card is made at once (under Management), then opens to be written.
+  async function createPage(kind: ClientPageKind) {
+    setNewPageOpen(false)
+    if (!workspaceId) return
+    try {
+      const { data } = await createClientPage(workspaceId, clientId, {
+        kind,
+        section: "MANAGEMENT",
+        title: kind === "DOCUMENT" ? "Untitled page" : "Links",
+      })
+      setPages((prev) => [...prev, data])
+      setOpenPage(data)
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't add the page",
+        description: err instanceof ApiError ? err.message : undefined,
+      })
+    }
+  }
+
   async function renameTask(task: TaskListItemResponse, title: string) {
     try {
       await updateTask(task.id, { title, version: task.version })
@@ -873,6 +909,17 @@ export default function ProjectView({
               onClick={isWorkspaceAdmin && !openingFolder ? () => void openProjectFolder() : undefined}
               extra={<WhereFilesGo />}
             />
+            {pages
+              .filter((p) => p.section === "PRODUCTION")
+              .map((page) => (
+                <ResourceCard
+                  key={page.id}
+                  icon={page.kind === "DOCUMENT" ? FileText : Link2}
+                  title={page.title}
+                  description={pagePreview(page, briefPreview)}
+                  onClick={() => setOpenPage(page)}
+                />
+              ))}
             <ResourceGroupLabel icon={Link2}>Management</ResourceGroupLabel>
             <ResourceCard
               icon={Link2}
@@ -887,9 +934,45 @@ export default function ProjectView({
               }
               onClick={isWorkspaceAdmin ? () => setLinksOpen(true) : undefined}
             />
+            {pages
+              .filter((p) => p.section === "MANAGEMENT")
+              .map((page) => (
+                <ResourceCard
+                  key={page.id}
+                  icon={page.kind === "DOCUMENT" ? FileText : Link2}
+                  title={page.title}
+                  description={pagePreview(page, briefPreview)}
+                  onClick={() => setOpenPage(page)}
+                />
+              ))}
+            {canEditProject && (
+              <button
+                type="button"
+                onClick={() => setNewPageOpen(true)}
+                className="flex h-28 w-40 shrink-0 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-ring hover:bg-accent/40 hover:text-foreground"
+              >
+                <Plus className="size-5" aria-hidden="true" />
+                New page
+              </button>
+            )}
           </div>
         )}
       </section>
+
+      <NewPageDialog open={newPageOpen} onOpenChange={setNewPageOpen} onPick={(kind) => void createPage(kind)} />
+      {workspaceId && (
+        <ProjectPageSheet
+          page={openPage}
+          onOpenChange={(open) => !open && setOpenPage(null)}
+          workspaceId={workspaceId}
+          canEdit={canEditProject}
+          onSaved={(saved) => {
+            setPages((prev) => prev.map((p) => (p.id === saved.id ? saved : p)))
+            setOpenPage(saved)
+          }}
+          onDeleted={(pageId) => setPages((prev) => prev.filter((p) => p.id !== pageId))}
+        />
+      )}
 
       {isSample && <SampleProjectBanner workspaceId={workspaceId} canRemove={canEditProject} />}
 

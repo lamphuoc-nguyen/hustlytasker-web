@@ -875,6 +875,22 @@ export type {
 export { removeClientLogo, setClientBrandKind, uploadClientLogo } from "./clients";
 export type { BrandKind } from "./types";
 
+export {
+  CLIENT_PAGE_LIMIT,
+  CLIENT_PAGE_NOT_FOUND,
+  createClientPage,
+  deleteClientPage,
+  getClientPages,
+  updateClientPage,
+} from "./client-pages";
+export type {
+  ClientPageKind,
+  ClientPageLink,
+  ClientPageRequest,
+  ClientPageResponse,
+  ClientPageSection,
+} from "./client-pages";
+
 export { getOnboarding } from "./onboarding";
 export type { OnboardingProgress } from "./types";
 export type { AgencyNotificationCell, AgencyNotificationChannel, AgencyNotificationEvent } from "./types";
