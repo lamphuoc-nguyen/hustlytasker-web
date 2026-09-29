@@ -294,6 +294,7 @@ export default function NotificationsView() {
         variant="outline"
         size="sm"
         className="gap-1.5 self-start"
+        nativeButton={false}
         render={<Link href="/dashboard/notifications/preferences" />}
       >
         <Settings className="size-3.5" />

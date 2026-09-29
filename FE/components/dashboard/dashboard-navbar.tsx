@@ -3,9 +3,12 @@
 import { Fragment, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Bell, BellOffIcon, ChevronRight, Moon, Plus, Sun } from "lucide-react"
+import { Bell, BellOffIcon, ChevronRight, Inbox, Moon, Plus, ScrollText, Sun } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { canManageWorkspace } from "@/lib/access"
+import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
+import { usePendingClientRequestCount } from "@/lib/hooks/use-pending-client-request-count"
 import { useNotifications } from "@/lib/hooks/use-notifications"
 import { useTheme } from "@/lib/hooks/use-theme"
 import {
@@ -18,14 +21,8 @@ import {
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { formatRelativeTime, getNotificationMeta, notificationHref } from "@/lib/notification-meta"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import AppNavbar, { NavbarSearch } from "@/components/shell/app-navbar"
 import NavSearchDialog from "@/components/dashboard/nav-search-dialog"
 import { GettingStartedChip } from "@/components/dashboard/getting-started-card"
@@ -61,7 +58,7 @@ export default function DashboardNavbar({
   const trail = projectTrail(byId, projectIdFromPath(pathname), brandFolders)
   // On the folder-scope page itself the folder is the last crumb; on a project page it is the one before the brand.
   const openFolderId = brandFolderIdFromPath(pathname)
-  const folderCrumb = openFolderId ? brandFolders.find((f) => f.id === openFolderId) ?? null : trail.folder
+  const folderCrumb = openFolderId ? (brandFolders.find((f) => f.id === openFolderId) ?? null) : trail.folder
   const { items: notifications, unreadCount, markRead, markAllRead } = useNotifications()
   // "Mark all as read" clears the bell dropdown entirely rather than leaving
   // read rows behind; a fresh unread notification brings the list back.
@@ -76,8 +73,13 @@ export default function DashboardNavbar({
   }
   const visibleNotifications = dismissed ? [] : notifications
   // VX-E02: the getting-started chip is for people who can do the steps (agency owners/admins).
-  const { profile } = useActiveWorkspace()
+  const { profile, workspaceId, workspaceRole } = useActiveWorkspace()
   const canSetUp = profile?.role === "OWNER" || profile?.role === "ADMIN"
+  const isManager = canManageWorkspace(workspaceRole)
+  // The top bar's inbox: what's waiting on you (client requests, invitations).
+  const pendingRequests = usePendingClientRequestCount(workspaceId, isManager)
+  const { invitations } = useMyInvitations()
+  const actionItems = pendingRequests + invitations.length
 
   return (
     <AppNavbar
@@ -91,7 +93,10 @@ export default function DashboardNavbar({
           </Button>
         ) : (
           <div className="flex min-w-0 items-center gap-6 text-sm">
-            <span className="shrink-0 font-semibold">{workspaceName}</span>
+            {/* The agency, as on the reference — the month (workspace) is picked from the Account menu. */}
+            <span className="shrink-0 font-semibold" title={`Workspace: ${workspaceName}`}>
+              {profile?.name ?? workspaceName}
+            </span>
             <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1 text-muted-foreground md:flex">
               <Link href="/dashboard/tasks" className="shrink-0 hover:text-foreground">
                 Global View
@@ -102,10 +107,7 @@ export default function DashboardNavbar({
                   <ChevronRight className="size-3 shrink-0" />
                   <Link
                     href={brandFolderHref(folderCrumb.id)}
-                    className={cn(
-                      "truncate hover:text-foreground",
-                      trail.nodes.length === 0 && "text-foreground"
-                    )}
+                    className={cn("truncate hover:text-foreground", trail.nodes.length === 0 && "text-foreground")}
                   >
                     {folderCrumb.name}
                   </Link>
@@ -116,10 +118,7 @@ export default function DashboardNavbar({
                   <ChevronRight className="size-3 shrink-0" />
                   <Link
                     href={`/dashboard/projects/${node.id}`}
-                    className={cn(
-                      "truncate hover:text-foreground",
-                      i === trail.nodes.length - 1 && "text-foreground"
-                    )}
+                    className={cn("truncate hover:text-foreground", i === trail.nodes.length - 1 && "text-foreground")}
                   >
                     {node.name}
                   </Link>
@@ -138,14 +137,7 @@ export default function DashboardNavbar({
           <NavSearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="relative"
-                  aria-label="Notifications"
-                />
-              }
+              render={<Button variant="ghost" size="icon" className="relative" aria-label="Notifications" />}
             >
               <Bell className="size-[18px]" aria-hidden="true" />
               {unreadCount > 0 && (
@@ -183,9 +175,7 @@ export default function DashboardNavbar({
                           <BellOffIcon />
                         </EmptyMedia>
                         <EmptyTitle>No notifications</EmptyTitle>
-                        <EmptyDescription>
-                          When you get notifications, they&apos;ll show up here.
-                        </EmptyDescription>
+                        <EmptyDescription>When you get notifications, they&apos;ll show up here.</EmptyDescription>
                       </EmptyHeader>
                     </Empty>
                   ) : (
@@ -197,20 +187,16 @@ export default function DashboardNavbar({
                           <span
                             className={cn(
                               "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full",
-                              meta.className
+                              meta.className,
                             )}
                           >
                             <Icon className="size-3.5" />
                           </span>
                           <div className="flex flex-1 flex-col gap-px">
                             <p className="leading-snug font-medium">{notification.title}</p>
-                            <span className="text-muted-foreground">
-                              {formatRelativeTime(notification.createdAt)}
-                            </span>
+                            <span className="text-muted-foreground">{formatRelativeTime(notification.createdAt)}</span>
                           </div>
-                          {!notification.isRead && (
-                            <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
-                          )}
+                          {!notification.isRead && <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />}
                         </>
                       )
                       const href = notificationHref(notification)
@@ -243,10 +229,57 @@ export default function DashboardNavbar({
             </DropdownMenuContent>
           </DropdownMenu>
 
+          {isManager && (
+            <TopBarLink
+              href="/dashboard/audit-log"
+              label="Activity log"
+              icon={ScrollText}
+              active={pathname.startsWith("/dashboard/audit-log")}
+            />
+          )}
+          <TopBarLink
+            href="/dashboard/inbox"
+            label="Action Items"
+            icon={Inbox}
+            count={actionItems}
+            active={pathname.startsWith("/dashboard/inbox")}
+          />
+
           <ThemeSwitch />
         </>
       }
     />
+  )
+}
+
+/** An icon in the top bar that goes to a page, with an optional count badge. */
+function TopBarLink({
+  href,
+  label,
+  icon: Icon,
+  count = 0,
+  active = false,
+}: {
+  href: string
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  count?: number
+  active?: boolean
+}) {
+  return (
+    <Link
+      href={href}
+      aria-label={count > 0 ? `${label} (${count})` : label}
+      title={label}
+      className={cn(buttonVariants({ variant: active ? "secondary" : "ghost", size: "icon" }), "relative")}
+    >
+      <Icon className="size-[18px]" aria-hidden="true" />
+      {count > 0 && (
+        <Badge size="sm" className="absolute -top-1.5 -right-2 rounded-full px-1" aria-hidden="true">
+          {count > 9 ? "9+" : count}
+        </Badge>
+      )}
+    </Link>
   )
 }
 
