@@ -12,11 +12,10 @@ import {
 /**
  * Submits a `CreateTaskDialog` form to the backend — one task, or a Velox
  * batch (one per video name) sharing client/type/deadline/price. Shared by
- * every `CreateTaskDialog` caller (tasks-view.tsx, board-widgets-panel.tsx)
- * so the single-vs-batch branching and field mapping live in exactly one
- * place. Callers that keep their own task list (tasks-view.tsx) still need
- * to re-fetch it themselves on a `null` (success) return — this function has
- * no list of its own to refresh.
+ * every `CreateTaskDialog` caller (tasks-view.tsx, project-view.tsx) so the
+ * single-vs-batch branching and field mapping live in exactly one place.
+ * Callers re-fetch their own task list on a `null` (success) return — this
+ * function has no list of its own to refresh.
  *
  * A `new` client in the form (a name typed into ClientPicker that matched no
  * existing client) is created here, right before the task(s) — never earlier,

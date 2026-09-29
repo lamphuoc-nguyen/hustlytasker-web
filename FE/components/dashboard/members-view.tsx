@@ -532,7 +532,7 @@ export default function MembersView() {
         <p className="text-xs text-muted-foreground">
           {pendingInviteCount} invited {pendingInviteCount === 1 ? "person hasn't" : "people haven't"}{" "}
           accepted yet &mdash; see the full list on the{" "}
-          <a href="/dashboard/invitations" className="underline underline-offset-2 hover:text-foreground">
+          <a href="/invitations" className="underline underline-offset-2 hover:text-foreground">
             Invitations
           </a>{" "}
           page.

@@ -2,21 +2,14 @@
 
 import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core"
+import type { DragStartEvent } from "@dnd-kit/core"
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
-import type { TaskListItemResponse, TaskMediaSummaryResponse, TaskStatusValue } from "@/lib/api"
+import type { TaskListItemResponse, TaskMediaSummaryResponse } from "@/lib/api"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
-import {
-  COLUMN_BADGE_STYLES,
-  COLUMN_TITLES,
-  DROP_COLUMN_TO_STATUS,
-  LIST_GROUPS,
-  READONLY_COLUMNS,
-  taskColumnOf,
-  type TaskColumn,
-} from "@/lib/task-status"
+import { COLUMN_BADGE_STYLES, COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColumn } from "@/lib/task-status"
+import { planColumns, type DropPlan } from "@/lib/task-drop"
 import {
   Kanban,
   KanbanBoard,
@@ -28,10 +21,10 @@ import {
 } from "@/components/reui/kanban"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu"
-import { toast } from "@/components/ui/toast"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
+import { TaskDropHint, dropColumnClass, useTaskDropActions } from "@/components/dashboard/task-drop"
 
 export type BoardDensity = "comfortable" | "compact"
 export const BOARD_DENSITIES: readonly BoardDensity[] = ["comfortable", "compact"]
@@ -48,9 +41,6 @@ export const CARD_FIELD_LABELS: Record<CardField, string> = {
 }
 
 export const ALL_CARD_FIELDS: CardField[] = ["type", "due", "version", "assignee", "feedback"]
-
-/** Not drop targets: unassigning isn't a status write, and review stages move only through the review page. */
-const LOCKED_COLUMNS = new Set<string>([...READONLY_COLUMNS, "waiting"])
 
 const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
@@ -86,7 +76,8 @@ export interface ProjectKanbanProps extends CardContext {
   /** Workspace ADMIN+: drag between stages, add and cancel. Everyone else reads and opens. */
   canManage: boolean
   onOpen: (taskId: string) => void
-  onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue) => Promise<void>
+  /** Reload the page's tasks after a drop — confirms the card's new column, or puts it back. */
+  onMoved: () => unknown
   onCancel: (task: TaskListItemResponse) => void
   /** "Add task" in a column — the page creates the task, then moves it into that column. */
   onAddTask: (column: TaskColumn) => void
@@ -96,8 +87,9 @@ export interface ProjectKanbanProps extends CardContext {
  * The project page's board: one column per pipeline stage (same buckets as the list), cards sized by
  * density. Comfortable shows the poster and its length so a QC pass can spot a video at a glance; compact
  * shrinks it to a small poster and adds the project chip so a PM sees more cards per column. A task with
- * several outputs expands in place to list them. Dragging a card writes that column's status through the same
- * single-task route as the list — review stages and "waiting" aren't drop targets.
+ * several outputs expands in place to list them. Dragging a card runs what that column means for it (see
+ * lib/task-drop.ts): a status write between the plain stages, unassign on Waiting, and the review page's own
+ * actions on the review stages. While a card is in the air every column says what a drop does, or why it can't.
  */
 export default function ProjectKanban({
   tasks,
@@ -109,7 +101,7 @@ export default function ProjectKanban({
   fields,
   canManage,
   onOpen,
-  onSetStatus,
+  onMoved,
   onCancel,
   onAddTask,
 }: ProjectKanbanProps) {
@@ -123,38 +115,48 @@ export default function ProjectKanban({
     setColumns(sourceColumns)
   }
 
-  const dragStartColumn = useRef<string | null>(null)
+  const { perform, dialogs } = useTaskDropActions(onMoved)
+  // Every column's answer for the card in the air: state for the hints, the ref for the drag callbacks.
+  const [dragPlans, setDragPlans] = useState<Record<TaskColumn, DropPlan | null> | null>(null)
+  const drag = useRef<{ taskId: string; start: Columns; plans: Record<TaskColumn, DropPlan | null> } | null>(null)
 
   function handleDragStart(event: DragStartEvent) {
-    dragStartColumn.current = columnOf(columns, String(event.active.id))
+    const taskId = String(event.active.id)
+    const task = tasks.find((t) => t.id === taskId)
+    if (!task) return
+    // Only admins drag here (`canManage`), so the plan is an admin's.
+    const plans = planColumns(task, LIST_GROUPS, { userId: null, isAdmin: true })
+    drag.current = { taskId, start: columns, plans }
+    setDragPlans(plans)
   }
 
-  function handleDragEnd(event: DragEndEvent) {
-    const taskId = String(event.active.id)
-    const from = dragStartColumn.current
-    dragStartColumn.current = null
-    const to = columnOf(columns, taskId)
-    const task = tasks.find((t) => t.id === taskId)
-    const status = to ? DROP_COLUMN_TO_STATUS[to] : undefined
-    if (!from || !to || from === to || !task) {
-      // A reorder inside a column: the page's sort decides order, so put the card back.
+  function handleValueChange(next: Columns) {
+    const current = drag.current
+    // A same-column reorder lands after the drop — the page's sort decides order, so it's ignored.
+    if (!current) return
+    const to = columnOf(next, current.taskId) as TaskColumn | null
+    // A column that won't take the card never shows it inside: the card waits back where it started.
+    setColumns(to && current.plans[to]?.kind === "blocked" ? current.start : next)
+  }
+
+  function endDrag() {
+    const current = drag.current
+    drag.current = null
+    setDragPlans(null)
+    return current
+  }
+
+  function handleDragEnd() {
+    const current = endDrag()
+    if (!current) return
+    const to = columnOf(columns, current.taskId) as TaskColumn | null
+    const plan = to ? current.plans[to] : null
+    const task = tasks.find((t) => t.id === current.taskId)
+    if (!plan || plan.kind === "blocked" || !task) {
       setColumns(sourceColumns)
       return
     }
-    if (LOCKED_COLUMNS.has(from) || LOCKED_COLUMNS.has(to) || !status) {
-      setColumns(sourceColumns)
-      toast.add({
-        type: "error",
-        title: "Can't move this task here",
-        description:
-          from === "waiting" || to === "waiting"
-            ? "Assign or unassign the task instead — open it or use the list view."
-            : "Review stages change from the Video Review page.",
-      })
-      return
-    }
-    // The card stays in its new column until the page reloads tasks — success or not, that resyncs the board.
-    void onSetStatus(task, status)
+    void perform(task, plan)
   }
 
   const cardProps: CardContext = { media, unreadComments, membersById, projectNameOf, density, fields }
@@ -162,10 +164,11 @@ export default function ProjectKanban({
   return (
     <Kanban
       value={columns}
-      onValueChange={setColumns}
+      onValueChange={handleValueChange}
       getItemValue={(task) => task.id}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
+      onDragCancel={endDrag}
       disabled={!canManage}
     >
       <KanbanBoard className="flex items-start gap-3 overflow-x-auto pb-3">
@@ -175,7 +178,10 @@ export default function ProjectKanban({
             value={column}
             // Columns stay in pipeline order; only cards move.
             locked
-            className="flex max-h-[calc(100dvh-16rem)] min-h-40 w-[264px] shrink-0 flex-col rounded-xl bg-muted/60 p-2.5"
+            className={cn(
+              "flex max-h-[calc(100dvh-16rem)] min-h-40 w-[264px] shrink-0 flex-col rounded-xl bg-muted/60 p-2.5",
+              dropColumnClass(dragPlans?.[column])
+            )}
           >
             <div className="flex items-center gap-2 px-1 pb-2.5">
               <span
@@ -188,6 +194,7 @@ export default function ProjectKanban({
               </span>
               <span className="text-xs text-muted-foreground tabular-nums">{columns[column]?.length ?? 0}</span>
             </div>
+            <TaskDropHint plan={dragPlans?.[column]} />
             <KanbanColumnContent value={column} className="min-h-0 flex-1 gap-2.5 overflow-y-auto p-0.5">
               {(columns[column] ?? []).map((task) => (
                 <KanbanItem key={task.id} value={task.id}>
@@ -217,6 +224,7 @@ export default function ProjectKanban({
           return task ? <BoardCard task={task} {...cardProps} canManage={false} overlay /> : null
         }}
       </KanbanOverlay>
+      {dialogs}
     </Kanban>
   )
 }
@@ -362,7 +370,7 @@ function BoardCard({
                 <li key={output.assetId}>
                   {/* Same destination as opening a video in Files: the task's review page. */}
                   <Link
-                    href={`/dashboard/tasks/${task.id}/review`}
+                    href={`/tasks/${task.id}/review`}
                     onClick={(e) => e.stopPropagation()}
                     className="flex items-center gap-2 rounded px-1 py-1 text-xs transition-colors hover:bg-muted"
                   >

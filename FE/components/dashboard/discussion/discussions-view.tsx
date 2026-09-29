@@ -55,11 +55,11 @@ function selectionFrom(channel: string | null, view: string | null, q: string): 
 function hrefFor(sel: Selection) {
   switch (sel.type) {
     case "channel":
-      return `/dashboard/discussions?channel=${encodeURIComponent(sel.key)}`
+      return `/discussions?channel=${encodeURIComponent(sel.key)}`
     case "search":
-      return `/dashboard/discussions?view=search&q=${encodeURIComponent(sel.q)}`
+      return `/discussions?view=search&q=${encodeURIComponent(sel.q)}`
     default:
-      return `/dashboard/discussions?view=${sel.type}`
+      return `/discussions?view=${sel.type}`
   }
 }
 
@@ -181,7 +181,7 @@ export default function DiscussionsView({
     [roots, tasks, channelClientId]
   )
 
-  const openTask = (id: string) => router.push(`/dashboard/tasks/${id}`)
+  const openTask = (id: string) => router.push(`/tasks/${id}`)
 
   if (!profileId) {
     return <p className="text-sm text-muted-foreground">Loading…</p>
@@ -306,7 +306,7 @@ export default function DiscussionsView({
               aria-label="Back to conversations"
               onClick={() => {
                 setSelection(null)
-                router.replace("/dashboard/discussions", { scroll: false })
+                router.replace("/discussions", { scroll: false })
               }}
             >
               <ArrowLeft className="size-4" />

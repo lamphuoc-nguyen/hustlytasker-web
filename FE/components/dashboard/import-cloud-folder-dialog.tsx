@@ -94,7 +94,7 @@ export default function ImportCloudFolderDialog({
             <p className="text-xs text-muted-foreground">
               For a private folder, connect Google Drive first in{" "}
               <Link
-                href="/dashboard/settings/workspace?tab=integrations"
+                href="/settings/workspace?tab=integrations"
                 className="font-medium text-foreground underline underline-offset-2"
               >
                 Workspace settings → Integrations

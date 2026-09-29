@@ -1,7 +1,6 @@
 "use client"
 
-import Link from "next/link"
-import { BarChart3, Bell, Check, Eye, LogOut, Plus, Settings, User, Users, Wallet } from "lucide-react"
+import { Check, Eye, LogOut, Plus, Settings } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import type { PresenceStatus } from "@/lib/api"
@@ -46,11 +45,15 @@ export interface AccountMenuProps {
   /** Shows "View as user" — system admins only. */
   canImpersonate?: boolean
   onImpersonate?: () => void
+  /** Opens the Settings modal (on its General section). */
+  onOpenSettings: () => void
+  /** Invitations waiting on this account — shown on the Settings line, since My invitations lives in there. */
+  settingsBadge?: number
 }
 
 /**
  * Everything about "me" behind the avatar at the foot of the rail: theme, presence, workspace switch,
- * profile/settings, impersonation and logout. The workspace switcher lives here rather than in the
+ * Settings (profile and the agency's pages, in a modal), impersonation and logout. The workspace switcher lives here rather than in the
  * navbar — the Velox navbar only shows where you are, not a menu.
  */
 export default function AccountMenu({
@@ -64,6 +67,8 @@ export default function AccountMenu({
   onPresenceStatusChange,
   canImpersonate = false,
   onImpersonate,
+  onOpenSettings,
+  settingsBadge = 0,
 }: AccountMenuProps) {
   const initials = getInitials(user.name)
   const activeStatus = statuses.find((s) => s.value === presenceStatus) ?? statuses[0]
@@ -166,36 +171,20 @@ export default function AccountMenu({
         </DropdownMenuSub>
 
         <DropdownMenuSeparator />
-        {/* VX-NAV-PROFILE-001 — running the agency, gathered where the account is: these five are the parts of the
-            app that are about the agency rather than about a project, and each page keeps its own permission gate,
-            so an editor who opens one is turned away by the page, not by a menu that lies about what exists. */}
+        {/* One way into everything about the account and the agency — profile first, as "General" — rather than a
+            link per page here and more in the sidebar. The modal lists what this account can open. */}
         <DropdownMenuGroup>
-          <DropdownMenuItem render={<Link href="/dashboard/settings/workspace" />}>
+          <DropdownMenuItem onClick={onOpenSettings}>
             <Settings aria-hidden="true" />
-            Agency settings
-          </DropdownMenuItem>
-          <DropdownMenuItem render={<Link href="/dashboard/members" />}>
-            <Users aria-hidden="true" />
-            Team members
-          </DropdownMenuItem>
-          <DropdownMenuItem render={<Link href="/dashboard/salary" />}>
-            <Wallet aria-hidden="true" />
-            Salary &amp; payroll periods
-          </DropdownMenuItem>
-          <DropdownMenuItem render={<Link href="/dashboard/reports" />}>
-            <BarChart3 aria-hidden="true" />
-            Reports &amp; analytics
-          </DropdownMenuItem>
-          <DropdownMenuItem render={<Link href="/dashboard/notifications" />}>
-            <Bell aria-hidden="true" />
-            Notifications
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuItem render={<Link href="/dashboard/profile" />}>
-            <User aria-hidden="true" />
-            Profile
+            <span className="flex-1">Settings</span>
+            {settingsBadge > 0 && (
+              <span
+                className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground tabular-nums"
+                aria-label={`${settingsBadge} pending invitation${settingsBadge === 1 ? "" : "s"}`}
+              >
+                {settingsBadge}
+              </span>
+            )}
           </DropdownMenuItem>
           {canImpersonate && (
             <DropdownMenuItem onClick={onImpersonate}>

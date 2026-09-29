@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { AlertTriangle, ArrowRightLeft, Box, LogOut, RotateCcw, Trash2 } from "lucide-react"
 
 import { getInitials } from "@/lib/utils"
+import { HOME_PATH } from "@/lib/routes"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
@@ -89,7 +90,7 @@ export default function WorkspaceSettingsView({
     } else {
       toast.add({ type: "error", title: `Couldn't connect ${name}`, description: "The connection didn't go through. Try again." })
     }
-    window.history.replaceState(null, "", "/dashboard/settings/workspace?tab=media")
+    window.history.replaceState(null, "", "/settings/workspace?tab=media")
   }, [integrationResult])
 
   const [leaveOpen, setLeaveOpen] = useState(false)
@@ -145,7 +146,7 @@ export default function WorkspaceSettingsView({
       setLeaveOpen(false)
       toast.add({ type: "success", title: "You left the workspace" })
       reloadWorkspace()
-      router.push("/dashboard")
+      router.push(HOME_PATH)
     } catch (err) {
       toast.add({
         type: "error",
@@ -170,7 +171,7 @@ export default function WorkspaceSettingsView({
         description: "It's in trash and recoverable for 30 days.",
       })
       reloadWorkspace()
-      router.push("/dashboard")
+      router.push(HOME_PATH)
     } catch (err) {
       toast.add({
         type: "error",
@@ -197,7 +198,7 @@ export default function WorkspaceSettingsView({
             : "Task carry-over isn't available yet — anything still in progress needs to be recreated there.",
       })
       await switchToWorkspace(data.newWorkspaceId)
-      router.push("/dashboard/tasks")
+      router.push("/tasks")
     } catch (err) {
       toast.add({
         type: "error",
@@ -399,7 +400,7 @@ export default function WorkspaceSettingsView({
             detail={
               entitlements?.portalClients != null ? `Up to ${entitlements.portalClients} clients` : "Unlimited clients"
             }
-            href="/dashboard/clients"
+            href="/clients"
             hrefLabel="Manage portal access per client"
           />
           <PlanFeatureRow
@@ -416,7 +417,7 @@ export default function WorkspaceSettingsView({
             title="Client intake"
             description="Turn requests clients send from the portal into tasks with one click."
             available={hasFeature("CLIENT_INTAKE")}
-            href="/dashboard/task-requests"
+            href="/task-requests"
             hrefLabel="Open task requests"
           />
           <PlanLink />
@@ -463,7 +464,7 @@ export default function WorkspaceSettingsView({
             anyone else on the team.
           </p>
           <Link
-            href="/dashboard/notifications/preferences"
+            href="/notifications/preferences"
             className="w-fit text-sm font-medium underline underline-offset-2"
           >
             Open your notification preferences
@@ -599,7 +600,7 @@ export default function WorkspaceSettingsView({
 /** Where a locked plan feature can be unlocked. */
 function PlanLink() {
   return (
-    <Link href="/dashboard/settings/billing" className="w-fit text-xs text-muted-foreground underline underline-offset-2">
+    <Link href="/settings/billing" className="w-fit text-xs text-muted-foreground underline underline-offset-2">
       See plans and billing
     </Link>
   )

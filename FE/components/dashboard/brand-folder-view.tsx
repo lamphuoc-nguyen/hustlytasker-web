@@ -87,7 +87,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
         <p className="text-sm font-medium">Brand folders are managed by workspace admins.</p>
         <p className="text-sm text-muted-foreground">
           Your work is on the{" "}
-          <Link href="/dashboard/tasks" className="underline underline-offset-2">
+          <Link href="/tasks" className="underline underline-offset-2">
             task list
           </Link>
           .
@@ -104,7 +104,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
         <p className="text-sm font-medium">This folder no longer exists.</p>
         <p className="text-sm text-muted-foreground">
           It may have been deleted — the brands that were in it are back at the top of the{" "}
-          <Link href="/dashboard/tasks" className="underline underline-offset-2">
+          <Link href="/tasks" className="underline underline-offset-2">
             Global View
           </Link>
           , with everything under them untouched.
@@ -141,7 +141,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       reload()
       setDeleteOpen(false)
       // This page is the folder, so there is nothing left to stand on.
-      router.push("/dashboard/tasks")
+      router.push("/tasks")
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't delete the folder.")
       setBusy(false)
@@ -171,7 +171,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <Link
-            href="/dashboard/tasks"
+            href="/tasks"
             className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
           >
             <ChevronLeft className="size-3.5" />

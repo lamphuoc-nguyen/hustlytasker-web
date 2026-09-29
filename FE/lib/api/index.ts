@@ -43,11 +43,6 @@ export {
   sendPresenceHeartbeat,
 } from "./presence";
 
-export {
-  // Dashboard widget layout (/api/v1/users/me/dashboard-layout)
-  getDashboardLayout,
-  saveDashboardLayout,
-} from "./dashboard-layout";
 // VX-R02 — personal interface preferences (/api/v1/users/me/preferences)
 export { getUserPreferences, saveUserPreferences } from "./user-preferences";
 
@@ -269,7 +264,6 @@ export {
 export {
   // Payroll (F13, /api/v1/workspaces/{id}/payroll)
   getPayrollData,
-  getMyPayrollHistory,
   getPayrollLockStatus,
   calculateMonthlyBonus,
   revertMonthlyBonus,
@@ -278,9 +272,7 @@ export {
 } from "./payroll";
 
 export {
-  // Analytics & leaderboard (P4) — plan-gated by the ANALYTICS feature
-  getLeaderboard,
-  refreshLeaderboard,
+  // Analytics (P4) — plan-gated by the ANALYTICS feature
   getTeamAnalytics,
   getUserPerformance,
   getUserErrorDetails,
@@ -460,7 +452,6 @@ export type {
   IntegrationResponse,
   ConnectIntegrationResponse,
   ScanFolderResponse,
-  LeaderboardEntryResponse,
   AnalyticsEntryResponse,
   UserPerformanceResponse,
   UserErrorDetailResponse,
@@ -487,8 +478,6 @@ export type {
   SubscriptionEventResponse,
   CheckoutRequest,
   CheckoutResponse,
-  DashboardLayoutResponse,
-  SaveDashboardLayoutRequest,
   AuthResponse,
   SignupRequest,
   LoginRequest,

@@ -4,7 +4,8 @@ import PayoutDetailsCard from "@/components/dashboard/payout-details-card"
 import ProfileEditForm from "@/components/dashboard/profile-edit-form"
 import SignOutEverywhereCard from "@/components/dashboard/sign-out-everywhere-card"
 
-export default function ProfilePage() {
+/** The account's own settings — the /profile page and the Settings modal's "General" section. */
+export default function ProfileSettings() {
   return (
     <div className="flex flex-col gap-6">
       <ProfileEditForm />

@@ -505,7 +505,7 @@ function OutputsGrid({
         {outputs.map((output) => (
           <Link
             key={output.assetId}
-            href={`/dashboard/tasks/${task.id}/review`}
+            href={`/tasks/${task.id}/review`}
             className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-2 transition-colors hover:border-ring"
           >
             <TaskPoster

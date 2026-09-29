@@ -21,7 +21,7 @@ export interface ShellNavItem {
   /**
    * Match `href` exactly instead of also lighting up on nested routes. Needed
    * for any section root that is a path prefix of everything beneath it —
-   * "/dashboard", or a portal's "/share/{token}" — which would otherwise be
+   * a portal's "/share/{token}" — which would otherwise be
    * active on every page in its own section.
    */
   exact?: boolean

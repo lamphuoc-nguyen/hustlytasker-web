@@ -75,7 +75,7 @@ export default function TrashView() {
               Deleted files and folders stay in Storage&apos;s Recently deleted, where they can be restored into their
               folders.
             </p>
-            <Button variant="outline" size="sm" className="gap-1.5" render={<Link href="/dashboard/files?section=trash" />}>
+            <Button variant="outline" size="sm" className="gap-1.5" render={<Link href="/files?section=trash" />}>
               <FolderOpen className="size-3.5" />
               Open Recently deleted
             </Button>

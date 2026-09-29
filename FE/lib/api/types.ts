@@ -56,21 +56,6 @@ export interface UpdateMyProfileRequest {
 /** `POST /api/v1/presence/heartbeat` accepts only these two; BUSY and OFFLINE are rejected. */
 export type PresenceStatus = "ONLINE" | "AWAY";
 
-/** The caller's dashboard widget panel layout, saved to their account (`/api/v1/users/me/dashboard-layout`). */
-export interface DashboardLayoutResponse {
-  /** Enabled widget ids in display order. `null` = never saved — use the default layout. `[]` = all turned off. */
-  widgets: string[] | null;
-  /** Widget id → "compact" | "expanded". Absent = "comfortable". */
-  sizePresets: Record<string, string>;
-  updatedAt: string | null;
-}
-
-/** Overwrites the whole layout. Widget ids: letter first, then letters/digits/`_`/`-`, max 64; at most 50. */
-export interface SaveDashboardLayoutRequest {
-  widgets: string[];
-  sizePresets: Record<string, string>;
-}
-
 /** `POST /api/v1/users/me/password`. The password policy is enforced server-side (`PASSWORD_POLICY_VIOLATION`). */
 export interface ChangePasswordRequest {
   currentPassword: string;
@@ -1903,20 +1888,7 @@ export interface SaveDailyAvailabilityRequest {
   schedule24slot: Record<string, AvailabilitySlotValue>;
 }
 
-// ─── Analytics & leaderboard (P4, plan feature ANALYTICS) ───────────────────
-
-/** Top 10 workspace members with role USER, sorted by revenue. Not time-windowed; cached ~24h server-side. */
-export interface LeaderboardEntryResponse {
-  userId: string;
-  username: string;
-  avatarUrl: string | null;
-  /** SUM(value) of completed tasks — the same VND figure payroll uses. */
-  revenue: number;
-  pendingRevenue: number;
-  /** `revenue + pendingRevenue`. */
-  tentativeRevenue: number;
-  taskCount: number;
-}
+// ─── Analytics (P4, plan feature ANALYTICS) ─────────────────────────────────
 
 /** One person in team analytics — anyone with a completed task or an error log in the workspace. */
 export interface AnalyticsEntryResponse {

@@ -5,8 +5,12 @@ import { useCallback } from "react"
 import { useStoredString } from "@/lib/hooks/use-stored-preference"
 
 const LAST_PROJECT_KEY = "velox-last-project"
-/** Only a project page (optionally one of its subfolders) is ever remembered — never an arbitrary path. */
-const PROJECT_PATH = /^\/dashboard\/projects\/(\d+)(\?folder=[A-Za-z0-9-]{1,64})?$/
+/**
+ * Only a project page (optionally one of its subfolders) is ever remembered — never an arbitrary path. Pages lived
+ * under /dashboard until that prefix was dropped; a path saved then is still read (without the prefix), so the
+ * Projects rail keeps bringing people back to where they were.
+ */
+const PROJECT_PATH = /^(?:\/dashboard)?(\/projects\/(\d+)(?:\?folder=[A-Za-z0-9-]{1,64})?)$/
 
 /**
  * VX-D31 — the project (and subfolder) last open in this browser, so the Projects rail brings you back to it instead
@@ -23,12 +27,12 @@ export function useLastProject(): {
 
   const remember = useCallback(
     (projectId: number, folderId?: string | null) => {
-      const path = `/dashboard/projects/${projectId}${folderId ? `?folder=${encodeURIComponent(folderId)}` : ""}`
+      const path = `/projects/${projectId}${folderId ? `?folder=${encodeURIComponent(folderId)}` : ""}`
       if (PROJECT_PATH.test(path)) setStored(path)
     },
     [setStored]
   )
   const forget = useCallback(() => setStored(null), [setStored])
 
-  return { path: match ? stored : null, projectId: match ? Number(match[1]) : null, remember, forget }
+  return { path: match ? match[1] : null, projectId: match ? Number(match[2]) : null, remember, forget }
 }

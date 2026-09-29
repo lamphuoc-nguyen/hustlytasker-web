@@ -9,10 +9,12 @@ import {
   Building2,
   Check,
   ChevronDown,
-  ChevronLeft,
   ExternalLink,
+  FileIcon,
   FolderClosed,
+  FolderIcon,
   FolderOpen,
+  FolderOpenIcon,
   FolderPlus,
   MoreHorizontal,
   Pencil,
@@ -24,6 +26,7 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { HOME_PATH } from "@/lib/routes"
 import {
   ApiError,
   createBrandFolder,
@@ -37,7 +40,6 @@ import {
 } from "@/lib/api"
 import type { BrandFolderResponse, BrandKind } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
-import { SIDEBAR_TOGGLE_SHORTCUT } from "@/lib/hooks/use-sidebar-minimized"
 import {
   brandFolderHref,
   brandFolderIdFromPath,
@@ -99,7 +101,8 @@ function parseExpanded(raw: string | null): string[] {
   return []
 }
 
-const TREE_INDENT = 16
+/** The reui tree pattern's indent — the guide lines are drawn one per indent step, so they share it. */
+const TREE_INDENT = 20
 const ROOT_ID = "projects-root"
 const GROUP_PREFIX = "group:"
 const CLIENT_PREFIX = "client:"
@@ -119,15 +122,9 @@ const byName = (a: ClientNode, b: ClientNode) => a.name.localeCompare(b.name)
 
 /**
  * The Projects panel beside the rail: groups → brands (root clients) → campaigns (sub-clients). A
- * campaign is a sub-client for now (decision A) — the page it opens is `/dashboard/projects/{clientId}`.
+ * campaign is a sub-client for now (decision A) — the page it opens is `/projects/{clientId}`.
  */
-export default function ProjectTreePanel({
-  brand,
-  onMinimize,
-}: {
-  brand: string
-  onMinimize: () => void
-}) {
+export default function ProjectTreePanel({ brand }: { brand: string }) {
   const pathname = usePathname()
   const router = useRouter()
   const { workspaceId } = useActiveWorkspace()
@@ -248,7 +245,7 @@ export default function ProjectTreePanel({
     onPrimaryAction: (item) => {
       const data = item.getItemData()
       if (data.kind === "group") router.push(brandFolderHref(data.folder.id))
-      if (data.kind === "client") router.push(`/dashboard/projects/${data.node.id}`)
+      if (data.kind === "client") router.push(`/projects/${data.node.id}`)
       if (data.kind === "folder") router.push(projectFolderHref(data.clientId, data.folderId))
     },
     features: [syncDataLoaderFeature, hotkeysCoreFeature],
@@ -335,7 +332,7 @@ export default function ProjectTreePanel({
       reloadBrandFolders()
       reload()
       // Standing on the folder's own page when it goes: leave before it becomes a dead route.
-      if (openFolderId === folderToDelete.id) router.push("/dashboard/tasks")
+      if (openFolderId === folderToDelete.id) router.push("/tasks")
       setFolderToDelete(null)
     } catch (err) {
       setNodeError(err instanceof ApiError ? err.message : "Couldn't delete the folder.")
@@ -408,7 +405,7 @@ export default function ProjectTreePanel({
       await deleteClient(workspaceId, deleting.id)
       reload()
       setDeleting(null)
-      router.push("/dashboard/tasks")
+      router.push("/tasks")
     } catch (err) {
       setNodeError(err instanceof ApiError ? err.message : "Couldn't delete it.")
     } finally {
@@ -433,7 +430,7 @@ export default function ProjectTreePanel({
   return (
     <div className="flex h-full w-[246px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex h-12 items-center px-4">
-        <Link href="/dashboard" className="font-heading text-lg font-bold tracking-tight">
+        <Link href={HOME_PATH} className="font-heading text-lg font-bold tracking-tight">
           {brand}
         </Link>
       </div>
@@ -450,10 +447,10 @@ export default function ProjectTreePanel({
               <Search className="size-4" />
             </button>
             <Link
-              href="/dashboard/tasks"
+              href="/tasks"
               className={cn(
                 "min-w-0 flex-1 truncate rounded-md px-1.5 py-1 text-sm font-semibold",
-                pathname === "/dashboard/tasks" ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60"
+                pathname === "/tasks" ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60"
               )}
             >
               Global View
@@ -567,7 +564,10 @@ export default function ProjectTreePanel({
                 <Fragment key={id}>
                   <div
                     style={{ "--tree-padding": `${item.getItemMeta().level * TREE_INDENT}px` } as React.CSSProperties}
-                    className="group/row relative flex flex-col not-last:pb-0.5"
+                    // The reui pattern's guide lines, drawn the way files-view's rail draws them: each row paints a
+                    // rule at every indent step across its own gutter only (`--tree-padding` wide), so the lines join
+                    // a parent to its children without a mask behind the labels — which the sidebar's tint rules out.
+                    className="group/row relative flex flex-col not-last:pb-0.5 before:pointer-events-none before:absolute before:inset-y-0 before:-start-1.25 before:w-(--tree-padding) before:bg-[repeating-linear-gradient(to_right,transparent_0,transparent_calc(var(--tree-indent)-1px),var(--border)_calc(var(--tree-indent)-1px),var(--border)_calc(var(--tree-indent)))]"
                   >
                     <TreeItem item={item} data-selected={isSelected} className="not-last:pb-0">
                       <TreeItemLabel
@@ -579,17 +579,19 @@ export default function ProjectTreePanel({
                         )}
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
-                          {data.kind === "group" ? null : data.kind === "folder" ? (
-                            <FolderClosed className="size-4 text-muted-foreground" />
-                          ) : isRoot && node?.raw.logoUrl ? (
+                          {/* The reui pattern's icons: a folder (open while expanded) for anything with rows under
+                              it, a file for a leaf. A brand's own image (VX-E01) still wins where it has one. */}
+                          {isRoot && node?.raw.logoUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element -- the brand's image (VX-E01), a public WebP
                             <img src={node.raw.logoUrl} alt="" className="size-4 rounded-sm object-cover" />
-                          ) : isRoot ? (
-                            <Building2 className="size-4 text-muted-foreground" />
-                          ) : item.isExpanded() ? (
-                            <FolderOpen className="size-4 text-muted-foreground" />
+                          ) : item.isFolder() ? (
+                            item.isExpanded() ? (
+                              <FolderOpenIcon className="pointer-events-none size-4 text-muted-foreground" />
+                            ) : (
+                              <FolderIcon className="pointer-events-none size-4 text-muted-foreground" />
+                            )
                           ) : (
-                            <FolderClosed className="size-4 text-muted-foreground" />
+                            <FileIcon className="pointer-events-none size-4 text-muted-foreground" />
                           )}
                           <span
                             className={cn(
@@ -753,7 +755,7 @@ export default function ProjectTreePanel({
                             </DropdownMenuSub>
                           )}
                           {isRoot && <DropdownMenuSeparator />}
-                          <DropdownMenuItem render={<Link href="/dashboard/clients" />}>
+                          <DropdownMenuItem render={<Link href="/clients" />}>
                             <ExternalLink aria-hidden="true" />
                             Manage in Clients
                           </DropdownMenuItem>
@@ -790,19 +792,6 @@ export default function ProjectTreePanel({
           Sort: {sort === "custom" ? "Custom" : "A–Z"}
           <ChevronDown className="size-3" />
         </button>
-        <div className="flex justify-end pt-1">
-          <button
-            type="button"
-            onClick={onMinimize}
-            aria-expanded
-            aria-keyshortcuts={SIDEBAR_TOGGLE_SHORTCUT.aria}
-            title={`Collapse to the icon rail (${SIDEBAR_TOGGLE_SHORTCUT.label})`}
-            className="flex items-center gap-0.5 text-muted-foreground hover:text-foreground"
-          >
-            Minimize
-            <ChevronLeft className="size-3" />
-          </button>
-        </div>
       </div>
 
       {workspaceId && createParent !== undefined && (
@@ -813,7 +802,7 @@ export default function ProjectTreePanel({
           parent={createParent}
           onCreated={(client) => {
             reload()
-            router.push(`/dashboard/projects/${client.id}`)
+            router.push(`/projects/${client.id}`)
           }}
         />
       )}
@@ -1014,7 +1003,7 @@ export default function ProjectTreePanel({
           brandOptions={roots.map((root) => ({ id: root.id, name: root.name }))}
           onCreated={(client) => {
             reload()
-            router.push(`/dashboard/projects/${client.id}`)
+            router.push(`/projects/${client.id}`)
           }}
         />
       )}

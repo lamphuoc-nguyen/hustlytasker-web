@@ -21,14 +21,14 @@ export function useSampleProject(workspaceId: string | null) {
     if (!workspaceId || busy) return
     const existing = sampleBrand?.children[0] ?? sampleBrand
     if (existing) {
-      router.push(`/dashboard/projects/${existing.id}`)
+      router.push(`/projects/${existing.id}`)
       return
     }
     setBusy(true)
     try {
       const { data } = await createSampleProject(workspaceId)
       reload()
-      router.push(`/dashboard/projects/${data.projectId ?? data.brandId}`)
+      router.push(`/projects/${data.projectId ?? data.brandId}`)
     } catch (err) {
       toast.add({
         type: "error",
@@ -47,7 +47,7 @@ export function useSampleProject(workspaceId: string | null) {
       await deleteClient(workspaceId, sampleBrand.id)
       reload()
       toast.add({ type: "success", title: "Sample moved to Trash", description: "You can restore it from Trash." })
-      router.push("/dashboard/tasks")
+      router.push("/tasks")
     } catch (err) {
       toast.add({
         type: "error",

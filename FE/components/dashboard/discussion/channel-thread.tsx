@@ -151,7 +151,7 @@ export function MessageRefs({ message, onOpenTask }: { message: DiscussionMessag
     <div className="flex flex-wrap gap-1">
       {message.projects.map((p) =>
         p.available ? (
-          <Link key={`p${p.id}`} href={`/dashboard/projects/${p.id}`} className={chip}>
+          <Link key={`p${p.id}`} href={`/projects/${p.id}`} className={chip}>
             <FolderKanban className="size-3 shrink-0 text-muted-foreground" />
             <span className="truncate">{p.name}</span>
           </Link>

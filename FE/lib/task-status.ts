@@ -1,25 +1,23 @@
 import type { TaskStatusValue } from "@/lib/api"
 
 /**
- * How the task pipeline rolls up into the board's columns and the project page's list groups — one
+ * How the task pipeline rolls up into the project page's board columns and list groups — one
  * source for both, so a status never lands in a different bucket depending on the view.
  */
 export type TaskColumn = "waiting" | "assigned" | "inProgress" | "review" | "clientReview" | "overdue" | "completed"
 
-/** Board column order. "waiting" isn't a board column (it lives in the Marketplace widget). */
+/** Pipeline order once a task has an assignee. */
 export const BOARD_COLUMNS: TaskColumn[] = ["assigned", "inProgress", "review", "clientReview", "overdue", "completed"]
 
-/** Project-page list order: the project list shows unassigned work too, first. */
+/** Project-page order (board and list): unassigned work first. */
 export const LIST_GROUPS: TaskColumn[] = ["waiting", ...BOARD_COLUMNS]
 
 /**
- * Mirrors the dashboard's real task pipeline (see TASK_STATUS_LABELS in
+ * Mirrors the real task pipeline (see TASK_STATUS_LABELS in
  * lib/constants/task.ts): "assigned" is the "Nhận task" status, "review" and
  * "clientReview" each roll up several internal/client review sub-statuses
- * into one column, matching the 6-column board shown on the dashboard home.
- * "Đang đợi giao" (unassigned) maps to "waiting", a project-list group only —
- * the board leaves those to the Marketplace widget. "Đã huỷ" (cancelled) has
- * no bucket at all.
+ * into one column. "Đang đợi giao" (unassigned) maps to "waiting". "Đã huỷ"
+ * (cancelled) has no bucket at all.
  */
 export const READ_STATUS_TO_COLUMN: Partial<Record<TaskStatusValue, TaskColumn>> = {
   "Đang đợi giao": "waiting",

@@ -24,11 +24,6 @@ export async function getPayrollData(workspaceId: string): Promise<ApiResponse<P
   return apiFetch<PayrollDataResponse>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll`);
 }
 
-/** The signed-in user's own confirmed payments across every workspace, newest first. Any signed-in user. */
-export async function getMyPayrollHistory(): Promise<ApiResponse<PayrollResponse[]>> {
-  return apiFetch<PayrollResponse[]>("/api/v1/users/me/payroll");
-}
-
 /** Current cycle's lock status on its own — `getPayrollData` already includes this, use this only for a lighter poll. */
 export async function getPayrollLockStatus(
   workspaceId: string,

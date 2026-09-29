@@ -1,6 +1,23 @@
 "use client"
 
 import { useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
+import Link from "next/link"
+import { format, isValid, parse } from "date-fns"
+import {
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  pointerWithin,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core"
+import { DROP_ANIMATION, KANBAN_ACTIVATION, useMounted } from "@/components/reui/kanban"
 import {
   useColumnLayout,
   type ColumnLayout,
@@ -12,9 +29,12 @@ import {
   TASK_COLUMN_TYPE_LABELS,
 } from "@/components/dashboard/project/task-column-dialog"
 import {
+  CalendarIcon,
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  Eye,
+  Upload,
   FolderOpen,
   Link2,
   Loader2,
@@ -40,6 +60,8 @@ import {
 } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColumn } from "@/lib/task-status"
+import { planColumns, type DropPlan } from "@/lib/task-drop"
+import { TaskDropHint, dropColumnClass, useTaskDropActions } from "@/components/dashboard/task-drop"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -50,6 +72,14 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Calendar } from "@/components/ui/calendar"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
@@ -97,6 +127,20 @@ const GROUP_ACCENTS: Record<TaskColumn, string> = {
   completed: "bg-emerald-500",
 }
 
+/**
+ * The stage box's outline, in the stage's own hue (the same as its heading dot): the full colour down the left
+ * rule, a softer tint for the rest, so each stage reads as its colour at a glance.
+ */
+const GROUP_OUTLINES: Record<TaskColumn, string> = {
+  waiting: "border-muted-foreground/30 border-l-muted-foreground/60",
+  assigned: "border-sky-500/30 border-l-sky-500",
+  inProgress: "border-violet-500/30 border-l-violet-500",
+  review: "border-blue-600/30 border-l-blue-600",
+  clientReview: "border-indigo-500/30 border-l-indigo-500",
+  overdue: "border-destructive/30 border-l-destructive",
+  completed: "border-emerald-500/30 border-l-emerald-500",
+}
+
 /** VX-E12 — whose move a review stage is waiting for. */
 const WAITING_ON: Partial<Record<TaskColumn, string>> = {
   review: "Waiting on the team",
@@ -119,6 +163,11 @@ const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "nu
 
 export interface ProjectTaskListProps {
   tasks: TaskListItemResponse[]
+  /**
+   * The project has tasks, even if the search or filters hid them all. An empty `tasks` then means "nothing
+   * matches"; without it the project is simply new, and every stage still shows.
+   */
+  projectHasTasks: boolean
   members: WorkspaceMemberRow[]
   currentUserId?: string | null
   unreadComments: Record<string, number>
@@ -132,6 +181,8 @@ export interface ProjectTaskListProps {
   onOpen: (taskId: string) => void
   /** Resolves to an error message, or null once saved. */
   onRename: (task: TaskListItemResponse, title: string) => Promise<string | null>
+  /** Moves the deadline to `date` ("yyyy-MM-dd"). Resolves to an error message, or null once saved. */
+  onSetDeadline: (task: TaskListItemResponse, date: string) => Promise<string | null>
   onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue) => void
   onSetAssignee: (task: TaskListItemResponse, assigneeId: string | null) => void
   onCancel: (task: TaskListItemResponse) => void
@@ -160,6 +211,8 @@ export interface ProjectTaskListProps {
   ) => Promise<CellSaveFailure | null>
   /** VX-RESOURCE-CONFLICT-001 — re-reads the list after a save lost a race. */
   onReloadTasks: () => void
+  /** Reload the page's tasks after a drop onto another stage — confirms the move, or puts the row back. */
+  onMoved: () => unknown
   onRenameColumn: (column: TaskColumnView) => void
   onDeleteColumn: (column: TaskColumnView) => void
 }
@@ -189,7 +242,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         minWidth: 90,
       })),
       // The slack lives at the end, so dragging a seam moves that seam (see ColumnSpec.spacer).
-      { id: "filler", label: "", width: 0, spacer: true },
+      { id: "filler", label: "", width: 48, spacer: true },
     ],
     [canManage, columns, props.customColumns]
   )
@@ -199,15 +252,58 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
     [props.customColumns]
   )
 
+  // Dragging a row onto another stage runs what that stage means for it — the same rules and actions as the
+  // board (lib/task-drop.ts), so the two views never disagree about a move. Admins only, like the board.
+  const { perform, dialogs } = useTaskDropActions(props.onMoved)
+  const [dragging, setDragging] = useState<{
+    task: TaskListItemResponse
+    plans: Record<TaskColumn, DropPlan | null>
+  } | null>(null)
+  // Where a dropped row waits while its move is saved. Tied to the task list it was dropped on: the reload
+  // that follows every drop brings a new list, which drops this and shows where the server put the task.
+  const [landed, setLanded] = useState<{
+    taskId: string
+    column: TaskColumn
+    tasks: TaskListItemResponse[]
+  } | null>(null)
+  const placed = landed?.tasks === tasks ? landed : null
+  const mounted = useMounted()
+  // Same activation as the board: a few pixels of travel before a drag starts, so clicking a row still opens it.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: KANBAN_ACTIVATION.moveDistancePx } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: KANBAN_ACTIVATION.touchDelayMs, tolerance: KANBAN_ACTIVATION.touchTolerancePx },
+    })
+  )
+
+  function handleDragStart(event: DragStartEvent) {
+    const task = tasks.find((t) => t.id === String(event.active.id))
+    if (!task) return
+    // Only admins drag here (`canManage`), so the plan is an admin's.
+    setDragging({ task, plans: planColumns(task, LIST_GROUPS, { userId: null, isAdmin: true }) })
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const current = dragging
+    setDragging(null)
+    const to = event.over ? (String(event.over.id) as TaskColumn) : null
+    const plan = current && to ? current.plans[to] : null
+    if (!current || !to || !plan || plan.kind === "blocked") return
+    setLanded({ taskId: current.task.id, column: to, tasks })
+    void perform(current.task, plan)
+  }
+
   // VX-E11, widened: every stage of the pipeline gets its own list and stays on it whether or not it
   // holds anything. A stage that only appeared once it had work in it made the list a different shape
   // every time something moved, and left no way to see that a stage was empty rather than missing.
   // Cancelled work is archived server-side and never reaches this list, so these buckets are the lot.
   const groups = LIST_GROUPS.map((column) => ({
     column,
-    tasks: tasks.filter((t) => taskColumnOf(t.status) === column),
+    // Stages keep their shape while a row is in the air — the row only changes stage once it's dropped.
+    tasks: tasks.filter((t) => (placed?.taskId === t.id ? placed.column : taskColumnOf(t.status)) === column),
   }))
 
+  const noMatches = tasks.length === 0 && props.projectHasTasks
   const allIds = tasks.map((t) => t.id)
   const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id))
 
@@ -221,14 +317,21 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   }
 
   return (
-    // On a phone the columns don't fit: the list scrolls sideways inside itself instead of widening the page.
-    // `relative` makes this the containing block for absolutely positioned bits in the rows (an sr-only button):
-    // without it they escaped the scroll box and stretched a 375px page to ~800px.
+    <DndContext
+      sensors={sensors}
+      collisionDetection={pointerWithin}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      onDragCancel={() => setDragging(null)}
+    >
+    {/* On a phone the columns don't fit: the list scrolls sideways inside itself instead of widening the page.
+        `relative` makes this the containing block for absolutely positioned bits in the rows (an sr-only button):
+        without it they escaped the scroll box and stretched a 375px page to ~800px. */}
     <div className="relative -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
       <div className="flex min-w-[640px] flex-col gap-4">
         <DataTableHeader
           layout={layout}
-          className="overflow-hidden rounded-lg border-b-0 bg-muted normal-case"
+          className={cn("overflow-hidden rounded-lg border-b-0 bg-muted normal-case", STAGE_INSET)}
           fixedCell={(column) =>
             column.id === "select" ? (
               <Checkbox
@@ -266,9 +369,11 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
           }}
         />
 
-        {tasks.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No tasks match.</p>}
+        {/* A search or filter that hides everything says so, rather than showing seven empty stages. A brand-new
+            project with no tasks yet still lays out its stages, so it looks like the pipeline it is. */}
+        {noMatches && <p className="py-10 text-center text-sm text-muted-foreground">No tasks match.</p>}
 
-        {tasks.length > 0 &&
+        {!noMatches &&
           groups.map(({ column, tasks: groupTasks }) => {
             const isCollapsed = collapsed.has(column)
             const groupIds = groupTasks.map((t) => t.id)
@@ -281,10 +386,11 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
               setCollapsed(next)
             }
             return (
-              <section key={column} className="flex flex-col gap-2">
+              <StageSection key={column} column={column} canDrop={canManage} plan={dragging?.plans[column]}>
                 {/* The stage's own bar across the table: collapse, select the stage, then the dot,
                     its name and how many are in it. */}
-                <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1.5">
+                {/* Inside the stage's box, so the heading needs no strip of its own. */}
+                <div className="flex items-center gap-2 px-1 py-1">
                   <button
                     type="button"
                     onClick={toggle}
@@ -319,10 +425,13 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                   {WAITING_ON[column] && (
                     <span className="truncate text-xs text-muted-foreground">{WAITING_ON[column]}</span>
                   )}
+                  {/* While a row is in the air, what dropping it here does — or why it can't land here. On the
+                      heading's own line, so the stage never grows while you drag. */}
+                  <TaskDropHint plan={dragging?.plans[column]} inline />
                 </div>
 
                 {!isCollapsed && groupTasks.length === 0 && (
-                  <p className="px-3 text-xs text-muted-foreground">
+                  <p className="px-2 pb-1 text-xs text-muted-foreground">
                     {EMPTY_GROUP_NOTES[column] ?? "Nothing at this stage."}
                   </p>
                 )}
@@ -330,13 +439,68 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                   groupTasks.map((task) => (
                     <TaskRow key={task.id} {...props} membersById={membersById} task={task} layout={layout} />
                   ))}
-              </section>
+              </StageSection>
             )
           })}
       </div>
     </div>
+    {/* The copy under the cursor — the whole row, at the row's own size, so it stays where it was grabbed. Portaled
+        to the body like the board's, so no ancestor's transform or overflow can shift or clip it. On a drop it
+        settles into the row's new place (or back to its old one) with the board's animation. */}
+    {mounted &&
+      createPortal(
+        <DragOverlay dropAnimation={DROP_ANIMATION}>
+          {dragging && (
+            <div className="cursor-grabbing drop-shadow-xl">
+              <TaskRow {...props} membersById={membersById} task={dragging.task} layout={layout} overlay />
+            </div>
+          )}
+        </DragOverlay>,
+        document.body
+      )}
+    {dialogs}
+    </DndContext>
   )
 }
+
+/** One stage of the list — and, for admins, somewhere to drop a row. */
+function StageSection({
+  column,
+  canDrop,
+  plan,
+  children,
+}: {
+  column: TaskColumn
+  canDrop: boolean
+  plan: DropPlan | null | undefined
+  children: React.ReactNode
+}) {
+  // The whole section takes the drop — heading included — so a collapsed or empty stage is still a target.
+  const { setNodeRef, isOver } = useDroppable({ id: column, disabled: !canDrop })
+  return (
+    <section
+      ref={setNodeRef}
+      className={cn(
+        // Each stage is its own outlined box, a heavier rule down its left edge, rows inset inside it. The inset
+        // is 11px each side — 3px rule + 8px on the left, 1px border + 10px on the right — and the column header
+        // above the stages takes the same margin (STAGE_INSET), so every cell stays under its own heading.
+        "flex flex-col gap-2 rounded-xl border border-l-[3px] bg-muted/20 py-2 ps-2 pe-2.5",
+        GROUP_OUTLINES[column],
+        dropColumnClass(plan),
+        // The row doesn't move in until it's dropped, so the stage under it is what says where it will land.
+        isOver && plan && plan.kind !== "blocked" && "bg-primary/5 ring-2 ring-primary/60"
+      )}
+    >
+      {children}
+    </section>
+  )
+}
+
+/** How far a stage box insets its rows (see StageSection) — the column header takes it too, to stay aligned. */
+const STAGE_INSET = "mx-[11px]"
+
+/** Fields you type or select text in — pressing there must never pick the row up. */
+const TEXT_ENTRY = "input, textarea, select, [contenteditable='true']"
 
 /** Wraps an inline control so clicking or typing in it doesn't also open the task. */
 function Cell({ children }: { children: React.ReactNode }) {
@@ -359,6 +523,7 @@ function TaskRow({
   onSelectedChange,
   onOpen,
   onRename,
+  onSetDeadline,
   onSetStatus,
   onSetAssignee,
   onCancel,
@@ -370,10 +535,13 @@ function TaskRow({
   onSetColumnValue,
   onReloadTasks,
   membersById,
+  overlay = false,
 }: ProjectTaskListProps & {
   task: TaskListItemResponse
   layout: ColumnLayout
   membersById: Map<string, WorkspaceMemberRow>
+  /** The copy that follows the cursor during a drag — looks like the row, does nothing. */
+  overlay?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   // VX-TASK-FOOTAGE-URL-001: the cell owns the address form; the row only says when to open it.
@@ -383,6 +551,21 @@ function TaskRow({
   // Esc removes the focused input, and Chrome fires blur on removal — that blur must not save the draft just discarded.
   const discarding = useRef(false)
   const [error, setError] = useState<string | null>(null)
+  // Admins pick the row up to move it between stages — not while its name or footage is being edited.
+  // The overlay copy registers under its own id, so it never stands in for the real row.
+  const { setNodeRef, listeners, isDragging } = useDraggable({
+    id: overlay ? `overlay:${task.id}` : task.id,
+    disabled: overlay || !canManage || editing || rawEditing,
+  })
+  // Pressing in a text field selects text; it must not start a drag.
+  const dragListeners = listeners && {
+    onMouseDown: (e: React.MouseEvent) => {
+      if (!(e.target as HTMLElement).closest(TEXT_ENTRY)) listeners.onMouseDown?.(e)
+    },
+    onTouchStart: (e: React.TouchEvent) => {
+      if (!(e.target as HTMLElement).closest(TEXT_ENTRY)) listeners.onTouchStart?.(e)
+    },
+  }
 
   const status = isKnownTaskStatus(task.status) ? task.status : null
   const inReviewPipeline = status !== null && REVIEW_PIPELINE_STATUSES.includes(status)
@@ -456,19 +639,36 @@ function TaskRow({
     setEditing(false)
   }
 
+  function cellIsControl(id: string, custom: TaskColumnView | undefined) {
+    if (overlay) return false
+    if (custom) return canManage || custom.type === "LINK"
+    switch (id) {
+      case "select":
+      case "raw":
+      // Everyone can open a task's versions from here; the assignee can start a new one.
+      case "revisions":
+        return true
+      case "assignee":
+      case "due":
+        return canManage
+      case "status":
+        return statusEditable
+      default:
+        return false
+    }
+  }
+
   function renderColumn(column: ListColumn) {
     if (column === "type") {
       return <span className="truncate text-xs text-muted-foreground">{task.type || "—"}</span>
     }
     if (column === "revisions") {
-      // The latest delivered cut and the review notes still open on it — "V3 · ⚠ 2".
-      return summary?.latestVersion ? (
-        <span className="flex items-center gap-1.5 text-xs tabular-nums">
-          V{summary.latestVersion}
-          <FeedbackBadge count={summary.openFeedbackCount} />
-        </span>
-      ) : (
-        <span className="text-xs text-muted-foreground">—</span>
+      return (
+        <RevisionsCell
+          taskId={task.id}
+          summary={summary}
+          isAssignee={!!currentUserId && task.assigneeId === currentUserId}
+        />
       )
     }
     if (column === "raw") {
@@ -489,7 +689,7 @@ function TaskRow({
       )
     }
     if (column === "due") {
-      return <span className="text-sm">{task.deadline ? dueFormatter.format(new Date(task.deadline)) : "—"}</span>
+      return <DueDateCell deadline={task.deadline} canManage={canManage} onSave={(date) => onSetDeadline(task, date)} />
     }
     if (column === "assignee") {
       if (canManage) {
@@ -662,6 +862,8 @@ function TaskRow({
 
   const row = (
     <div
+      ref={setNodeRef}
+      {...dragListeners}
       role="button"
       tabIndex={0}
       onClick={() => onOpen(task.id)}
@@ -674,7 +876,10 @@ function TaskRow({
       style={{ gridTemplateColumns: layout.gridTemplateColumns }}
       className={cn(
         "group/row grid cursor-pointer items-stretch overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-accent/50",
-        isSelected && "border-primary/60 bg-primary/5"
+        isSelected && "border-primary/60 bg-primary/5",
+        // The overlay carries the row; what's left behind is its ghost.
+        isDragging && "opacity-40",
+        overlay && "pointer-events-none cursor-grabbing"
       )}
     >
       {layout.visible.map((spec) => {
@@ -683,10 +888,16 @@ function TaskRow({
         // is deliberately empty: it is slack, not a column, and rendering a value in it put a stray
         // status pill at the end of every row.
         const custom = customColumns.find((c) => `custom:${c.id}` === spec.id)
+        // A cell that is a control does its own job across its whole area — a click in it, even in the padding
+        // around the control, never falls through to the row and opens the task. Read-only cells still open it.
+        const isControl = cellIsControl(spec.id, custom)
         return (
           <div
             key={spec.id}
+            onClick={isControl ? (e) => e.stopPropagation() : undefined}
+            onKeyDown={isControl ? (e) => e.stopPropagation() : undefined}
             className={cn(
+              isControl && "cursor-default",
               "flex h-full min-w-0 items-center border-r border-border/60 py-2.5 last:border-r-0",
               // Furniture and the spacer are narrow; they take the header's tighter padding so the
               // checkbox sits centred in its 36px track instead of being squeezed out of it.
@@ -719,6 +930,8 @@ function TaskRow({
       })}
     </div>
   )
+
+  if (overlay) return row
 
   const menu = (
     <ContextMenu>
@@ -802,6 +1015,130 @@ function TaskRow({
         })}
       </ul>
     </div>
+  )
+}
+
+/**
+ * The Due date cell: the date, and — for admins — a calendar to set or move it. Saved as the start of that day, the
+ * same shape the create wizard sends. There's no Clear: the server keeps the old deadline when sent none, so an
+ * × here would look like it worked and change nothing.
+ */
+function DueDateCell({
+  deadline,
+  canManage,
+  onSave,
+}: {
+  deadline: string | null
+  canManage: boolean
+  /** Resolves to an error message, or null once saved. */
+  onSave: (date: string) => Promise<string | null>
+}) {
+  const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const label = deadline ? dueFormatter.format(new Date(deadline)) : null
+  const day = deadline ? parse(deadline.slice(0, 10), "yyyy-MM-dd", new Date()) : undefined
+  const selected = day && isValid(day) ? day : undefined
+
+  if (!canManage) return <span className="text-sm">{label ?? "—"}</span>
+
+  async function pick(date: Date | undefined) {
+    // Clicking the day already picked deselects it in the calendar — that isn't a new deadline.
+    if (!date) return
+    setOpen(false)
+    setSaving(true)
+    const failure = await onSave(format(date, "yyyy-MM-dd"))
+    setSaving(false)
+    setError(failure)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            disabled={saving}
+            aria-label={label ? `Due ${label} — change the date` : "Set a due date"}
+            title={error ?? undefined}
+            className={cn(
+              "group/due flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left text-sm hover:bg-muted",
+              error && "text-destructive",
+              saving && "text-muted-foreground"
+            )}
+          />
+        }
+      >
+        {saving ? (
+          <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+        ) : (
+          <CalendarIcon
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground",
+              label && "opacity-0 group-hover/due:opacity-100 group-focus-visible/due:opacity-100"
+            )}
+            aria-hidden="true"
+          />
+        )}
+        <span className={cn("truncate", !label && "text-xs text-muted-foreground")}>{label ?? "Add"}</span>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar mode="single" selected={selected} defaultMonth={selected} onSelect={(date) => void pick(date)} />
+        {error && <p className="border-t border-border px-3 py-2 text-xs text-destructive">{error}</p>}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/**
+ * The Revisions cell: the latest delivered cut and the review notes still open on it — "V3 · ⚠ 2" — or "Add" before
+ * the first. A version is an upload on the task's review page, not a value typed here: the server takes a new cut
+ * only from the task's assignee, and the page asks first when the client's link is live. So the cell opens that page
+ * — to upload, or to read the notes — rather than copying the upload into a table.
+ */
+function RevisionsCell({
+  taskId,
+  summary,
+  isAssignee,
+}: {
+  taskId: string
+  summary: TaskMediaSummaryResponse | undefined
+  isAssignee: boolean
+}) {
+  const href = `/tasks/${encodeURIComponent(taskId)}/review`
+  const version = summary?.latestVersion
+  const openNotes = summary?.openFeedbackCount ?? 0
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={version ? `Version ${version} — revisions` : "Add a version"}
+        className="flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-xs tabular-nums hover:bg-muted data-[popup-open]:bg-muted"
+      >
+        {version ? (
+          <>
+            V{version}
+            <FeedbackBadge count={openNotes} />
+          </>
+        ) : (
+          <span className="text-muted-foreground">Add</span>
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-60">
+        <DropdownMenuItem disabled={!isAssignee} render={<Link href={href} />}>
+          <Upload aria-hidden="true" />
+          {version ? `Upload V${version + 1}` : "Upload the first version"}
+        </DropdownMenuItem>
+        {version && (
+          <DropdownMenuItem render={<Link href={href} />}>
+            <Eye aria-hidden="true" />
+            {openNotes > 0 ? `Open review · ${openNotes} open note${openNotes === 1 ? "" : "s"}` : "Open review"}
+          </DropdownMenuItem>
+        )}
+        {!isAssignee && (
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">Only the task&apos;s assignee can upload a version.</p>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

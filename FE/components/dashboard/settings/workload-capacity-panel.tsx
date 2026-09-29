@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useId, useState } from "react"
+import { format } from "date-fns"
 import { Lock } from "lucide-react"
 
 import { ApiError, getTeamAvailability } from "@/lib/api"
@@ -28,9 +29,13 @@ function daysLabel(days: number[]) {
     : sorted.map((d) => DAY_NAMES[d]).join(", ")
 }
 
-function isoDate(d: Date) {
-  return d.toISOString().slice(0, 10)
-}
+/**
+ * The availability API takes zone-less LocalDateTimes (`2026-09-27T00:00:00`), not bare dates — a bare date failed
+ * its parse and came back as "Tham số 'start' không đúng định dạng" (B3). Built from the local calendar day, not
+ * toISOString(), which is UTC: in UTC+7 before 07:00 that named yesterday.
+ */
+const dayStart = (d: Date) => `${format(d, "yyyy-MM-dd")}T00:00:00`
+const dayEnd = (d: Date) => `${format(d, "yyyy-MM-dd")}T23:59:59`
 
 /**
  * VX-E16 — Agency settings → Workload capacity, in its access-limited state. No plan includes workload yet and nothing
@@ -59,7 +64,7 @@ export default function WorkloadCapacityPanel({
     let cancelled = false
     const start = new Date()
     const end = new Date(start.getTime() + 6 * 86_400_000)
-    getTeamAvailability(workspaceId, isoDate(start), isoDate(end))
+    getTeamAvailability(workspaceId, dayStart(start), dayEnd(end))
       .then(({ data }) => {
         if (!cancelled) setRules(data.rules.filter((r) => r.isActive))
       })

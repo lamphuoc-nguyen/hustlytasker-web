@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import {
   Ban,
-  EllipsisVerticalIcon,
   Eye,
   Filter,
   Lock,
@@ -65,12 +64,12 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { FormAlert } from "@/components/ui/form-alert"
 import { toast } from "@/components/ui/toast"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
 import {
   InputGroup,
   InputGroupAddon,
@@ -221,8 +220,9 @@ const TASK_COLUMNS: ColumnSpec[] = [
   { id: "status", label: "Status", width: 150, minWidth: 120, align: "center" },
   { id: "type", label: "Type", width: 120, minWidth: 90, align: "center" },
   { id: "amount", label: "Amount", width: 110, minWidth: 90, align: "right" },
-  { id: "filler", label: "", width: 0, spacer: true },
-  { id: "actions", label: "", width: 56, fixed: true },
+  // 48px floor: the header's "+" lives here and needs room even once the table scrolls sideways.
+  // No row-menu column after it — a row's actions are on right-click (see the row below).
+  { id: "filler", label: "", width: 48, spacer: true },
 ]
 
 /** Per browser, like the sidebar's open rows and the Files view's tile size. */
@@ -243,9 +243,9 @@ function formatDeadline(deadline: string | null) {
   return dueDateFormatter.format(new Date(deadline))
 }
 
-const TASKS_PATH = "/dashboard/tasks"
+const TASKS_PATH = "/tasks"
 
-/** `initialTaskId` opens that task's detail on arrival — the `/dashboard/tasks/[taskId]` route notifications link to. */
+/** `initialTaskId` opens that task's detail on arrival — the `/tasks/[taskId]` route notifications link to. */
 export default function TasksView({ initialTaskId }: { initialTaskId?: string } = {}) {
   const { user: currentUser } = useCurrentUser()
 
@@ -741,7 +741,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
                     ),
                     brand: place.brand ? (
                       <Link
-                        href={`/dashboard/projects/${place.brand.id}`}
+                        href={`/projects/${place.brand.id}`}
                         className="flex min-w-0 items-center gap-2 hover:underline"
                       >
                         <span
@@ -760,7 +760,7 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
                     ),
                     project: task.clientId != null && place.project !== null ? (
                       <Link
-                        href={`/dashboard/projects/${task.clientId}`}
+                        href={`/projects/${task.clientId}`}
                         className="truncate text-sm hover:underline"
                       >
                         {place.project}
@@ -885,49 +885,45 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
                           : "—"}
                       </span>
                     ),
-                    actions: (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={<Button variant="outline" size="icon" className="ml-auto" aria-label="More actions" />}
-                        >
-                          <EllipsisVerticalIcon aria-hidden="true" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-44">
-                          <DropdownMenuItem onClick={() => setSelectedTaskId(task.id)}>
-                            <Eye aria-hidden="true" />
-                            View details
-                          </DropdownMenuItem>
-                          <DropdownMenuItem render={<Link href={`/dashboard/tasks/${task.id}/review`} />}>
-                            <Video aria-hidden="true" />
-                            Review video
-                          </DropdownMenuItem>
-                          {isWorkspaceAdmin && status !== "Hoàn tất" && <DropdownMenuSeparator />}
-                          {isWorkspaceAdmin && status !== "Đã huỷ" && status !== "Hoàn tất" && (
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() => setStatus(task, "Đã huỷ")}
-                            >
-                              <Ban aria-hidden="true" />
-                              Cancel task
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    ),
                 }
 
+                const canCancel = isWorkspaceAdmin && status !== "Đã huỷ" && status !== "Hoàn tất"
+
+                // A row's actions are on right-click, like the project list's and the boards' cards — a
+                // button column for them squeezed the header's "+" against the last column.
                 return (
-                  <div
-                    key={task.id}
-                    style={{ gridTemplateColumns: columnLayout.gridTemplateColumns }}
-                    className="grid items-stretch transition-colors hover:bg-muted/40"
-                  >
-                    {columnLayout.visible.map((column) => (
-                      <div key={column.id} className={cellClass(column)}>
-                        {cells[column.id]}
-                      </div>
-                    ))}
-                  </div>
+                  <ContextMenu key={task.id}>
+                    <ContextMenuTrigger
+                      render={<div />}
+                      style={{ gridTemplateColumns: columnLayout.gridTemplateColumns }}
+                      className="grid items-stretch transition-colors hover:bg-muted/40 data-popup-open:bg-muted/40"
+                    >
+                      {columnLayout.visible.map((column) => (
+                        <div key={column.id} className={cellClass(column)}>
+                          {cells[column.id]}
+                        </div>
+                      ))}
+                    </ContextMenuTrigger>
+                    <ContextMenuContent className="w-44">
+                      <ContextMenuItem onClick={() => setSelectedTaskId(task.id)}>
+                        <Eye aria-hidden="true" />
+                        View details
+                      </ContextMenuItem>
+                      <ContextMenuItem render={<Link href={`/tasks/${task.id}/review`} />}>
+                        <Video aria-hidden="true" />
+                        Review video
+                      </ContextMenuItem>
+                      {canCancel && (
+                        <>
+                          <ContextMenuSeparator />
+                          <ContextMenuItem variant="destructive" onClick={() => setStatus(task, "Đã huỷ")}>
+                            <Ban aria-hidden="true" />
+                            Cancel task
+                          </ContextMenuItem>
+                        </>
+                      )}
+                    </ContextMenuContent>
+                  </ContextMenu>
                 )
               })
             )}
@@ -950,8 +946,9 @@ export default function TasksView({ initialTaskId }: { initialTaskId?: string } 
           // Opening the task marked its comments read server-side.
           if (selectedTaskId) clearUnreadComments(selectedTaskId)
           setSelectedTaskId(null)
-          // Arrived via /dashboard/tasks/<id>: drop the id from the address without remounting the list.
-          if (window.location.pathname !== TASKS_PATH) window.history.replaceState(null, "", TASKS_PATH)
+          // Arrived via /tasks/<id>: drop the id from the address without remounting the list. Only then —
+          // shown in the Settings modal, the list sits over some other page, whose address isn't ours to rewrite.
+          if (window.location.pathname.startsWith(`${TASKS_PATH}/`)) window.history.replaceState(null, "", TASKS_PATH)
         }}
         members={members}
         isWorkspaceAdmin={isWorkspaceAdmin}

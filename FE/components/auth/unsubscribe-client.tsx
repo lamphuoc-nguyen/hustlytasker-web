@@ -87,7 +87,7 @@ export default function UnsubscribeClient() {
         description="You won't receive notification emails from Velox anymore."
       >
         <Link
-          href="/dashboard/notifications/preferences"
+          href="/notifications/preferences"
           className="text-sm font-medium text-gray-500 hover:text-gray-900"
         >
           Manage notification settings
@@ -108,7 +108,7 @@ export default function UnsubscribeClient() {
         {status === "unsubscribing" ? "Unsubscribing…" : "Unsubscribe"}
       </Button>
       <Link
-        href="/dashboard/notifications/preferences"
+        href="/notifications/preferences"
         className="text-sm font-medium text-gray-500 hover:text-gray-900"
       >
         Manage settings instead

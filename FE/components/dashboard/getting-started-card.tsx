@@ -34,16 +34,16 @@ const STEPS: Step[] = [
     detail: "Upload a cut on a task — it's what the client reviews. Raw footage goes elsewhere.",
     action: (p) =>
       p.taskId
-        ? { label: "Open the latest task", href: `/dashboard/tasks/${p.taskId}` }
+        ? { label: "Open the latest task", href: `/tasks/${p.taskId}` }
         : p.brandId
-          ? { label: "Create a task", href: `/dashboard/projects/${p.brandId}` }
+          ? { label: "Create a task", href: `/projects/${p.brandId}` }
           : null,
   },
   {
     key: "clientAccess",
     title: "Give your client a way in",
     detail: "Share the project: a portal link, or invite them by email.",
-    action: (p) => (p.brandId ? { label: "Share the project", href: `/dashboard/projects/${p.brandId}` } : null),
+    action: (p) => (p.brandId ? { label: "Share the project", href: `/projects/${p.brandId}` } : null),
   },
   {
     key: "clientFeedback",
@@ -155,7 +155,7 @@ export function GettingStartedChip({ profileId }: { profileId: string }) {
       className="hidden gap-1.5 md:inline-flex"
       onClick={() => {
         setOpen(true)
-        router.push("/dashboard/tasks")
+        router.push("/tasks")
       }}
     >
       Getting started

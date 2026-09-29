@@ -1,7 +1,7 @@
 /**
  * analyticsService — typed wrappers around /api/v1/workspaces/{id}/analytics
- * and /leaderboard (P4). Every endpoint here is gated by the profile's plan
- * including the `ANALYTICS` feature; without it the backend answers
+ * (P4). Every endpoint here is gated by the profile's plan including the
+ * `ANALYTICS` feature; without it the backend answers
  * `BILLING_FEATURE_NOT_IN_PLAN` (see ./billing).
  */
 
@@ -9,7 +9,6 @@ import { apiFetch } from "./client";
 import type {
   AnalyticsEntryResponse,
   ApiResponse,
-  LeaderboardEntryResponse,
   StaffErrorTaskResponse,
   UserErrorDetailResponse,
   UserPerformanceResponse,
@@ -17,22 +16,6 @@ import type {
 
 function workspacePath(workspaceId: string): string {
   return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`;
-}
-
-/** Top 10 by completed revenue, already sorted. Any workspace member. */
-export async function getLeaderboard(
-  workspaceId: string,
-): Promise<ApiResponse<LeaderboardEntryResponse[]>> {
-  return apiFetch<LeaderboardEntryResponse[]>(`${workspacePath(workspaceId)}/leaderboard`);
-}
-
-/**
- * Clears the workspace's cached leaderboard (kept for 24 hours otherwise); the
- * next `getLeaderboard` recomputes it. Any workspace member, once per 30 seconds
- * per workspace — sooner answers `LEADERBOARD_REFRESH_COOLDOWN` (1245).
- */
-export async function refreshLeaderboard(workspaceId: string): Promise<ApiResponse<null>> {
-  return apiFetch<null>(`${workspacePath(workspaceId)}/leaderboard/refresh`, { method: "POST" });
 }
 
 /** Completed tasks and penalty points per person, sorted by penalty. Workspace ADMIN. */

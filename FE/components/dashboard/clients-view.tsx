@@ -407,7 +407,7 @@ export default function ClientsView() {
       if (!workspaceId) return
       try {
         const { data } = await ensureProjectFolder(workspaceId, brand.clientId, brand.name)
-        router.push(`/dashboard/files?folder=${encodeURIComponent(data.id)}&name=${encodeURIComponent(brand.name)}`)
+        router.push(`/files?folder=${encodeURIComponent(data.id)}&name=${encodeURIComponent(brand.name)}`)
       } catch (err) {
         toast.add({
           type: "error",
@@ -515,7 +515,7 @@ export default function ClientsView() {
                       of their own; the portal, its settings and the brand's people all live in the details sheet,
                       so they are one item rather than four that open the same panel. Brand guidelines belong to a
                       project's resources, which is where the project page keeps them. */}
-                  <DropdownMenuItem onClick={() => router.push(`/dashboard/projects/${row.original.clientId}`)}>
+                  <DropdownMenuItem onClick={() => router.push(`/projects/${row.original.clientId}`)}>
                     <FolderOpen aria-hidden="true" />
                     Projects
                   </DropdownMenuItem>

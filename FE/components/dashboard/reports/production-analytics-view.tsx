@@ -277,7 +277,7 @@ export default function ProductionAnalyticsView() {
               </p>
             </div>
             <Link
-              href="/dashboard/team-performance"
+              href="/team-performance"
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
               title={hasFeature("ANALYTICS") ? undefined : "Team performance is part of a higher plan"}
             >

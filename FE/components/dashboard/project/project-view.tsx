@@ -61,12 +61,10 @@ import { projectFolderHref, projectTrail, useClientTree } from "@/lib/hooks/use-
 import { useCommentUnreadCounts } from "@/lib/hooks/use-comment-unread-counts"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useLastProject } from "@/lib/hooks/use-last-project"
-import { useSidebarMinimized } from "@/lib/hooks/use-sidebar-minimized"
 import { useStoredPreference } from "@/lib/hooks/use-stored-preference"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { assigneeErrorMessage } from "@/lib/task-errors"
-import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import { COLUMN_TITLES, CREATE_COLUMN_TO_STATUS, type TaskColumn } from "@/lib/task-status"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -128,8 +126,8 @@ const DISCUSSION_UNREAD_POLL_MS = 30_000
 /** Backend TASK_VERSION_CONFLICT — the task changed after this page loaded it. */
 const TASK_VERSION_CONFLICT = 1128
 const NO_FOLDERS: ProjectFolderResponse[] = []
-const DEFAULT_LIST_COLUMNS: ListColumn[] = ["assignee", "due", "status", "raw"]
-const WIDE_LIST_COLUMNS: ListColumn[] = ["assignee", "due", "status", "revisions", "raw"]
+// The sidebar's panel only floats over the page on hover, so the list always has the full width — Revisions included.
+const DEFAULT_LIST_COLUMNS: ListColumn[] = ["assignee", "due", "status", "revisions", "raw"]
 
 type View = "list" | "kanban" | "folders"
 type SortKey = "deadline" | "title" | "created"
@@ -246,10 +244,8 @@ export default function ProjectView({
   const [sort, setSort] = useState<SortKey>("deadline")
   // VX-D27 — assignees and task kinds go to the server; media type and format are applied here.
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS)
-  // Until someone picks columns, the list follows the sidebar: collapsed to the rail, the wider page also shows Revisions.
   const [columnChoice, setColumnChoice] = useState<ListColumn[] | null>(null)
-  const [sidebarMinimized] = useSidebarMinimized()
-  const columns = columnChoice ?? (sidebarMinimized ? WIDE_LIST_COLUMNS : DEFAULT_LIST_COLUMNS)
+  const columns = columnChoice ?? DEFAULT_LIST_COLUMNS
   const [cardFields, setCardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   // Remembered per browser: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
@@ -305,7 +301,7 @@ export default function ProjectView({
     }
   }, [workspaceId, clientId, filters.assignees, filters.kinds])
 
-  // Same wrapper as TaskBoardView: the fetch's setState lands after the await, not synchronously in the effect.
+  // Wrapped so the fetch's setState lands after the await, not synchronously in the effect.
   useEffect(() => {
     async function run() {
       await loadTasks()
@@ -379,13 +375,6 @@ export default function ProjectView({
       cancelled = true
     }
   }, [workspaceId, clientId, columnsReloadKey])
-
-  // Tasks created or claimed elsewhere (board widgets, the dialog below) — see lib/task-events.ts.
-  useEffect(() => {
-    const onChanged = () => void loadTasks()
-    window.addEventListener(TASKS_CHANGED_EVENT, onChanged)
-    return () => window.removeEventListener(TASKS_CHANGED_EVENT, onChanged)
-  }, [loadTasks])
 
   useEffect(() => {
     if (!workspaceId || !isWorkspaceAdmin) return
@@ -570,7 +559,7 @@ export default function ProjectView({
     setView(next)
     // A choice made here wins over this account's default landing view, which may still be loading.
     setViewTouched(true)
-    if (next !== "folders" && (folderId || folderView)) router.replace(`/dashboard/projects/${clientId}`)
+    if (next !== "folders" && (folderId || folderView)) router.replace(`/projects/${clientId}`)
   }
 
   async function createFolder(name: string) {
@@ -645,7 +634,7 @@ export default function ProjectView({
     setOpeningFolder(true)
     try {
       const res = await ensureProjectFolder(workspaceId, project.id, project.name)
-      router.push(`/dashboard/files?folder=${encodeURIComponent(res.data.id)}`)
+      router.push(`/files?folder=${encodeURIComponent(res.data.id)}`)
     } catch (err) {
       setOpeningFolder(false)
       toast.add({
@@ -702,6 +691,22 @@ export default function ProjectView({
     }
   }
 
+  // The list's Due date cell — saved as the start of that day, the shape the create wizard sends.
+  async function setDeadline(task: TaskListItemResponse, date: string) {
+    try {
+      await updateTask(task.id, { deadline: `${date}T00:00:00`, version: task.version })
+      await loadTasks()
+      return null
+    } catch (err) {
+      if (err instanceof ApiError && err.code === TASK_VERSION_CONFLICT) {
+        // Someone else changed the task since the list loaded; reload so the row carries the new version.
+        await loadTasks()
+        return "Changed by someone else — reloaded. Pick the date again to save it."
+      }
+      return err instanceof ApiError ? err.message : "Couldn't change the due date."
+    }
+  }
+
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!project) {
@@ -713,7 +718,7 @@ export default function ProjectView({
           <p className="text-sm font-medium">Projects are managed by workspace admins.</p>
           <p className="text-sm text-muted-foreground">
             Your work is on the{" "}
-            <Link href="/dashboard/tasks" className="underline underline-offset-2">
+            <Link href="/tasks" className="underline underline-offset-2">
               task list
             </Link>
             . Ask an admin of this workspace if you need this project.
@@ -1016,6 +1021,7 @@ export default function ProjectView({
       ) : view === "list" ? (
         <ProjectTaskList
           tasks={visibleTasks}
+          projectHasTasks={tasks.length > 0}
           members={members}
           currentUserId={currentUser?.id}
           unreadComments={unreadComments}
@@ -1026,6 +1032,7 @@ export default function ProjectView({
           onSelectedChange={setSelected}
           onOpen={setSelectedTaskId}
           onRename={renameTask}
+          onSetDeadline={setDeadline}
           onSetStatus={setStatus}
           onSetAssignee={setAssignee}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}
@@ -1038,6 +1045,7 @@ export default function ProjectView({
           customValues={customValues}
           onSetColumnValue={setColumnValue}
           onReloadTasks={() => void loadTasks()}
+          onMoved={loadTasks}
           onRenameColumn={(column) => setColumnDialog({ type: column.type, column })}
           onDeleteColumn={setColumnToDelete}
         />
@@ -1052,7 +1060,7 @@ export default function ProjectView({
           fields={cardFields}
           canManage={isWorkspaceAdmin}
           onOpen={setSelectedTaskId}
-          onSetStatus={setStatus}
+          onMoved={loadTasks}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}
           onAddTask={(column) => {
             setCreateColumn(column)

@@ -82,11 +82,13 @@ export function ClientTreeProvider({
   children: React.ReactNode
 }) {
   const [reloadKey, setReloadKey] = useState(0)
-  // Each result remembers which request it answers; anything else (another workspace, an older reload)
-  // reads as "still loading" rather than showing the wrong workspace's clients.
+  // Each result remembers which request it answers. Another workspace's result reads as "still loading" rather than
+  // showing the wrong workspace's clients; an older reload of this workspace stays on screen until the new one lands.
+  // Blanking the list on a reload unmounted every page that looks its project up here ("Loading project..."), and
+  // the create-task dialog — which reloads as it opens — then remounted open, reloaded again, and looped forever.
   const requestKey = workspaceId && enabled ? `${workspaceId}#${reloadKey}` : null
   const [result, setResult] = useState<{ key: string; clients: ClientResponse[]; error: string | null } | null>(null)
-  const current = result && result.key === requestKey ? result : null
+  const current = result && requestKey && result.key.startsWith(`${workspaceId}#`) ? result : null
   const clients = useMemo(() => current?.clients ?? [], [current])
   const error = current?.error ?? null
   const loading = requestKey !== null && current === null
@@ -245,23 +247,23 @@ export function useClientTree() {
 
 /** The Folders view of a project, opened on one subfolder (or the project's top level). */
 export function projectFolderHref(clientId: number, folderId?: string | null) {
-  return `/dashboard/projects/${clientId}?view=folders${folderId ? `&folder=${encodeURIComponent(folderId)}` : ""}`
+  return `/projects/${clientId}?view=folders${folderId ? `&folder=${encodeURIComponent(folderId)}` : ""}`
 }
 
 /** VX-NAV-FOLDER-SAVED — the folder-scope page: Global View narrowed to one brand folder. */
 export function brandFolderHref(folderId: string) {
-  return `/dashboard/brand-folders/${encodeURIComponent(folderId)}`
+  return `/brand-folders/${encodeURIComponent(folderId)}`
 }
 
-/** `/dashboard/brand-folders/{id}` → that id, else null — so the tree can mark the open heading. */
+/** `/brand-folders/{id}` → that id, else null — so the tree can mark the open heading. */
 export function brandFolderIdFromPath(pathname: string): string | null {
-  const match = /^\/dashboard\/brand-folders\/([^/?#]+)/.exec(pathname)
+  const match = /^\/brand-folders\/([^/?#]+)/.exec(pathname)
   return match ? decodeURIComponent(match[1]) : null
 }
 
-/** `/dashboard/projects/{id}` → that id, else null. */
+/** `/projects/{id}` → that id, else null. */
 export function projectIdFromPath(pathname: string): number | null {
-  const match = /^\/dashboard\/projects\/(\d+)/.exec(pathname)
+  const match = /^\/projects\/(\d+)/.exec(pathname)
   return match ? Number(match[1]) : null
 }
 

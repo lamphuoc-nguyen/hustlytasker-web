@@ -12,6 +12,7 @@ import {
   updateClientShareLinkAccess,
 } from "@/lib/api"
 import type { ClientShareLinkResponse, PortalLinkRole } from "@/lib/api"
+import { INVALID_EMAIL_MESSAGE, inviteErrorMessage, isEmailAddress } from "@/lib/format-invitation"
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import ProjectAccessCheck from "@/components/dashboard/project/project-access-check"
@@ -196,6 +197,11 @@ export default function ShareProjectDialog({
   async function inviteMember() {
     const who = memberQuery.trim()
     if (!who) return
+    // U15: a team invite is by email — the box also searches names, so a name typed here isn't an invite target.
+    if (!isEmailAddress(who)) {
+      toast.add({ type: "error", title: "Couldn't invite", description: INVALID_EMAIL_MESSAGE })
+      return
+    }
     setInviting(true)
     try {
       const { data } = await inviteToWorkspace(workspaceId, { usernameOrEmail: who, role: "MEMBER" })
@@ -206,11 +212,7 @@ export default function ShareProjectDialog({
       })
       setMemberQuery("")
     } catch (err) {
-      toast.add({
-        type: "error",
-        title: "Couldn't invite",
-        description: err instanceof ApiError ? err.message : "Please try again.",
-      })
+      toast.add({ type: "error", title: "Couldn't invite", description: inviteErrorMessage(err) })
     } finally {
       setInviting(false)
     }

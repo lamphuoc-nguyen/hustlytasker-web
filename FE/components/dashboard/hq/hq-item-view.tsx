@@ -36,7 +36,7 @@ type Tab = "document" | "files" | "comments" | "history"
 /** "To the bottom" of the stage an item is moved to from its page — the server clamps it. */
 const END_OF_STAGE = 1_000_000
 
-const boardHref = (boardId: string) => `/dashboard/hq/${encodeURIComponent(boardId)}`
+const boardHref = (boardId: string) => `/hq/${encodeURIComponent(boardId)}`
 
 /**
  * The HQ item page (VX-D23): details on the left (stage, assignee, due date, the team's own fields), and the item's

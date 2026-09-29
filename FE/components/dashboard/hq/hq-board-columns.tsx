@@ -181,7 +181,7 @@ function formatDue(dueDate: string) {
 function ItemCard({ item, boardId }: { item: HqItem; boardId: string }) {
   return (
     <Link
-      href={`/dashboard/hq/${encodeURIComponent(boardId)}/items/${encodeURIComponent(item.id)}`}
+      href={`/hq/${encodeURIComponent(boardId)}/items/${encodeURIComponent(item.id)}`}
       className="flex w-full flex-col gap-2 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
     >
       <FileText className="size-4 text-muted-foreground" />

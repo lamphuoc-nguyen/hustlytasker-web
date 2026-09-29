@@ -93,7 +93,7 @@ export default function HqBoardFiles({
               </td>
               <td className="max-w-[220px] truncate px-3 py-2.5">
                 <Link
-                  href={`/dashboard/hq/${encodeURIComponent(boardId)}/items/${encodeURIComponent(itemId)}`}
+                  href={`/hq/${encodeURIComponent(boardId)}/items/${encodeURIComponent(itemId)}`}
                   className="text-muted-foreground hover:text-foreground hover:underline"
                 >
                   {itemTitle}

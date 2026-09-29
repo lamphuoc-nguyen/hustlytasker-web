@@ -844,7 +844,7 @@ export {
   KanbanItem,
   KanbanItemHandle,
   KanbanOverlay,
-  // Shared with board-widgets-panel.tsx, which uses the same dnd-kit
+  // Shared with project-task-list.tsx, which uses the same dnd-kit
   // activation constraints, drop animation, and mount-detection helper for
   // its own (separate) drag-and-drop — kept here as the one definition
   // instead of a second copy.

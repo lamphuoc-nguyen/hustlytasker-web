@@ -92,8 +92,7 @@ function typeKey(row: RequestRow): string {
   return row.desiredType?.trim() || NO_VALUE
 }
 
-// Accept/decline share the tinted-outline look of the dashboard's other
-// approve/deny pairs (guest-requests-card, marketplace-tasks-card).
+// Accept/decline as tinted outlines — green for accept, red for decline.
 const ACCEPT_TONE =
   "border-emerald-500/40 text-emerald-600 hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-emerald-600 dark:border-emerald-400/40 dark:bg-transparent dark:text-emerald-400 dark:hover:border-emerald-400/60 dark:hover:bg-emerald-400/10 dark:hover:text-emerald-400"
 const DECLINE_TONE =
@@ -682,7 +681,7 @@ export default function TaskRequestsView() {
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Link href="/dashboard/clients" className={buttonVariants({ variant: "outline" })}>
+                <Link href="/clients" className={buttonVariants({ variant: "outline" })}>
                   <Building2 />
                   Manage client share links
                 </Link>

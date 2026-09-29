@@ -7,7 +7,7 @@ import { canManageWorkspace, hasFullAccess } from "@/lib/access"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePresence } from "@/lib/hooks/use-presence"
 import { ActiveWorkspaceProvider, useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
-import { MyInvitationsProvider } from "@/lib/hooks/use-my-invitations"
+import { MyInvitationsProvider, useMyInvitations } from "@/lib/hooks/use-my-invitations"
 import { NotificationsProvider } from "@/lib/hooks/use-notifications"
 import { ClientTreeProvider } from "@/lib/hooks/use-client-tree"
 import { useRealtimeNotifications } from "@/lib/hooks/use-realtime-notifications"
@@ -17,6 +17,7 @@ import AppShell from "@/components/shell/app-shell"
 import DashboardSidebar from "@/components/dashboard/dashboard-sidebar"
 import DashboardNavbar from "@/components/dashboard/dashboard-navbar"
 import AccountMenu from "@/components/dashboard/account-menu"
+import SettingsDialog, { type SettingsSection } from "@/components/dashboard/settings/settings-dialog"
 import CreateWorkspaceDialog from "@/components/dashboard/create-workspace-dialog"
 import CreateProfileDialog from "@/components/dashboard/create-profile-dialog"
 import ImpersonateDialog from "@/components/dashboard/impersonate-dialog"
@@ -48,6 +49,9 @@ function DashboardShellContent({
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false)
   const [createProfileOpen, setCreateProfileOpen] = useState(false)
   const [impersonateOpen, setImpersonateOpen] = useState(false)
+  // The Settings modal's open section; null while it's shut.
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null)
+  const { invitations: myInvitations } = useMyInvitations()
   const { user, loading, unauthorized } = useCurrentUser()
   const { status: presenceStatus, setStatus: setPresenceStatus } = usePresence(Boolean(user))
   const {
@@ -144,6 +148,8 @@ function DashboardShellContent({
                 onPresenceStatusChange={setPresenceStatus}
                 canImpersonate={canImpersonate}
                 onImpersonate={() => setImpersonateOpen(true)}
+                onOpenSettings={() => setSettingsSection("general")}
+                settingsBadge={myInvitations.length}
               />
             }
           />
@@ -157,6 +163,16 @@ function DashboardShellContent({
         }
         overlays={
           <>
+            <SettingsDialog
+              section={settingsSection}
+              onSectionChange={setSettingsSection}
+              onClose={() => setSettingsSection(null)}
+              access={{
+                hasFullAccess: user ? hasFullAccess(user.role) : false,
+                canManageWorkspace: canManage,
+                isTeamAdmin: profile?.role === "OWNER" || profile?.role === "ADMIN",
+              }}
+            />
             {canImpersonate && <ImpersonateDialog open={impersonateOpen} onOpenChange={setImpersonateOpen} />}
             {profile && (
               <CreateWorkspaceDialog

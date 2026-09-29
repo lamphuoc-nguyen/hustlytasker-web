@@ -11,16 +11,21 @@ export type ReportsTab = "production" | "finance"
 
 /**
  * Reports & analytics: Production (the pipeline in numbers) and Finance (the existing financial report), switched at
- * the top and kept in the URL so a link opens the same view.
+ * the top and kept in the URL so a link opens the same view — unless the caller owns the tab (`onTabChange`), as the
+ * Settings modal does: there the page behind the modal must stay where it is.
  */
-export default function ReportsView({ tab }: { tab: ReportsTab }) {
+export default function ReportsView({ tab, onTabChange }: { tab: ReportsTab; onTabChange?: (tab: ReportsTab) => void }) {
   const router = useRouter()
   const { workspaces, workspaceId } = useActiveWorkspace()
   const workspace = workspaces.find((w) => w.id === workspaceId)
   const switcher = (
     <SegmentedToggle
       value={tab}
-      onChange={(next) => router.replace(next === "production" ? "/dashboard/reports" : `/dashboard/reports?view=${next}`)}
+      onChange={(next) =>
+        onTabChange
+          ? onTabChange(next)
+          : router.replace(next === "production" ? "/reports" : `/reports?view=${next}`)
+      }
       options={[
         { value: "production", label: "Production" },
         { value: "finance", label: "Finance" },

@@ -228,8 +228,8 @@
 
   /*
    * Utility: hide an element's scrollbar while keeping it scrollable —
-   * used by resized board widgets so a shrunk widget stays scrollable to
-   * reach content pushed below the fold, without a visible scrollbar.
+   * used by rows that scroll sideways on a narrow screen (tab lists,
+   * segmented toggles) without a visible scrollbar.
    * Usage: className="no-scrollbar"
    */
   .no-scrollbar {

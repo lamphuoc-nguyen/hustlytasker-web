@@ -33,13 +33,13 @@ import { toast } from "@/components/ui/toast"
  */
 export function rawFolderUrl(folderId: string, name: string) {
   const origin = typeof window === "undefined" ? "" : window.location.origin
-  return `${origin}/dashboard/files?folder=${encodeURIComponent(folderId)}&name=${encodeURIComponent(name)}`
+  return `${origin}/files?folder=${encodeURIComponent(folderId)}&name=${encodeURIComponent(name)}`
 }
 
 export function rawAssetUrl(folderId: string, assetId: string, name: string) {
   const origin = typeof window === "undefined" ? "" : window.location.origin
   return (
-    `${origin}/dashboard/files?folder=${encodeURIComponent(folderId)}` +
+    `${origin}/files?folder=${encodeURIComponent(folderId)}` +
     `&asset=${encodeURIComponent(assetId)}&name=${encodeURIComponent(name)}`
   )
 }
@@ -49,7 +49,7 @@ export function readRawLink(value: string): { label: string; folderId: string; a
   if (typeof window === "undefined") return null
   try {
     const url = new URL(value)
-    if (url.origin !== window.location.origin || url.pathname !== "/dashboard/files") return null
+    if (url.origin !== window.location.origin || url.pathname !== "/files") return null
     const folderId = url.searchParams.get("folder")
     if (!folderId) return null
     return {

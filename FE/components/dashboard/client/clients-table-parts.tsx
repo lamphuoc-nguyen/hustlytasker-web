@@ -66,8 +66,7 @@ export function toTableRow(client: ClientResponse, isSubBrand: boolean): ClientT
 
 /**
  * Drag-and-drop payload carried over native HTML5 DnD (not dnd-kit) between
- * two client rows — same reasoning as `EXTERNAL_TASK_DRAG_TYPE` in
- * lib/kanban-drop.ts: this is a plain drag between two `<tr>`s in the same
+ * two client rows: this is a plain drag between two `<tr>`s in the same
  * table, not a sortable-list drag dnd-kit's context model is built for.
  * `root` dropped on `root` reorders; `subclient` dropped on `root` reparents.
  */

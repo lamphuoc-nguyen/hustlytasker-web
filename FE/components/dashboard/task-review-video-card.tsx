@@ -112,7 +112,7 @@ export default function TaskReviewVideoCard({
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Review video</h3>
         <Link
-          href={`/dashboard/tasks/${encodeURIComponent(taskId)}/review`}
+          href={`/tasks/${encodeURIComponent(taskId)}/review`}
           className={cn(buttonVariants({ variant: "outline", size: "xs" }), "gap-1")}
         >
           <Video className="size-3.5" />
@@ -163,7 +163,7 @@ export default function TaskReviewVideoCard({
       ) : asset.mediaKind === "PDF" ? (
         // VX-E07: a PDF is read page by page on the review page, where comments pin to pages.
         <Link
-          href={`/dashboard/tasks/${taskId}/review`}
+          href={`/tasks/${taskId}/review`}
           className="flex items-center gap-3 rounded-lg border border-border bg-muted/40 px-3 py-4 text-sm hover:bg-muted"
         >
           <FileText className="size-8 shrink-0 text-muted-foreground" strokeWidth={1.5} />

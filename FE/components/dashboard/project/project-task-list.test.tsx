@@ -33,6 +33,8 @@ const IN_PROGRESS = "Đang thực hiện"
 function props(overrides: Partial<ProjectTaskListProps> = {}): ProjectTaskListProps {
   return {
     tasks: [task("t1", WAITING), task("t2", IN_PROGRESS), task("t3", IN_PROGRESS)],
+    projectHasTasks: true,
+    onMoved: vi.fn(),
     members: [],
     currentUserId: null,
     unreadComments: {},
@@ -43,6 +45,7 @@ function props(overrides: Partial<ProjectTaskListProps> = {}): ProjectTaskListPr
     onSelectedChange: vi.fn(),
     onOpen: vi.fn(),
     onRename: vi.fn(async () => null),
+    onSetDeadline: vi.fn(async () => null),
     onSetStatus: vi.fn(),
     onSetAssignee: vi.fn(),
     onCancel: vi.fn(),
@@ -175,5 +178,65 @@ describe("ProjectTaskList", () => {
     render(<ProjectTaskList {...props({ tasks: [] })} />)
     expect(screen.getByText("No tasks match.")).toBeInTheDocument()
     expect(screen.queryByLabelText(/^(Collapse|Expand) Completed$/)).not.toBeInTheDocument()
+  })
+
+  it("keeps a click in a cell that is a control from opening the task", () => {
+    const onOpen = vi.fn()
+    const done = { id: "c1", clientId: 10, name: "Done", type: "CHECKBOX" as const, options: [], sortOrder: 0 }
+    render(<ProjectTaskList {...props({ onOpen, customColumns: [done], columns: ["type", "assignee", "due", "status"] })} />)
+    const header = gridOf(screen.getByLabelText("Resize Task"))
+    const row = gridOf(screen.getByText("t1"))
+    const cellUnder = (heading: string) =>
+      row.children[[...header.children].findIndex((c) => c.textContent?.trim() === heading)] as HTMLElement
+
+    // The custom checkbox, and the padding around it.
+    fireEvent.click(within(cellUnder("Done")).getByLabelText("Done"))
+    fireEvent.click(cellUnder("Done"))
+    // The assignee picker's cell, around the picker; the due date's cell, which sets the date for an admin.
+    fireEvent.click(cellUnder("Assignee"))
+    fireEvent.click(cellUnder("Due date"))
+    expect(onOpen).not.toHaveBeenCalled()
+
+    // A read-only cell still opens the task.
+    fireEvent.click(cellUnder("Type"))
+    expect(onOpen).toHaveBeenCalledWith("t1")
+  })
+
+  it("sets a due date from the cell, saved as that day", async () => {
+    const onSetDeadline = vi.fn(async () => null)
+    render(<ProjectTaskList {...props({ onSetDeadline })} />)
+    fireEvent.click(stage("Waiting to assign").getByLabelText("Set a due date"))
+    // The calendar opens on the current month; any day will do.
+    fireEvent.click(await screen.findByRole("button", { name: /15/ }))
+    expect(onSetDeadline).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t1" }),
+      expect.stringMatching(/^\d{4}-\d{2}-15$/)
+    )
+  })
+
+  it("offers the assignee a new version from the Revisions cell, and only them", async () => {
+    const mine = { ...task("t1", WAITING), assigneeId: "u1" }
+    const media = { t1: { taskId: "t1", latestVersion: 2, openFeedbackCount: 0 } } as unknown as ProjectTaskListProps["media"]
+    const { unmount } = render(
+      <ProjectTaskList {...props({ tasks: [mine], media, currentUserId: "u1", columns: ["revisions"] })} />
+    )
+    fireEvent.click(screen.getByLabelText("Version 2 — revisions"))
+    const upload = await screen.findByRole("menuitem", { name: /Upload V3/ })
+    expect(upload).not.toHaveAttribute("aria-disabled", "true")
+    expect(upload.closest("a") ?? upload).toHaveAttribute("href", "/tasks/t1/review")
+    unmount()
+
+    render(<ProjectTaskList {...props({ tasks: [mine], media, currentUserId: "someone-else", columns: ["revisions"] })} />)
+    fireEvent.click(screen.getByLabelText("Version 2 — revisions"))
+    expect(await screen.findByRole("menuitem", { name: /Upload V3/ })).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByText("Only the task's assignee can upload a version.")).toBeInTheDocument()
+  })
+
+  it("lays out every stage for a new project that has no tasks yet", () => {
+    render(<ProjectTaskList {...props({ tasks: [], projectHasTasks: false })} />)
+    expect(screen.queryByText("No tasks match.")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Collapse Waiting to assign")).toBeInTheDocument()
+    expect(screen.getByLabelText("Collapse Completed")).toBeInTheDocument()
+    expect(screen.getByText("Everything here has an owner.")).toBeInTheDocument()
   })
 })

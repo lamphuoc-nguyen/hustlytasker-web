@@ -18,7 +18,7 @@ import { usePolling } from "@/lib/hooks/use-polling"
 /** How often the bell polls `/unread-count` — matches the backend's own comment ("chuông poll 30 giây một lần"). */
 const UNREAD_POLL_MS = 30_000
 
-/** How many recent notifications the bell dropdown shows — the full list lives on /dashboard/notifications. */
+/** How many recent notifications the bell dropdown shows — the full list lives on /notifications. */
 const BELL_LIMIT = 8
 
 interface NotificationsState {

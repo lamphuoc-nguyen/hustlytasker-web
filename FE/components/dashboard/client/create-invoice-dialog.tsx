@@ -315,7 +315,7 @@ export function CreateInvoiceDialog({
           <p className="py-4 text-sm text-muted-foreground">
             Invoicing isn&apos;t included in your current plan.{" "}
             <Link
-              href="/dashboard/settings/billing"
+              href="/settings/billing"
               className="font-medium text-foreground underline underline-offset-2"
             >
               See plans

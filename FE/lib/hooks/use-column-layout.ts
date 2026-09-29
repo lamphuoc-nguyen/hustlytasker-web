@@ -28,6 +28,9 @@ export interface ColumnSpec {
    * and the column appears to grow the wrong way. With the slack parked at the end, growing a column
    * pushes everything to its right rightwards — the seam follows the cursor — and once the spacer is
    * used up the table simply gets wider and scrolls.
+   *
+   * <p>Its `width` is a floor, not a size: the header puts the "+" button in this track, and a spacer
+   * that collapsed to nothing once the table scrolled left that button hanging over the last column.
    */
   spacer?: boolean
 }
@@ -154,15 +157,15 @@ export function useColumnLayout(storageKey: string, specs: ColumnSpec[]): Column
     const hidden = specs.filter((s) => !s.fixed && hiddenIds.has(s.id)).map(resolve)
 
     const gridTemplateColumns = visible
-      .map((spec) => (spec.spacer ? "minmax(0, 1fr)" : `${spec.width}px`))
+      .map((spec) => (spec.spacer ? `minmax(${spec.width > 0 ? `${spec.width}px` : "0"}, 1fr)` : `${spec.width}px`))
       .join(" ")
 
     return {
       visible,
       hidden,
       gridTemplateColumns,
-      // The spacer collapses to nothing, so it never holds the table open.
-      minTableWidth: visible.reduce((sum, spec) => sum + (spec.spacer ? 0 : spec.width), 0),
+      // The spacer shrinks to its floor (usually nothing), so beyond that it never holds the table open.
+      minTableWidth: visible.reduce((sum, spec) => sum + spec.width, 0),
       middle,
     }
   }, [specs, stored])

@@ -482,13 +482,13 @@ export default function DocumentReviewView({ taskId, initialTask }: { taskId: st
       </style>
       <div className="flex flex-col gap-2">
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <Link href="/dashboard/tasks" className="hover:text-foreground">
+          <Link href="/tasks" className="hover:text-foreground">
             Task Board
           </Link>
           {task.clientId != null && clientName && (
             <>
               <span aria-hidden="true">/</span>
-              <Link href={`/dashboard/projects/${task.clientId}`} className="truncate hover:text-foreground">
+              <Link href={`/projects/${task.clientId}`} className="truncate hover:text-foreground">
                 {clientName}
               </Link>
             </>

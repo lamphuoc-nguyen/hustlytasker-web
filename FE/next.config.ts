@@ -25,6 +25,16 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
+  // The app's pages lived under /dashboard until that prefix was dropped (/dashboard/hq → /hq). Old bookmarks, links
+  // in emails and notifications sent before then still arrive: the bare /dashboard (the retired home page) goes to
+  // HQ, anything under it to the same path without the prefix, query string kept. Checked in order, so the bare one
+  // first — `:path*` also matches nothing, and would send /dashboard to the public landing page.
+  async redirects() {
+    return [
+      { source: "/dashboard", destination: "/hq", permanent: false },
+      { source: "/dashboard/:path*", destination: "/:path*", permanent: false },
+    ];
+  },
 };
 
 export default nextConfig;

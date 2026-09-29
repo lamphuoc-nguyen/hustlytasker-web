@@ -2,8 +2,8 @@ import type { ClientTier } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/reui/badge"
 
-// Split out of clients-view.tsx so small consumers (the board's ClientsCard,
-// ClientDetailSheet) don't pull the whole clients page — data grid, filters,
+// Split out of clients-view.tsx so other consumers (ClientDetailSheet,
+// tasks-view) don't pull the whole clients page — data grid, filters,
 // dnd-kit — into their bundle just for a badge and an avatar colour.
 
 export const AVATAR_PALETTE = [

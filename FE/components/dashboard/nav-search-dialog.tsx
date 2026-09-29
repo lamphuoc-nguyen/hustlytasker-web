@@ -40,7 +40,7 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
           key: `brand-${root.id}`,
           name: root.name,
           path: "Brand",
-          href: `/dashboard/projects/${root.id}`,
+          href: `/projects/${root.id}`,
           icon: Building2,
         })
       }
@@ -51,7 +51,7 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
             key: `project-${child.id}`,
             name: child.name,
             path: `${root.name} · Project`,
-            href: `/dashboard/projects/${child.id}`,
+            href: `/projects/${child.id}`,
             icon: FolderKanban,
           })
         }

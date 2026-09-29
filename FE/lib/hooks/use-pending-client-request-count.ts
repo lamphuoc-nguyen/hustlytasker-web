@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { getClientRequestUnreadCount } from "@/lib/api"
-import { CLIENT_REQUESTS_CHANGED_EVENT, TASKS_CHANGED_EVENT } from "@/lib/task-events"
+import { CLIENT_REQUESTS_CHANGED_EVENT } from "@/lib/task-events"
 import { usePolling } from "@/lib/hooks/use-polling"
 
 /** The backend has no realtime channel for client requests, so the count is polled. */
@@ -34,13 +34,8 @@ export function usePendingClientRequestCount(workspaceId: string | null, enabled
 
   useEffect(() => {
     fetchCount()
-    // Accepting a request also creates a task, so either signal means the inbox changed.
     window.addEventListener(CLIENT_REQUESTS_CHANGED_EVENT, fetchCount)
-    window.addEventListener(TASKS_CHANGED_EVENT, fetchCount)
-    return () => {
-      window.removeEventListener(CLIENT_REQUESTS_CHANGED_EVENT, fetchCount)
-      window.removeEventListener(TASKS_CHANGED_EVENT, fetchCount)
-    }
+    return () => window.removeEventListener(CLIENT_REQUESTS_CHANGED_EVENT, fetchCount)
   }, [fetchCount])
 
   usePolling(fetchCount, POLL_MS, Boolean(workspaceId && enabled))

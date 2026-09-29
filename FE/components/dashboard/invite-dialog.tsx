@@ -3,9 +3,9 @@
 import { useState } from "react"
 import { Send } from "lucide-react"
 
-import { ApiError, inviteToWorkspace } from "@/lib/api"
+import { inviteToWorkspace } from "@/lib/api"
 import type { WorkspaceRole } from "@/lib/api"
-import { formatRole } from "@/lib/format-invitation"
+import { formatRole, INVALID_EMAIL_MESSAGE, inviteErrorMessage, isEmailAddress } from "@/lib/format-invitation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -35,28 +35,32 @@ interface InviteDialogProps {
 
 export default function InviteDialog({ workspaceId, onInvited }: InviteDialogProps) {
   const [open, setOpen] = useState(false)
-  const [usernameOrEmail, setUsernameOrEmail] = useState("")
+  const [email, setEmail] = useState("")
   const [role, setRole] = useState<WorkspaceRole>("MEMBER")
   const [message, setMessage] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function reset() {
-    setUsernameOrEmail("")
+    setEmail("")
     setRole("MEMBER")
     setMessage("")
     setError(null)
   }
 
+  // U15: email → its format → whether an account uses it (the server's answer). Nobody's account is made for them.
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!usernameOrEmail.trim()) return
+    if (!isEmailAddress(email)) {
+      setError(INVALID_EMAIL_MESSAGE)
+      return
+    }
 
     setSubmitting(true)
     setError(null)
     try {
       await inviteToWorkspace(workspaceId, {
-        usernameOrEmail: usernameOrEmail.trim(),
+        usernameOrEmail: email.trim(),
         role,
         message: message.trim() || undefined,
       })
@@ -64,7 +68,7 @@ export default function InviteDialog({ workspaceId, onInvited }: InviteDialogPro
       reset()
       onInvited?.()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to send invite.")
+      setError(inviteErrorMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -86,22 +90,30 @@ export default function InviteDialog({ workspaceId, onInvited }: InviteDialogPro
         <DialogHeader>
           <DialogTitle>Invite to workspace</DialogTitle>
           <DialogDescription>
-            Enter a username or email. If they&apos;re already part of your team
-            they&apos;re added immediately, otherwise they&apos;ll get a pending invite.
+            Enter the email of their account. Someone already in your agency is added right away; anyone else gets
+            an invite to accept. People without an account need to sign up first.
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {/* noValidate: the browser's own email bubble would say it differently from the error line below. */}
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="invite-target" className="text-sm font-medium text-foreground">
-              Username or email
+              Email
             </label>
             <input
               id="invite-target"
-              value={usernameOrEmail}
-              onChange={(e) => setUsernameOrEmail(e.target.value)}
-              placeholder="jane.doe or jane@acme.com"
-              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              type="email"
+              autoComplete="off"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                if (error) setError(null)
+              }}
+              placeholder="jane@acme.com"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "invite-error" : undefined}
+              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
               required
             />
           </div>
@@ -137,7 +149,11 @@ export default function InviteDialog({ workspaceId, onInvited }: InviteDialogPro
             />
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <p id="invite-error" role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
 
           <DialogFooter>
             <Button

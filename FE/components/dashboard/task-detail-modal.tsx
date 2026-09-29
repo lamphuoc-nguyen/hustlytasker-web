@@ -883,7 +883,7 @@ export default function TaskDetailModal({
                             variant="outline"
                             size="sm"
                             className="gap-1.5 self-start"
-                            render={<Link href={`/dashboard/tasks/${task.id}/review`} />}
+                            render={<Link href={`/tasks/${task.id}/review`} />}
                           >
                             <MessageSquareQuote className="size-3.5" />
                             Review &amp; comments

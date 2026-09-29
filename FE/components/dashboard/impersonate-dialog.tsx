@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Eye, Search } from "lucide-react"
 
 import { getInitials } from "@/lib/utils"
+import { HOME_PATH } from "@/lib/routes"
 import { notifyIdentityChanged } from "@/lib/identity-events"
 import { ApiError, getUserProfile, impersonate } from "@/lib/api"
 import type { UserPublicResponse } from "@/lib/api"
@@ -73,8 +74,7 @@ export default function ImpersonateDialog({
       await impersonate(target.id)
       notifyIdentityChanged()
       // A full load on purpose, not router.push: the current user, workspaces and socket all belong to the old identity.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/dashboard")
+      window.location.assign(HOME_PATH)
     } catch (err) {
       setError(impersonateError(err, "Couldn't start viewing as this user."))
       setStarting(false)

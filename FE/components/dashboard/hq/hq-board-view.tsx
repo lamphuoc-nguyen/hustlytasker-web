@@ -293,7 +293,7 @@ function Board({ profileId, boardId }: { profileId: string; boardId: string }) {
 
 function BackLink() {
   return (
-    <Link href="/dashboard/hq" className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+    <Link href="/hq" className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
       <ChevronLeft className="size-3.5" />
       Headquarters
     </Link>

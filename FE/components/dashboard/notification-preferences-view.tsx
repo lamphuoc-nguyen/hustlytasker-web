@@ -146,7 +146,7 @@ export default function NotificationPreferencesView() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div>
         <Link
-          href="/dashboard/notifications"
+          href="/notifications"
           className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" />

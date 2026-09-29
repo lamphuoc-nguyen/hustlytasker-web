@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { login, getGoogleOAuthUrl, ApiError } from "@/lib/api";
+import { HOME_PATH } from "@/lib/routes";
 import { FormAlert } from "@/components/ui/form-alert";
 
 /* ─────────────────────────────────────────────
@@ -88,7 +89,7 @@ export default function LoginPageClient() {
         password: formData.password,
       });
       // Redirect after successful login
-      router.push("/dashboard");
+      router.push(HOME_PATH);
     } catch (err) {
       if (err instanceof ApiError) {
         setApiError(err.message);

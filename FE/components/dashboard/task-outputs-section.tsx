@@ -108,7 +108,7 @@ export default function TaskOutputsSection({
               </div>
               {/* Opens this output, not whatever was uploaded to the task last — that is what `?asset=` is for. */}
               <Link
-                href={`/dashboard/tasks/${taskId}/review?asset=${encodeURIComponent(output.assetId)}`}
+                href={`/tasks/${taskId}/review?asset=${encodeURIComponent(output.assetId)}`}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
                 Open output

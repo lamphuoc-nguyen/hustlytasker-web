@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Eye } from "lucide-react"
 
 import { notifyIdentityChanged } from "@/lib/identity-events"
+import { HOME_PATH } from "@/lib/routes"
 import { ApiError, revertImpersonation } from "@/lib/api"
 import type { ImpersonatorInfo } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -26,8 +27,7 @@ export default function ImpersonationBanner({
       await revertImpersonation()
       notifyIdentityChanged()
       // A full load on purpose, not router.push: every loaded hook still holds the impersonated user's data.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/dashboard")
+      window.location.assign(HOME_PATH)
     } catch (err) {
       // 401: the impersonation session is already gone — the login page is the only way back.
       if (err instanceof ApiError && err.status === 401) {

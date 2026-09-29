@@ -4,6 +4,7 @@ import Link from "next/link"
 import { ShieldAlert } from "lucide-react"
 
 import { canManageWorkspace, hasFullAccess } from "@/lib/access"
+import { HOME_PATH } from "@/lib/routes"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { PageError } from "@/components/errors/page-error"
@@ -63,7 +64,7 @@ export default function AdminOnlyGate({
           </p>
         </div>
         <Link
-          href="/dashboard"
+          href={HOME_PATH}
           className="mt-2 text-sm font-semibold text-foreground underline underline-offset-2 hover:text-muted-foreground"
         >
           Back to Dashboard

@@ -154,7 +154,7 @@ export default function ProjectsOverview({
               return (
                 <li key={row.id}>
                   <Link
-                    href={`/dashboard/projects/${row.id}`}
+                    href={`/projects/${row.id}`}
                     className="grid grid-cols-[2fr_1fr_1fr_1fr] items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
                   >
                     <span className="flex min-w-0 items-center gap-2.5">

@@ -229,7 +229,7 @@ function useFilesViewSize() {
 
   useEffect(() => {
     // Deferred to an effect (rather than a lazy useState initializer) so the stored value doesn't fight the
-    // server-rendered default during hydration — same tradeoff as useBoardWidgetPreferences.
+    // server-rendered default during hydration.
     let stored: string | null = null
     try {
       stored = window.localStorage.getItem(VIEW_SIZE_STORAGE_KEY)
@@ -260,7 +260,14 @@ export default function FilesView({
   initialFolderId,
   initialAssetId,
   initialTrash = false,
-}: { initialFolderId?: string; initialAssetId?: string; initialTrash?: boolean } = {}) {
+  fill = false,
+}: {
+  initialFolderId?: string
+  initialAssetId?: string
+  initialTrash?: boolean
+  /** Take the parent's height (the Settings modal) instead of sizing to the window, as the page does. */
+  fill?: boolean
+} = {}) {
   const router = useRouter()
   const { workspaceId, workspaceRole, profile, loading: workspaceLoading } = useActiveWorkspace()
   const { user: currentUser } = useCurrentUser()
@@ -801,7 +808,7 @@ export default function FilesView({
 
   async function openAsset(asset: ReviewExplorerAssetResponse) {
     if (asset.mediaKind === "VIDEO" && asset.taskId) {
-      router.push(`/dashboard/tasks/${asset.taskId}/review`)
+      router.push(`/tasks/${asset.taskId}/review`)
       return
     }
     if (asset.mediaKind === "IMAGE" && asset.currentVersionId) {
@@ -1159,7 +1166,12 @@ export default function FilesView({
   return (
     // Title bar sits directly above the bordered management area; the rail starts on the row beneath it. Below md
     // the three stack (title, a height-capped rail, then the files) — a 14rem rail beside the files left ~100px.
-    <div className="flex flex-col gap-4 md:grid md:h-[calc(100dvh-8rem)] md:min-h-[520px] md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-5">
+    <div
+      className={cn(
+        "flex flex-col gap-4 md:grid md:min-h-[520px] md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-5",
+        fill ? "md:h-full" : "md:h-[calc(100dvh-8rem)]"
+      )}
+    >
       <div className="flex flex-wrap items-end justify-between gap-3 md:col-start-2 md:row-start-1">
         <div className="flex min-w-0 flex-col gap-1">
           {isFolderSection(section) && (

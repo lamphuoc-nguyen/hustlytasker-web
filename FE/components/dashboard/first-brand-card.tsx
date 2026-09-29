@@ -100,7 +100,7 @@ export default function FirstBrandCard({ workspaceId }: { workspaceId: string })
         initialName={name.trim()}
         onCreated={(client) => {
           reload()
-          router.push(`/dashboard/projects/${client.id}`)
+          router.push(`/projects/${client.id}`)
         }}
       />
     </section>

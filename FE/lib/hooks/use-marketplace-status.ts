@@ -5,9 +5,9 @@ import { useEffect, useState } from "react"
 import { ApiError, getMarketplaceStatus, toggleMarketplace } from "@/lib/api"
 
 /**
- * Whether a workspace's task marketplace is open, plus a toggle — shared by
- * every place that shows or changes this (tasks-view.tsx, board-widgets-panel.tsx)
- * so the fetch-on-mount + optimistic-toggle-with-rollback logic lives in one
+ * Whether a workspace's task marketplace is open, plus a toggle — for every
+ * place that shows or changes this (today only tasks-view.tsx), so the
+ * fetch-on-mount + optimistic-toggle-with-rollback logic lives in one
  * place. Readable by any member (F05 B1) — admins see it as an actual
  * switch, everyone else just needs to know whether there's a pool to browse.
  */

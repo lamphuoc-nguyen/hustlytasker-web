@@ -32,7 +32,7 @@ function CheckoutMessage({ children }: { children: React.ReactNode }) {
   return (
     <Card className="flex max-w-md flex-col items-center gap-3 p-6 text-center text-sm text-muted-foreground">
       {children}
-      <Link href="/dashboard/settings/billing" className="font-medium text-foreground underline underline-offset-2">
+      <Link href="/settings/billing" className="font-medium text-foreground underline underline-offset-2">
         Back to billing
       </Link>
     </Card>
@@ -70,7 +70,7 @@ function CheckoutContent() {
             token,
             eventCallback: (event) => {
               if (event.name === "checkout.completed") {
-                router.replace("/dashboard/settings/billing?checkout=success")
+                router.replace("/settings/billing?checkout=success")
               }
             },
           })

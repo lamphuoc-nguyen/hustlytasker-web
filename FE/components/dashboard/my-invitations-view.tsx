@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { Check, Mail, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { HOME_PATH } from "@/lib/routes"
 import { toast } from "@/components/ui/toast"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -26,7 +27,7 @@ export default function MyInvitationsView() {
       description: `You've joined ${result.workspaceName}.`,
     })
     await switchToWorkspace(result.workspaceId)
-    router.push("/dashboard")
+    router.push(HOME_PATH)
   }
 
   async function handleDecline(invitationId: string) {

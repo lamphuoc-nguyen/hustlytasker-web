@@ -221,4 +221,11 @@ describe("useColumnLayout", () => {
     const layout = mount()
     expect(layout.current.minTableWidth).toBe(44 + 280 + 160 + 120 + 56)
   })
+
+  /** The header's "+" sits in the spacer; collapsed to nothing, it hung over the last column once the table scrolled. */
+  it("keeps a spacer with a width at least that wide", () => {
+    const layout = mount(SPECS.map((s) => (s.spacer ? { ...s, width: 48 } : s)))
+    expect(layout.current.gridTemplateColumns).toBe("44px 280px 160px 120px minmax(48px, 1fr) 56px")
+    expect(layout.current.minTableWidth).toBe(44 + 280 + 160 + 120 + 48 + 56)
+  })
 })

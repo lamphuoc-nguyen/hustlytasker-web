@@ -94,7 +94,7 @@ export function BoardTile({
   return (
     <div className="relative h-full">
       <Link
-        href={`/dashboard/hq/${encodeURIComponent(board.id)}`}
+        href={`/hq/${encodeURIComponent(board.id)}`}
         className="flex h-full flex-col gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <ClipboardList className="size-6 text-muted-foreground" />

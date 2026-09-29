@@ -371,7 +371,7 @@ function FileTile({ file, onOpenFolder }: { file: StorageFile; onOpenFolder: (fo
       </p>
       {file.taskTitle && file.taskId && (
         <Link
-          href={`/dashboard/tasks/${encodeURIComponent(file.taskId)}/review`}
+          href={`/tasks/${encodeURIComponent(file.taskId)}/review`}
           className="truncate text-[11px] text-primary hover:underline"
           title={file.taskTitle}
         >

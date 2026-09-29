@@ -66,9 +66,9 @@ export const NOTIFICATION_TYPE_META: Partial<Record<NotificationType, Notificati
  * when it opens nothing.
  */
 export function notificationHref(n: { taskId: string | null; link?: string | null }): string | null {
-  if (n.taskId) return `/dashboard/tasks/${n.taskId}`
+  if (n.taskId) return `/tasks/${n.taskId}`
   // The API builds `link` from ids; still only follow in-app paths.
-  return n.link && n.link.startsWith("/dashboard/") ? n.link : null
+  return n.link && n.link.startsWith("/") ? n.link : null
 }
 
 export const DEFAULT_NOTIFICATION_META: NotificationMeta = { icon: Bell, className: "bg-muted text-muted-foreground" }

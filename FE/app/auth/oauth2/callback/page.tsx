@@ -9,6 +9,7 @@
 // Connecting Google Drive / Dropbox (Workspace settings → Integrations) comes back through this same page
 // with `?integration=google&status=connected|cancelled|error` — those go back to the Integrations tab.
 import { redirect } from "next/navigation";
+import { HOME_PATH } from "@/lib/routes";
 
 export default async function OAuth2CallbackPage({
   searchParams,
@@ -22,10 +23,10 @@ export default async function OAuth2CallbackPage({
       integration,
       status: typeof status === "string" ? status : "error",
     });
-    redirect(`/dashboard/settings/workspace?${query.toString()}`);
+    redirect(`/settings/workspace?${query.toString()}`);
   }
   if (error) {
     redirect("/login?error=oauth2");
   }
-  redirect("/dashboard");
+  redirect(HOME_PATH);
 }

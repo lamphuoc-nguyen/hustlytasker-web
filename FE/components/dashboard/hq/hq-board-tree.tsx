@@ -8,7 +8,7 @@ import { getHq } from "@/lib/api"
 import type { HqBoard, HqOverview } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-const HQ_PREFIX = "/dashboard/hq"
+const HQ_PREFIX = "/hq"
 const BOARDS_CHANGED = "hq:boards-changed"
 
 /**
@@ -20,9 +20,9 @@ export function notifyHqBoardsChanged() {
 }
 
 /**
- * VX-E20 — the HQ boards as a tree in the side panel (folders, then the boards outside any folder), so switching
- * boards doesn't mean going back to the HQ page. It lives in the panel that Minimize (Ctrl+\) collapses to the rail,
- * which gives the space back when someone is working in one board. Refetched when you move between HQ pages and on
+ * VX-E20 — the HQ boards as a tree (folders, then the boards outside any folder), so switching boards doesn't mean
+ * going back to the HQ page. Not mounted anywhere since the sidebar dropped its side panel, so for now
+ * {@link notifyHqBoardsChanged} has no listener. Refetched when you move between HQ pages and on
  * {@link notifyHqBoardsChanged} — not on every page of the app.
  */
 export default function HqBoardTree({ profileId, pathname }: { profileId: string; pathname: string }) {

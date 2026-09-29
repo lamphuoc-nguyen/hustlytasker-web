@@ -93,7 +93,7 @@ export default function DashboardNavbar({
           <div className="flex min-w-0 items-center gap-6 text-sm">
             <span className="shrink-0 font-semibold">{workspaceName}</span>
             <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1 text-muted-foreground md:flex">
-              <Link href="/dashboard/tasks" className="shrink-0 hover:text-foreground">
+              <Link href="/tasks" className="shrink-0 hover:text-foreground">
                 Global View
               </Link>
               {/* VX-NAV-FOLDER-SAVED-001 — a folder is a place you can stand in now, so it gets a crumb. */}
@@ -115,7 +115,7 @@ export default function DashboardNavbar({
                 <Fragment key={node.id}>
                   <ChevronRight className="size-3 shrink-0" />
                   <Link
-                    href={`/dashboard/projects/${node.id}`}
+                    href={`/projects/${node.id}`}
                     className={cn(
                       "truncate hover:text-foreground",
                       i === trail.nodes.length - 1 && "text-foreground"
@@ -236,7 +236,7 @@ export default function DashboardNavbar({
                   )}
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem className="justify-center" render={<Link href="/dashboard/notifications" />}>
+                <DropdownMenuItem className="justify-center" render={<Link href="/notifications" />}>
                   View all notifications
                 </DropdownMenuItem>
               </DropdownMenuGroup>
