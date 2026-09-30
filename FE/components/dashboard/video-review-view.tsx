@@ -189,6 +189,8 @@ function rememberPanelWidth(width: number) {
   }
 }
 
+type PanelTab = "comments" | "instructions" | "history" | "transcript" | "projectFile"
+
 /** One frame at the 30 fps most review cuts are delivered at — what ← and → step by. */
 const FRAME_SECONDS = 1 / 30
 
@@ -320,9 +322,9 @@ export default function VideoReviewView({
   // VX-E09: Compare opens VersionCompare (its own two players and transport) in place of the review player.
   const [compareOn, setCompareOn] = useState(false)
 
-  const [sidebarTab, setSidebarTab] = useState<"comments" | "instructions" | "history" | "transcript" | "projectFile">(
-    "comments"
-  )
+  // The panel's tab: what was picked, else the brief while there's nothing uploaded yet (the editor reads what's wanted
+  // first), else the comments.
+  const [chosenTab, setSidebarTab] = useState<PanelTab | null>(null)
   const [commentFilter, setCommentFilter] = useState<"all" | "open" | "resolved">("all")
   // Section: a time range for the next comment — in-point first, then out-point.
   const [section, setSection] = useState<{ startMs: number; endMs: number | null } | null>(null)
@@ -1246,6 +1248,7 @@ export default function VideoReviewView({
   }
 
   const replyTarget = replyTo ? [...comments, ...clientComments].find((c) => c.id === replyTo) : null
+  const sidebarTab: PanelTab = chosenTab ?? (reviewAsset === null ? "instructions" : "comments")
   const { byId: clientsById } = useClientTree()
   const clientName = task?.clientId != null ? clientsById.get(task.clientId)?.name ?? null : null
   const assigneeMember = task?.assigneeId ? members.find((m) => m.userId === task.assigneeId) : undefined
@@ -1741,7 +1744,7 @@ export default function VideoReviewView({
       />
     ) : null
 
-  const panelTabs: { key: typeof sidebarTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
+  const panelTabs: { key: PanelTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { key: "comments", label: "Review", icon: MessageSquare, count: allOpenCount },
     { key: "instructions", label: "Instructions", icon: FileText },
     // VX-R12 — the workflow, apart from the conversation.
