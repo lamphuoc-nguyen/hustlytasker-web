@@ -12,29 +12,23 @@ import {
   MessagesSquare,
   Trash2,
   LayoutDashboard,
-  KanbanSquare,
-  Inbox,
-  Users,
-  MailPlus,
   MailCheck,
-  Building2,
-  BarChart3,
-  Gauge,
   FolderOpen,
-  CalendarCheck,
-  CalendarClock,
-  CreditCard,
-  ScrollText,
-  Settings2,
-  UsersRound,
-  Wallet,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
 import { usePendingClientRequestCount } from "@/lib/hooks/use-pending-client-request-count"
-import { BrandMark, NavLink, type ShellNavItem, type ShellNavSection } from "@/components/shell/app-sidebar"
+import { BrandMark, NavLink, type ShellNavSection } from "@/components/shell/app-sidebar"
+import {
+  FILES_HREF,
+  TASK_REQUESTS_HREF,
+  isNavVisible,
+  supportNav,
+  workspaceNav,
+  type NavItem,
+} from "@/lib/dashboard-nav"
 import { SIDEBAR_TOGGLE_SHORTCUT, useSidebarMinimized } from "@/lib/hooks/use-sidebar-minimized"
 import { useHoverPeek } from "@/lib/hooks/use-hover-peek"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
@@ -43,60 +37,6 @@ import ShellRail, { ShellBottomBar, type RailItem } from "@/components/shell/she
 import HqBoardTree from "@/components/dashboard/hq/hq-board-tree"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import ProjectTreePanel from "@/components/dashboard/project-tree-panel"
-
-interface NavItem extends ShellNavItem {
-  /** Hidden from restricted accounts (everything except UserRole.ADMIN). */
-  fullAccessOnly?: boolean
-  /**
-   * Also visible to the OWNER/ADMIN of the active *workspace*, even on a
-   * non-ADMIN account — for a page whose backend actually authorizes by
-   * WorkspaceRole rather than the global UserRole (only Invitations today;
-   * the other fullAccessOnly pages are still mock-data previews with no
-   * workspace-level permission model of their own).
-   */
-  workspaceManagerAllowed?: boolean
-  /** Also visible to the OWNER/ADMIN of the active *team* (ProfileRole), for pages guarded at team level. */
-  teamAdminAllowed?: boolean
-}
-
-const TASK_REQUESTS_HREF = "/dashboard/task-requests"
-const FILES_HREF = "/dashboard/files"
-
-const workspaceNav: NavItem[] = [
-  { label: "Task Board", href: "/dashboard/tasks", icon: KanbanSquare },
-  // Every client-request endpoint is guarded WorkspaceRole ADMIN+ server-side.
-  { label: "Task Requests", href: TASK_REQUESTS_HREF, icon: Inbox, fullAccessOnly: true, workspaceManagerAllowed: true },
-  { label: "Team Members", href: "/dashboard/members", icon: Users },
-  { label: "Team Performance", href: "/dashboard/team-performance", icon: Gauge, fullAccessOnly: true, workspaceManagerAllowed: true },
-  { label: "Invitations", href: "/dashboard/invitations", icon: MailPlus, fullAccessOnly: true, workspaceManagerAllowed: true },
-  // Payroll's own data read is guarded Profile-ADMIN+ server-side (a separate
-  // hierarchy from WorkspaceRole) — a workspace OWNER/ADMIN who isn't also a
-  // Profile admin will still hit a permission error opening this page. Nav
-  // visibility is granted anyway since that's the common case in practice.
-  { label: "Salary", href: "/dashboard/salary", icon: Wallet, fullAccessOnly: true, workspaceManagerAllowed: true },
-  { label: "Brands", href: "/dashboard/clients", icon: Building2, fullAccessOnly: true, workspaceManagerAllowed: true },
-  { label: "Files", href: FILES_HREF, icon: FolderOpen, fullAccessOnly: true, workspaceManagerAllowed: true },
-  { label: "Reports & Analytics", href: "/dashboard/reports", icon: BarChart3, fullAccessOnly: true, workspaceManagerAllowed: true },
-]
-
-const supportNav: NavItem[] = [
-  { label: "Calendar", href: "/dashboard/calendar", icon: CalendarClock },
-  // Everyone sets their own; workspace admins also see the team's week.
-  { label: "Availability", href: "/dashboard/availability", icon: CalendarCheck },
-  { label: "Workspace", href: "/dashboard/settings/workspace", icon: Settings2 },
-  // Any member can view the team's settings; only its owner can change them.
-  { label: "Team", href: "/dashboard/settings/team", icon: UsersRound },
-  // Team OWNER/ADMIN read the team's log; workspace OWNER/ADMIN read their workspace's (both guarded server-side).
-  {
-    label: "Audit log",
-    href: "/dashboard/audit-log",
-    icon: ScrollText,
-    fullAccessOnly: true,
-    teamAdminAllowed: true,
-    workspaceManagerAllowed: true,
-  },
-  { label: "Billing", href: "/dashboard/settings/billing", icon: CreditCard },
-]
 
 // "/dashboard" is a path prefix of every other page here, so it can't use the
 // same nested-route fallback the rest of the nav relies on — that would light
@@ -212,11 +152,7 @@ export default function DashboardSidebar({
     peek.close()
   }
 
-  const isVisible = (item: NavItem) =>
-    hasFullAccess ||
-    !item.fullAccessOnly ||
-    (item.workspaceManagerAllowed && canManageWorkspace) ||
-    (item.teamAdminAllowed && isTeamAdmin)
+  const isVisible = (item: NavItem) => isNavVisible(item, { hasFullAccess, canManageWorkspace, isTeamAdmin })
 
   const section = sectionFor(pathname)
   const lastProject = useLastProject()
@@ -268,8 +204,10 @@ export default function DashboardSidebar({
   ]
 
   // Discussion (its conversations), Storage (its folders) and Trash bring their own lists where this panel would be,
-  // as on the reference — a second column of unrelated pages beside them only pushed the page off the screen.
-  const hasPanel = section === "projects" || section === "hq"
+  // as on the reference — a second column of unrelated pages beside them only pushed the page off the screen. HQ has
+  // none either (Timeliner): its boards and the back-office pages are on the HQ page itself. On a phone the "Browse"
+  // sheet still lists the pages.
+  const hasPanel = section === "projects"
 
   const panel = (onMinimize: () => void) =>
     section === "projects" ? (

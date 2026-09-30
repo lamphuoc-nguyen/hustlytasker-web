@@ -26,6 +26,10 @@ import { BoardDialog, ConfirmDialog, NameDialog, hqErrorMessage } from "@/compon
 import { notifyHqBoardsChanged } from "@/components/dashboard/hq/hq-board-tree"
 import { BoardTile, FolderChip, NewBoardTile } from "@/components/dashboard/hq/hq-board-tile"
 import { ToolbarSearch } from "@/components/dashboard/task-toolbar"
+import Link from "next/link"
+import { canManageWorkspace, hasFullAccess } from "@/lib/access"
+import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { isNavVisible, supportNav, workspaceNav, type NavItem } from "@/lib/dashboard-nav"
 
 /** Folder filter value for "every board". */
 const ALL = "all"
@@ -250,6 +254,8 @@ function Headquarters({ profileId }: { profileId: string }) {
         )}
       </section>
 
+      <BackOffice />
+
       {data && dialog?.kind === "new-board" && (
         <BoardDialog
           folders={data.folders}
@@ -347,4 +353,54 @@ function nameTaken(err: unknown) {
   return err instanceof ApiError && err.code === HQ_FOLDER_NAME_TAKEN
     ? new Error("There's already a folder with that name.")
     : err
+}
+
+/**
+ * The workspace's back-office pages — the list the HQ side panel used to hold. Timeliner's HQ has no side panel, so
+ * they sit here as tiles, each shown only to who may open it (the same rule the phone's "Browse" sheet uses).
+ */
+function BackOffice() {
+  const { user } = useCurrentUser()
+  const { profile, workspaceRole } = useActiveWorkspace()
+  const who = {
+    hasFullAccess: user ? hasFullAccess(user.role) : false,
+    canManageWorkspace: canManageWorkspace(workspaceRole),
+    isTeamAdmin: profile?.role === "OWNER" || profile?.role === "ADMIN",
+  }
+  const groups: { heading: string; items: NavItem[] }[] = [
+    { heading: "Workspace", items: workspaceNav.filter((item) => isNavVisible(item, who)) },
+    { heading: "Settings & more", items: supportNav.filter((item) => isNavVisible(item, who)) },
+  ].filter((group) => group.items.length > 0)
+
+  return (
+    <section aria-label="Back office" className="flex flex-col gap-3">
+      <h2 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Back office</h2>
+      {groups.map((group) => (
+        <div key={group.heading} className="flex flex-col gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">{group.heading}</h3>
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {group.items.map((item) => {
+              const Icon = item.icon
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-foreground/20 hover:bg-muted/40"
+                  >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                      {Icon && <Icon className="size-4" />}
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-sm font-medium">{item.label}</span>
+                      {item.hint && <span className="truncate text-xs text-muted-foreground">{item.hint}</span>}
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+    </section>
+  )
 }
