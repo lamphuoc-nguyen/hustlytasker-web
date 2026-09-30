@@ -905,6 +905,9 @@ export {
 } from "./task-project-files";
 export type { TaskHandoffLink, TaskProjectFile, TaskProjectFiles } from "./task-project-files";
 
+export { getNotificationLog } from "./notification-log";
+export type { NotificationLog, NotificationLogEntry } from "./notification-log";
+
 export { getOnboarding } from "./onboarding";
 export type { OnboardingProgress } from "./types";
 export type { AgencyNotificationCell, AgencyNotificationChannel, AgencyNotificationEvent } from "./types";

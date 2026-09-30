@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Bell, BellOffIcon, ChevronRight, Inbox, Moon, Plus, ScrollText, Sun } from "lucide-react"
+import { Bell, BellOffIcon, ChevronRight, Inbox, MailCheck, Moon, Plus, ScrollText, Sun } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { canManageWorkspace } from "@/lib/access"
@@ -26,6 +26,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import AppNavbar, { NavbarSearch } from "@/components/shell/app-navbar"
 import NavSearchDialog from "@/components/dashboard/nav-search-dialog"
 import { GettingStartedChip } from "@/components/dashboard/getting-started-card"
+import NotificationLogDialog from "@/components/dashboard/notification-log-dialog"
+import WhatsNewPopover from "@/components/dashboard/whats-new-popover"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -65,6 +67,8 @@ export default function DashboardNavbar({
   const [dismissed, setDismissed] = useState(false)
   // VX-NAV-SEARCH-001 - the navbar search opens a dialog over the sidebar tree.
   const [searchOpen, setSearchOpen] = useState(false)
+  // Timeliner's "Notification log": what went out to the team (admins).
+  const [logOpen, setLogOpen] = useState(false)
   // Adjusted during render rather than in an effect, so there's no extra pass.
   const [seenUnreadCount, setSeenUnreadCount] = useState(unreadCount)
   if (unreadCount !== seenUnreadCount) {
@@ -229,6 +233,7 @@ export default function DashboardNavbar({
             </DropdownMenuContent>
           </DropdownMenu>
 
+          <WhatsNewPopover />
           {isManager && (
             <TopBarLink
               href="/dashboard/audit-log"
@@ -236,6 +241,28 @@ export default function DashboardNavbar({
               icon={ScrollText}
               active={pathname.startsWith("/dashboard/audit-log")}
             />
+          )}
+          {isManager && workspaceId && (
+            <>
+              <Button
+                variant={logOpen ? "secondary" : "ghost"}
+                size="icon"
+                aria-label="Notification log"
+                title="Notification log"
+                onClick={() => setLogOpen(true)}
+              >
+                <MailCheck className="size-[18px]" aria-hidden="true" />
+              </Button>
+              {logOpen && (
+                <NotificationLogDialog
+                  open={logOpen}
+                  onOpenChange={setLogOpen}
+                  workspaceId={workspaceId}
+                  workspaceName={profile?.name ?? null}
+                  profileId={profile?.id ?? null}
+                />
+              )}
+            </>
           )}
           <TopBarLink
             href="/dashboard/inbox"
