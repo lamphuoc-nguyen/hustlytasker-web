@@ -2,7 +2,26 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { Check, CornerDownRight, FileText, Loader2, PencilLine, Quote, Trash2, Upload, X } from "lucide-react"
+import {
+  ArrowUpDown,
+  Check,
+  ClipboardList,
+  CornerDownRight,
+  FileText,
+  History,
+  Loader2,
+  Lock,
+  MessageCircle,
+  MessageSquare,
+  PencilLine,
+  Plus,
+  Quote,
+  Search,
+  Send,
+  Share2,
+  Trash2,
+  X,
+} from "lucide-react"
 
 import {
   ApiError,
@@ -110,7 +129,11 @@ export default function DocumentReviewView({
   const [comments, setComments] = useState<DocumentCommentResponse[]>([])
   const [commentsError, setCommentsError] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>("all")
-  const [sidebarTab, setSidebarTab] = useState<"comments" | "instructions">("comments")
+  const [sidebarTab, setSidebarTab] = useState<"comments" | "versions" | "instructions">("comments")
+  const [kindFilter, setKindFilter] = useState<"comments" | "suggestions" | "all">("all")
+  const [search, setSearch] = useState("")
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [sort, setSort] = useState<"oldest" | "newest">("oldest")
   const [activeId, setActiveId] = useState<string | null>(null)
   const [missing, setMissing] = useState<string>("")
 
@@ -407,6 +430,17 @@ export default function DocumentReviewView({
     }
   }
 
+  async function copyTaskLink() {
+    const url = new URL(window.location.href)
+    url.searchParams.set("task", taskId)
+    try {
+      await navigator.clipboard.writeText(url.toString())
+      toast.add({ type: "success", title: "Link copied", description: "Anyone on your team can open this task with it." })
+    } catch {
+      toast.add({ type: "error", title: "Couldn't copy the link" })
+    }
+  }
+
   /* ---- versions and the decision ---- */
 
   /** Saves the editor, then freezes its text as the next version (or finds it unchanged). */
@@ -480,10 +514,29 @@ export default function DocumentReviewView({
 
   const topLevel = comments.filter((c) => !c.parentId)
   const repliesOf = (id: string) => comments.filter((c) => c.parentId === id)
-  const openCount = topLevel.filter((c) => c.status === "OPEN").length
-  const shown = topLevel.filter((c) =>
-    filter === "all" ? true : filter === "open" ? c.status === "OPEN" : c.status !== "OPEN"
+  // Timeliner's second row: comments, suggested edits, or both.
+  const ofKind = topLevel.filter((c) =>
+    kindFilter === "all" ? true : kindFilter === "suggestions" ? c.kind === "SUGGESTION" : c.kind !== "SUGGESTION"
   )
+  const openCount = ofKind.filter((c) => c.status === "OPEN").length
+  const resolvedCount = ofKind.length - openCount
+  const allOpenCount = topLevel.filter((c) => c.status === "OPEN").length
+  const query = search.trim().toLowerCase()
+  const shown = ofKind
+    .filter((c) => (filter === "all" ? true : filter === "open" ? c.status === "OPEN" : c.status !== "OPEN"))
+    .filter(
+      (c) =>
+        !query ||
+        [c, ...repliesOf(c.id)].some(
+          (x) =>
+            (x.body ?? "").toLowerCase().includes(query) ||
+            (x.quote ?? "").toLowerCase().includes(query) ||
+            (x.author?.name ?? "").toLowerCase().includes(query)
+        )
+    )
+    .sort((a, b) =>
+      sort === "newest" ? b.createdAt.localeCompare(a.createdAt) : a.createdAt.localeCompare(b.createdAt)
+    )
   const suggesting = !replyTo && mode === "suggest"
   const canPost = replyTo
     ? body.trim().length > 0
@@ -491,38 +544,458 @@ export default function DocumentReviewView({
       ? !!pendingQuote && suggestion !== pendingQuote.quote
       : body.trim().length > 0
 
-  const versionPicker = (
-    <select
-      aria-label="Version"
-      value={viewing === "draft" ? "draft" : String(viewing)}
-      onChange={(e) => {
-        const v = e.target.value
-        setViewing(v === "draft" ? "draft" : Number(v))
-        setViewChosen(true)
-        setPendingQuote(null)
-      }}
-      className={cn("rounded-lg border border-border bg-background px-2", overlay ? "h-7 text-xs" : "h-8 text-sm")}
+  // Timeliner's version badge: the live draft, or the frozen version being read.
+  const versionBadge = (
+    <button
+      type="button"
+      onClick={() => setSidebarTab("versions")}
+      title="Versions"
+      className={cn(
+        "inline-flex h-6 shrink-0 items-center rounded-md px-1.5 text-xs font-bold transition-colors",
+        viewing === "draft"
+          ? "bg-muted text-muted-foreground hover:text-foreground"
+          : "bg-primary/15 text-primary hover:bg-primary/25"
+      )}
     >
-      <option value="draft">{canEdit ? "Current draft (editing)" : "Current draft"}</option>
-      {versions.map((v) => (
-        <option key={v.number} value={v.number}>
-          Version {v.number} · {when(v.createdAt)}
-        </option>
-      ))}
-    </select>
+      {viewing === "draft" ? "Draft" : `V${viewing}`}
+    </button>
   )
-  const newVersionButton = canEdit ? (
-    <Button
-      size="sm"
-      variant={overlay ? "outline" : "default"}
-      className="gap-1.5"
-      disabled={actionLoading !== null}
-      onClick={newVersion}
-    >
-      {actionLoading === "version" ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-      New version
+  const decisionButtons =
+    hasDecision ? (
+      <div
+        className="flex items-center gap-1.5"
+        title={
+          canApprove
+            ? "Documents aren't shown on the client portal — approving completes the task for the team."
+            : "Resolving comments doesn't approve the document."
+        }
+      >
+        {canRequestChanges && (
+          <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("changes", REVIEW_A3, false)}>
+            {actionLoading === "changes" && <Loader2 className="size-3.5 animate-spin" />}
+            Request changes
+          </Button>
+        )}
+        {canMarkFixed && (
+          <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("fixed", REVIEW_A4, true)}>
+            {actionLoading === "fixed" && <Loader2 className="size-3.5 animate-spin" />}
+            Changes made — review again
+          </Button>
+        )}
+        {canSubmit && (
+          <Button size="sm" disabled={actionLoading !== null} onClick={() => moveTo("submit", REVIEW_A2, true)}>
+            {actionLoading === "submit" && <Loader2 className="size-3.5 animate-spin" />}
+            Submit for review
+          </Button>
+        )}
+        {canApprove && (
+          <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => moveTo("approve", COMPLETED, false)}>
+            {actionLoading === "approve" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+            Approve
+          </Button>
+        )}
+      </div>
+    ) : null
+  const shareButton = (
+    <Button variant="ghost" size="icon-sm" aria-label="Copy link to this task" title="Copy link to this task" onClick={() => void copyTaskLink()}>
+      <Share2 className="size-4" />
     </Button>
-  ) : null
+  )
+  const thumbnail = (
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+      <FileText className="size-4" />
+    </span>
+  )
+
+  const panelTabs = [
+    { key: "comments" as const, label: "Review", icon: MessageSquare, count: allOpenCount },
+    { key: "versions" as const, label: "Versions", icon: History, count: versions.length },
+    { key: "instructions" as const, label: "Instructions", icon: ClipboardList, count: 0 },
+  ]
+
+  const panel = (
+    <aside className="flex min-h-0 w-full shrink-0 flex-col bg-background max-lg:min-h-[480px] max-lg:border-t max-lg:border-border lg:w-[380px] lg:border-l lg:border-border">
+      <div className="flex items-center gap-1 border-b border-border px-2 py-2" role="tablist" aria-label="Task panel">
+        {panelTabs.map((tab) => {
+          const selected = sidebarTab === tab.key
+          const Icon = tab.icon
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setSidebarTab(tab.key)}
+              className={cn(
+                "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium transition-colors",
+                selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+              )}
+            >
+              <Icon className={cn("size-4", selected && tab.key === "comments" && "text-primary")} />
+              {tab.label}
+              {tab.key === "comments" && tab.count > 0 && (
+                <span className="rounded-md bg-background px-1.5 text-[11px] font-semibold text-muted-foreground tabular-nums">
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {sidebarTab === "instructions" ? (
+        <div className="flex-1 overflow-y-auto">
+          <ReviewInstructions task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
+        </div>
+      ) : sidebarTab === "versions" ? (
+        <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-3">
+          {canEdit && (
+            <Button variant="outline" size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={newVersion}>
+              {actionLoading === "version" ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+              Save the draft as a new version
+            </Button>
+          )}
+          <ul className="flex flex-col gap-1">
+            {[{ number: 0, createdAt: null as string | null }, ...versions].map((v) => {
+              const key: Viewing = v.number === 0 ? "draft" : v.number
+              const selected = viewing === key
+              return (
+                <li key={v.number}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewing(key)
+                      setViewChosen(true)
+                      setPendingQuote(null)
+                    }}
+                    className={cn(
+                      "flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                      selected ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/60"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold",
+                        v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary"
+                      )}
+                    >
+                      {v.number === 0 ? "Draft" : `V${v.number}`}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="text-sm font-medium">
+                        {v.number === 0 ? (canEdit ? "Current draft (editing)" : "Current draft") : `Version ${v.number}`}
+                        {v.number !== 0 && v.number === versions[0]?.number && (
+                          <span className="font-normal text-muted-foreground"> · Latest</span>
+                        )}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {v.createdAt ? `Frozen ${when(v.createdAt)}` : "The live text — saved as you type"}
+                      </span>
+                    </span>
+                    {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary" />}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          {versions.length === 0 && (
+            <p className="px-1 text-xs text-muted-foreground">
+              No versions yet. Submitting for review freezes the draft as Version 1.
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-1 border-b border-border px-2 py-2">
+            <div className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Filter comments">
+              {(
+                [
+                  ["all", "All", null],
+                  ["open", "Open", openCount],
+                  ["resolved", "Resolved", resolvedCount],
+                ] as const
+              ).map(([key, label, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors",
+                    filter === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {label}
+                  {count != null && count > 0 && <span className="text-muted-foreground tabular-nums">{count}</span>}
+                </button>
+              ))}
+            </div>
+            <div className="ml-auto flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Search comments"
+                aria-pressed={searchOpen}
+                title="Search"
+                className={cn(searchOpen && "bg-muted")}
+                onClick={() => {
+                  if (searchOpen) setSearch("")
+                  setSearchOpen(!searchOpen)
+                }}
+              >
+                <Search className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={sort === "newest" ? "Newest first — show oldest first" : "Oldest first — show newest first"}
+                title={sort === "newest" ? "Newest first" : "Oldest first"}
+                onClick={() => setSort(sort === "newest" ? "oldest" : "newest")}
+              >
+                <ArrowUpDown className="size-4" />
+              </Button>
+            </div>
+          </div>
+          <div className="flex items-center gap-0.5 border-b border-border px-2 py-1.5" role="group" aria-label="Kind of note">
+            {(
+              [
+                ["comments", "Comments"],
+                ["suggestions", "Suggestions"],
+                ["all", "All"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={kindFilter === key}
+                onClick={() => setKindFilter(key)}
+                className={cn(
+                  "h-7 flex-1 rounded-md text-xs font-medium transition-colors",
+                  kindFilter === key ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {searchOpen && (
+            <div className="border-b border-border px-3 py-2">
+              <input
+                autoFocus
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation()
+                    setSearch("")
+                    setSearchOpen(false)
+                  }
+                }}
+                placeholder="Search notes, quotes or people"
+                aria-label="Search comments"
+                className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+              />
+            </div>
+          )}
+
+          <ol className="flex min-h-40 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+            {commentsError && <li className="p-2 text-xs text-destructive">{commentsError}</li>}
+            {shown.length === 0 && !commentsError && (
+              <li className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+                <MessageSquare className="size-6" strokeWidth={1.5} />
+                {query
+                  ? "No notes match your search."
+                  : topLevel.length === 0
+                    ? "Select words in the document to comment on them."
+                    : "Nothing here."}
+              </li>
+            )}
+            {shown.map((c) => (
+              <NoteCard
+                key={c.id}
+                note={c}
+                replies={repliesOf(c.id)}
+                active={activeId === c.id}
+                lost={missingIds.has(c.id)}
+                busy={busyId === c.id}
+                canApply={viewing === "draft" && canEdit}
+                viewing={viewing}
+                onFocus={() => focusComment(c)}
+                onOpenVersion={(n) => {
+                  setViewing(n)
+                  setViewChosen(true)
+                }}
+                onReply={() => {
+                  setReplyTo(c)
+                  setPendingQuote(null)
+                }}
+                onStatus={(s) => void changeStatus(c, s)}
+                onAccept={() => void acceptSuggestion(c)}
+                onDelete={(target) => void removeComment(target)}
+              />
+            ))}
+          </ol>
+
+          <form
+            className="flex flex-col gap-2 border-t border-border p-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void submitComment()
+            }}
+          >
+            {replyTo ? (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <CornerDownRight className="size-3.5" />
+                Replying to {replyTo.author?.name ?? "a note"}
+                <button type="button" aria-label="Cancel reply" className="ml-auto" onClick={() => setReplyTo(null)}>
+                  <X className="size-3.5" />
+                </button>
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Kind of note">
+                  {(
+                    [
+                      ["comment", "Comment"],
+                      ["suggest", "Suggest edit"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={mode === key}
+                      onClick={() => {
+                        setMode(key)
+                        if (key === "suggest" && pendingQuote) setSuggestion(pendingQuote.quote)
+                      }}
+                      className={cn(
+                        "rounded-md py-1 text-xs font-medium transition-colors",
+                        mode === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {pendingQuote ? (
+                  <div className="flex items-start gap-1.5 rounded-md bg-muted px-2 py-1.5 text-xs">
+                    <Quote className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
+                    <span className="line-clamp-3 flex-1">{pendingQuote.quote}</span>
+                    <button type="button" aria-label="Remove the quote" onClick={() => setPendingQuote(null)}>
+                      <X className="size-3.5 text-muted-foreground" />
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {mode === "suggest"
+                      ? "Select the words to replace in the document."
+                      : "Select words to anchor the comment, or comment on the whole document."}
+                  </p>
+                )}
+                {suggesting && pendingQuote && (
+                  <textarea
+                    value={suggestion}
+                    onChange={(e) => setSuggestion(e.target.value)}
+                    maxLength={BODY_MAX}
+                    rows={2}
+                    aria-label="Replace with"
+                    placeholder="Replace with… (empty = delete it)"
+                    className="w-full resize-none rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring"
+                  />
+                )}
+              </>
+            )}
+            <div className="flex items-end gap-2">
+              <textarea
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                maxLength={BODY_MAX}
+                rows={2}
+                aria-label={replyTo ? "Reply" : suggesting ? "Why (optional)" : "Comment"}
+                placeholder={
+                  replyTo
+                    ? "Reply…"
+                    : suggesting
+                      ? "Why (optional)…"
+                      : pendingQuote
+                        ? "Comment on the selected text…"
+                        : "Comment..."
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault()
+                    void submitComment()
+                  }
+                }}
+                className="min-h-10 flex-1 resize-none rounded-lg border border-border bg-background px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+              />
+              <Button type="submit" size="icon-sm" className="mb-1" disabled={!canPost || posting} aria-label={replyTo ? "Reply" : suggesting ? "Suggest" : "Send"}>
+                {posting ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
+              </Button>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <span>
+                {viewing === "draft" ? "On the current draft" : `On Version ${viewing}`}
+                {!viewChosen && viewing !== "draft" ? " (under review)" : ""}
+              </span>
+              <span className="inline-flex items-center gap-1" title="Documents stay with the team — they aren't on the client portal">
+                <Lock className="size-3" />
+                Internal
+              </span>
+            </div>
+          </form>
+        </>
+      )}
+    </aside>
+  )
+
+  const documentColumn = (
+    <section aria-label="Document" className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background max-lg:min-h-[60vh]">
+      {actionError && (
+        <div className="shrink-0 px-3 pt-3">
+          <FormAlert variant="error">{actionError}</FormAlert>
+        </div>
+      )}
+      {viewing === "draft" ? (
+        <TaskDocumentEditor
+          taskId={taskId}
+          bare
+          layout="page"
+          surfaceRef={surfaceRef}
+          handleRef={editorHandle}
+          onLoaded={setDoc}
+        />
+      ) : (
+        <>
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 text-xs text-muted-foreground">
+            <span>Version {viewing} — frozen text. Select words to comment on them.</span>
+            {canEdit && (
+              <button type="button" className="font-medium text-foreground hover:underline" onClick={() => setViewing("draft")}>
+                Edit the current draft
+              </button>
+            )}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto bg-muted/40 px-3 py-6 sm:px-8 sm:py-10">
+            <div className="mx-auto min-h-[70vh] w-full max-w-[816px] rounded-sm bg-card px-6 py-10 shadow-sm ring-1 ring-border sm:px-16 sm:py-14">
+              {snapshot?.number === viewing ? (
+                <div
+                  ref={snapshotRef}
+                  className="rich-text text-[15px] leading-relaxed text-foreground [&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-xl [&_h2]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+                  dangerouslySetInnerHTML={{ __html: snapshot.html }}
+                />
+              ) : (
+                <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin" />
+                  Loading version…
+                </p>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  )
+
   return (
     <div className={cn("flex flex-col", overlay ? "h-full min-h-0" : "gap-3")}>
       <style href="velox-document-highlights" precedence="default">
@@ -536,351 +1009,76 @@ export default function DocumentReviewView({
           onClose={() => onClose?.()}
           onRenamed={(next) => setTask(next)}
           onOpenDetails={onOpenDetails}
-          version={versionPicker}
-          leftActions={newVersionButton}
-          status={task && <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />}
+          onVersionHistory={() => setSidebarTab("versions")}
+          thumbnail={thumbnail}
+          version={versionBadge}
+          status={
+            <>
+              {decisionButtons}
+              <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />
+            </>
+          }
+          rightActions={shareButton}
         />
       )}
-      <div className={cn("flex flex-col gap-3", overlay && "min-h-0 flex-1 overflow-y-auto p-4")}>
       {!overlay && (
-      <div className="flex flex-col gap-2">
-        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <Link href="/dashboard/tasks" className="hover:text-foreground">
-            Task Board
-          </Link>
-          {task.clientId != null && clientName && (
-            <>
-              <span aria-hidden="true">/</span>
-              <Link href={`/dashboard/projects/${task.clientId}`} className="truncate hover:text-foreground">
-                {clientName}
-              </Link>
-            </>
-          )}
-          <span aria-hidden="true">/</span>
-          <span className="text-foreground">Review</span>
-        </nav>
-
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-2 truncate font-heading text-2xl font-semibold text-foreground">
-              <FileText className="size-5 shrink-0 text-muted-foreground" />
-              {task.title}
-            </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span
-                className={cn(
-                  "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
-                  isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-                )}
-              >
-                {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
-              </span>
-              <span>
-                {[clientName, assignee ? `Assigned to ${memberDisplayName(assignee)}` : task.assigneeId ? null : "Unassigned"]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {versionPicker}
-            {newVersionButton}
-          </div>
-        </div>
-      </div>
-      )}
-
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <section aria-label="Document" className="rounded-2xl border border-border bg-muted/40 p-3">
-            {viewing === "draft" ? (
-              <div className="rounded-xl bg-card p-4 shadow-xs">
-                <TaskDocumentEditor
-                  taskId={taskId}
-                  bare
-                  surfaceRef={surfaceRef}
-                  handleRef={editorHandle}
-                  onLoaded={setDoc}
-                />
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2 rounded-xl bg-card p-5 shadow-xs">
-                <p className="text-xs text-muted-foreground">
-                  Version {viewing} — frozen text. Select words to comment on them.
-                  {canEdit && (
-                    <>
-                      {" "}
-                      <button type="button" className="underline" onClick={() => setViewing("draft")}>
-                        Edit the current draft
-                      </button>
-                    </>
-                  )}
-                </p>
-                {snapshot?.number === viewing ? (
-                  <div
-                    ref={snapshotRef}
-                    className="rich-text text-sm text-foreground [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
-                    dangerouslySetInnerHTML={{ __html: snapshot.html }}
-                  />
-                ) : (
-                  <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                    <Loader2 className="size-3.5 animate-spin" />
-                    Loading version…
-                  </p>
-                )}
-              </div>
+        <div className="flex flex-col gap-2">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <Link href="/dashboard/tasks" className="hover:text-foreground">
+              Task Board
+            </Link>
+            {task.clientId != null && clientName && (
+              <>
+                <span aria-hidden="true">/</span>
+                <Link href={`/dashboard/projects/${task.clientId}`} className="truncate hover:text-foreground">
+                  {clientName}
+                </Link>
+              </>
             )}
-          </section>
+            <span aria-hidden="true">/</span>
+            <span className="text-foreground">Review</span>
+          </nav>
 
-          {(hasDecision || actionError) && (
-            <section aria-label="Review decision" className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">Internal review decision</h2>
-                <span className="text-xs text-muted-foreground">
-                  {canApprove
-                    ? "Documents aren't shown on the client portal — approving completes the task for the team."
-                    : "Resolving comments doesn't approve the document."}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="flex items-center gap-2 truncate font-heading text-2xl font-semibold text-foreground">
+                <FileText className="size-5 shrink-0 text-muted-foreground" />
+                {task.title}
+                {versionBadge}
+              </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
+                    isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
+                  )}
+                >
+                  {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
+                </span>
+                <span>
+                  {[clientName, assignee ? `Assigned to ${memberDisplayName(assignee)}` : task.assigneeId ? null : "Unassigned"]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               </div>
-              {actionError && <FormAlert variant="error">{actionError}</FormAlert>}
-              <div className="flex flex-wrap items-center gap-2">
-                {canSubmit && (
-                  <Button size="sm" disabled={actionLoading !== null} onClick={() => moveTo("submit", REVIEW_A2, true)}>
-                    {actionLoading === "submit" && <Loader2 className="size-3.5 animate-spin" />}
-                    Submit for review
-                  </Button>
-                )}
-                {canRequestChanges && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={actionLoading !== null}
-                    onClick={() => moveTo("changes", REVIEW_A3, false)}
-                  >
-                    {actionLoading === "changes" && <Loader2 className="size-3.5 animate-spin" />}
-                    Request changes
-                  </Button>
-                )}
-                {canMarkFixed && (
-                  <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("fixed", REVIEW_A4, true)}>
-                    {actionLoading === "fixed" && <Loader2 className="size-3.5 animate-spin" />}
-                    Changes made — review again
-                  </Button>
-                )}
-                {canApprove && (
-                  <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => moveTo("approve", COMPLETED, false)}>
-                    {actionLoading === "approve" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
-                    Approve
-                  </Button>
-                )}
-              </div>
-            </section>
-          )}
-        </div>
-
-        <aside className="flex w-full shrink-0 flex-col rounded-2xl border border-border bg-card lg:sticky lg:top-3 lg:max-h-[calc(100vh-7rem)] lg:w-[360px]">
-          <div className="flex items-center gap-1 border-b border-border px-2 pt-2" role="tablist" aria-label="Review panel">
-            {(
-              [
-                ["comments", "Comments"],
-                ["instructions", "Instructions"],
-              ] as const
-            ).map(([tab, label]) => (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                aria-selected={sidebarTab === tab}
-                onClick={() => setSidebarTab(tab)}
-                className={cn(
-                  "-mb-px border-b-2 px-2.5 pb-2 text-sm font-medium transition-colors",
-                  sidebarTab === tab ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {label}
-              </button>
-            ))}
-            <span
-              role="tab"
-              aria-selected={false}
-              aria-disabled="true"
-              title="A document has no transcript — its text is the script"
-              className="-mb-px ml-auto cursor-not-allowed border-b-2 border-transparent px-2.5 pb-2 text-sm text-muted-foreground/60"
-            >
-              Transcript
-            </span>
-          </div>
-
-          {sidebarTab === "instructions" ? (
-            <div className="flex-1 overflow-y-auto">
-              <ReviewInstructions task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
             </div>
-          ) : (
-            <>
-              <div className="flex items-center gap-1 border-b border-border px-3 py-2" role="group" aria-label="Filter comments">
-                {(
-                  [
-                    ["all", "All", topLevel.length],
-                    ["open", "Open", openCount],
-                    ["resolved", "Resolved", topLevel.length - openCount],
-                  ] as const
-                ).map(([key, label, count]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={filter === key}
-                    onClick={() => setFilter(key)}
-                    className={cn(
-                      "rounded-md px-2 py-1 text-xs",
-                      filter === key ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {label} {count}
-                  </button>
-                ))}
-              </div>
 
-              <ol className="flex min-h-40 flex-1 flex-col gap-1 overflow-y-auto p-2">
-                {commentsError && <li className="p-2 text-xs text-destructive">{commentsError}</li>}
-                {shown.length === 0 && !commentsError && (
-                  <li className="p-3 text-center text-xs text-muted-foreground">
-                    {topLevel.length === 0 ? "Select words in the document to comment on them." : "Nothing here."}
-                  </li>
-                )}
-                {shown.map((c) => (
-                  <NoteCard
-                    key={c.id}
-                    note={c}
-                    replies={repliesOf(c.id)}
-                    active={activeId === c.id}
-                    lost={missingIds.has(c.id)}
-                    busy={busyId === c.id}
-                    canApply={viewing === "draft" && canEdit}
-                    viewing={viewing}
-                    onFocus={() => focusComment(c)}
-                    onOpenVersion={(n) => {
-                      setViewing(n)
-                      setViewChosen(true)
-                    }}
-                    onReply={() => {
-                      setReplyTo(c)
-                      setPendingQuote(null)
-                    }}
-                    onStatus={(s) => void changeStatus(c, s)}
-                    onAccept={() => void acceptSuggestion(c)}
-                    onDelete={(target) => void removeComment(target)}
-                  />
-                ))}
-              </ol>
+            <div className="flex flex-wrap items-center gap-2">
+              {decisionButtons}
+              {shareButton}
+            </div>
+          </div>
+        </div>
+      )}
 
-              <form
-                className="flex flex-col gap-2 border-t border-border p-3"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void submitComment()
-                }}
-              >
-                {replyTo ? (
-                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <CornerDownRight className="size-3.5" />
-                    Replying to {replyTo.author?.name ?? "a note"}
-                    <button type="button" aria-label="Cancel reply" className="ml-auto" onClick={() => setReplyTo(null)}>
-                      <X className="size-3.5" />
-                    </button>
-                  </p>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-1" role="group" aria-label="Kind of note">
-                      {(
-                        [
-                          ["comment", "Comment"],
-                          ["suggest", "Suggest edit"],
-                        ] as const
-                      ).map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          aria-pressed={mode === key}
-                          onClick={() => {
-                            setMode(key)
-                            if (key === "suggest" && pendingQuote) setSuggestion(pendingQuote.quote)
-                          }}
-                          className={cn(
-                            "rounded-md px-2 py-1 text-xs",
-                            mode === key ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    {pendingQuote ? (
-                      <div className="flex items-start gap-1.5 rounded-md bg-muted px-2 py-1.5 text-xs">
-                        <Quote className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
-                        <span className="line-clamp-3 flex-1">{pendingQuote.quote}</span>
-                        <button type="button" aria-label="Remove the quote" onClick={() => setPendingQuote(null)}>
-                          <X className="size-3.5 text-muted-foreground" />
-                        </button>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        {mode === "suggest"
-                          ? "Select the words to replace in the document."
-                          : "Select words to anchor the comment, or comment on the whole document."}
-                      </p>
-                    )}
-                    {suggesting && pendingQuote && (
-                      <textarea
-                        value={suggestion}
-                        onChange={(e) => setSuggestion(e.target.value)}
-                        maxLength={BODY_MAX}
-                        rows={2}
-                        aria-label="Replace with"
-                        placeholder="Replace with… (empty = delete it)"
-                        className="w-full resize-none rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring"
-                      />
-                    )}
-                  </>
-                )}
-                <textarea
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  maxLength={BODY_MAX}
-                  rows={2}
-                  aria-label={replyTo ? "Reply" : suggesting ? "Why (optional)" : "Comment"}
-                  placeholder={
-                    replyTo
-                      ? "Reply…"
-                      : suggesting
-                        ? "Why (optional)…"
-                        : pendingQuote
-                          ? "Comment on the selected text…"
-                          : "Add a comment…"
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                      e.preventDefault()
-                      void submitComment()
-                    }
-                  }}
-                  className="w-full resize-none rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring"
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-muted-foreground">
-                    {viewing === "draft" ? "On the current draft" : `On Version ${viewing}`}
-                    {!viewChosen && viewing !== "draft" ? " (under review)" : ""}
-                  </span>
-                  <Button type="submit" size="sm" disabled={!canPost || posting}>
-                    {posting && <Loader2 className="size-3.5 animate-spin" />}
-                    {replyTo ? "Reply" : suggesting ? "Suggest" : "Send"}
-                  </Button>
-                </div>
-              </form>
-            </>
-          )}
-        </aside>
-      </div>
+      <div
+        className={cn(
+          "flex min-h-0 flex-col lg:flex-row",
+          overlay ? "flex-1" : "overflow-hidden rounded-2xl border border-border lg:h-[calc(100dvh-14rem)]"
+        )}
+      >
+        {documentColumn}
+        {panel}
       </div>
     </div>
   )
@@ -932,31 +1130,83 @@ function NoteCard({
 }) {
   const isSuggestion = note.kind === "SUGGESTION"
   const author = note.author?.name ?? "Former member"
-  const where = note.revision === 0 ? "Draft" : `Version ${note.revision}`
+  const where = note.revision === 0 ? "Draft" : `V${note.revision}`
+  const resolved = note.status !== "OPEN"
   return (
     <li
       className={cn(
-        "flex flex-col gap-1.5 rounded-lg border p-2.5 text-sm",
-        active ? "border-primary bg-primary/5" : "border-transparent hover:bg-muted/50",
-        note.status !== "OPEN" && "opacity-70"
+        "flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm transition-colors",
+        active ? "border-primary/70 ring-1 ring-primary/30" : "border-border hover:border-foreground/20"
       )}
     >
-      <button type="button" className="flex items-start gap-2 text-left" onClick={onFocus}>
-        <Person name={author} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-center gap-1.5 text-xs">
-            <span className="font-medium text-foreground">{author}</span>
-            <span className="text-muted-foreground">{when(note.createdAt)}</span>
+      <div className="flex items-start gap-2.5">
+        <button type="button" className="flex min-w-0 flex-1 items-start gap-2.5 text-left" onClick={onFocus}>
+          <Person name={author} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className={cn("truncate text-sm font-semibold", resolved && "text-muted-foreground")}>{author}</span>
+            <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              {when(note.createdAt)}
+              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary">{where}</span>
+              {isSuggestion && <span>Suggested edit</span>}
+              {resolved && (
+                <span>
+                  · {STATUS_LABEL[note.status]}
+                  {note.resolvedBy ? ` by ${note.resolvedBy.name}` : ""}
+                </span>
+              )}
+            </span>
           </span>
-          <span className="text-[11px] text-muted-foreground">
-            {isSuggestion ? "Suggested edit" : "Comment"} · {where}
-            {note.status !== "OPEN" && ` · ${STATUS_LABEL[note.status]}${note.resolvedBy ? ` by ${note.resolvedBy.name}` : ""}`}
-          </span>
-        </span>
-      </button>
+        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            title="Reply"
+            aria-label="Reply"
+            onClick={onReply}
+            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <MessageCircle className="size-3.5" />
+          </button>
+          {note.canDelete && (
+            <button
+              type="button"
+              aria-label="Delete"
+              title="Delete"
+              disabled={busy}
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
+              onClick={() => onDelete(note)}
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          )}
+          {note.canResolve && (
+            <button
+              type="button"
+              disabled={busy}
+              title={note.status === "OPEN" ? "Mark as resolved" : "Reopen"}
+              aria-label={note.status === "OPEN" ? "Mark as resolved" : "Reopen"}
+              aria-pressed={resolved}
+              onClick={() => onStatus(note.status === "OPEN" ? "RESOLVED" : "OPEN")}
+              className={cn(
+                "ml-0.5 inline-flex size-7 items-center justify-center rounded-md border transition-colors disabled:opacity-50",
+                resolved
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              )}
+            >
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+            </button>
+          )}
+        </div>
+      </div>
 
       {note.quote && (
-        <span className={cn("rounded-md bg-muted px-2 py-1 text-xs", isSuggestion && "line-through decoration-muted-foreground/60")}>
+        <span
+          className={cn(
+            "rounded-md border-l-2 border-primary/50 bg-muted px-2 py-1 text-xs",
+            isSuggestion && "line-through decoration-muted-foreground/60"
+          )}
+        >
           {note.quote}
         </span>
       )}
@@ -979,70 +1229,52 @@ function NoteCard({
           )}
         </span>
       )}
-      {note.body && <p className="whitespace-pre-wrap text-sm text-foreground">{note.body}</p>}
+      {note.body && (
+        <p className={cn("text-sm break-words whitespace-pre-wrap", resolved ? "text-muted-foreground" : "text-foreground")}>
+          {note.body}
+        </p>
+      )}
+
+      {note.canDecide && (
+        <div className="flex items-center gap-2 text-xs">
+          <Button
+            size="xs"
+            disabled={busy || !canApply || lost}
+            title={!canApply ? "Open the current draft to apply it" : lost ? "The quoted words have changed" : undefined}
+            onClick={onAccept}
+          >
+            Accept
+          </Button>
+          <Button size="xs" variant="outline" disabled={busy} onClick={() => onStatus("REJECTED")}>
+            Reject
+          </Button>
+        </div>
+      )}
 
       {replies.length > 0 && (
-        <ol className="ml-3 flex flex-col gap-1.5 border-l border-border pl-2.5">
+        <ol className="ml-3 flex flex-col gap-2 border-l border-border pl-3">
           {replies.map((r) => (
             <li key={r.id} className="flex flex-col gap-0.5 text-xs">
               <span className="flex items-center gap-1.5">
-                <span className="font-medium text-foreground">{r.author?.name ?? "Former member"}</span>
+                <Person name={r.author?.name ?? "Former member"} />
+                <span className="font-semibold text-foreground">{r.author?.name ?? "Former member"}</span>
                 <span className="text-muted-foreground">{when(r.createdAt)}</span>
                 {r.canDelete && (
-                  <button type="button" aria-label="Delete reply" className="ml-auto text-muted-foreground hover:text-destructive" onClick={() => onDelete(r)}>
+                  <button
+                    type="button"
+                    aria-label="Delete reply"
+                    className="ml-auto text-muted-foreground hover:text-destructive"
+                    onClick={() => onDelete(r)}
+                  >
                     <Trash2 className="size-3" />
                   </button>
                 )}
               </span>
-              <span className="whitespace-pre-wrap text-sm text-foreground">{r.body}</span>
+              <span className="pl-7 text-sm whitespace-pre-wrap text-foreground">{r.body}</span>
             </li>
           ))}
         </ol>
       )}
-
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <button type="button" className="text-muted-foreground hover:text-foreground" onClick={onReply}>
-          Reply
-        </button>
-        {note.canResolve && (
-          <button
-            type="button"
-            disabled={busy}
-            className="text-muted-foreground hover:text-foreground"
-            onClick={() => onStatus(note.status === "OPEN" ? "RESOLVED" : "OPEN")}
-          >
-            {note.status === "OPEN" ? "Resolve" : "Reopen"}
-          </button>
-        )}
-        {note.canDecide && (
-          <>
-            <button
-              type="button"
-              disabled={busy || !canApply || lost}
-              title={!canApply ? "Open the current draft to apply it" : lost ? "The quoted words have changed" : undefined}
-              className="font-medium text-foreground hover:underline disabled:opacity-50 disabled:no-underline"
-              onClick={onAccept}
-            >
-              Accept
-            </button>
-            <button type="button" disabled={busy} className="text-muted-foreground hover:text-foreground" onClick={() => onStatus("REJECTED")}>
-              Reject
-            </button>
-          </>
-        )}
-        {note.canDelete && (
-          <button
-            type="button"
-            aria-label="Delete"
-            disabled={busy}
-            className="ml-auto text-muted-foreground hover:text-destructive"
-            onClick={() => onDelete(note)}
-          >
-            <Trash2 className="size-3.5" />
-          </button>
-        )}
-        {busy && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
-      </div>
     </li>
   )
 }

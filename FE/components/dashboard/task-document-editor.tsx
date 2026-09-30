@@ -7,6 +7,7 @@ import { FileText, Loader2 } from "lucide-react"
 import { ApiError, TASK_DOCUMENT_CONFLICT, getTaskDocument, saveTaskDocument } from "@/lib/api"
 import type { TaskDocumentResponse } from "@/lib/api"
 import { sanitizeDocumentHtml } from "@/lib/sanitize-html"
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
 
@@ -64,13 +65,22 @@ interface EmbedProps {
   surfaceRef?: RefObject<HTMLDivElement | null>
   handleRef?: RefObject<DocumentEditorHandle | null>
   onLoaded?: (doc: TaskDocumentResponse) => void
+  /** "page": the full-height document of the task view — toolbar across the top, the text on a centred sheet. */
+  layout?: "card" | "page"
 }
 
 /**
  * A Document task's text (VX-D26) — loads it, then hands it to the editor keyed by task so a different task starts
  * clean.
  */
-export default function TaskDocumentEditor({ taskId, bare, surfaceRef, handleRef, onLoaded }: { taskId: string } & EmbedProps) {
+export default function TaskDocumentEditor({
+  taskId,
+  bare,
+  surfaceRef,
+  handleRef,
+  onLoaded,
+  layout = "card",
+}: { taskId: string } & EmbedProps) {
   const [loaded, setLoaded] = useState<{ taskId: string; doc: TaskDocumentResponse } | null>(null)
   const [loadError, setLoadError] = useState<{ taskId: string; message: string } | null>(null)
 
@@ -98,11 +108,18 @@ export default function TaskDocumentEditor({ taskId, bare, surfaceRef, handleRef
   const error = loadError?.taskId === taskId ? loadError.message : null
 
   const body = doc ? (
-    <DocumentBody key={taskId} taskId={taskId} initial={doc} surfaceRef={surfaceRef} handleRef={handleRef} />
+    <DocumentBody
+      key={taskId}
+      taskId={taskId}
+      initial={doc}
+      surfaceRef={surfaceRef}
+      handleRef={handleRef}
+      layout={layout}
+    />
   ) : error ? (
-    <p className="text-sm text-destructive">{error}</p>
+    <p className={cn("text-sm text-destructive", layout === "page" && "p-6")}>{error}</p>
   ) : (
-    <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+    <p className={cn("flex items-center gap-1.5 text-sm text-muted-foreground", layout === "page" && "p-6")}>
       <Loader2 className="size-3.5 animate-spin" />
       Loading document…
     </p>
@@ -129,12 +146,15 @@ function DocumentBody({
   initial,
   surfaceRef,
   handleRef,
+  layout,
 }: {
   taskId: string
   initial: TaskDocumentResponse
   surfaceRef?: RefObject<HTMLDivElement | null>
   handleRef?: RefObject<DocumentEditorHandle | null>
+  layout: "card" | "page"
 }) {
+  const page = layout === "page"
   const [base, setBase] = useState(() => cleaned(initial.html))
   const [draft, setDraft] = useState(base)
   const [version, setVersion] = useState(initial.documentVersion)
@@ -212,6 +232,26 @@ function DocumentBody({
     return () => clearInterval(timer)
   }, [savedAt])
 
+  if (!initial.canEdit && page) {
+    // Read-only, on the same sheet the writer sees — so the reviewer's selection and highlights land on the text.
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto bg-muted/40 px-3 py-6 sm:px-8 sm:py-10">
+        <div className="mx-auto min-h-[70vh] w-full max-w-[816px] rounded-sm bg-card px-6 py-10 shadow-sm ring-1 ring-border sm:px-16 sm:py-14">
+          {isBlank(base) ? (
+            <p className="text-sm text-muted-foreground">Nothing written yet.</p>
+          ) : (
+            <div
+              ref={surfaceRef}
+              className="rich-text text-[15px] leading-relaxed text-foreground [&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-xl [&_h2]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+              dangerouslySetInnerHTML={{ __html: base }}
+            />
+          )}
+          {savedAt !== null && <p className="mt-8 text-xs text-muted-foreground">{savedLabel(savedAt, now, savedBy)}</p>}
+        </div>
+      </div>
+    )
+  }
+
   if (!initial.canEdit) {
     return isBlank(base) ? (
       <p className="text-sm text-muted-foreground">Nothing written yet.</p>
@@ -236,10 +276,19 @@ function DocumentBody({
           ? savedLabel(savedAt, now, savedBy)
           : "Nothing written yet"
 
+  const statusLine = (
+    <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+      {state.kind === "saving" && <Loader2 className="size-3 animate-spin" />}
+      {state.kind === "error" ? <span className="text-destructive">{state.message}</span> : status}
+    </span>
+  )
+
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cn("flex flex-col", page ? "relative min-h-0 flex-1" : "gap-2")}>
       <div ref={surfaceRef} className="contents">
       <NotesEditor
+        layout={layout}
+        toolbarEnd={page ? statusLine : undefined}
         value={draft}
         onChange={(html) => {
           setDraft(html)
@@ -250,12 +299,18 @@ function DocumentBody({
         checklist
         templates={DOCUMENT_TEMPLATES}
         placeholder="Write the script, brief or copy…"
-        className="min-h-72 [&_[contenteditable]]:min-h-64"
+        className={page ? "min-h-0 flex-1" : "min-h-72 [&_[contenteditable]]:min-h-64"}
       />
       </div>
 
       {state.kind === "conflict" && (
-        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-border bg-muted/60 p-2.5 text-xs">
+        <div
+          role="alert"
+          className={cn(
+            "flex flex-col gap-2 border border-border bg-muted/60 p-2.5 text-xs",
+            page ? "absolute right-4 bottom-4 z-10 max-w-sm rounded-xl bg-popover shadow-lg" : "rounded-lg"
+          )}
+        >
           <span>{state.theirs.documentUpdatedBy?.name ?? "Someone"} saved this document while you were editing.</span>
           <div className="flex gap-2">
             <Button
@@ -280,10 +335,7 @@ function DocumentBody({
         </div>
       )}
 
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-        {state.kind === "saving" && <Loader2 className="size-3 animate-spin" />}
-        {state.kind === "error" ? <span className="text-destructive">{state.message}</span> : status}
-      </p>
+      {!page && statusLine}
     </div>
   )
 }

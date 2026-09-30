@@ -44,6 +44,13 @@ interface NotesEditorProps {
    * sanitizer must keep those two attributes — `sanitizeDocumentHtml` does.
    */
   checklist?: boolean
+  /**
+   * "page": a document laid out like Timeliner's — the toolbar across the top, the text on a sheet centred in a
+   * scrolling desk. Default "card": a bordered box for notes.
+   */
+  layout?: "card" | "page"
+  /** Shown at the right end of the toolbar (the page layout's save status). */
+  toolbarEnd?: React.ReactNode
 }
 
 const TOOLBAR: { icon: React.ComponentType<{ className?: string }>; command: string; arg?: string; title: string }[] = [
@@ -79,7 +86,10 @@ export default function NotesEditor({
   placeholder = "Type your note here...",
   sanitize = sanitizeNotesHtml,
   checklist = false,
+  layout = "card",
+  toolbarEnd,
 }: NotesEditorProps) {
+  const page = layout === "page"
   const editorRef = useRef<HTMLDivElement>(null)
   // The last HTML this editor itself emitted via `onChange`. Lets the sync
   // effect below tell "the parent's `value` changed because we just typed"
@@ -177,8 +187,13 @@ export default function NotesEditor({
   }
 
   return (
-    <div className={cn("flex flex-col overflow-hidden rounded-lg border border-border", className)}>
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-muted/40 p-1.5">
+    <div className={cn("flex flex-col overflow-hidden", !page && "rounded-lg border border-border", className)}>
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-1.5 border-b border-border",
+          page ? "shrink-0 bg-background px-3 py-1.5" : "bg-muted/40 p-1.5"
+        )}
+      >
         <ToggleGroup variant="outline" size="sm" className="gap-0.5">
           {TOOLBAR.map(({ icon: Icon, command, arg, title }) => (
             <Tooltip key={title}>
@@ -278,8 +293,10 @@ export default function NotesEditor({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
+        {toolbarEnd && <div className="ml-auto flex items-center gap-2">{toolbarEnd}</div>}
       </div>
 
+      <PageDesk page={page}>
       <div
         ref={editorRef}
         contentEditable={!disabled}
@@ -300,7 +317,9 @@ export default function NotesEditor({
         }}
         data-placeholder={placeholder}
         className={cn(
-          "min-h-28 w-full flex-1 overflow-y-auto px-3 py-2.5 text-sm text-foreground outline-none",
+          page
+            ? "mx-auto min-h-[70vh] w-full max-w-[816px] rounded-sm bg-card px-6 py-10 text-[15px] leading-relaxed text-foreground shadow-sm ring-1 ring-border outline-none sm:px-16 sm:py-14 [&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-xl [&_h2]:font-semibold"
+            : "min-h-28 w-full flex-1 overflow-y-auto px-3 py-2.5 text-sm text-foreground outline-none",
           "empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]",
           // Tailwind's preflight strips list-style/padding from `ul`/`ol`, so
           // execCommand("insertUnorderedList"/"insertOrderedList") silently
@@ -311,8 +330,15 @@ export default function NotesEditor({
           checklist && "rich-checklist"
         )}
       />
+      </PageDesk>
     </div>
   )
+}
+
+/** The scrolling surface a page-layout document sits on; a plain pass-through otherwise. */
+function PageDesk({ page, children }: { page: boolean; children: React.ReactNode }) {
+  if (!page) return <>{children}</>
+  return <div className="min-h-0 flex-1 overflow-y-auto bg-muted/40 px-3 py-6 sm:px-8 sm:py-10">{children}</div>
 }
 
 /** The `ul` the caret is in, if it's inside the editor. */
