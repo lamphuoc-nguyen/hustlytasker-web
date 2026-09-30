@@ -892,6 +892,19 @@ export type {
   ClientPageSection,
 } from "./client-pages";
 
+export {
+  TASK_PROJECT_FILE_LIMIT,
+  TASK_PROJECT_FILE_MAX_BYTES,
+  TASK_PROJECT_FILE_TOO_LARGE,
+  deleteTaskProjectFile,
+  downloadTaskHandoffPackage,
+  getTaskProjectFileDownloadUrl,
+  getTaskProjectFiles,
+  saveTaskHandoff,
+  uploadTaskProjectFile,
+} from "./task-project-files";
+export type { TaskHandoffLink, TaskProjectFile, TaskProjectFiles } from "./task-project-files";
+
 export { getOnboarding } from "./onboarding";
 export type { OnboardingProgress } from "./types";
 export type { AgencyNotificationCell, AgencyNotificationChannel, AgencyNotificationEvent } from "./types";

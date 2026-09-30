@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   FileText,
+  FolderArchive,
   Globe,
   GripVertical,
   History,
@@ -135,6 +136,7 @@ import { versionLabel } from "@/components/dashboard/review/version-select"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
 import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
 import ReviewComposer from "@/components/dashboard/review/review-composer"
+import ProjectFilePanel from "@/components/dashboard/review/project-file-panel"
 import PdfPageView from "@/components/dashboard/review/pdf-page-view"
 import VersionCompare from "@/components/dashboard/review/version-compare"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
@@ -315,7 +317,9 @@ export default function VideoReviewView({
   // VX-E09: Compare opens VersionCompare (its own two players and transport) in place of the review player.
   const [compareOn, setCompareOn] = useState(false)
 
-  const [sidebarTab, setSidebarTab] = useState<"comments" | "instructions" | "history" | "transcript">("comments")
+  const [sidebarTab, setSidebarTab] = useState<"comments" | "instructions" | "history" | "transcript" | "projectFile">(
+    "comments"
+  )
   const [commentFilter, setCommentFilter] = useState<"all" | "open" | "resolved">("all")
   // Section: a time range for the next comment — in-point first, then out-point.
   const [section, setSection] = useState<{ startMs: number; endMs: number | null } | null>(null)
@@ -1712,13 +1716,15 @@ export default function VideoReviewView({
     // VX-R12 — the workflow, apart from the conversation.
     { key: "history", label: "History", icon: History },
     { key: "transcript", label: "Transcript", icon: Captions },
+    // V61 — the editing project behind this cut, its footage and the handoff (Timeliner's "Project file").
+    { key: "projectFile", label: "Project file", icon: FolderArchive },
   ]
 
   const panel = (
     <aside
       aria-label="Review panel"
       style={{ ["--panel-w" as string]: `${panelWidth}px` }}
-      className="flex min-h-0 w-full shrink-0 flex-col bg-background max-lg:min-h-[480px] max-lg:border-t max-lg:border-border lg:w-(--panel-w)"
+      className="@container flex min-h-0 w-full shrink-0 flex-col bg-background max-lg:min-h-[480px] max-lg:border-t max-lg:border-border lg:w-(--panel-w)"
     >
       <div className="flex items-center gap-1 border-b border-border px-2 py-2" role="tablist" aria-label="Task panel">
         {panelTabs.map((tab) => {
@@ -1739,7 +1745,8 @@ export default function VideoReviewView({
               )}
             >
               <Icon className={cn("size-4", selected && tab.key === "comments" && "text-primary")} />
-              {selected && <span>{tab.label}</span>}
+              {/* Every tab names itself once the panel is wide enough; the open one always does. */}
+              <span className={cn(!selected && "hidden @[34rem]:inline")}>{tab.label}</span>
               {selected && tab.count != null && tab.count > 0 && (
                 <span className="rounded-md bg-background px-1.5 text-[11px] font-semibold text-muted-foreground tabular-nums">
                   {tab.count}
@@ -1765,6 +1772,8 @@ export default function VideoReviewView({
             onRetry={history.reload}
           />
         </div>
+      ) : sidebarTab === "projectFile" ? (
+        <ProjectFilePanel taskId={taskId} taskTitle={task?.title ?? "task"} members={members} />
       ) : sidebarTab === "transcript" ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
           <Captions className="size-8 text-muted-foreground" strokeWidth={1.5} />
