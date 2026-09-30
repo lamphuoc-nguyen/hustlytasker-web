@@ -5,8 +5,8 @@
  * is about, then one row of controls — transport and time on the left, the review tools in the middle, speed,
  * shortcuts and full screen on the right. Leaf component: the player owns the <video>, this only reports intents.
  */
-import { useRef, useState } from "react"
-import { Check, Gauge, Keyboard, Maximize, Minimize, Pause, Play, Settings, SkipBack, Volume2, VolumeX } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Check, Gauge, Keyboard, Maximize, Minimize, Pause, Play, Settings, SkipBack, Volume2, VolumeX, ZoomIn } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
@@ -27,6 +27,8 @@ export interface TimelineMarker {
 }
 
 export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
+/** How far the timeline can be stretched, for placing a note on the exact frame of a long cut. */
+const TIMELINE_ZOOMS = [1, 2, 4, 8] as const
 
 /** What each key does on the review screen — the same list the shortcuts popover shows. */
 export const REVIEW_SHORTCUTS: { keys: string; action: string }[] = [
@@ -94,7 +96,19 @@ export default function ReviewPlayerBar({
   onMarker: (marker: TimelineMarker) => void
 }) {
   const trackRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [scrubbing, setScrubbing] = useState(false)
+  const [zoom, setZoom] = useState<(typeof TIMELINE_ZOOMS)[number]>(1)
+
+  // Zoomed in, the timeline follows the playhead: when it runs off the visible part, recentre on it.
+  useEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller || zoom === 1 || duration <= 0) return
+    const x = (currentTime / duration) * scroller.scrollWidth
+    if (x < scroller.scrollLeft + 16 || x > scroller.scrollLeft + scroller.clientWidth - 16) {
+      scroller.scrollLeft = x - scroller.clientWidth / 2
+    }
+  }, [currentTime, duration, zoom])
   const [levels, setLevels] = useState<QualityLevels | null>(null)
   const pickedHeight = levels && levels.selected >= 0 ? levels.levels.find((l) => l.index === levels.selected)?.height : null
   const qualityLabel = pickedHeight ? `${pickedHeight}p` : "Auto"
@@ -110,6 +124,11 @@ export default function ReviewPlayerBar({
 
   return (
     <div className="flex shrink-0 flex-col gap-1 px-4 pt-3 pb-2">
+      <div
+        ref={scrollRef}
+        className={cn("-mx-1 px-1", zoom > 1 && "overflow-x-auto overflow-y-hidden pb-1 [scrollbar-width:thin]")}
+      >
+      <div style={{ width: `${zoom * 100}%` }}>
       {/* Timeline — a tall hit area around a thin track, so it's easy to grab. */}
       <div
         ref={trackRef}
@@ -203,6 +222,9 @@ export default function ReviewPlayerBar({
           ))}
       </div>
 
+      </div>
+      </div>
+
       <div className="flex items-center gap-1">
         {/* Transport */}
         <div className="flex min-w-0 flex-1 items-center gap-0.5">
@@ -260,6 +282,38 @@ export default function ReviewPlayerBar({
                   </li>
                 ))}
               </ul>
+            </PopoverContent>
+          </Popover>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  className={cn(ICON_BUTTON, zoom > 1 && "text-primary")}
+                  aria-label={`Zoom timeline (${zoom}x)`}
+                  title="Zoom timeline"
+                />
+              }
+            >
+              <ZoomIn className="size-4" />
+            </PopoverTrigger>
+            <PopoverContent side="top" align="end" className="w-40 gap-0.5 p-1">
+              <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">Zoom timeline</p>
+              {TIMELINE_ZOOMS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={zoom === option}
+                  onClick={() => setZoom(option)}
+                  className={cn(
+                    "flex items-center justify-between rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-muted",
+                    zoom === option && "bg-muted font-medium"
+                  )}
+                >
+                  {option === 1 ? "Fit" : `${option}x`}
+                  {zoom === option && <Check className="size-3.5 text-primary" />}
+                </button>
+              ))}
             </PopoverContent>
           </Popover>
           {quality && (
