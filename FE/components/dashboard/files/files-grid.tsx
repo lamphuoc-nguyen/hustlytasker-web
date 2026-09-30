@@ -124,6 +124,7 @@ export function UploadCard({ upload, onDismiss }: { upload: UploadItem; onDismis
 
 export function FolderCard({
   folder,
+  displayName,
   isDragging,
   isDropTarget,
   dndProps,
@@ -138,6 +139,8 @@ export function FolderCard({
   onUngroup,
 }: {
   folder: ReviewFolderResponse
+  /** What to call it — a task folder shows its task's title rather than the id it's named after. */
+  displayName?: string
   isDragging: boolean
   isDropTarget: boolean
   dndProps: DragSourceHandlers & DropZoneHandlers
@@ -240,9 +243,9 @@ export function FolderCard({
         </DropdownMenu>
       </div>
       <div className="flex flex-col gap-0.5 p-3">
-        <p className="flex items-center gap-1.5 truncate text-sm font-medium text-foreground" title={folder.name}>
+        <p className="flex items-center gap-1.5 truncate text-sm font-medium text-foreground" title={displayName ?? folder.name}>
           <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate">{folder.name}</span>
+          <span className="truncate">{displayName ?? folder.name}</span>
         </p>
         <p className="truncate text-xs text-muted-foreground">
           {folder.itemCount} {folder.itemCount === 1 ? "item" : "items"} &bull; {formatBytes(folder.totalBytes)}

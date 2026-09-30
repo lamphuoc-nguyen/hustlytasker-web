@@ -3022,6 +3022,15 @@ export interface StorageBreakdown {
   trashBytes: number;
   countedBytes: number;
   trashRetentionDays: number;
+  /** "Where your storage goes": live review bytes per brand (projects roll up into it), biggest first; null = no client. */
+  byBrand: StorageBrandUsage[];
+}
+
+export interface StorageBrandUsage {
+  clientId: string | null;
+  name: string | null;
+  bytes: number;
+  files: number;
 }
 
 export type StorageCategory = "DELIVERABLE" | "RAW_SOURCE";

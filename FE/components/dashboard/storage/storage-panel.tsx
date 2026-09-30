@@ -18,30 +18,47 @@ import { formatRelativeTime } from "@/lib/notification-meta"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { cn } from "@/lib/utils"
 import { FormAlert } from "@/components/ui/form-alert"
+import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 
 // ─── Usage summary ───
 
-/** The chart's categories, in bar order. Each has a literal class so Tailwind keeps it. */
+/** The categories, biggest story first. Each has literal classes so Tailwind keeps them: a dot/bar fill and a ring stroke. */
 const SEGMENTS = [
-  { key: "deliverablesBytes", label: "Deliverables", className: "bg-primary" },
-  { key: "rawSourcesBytes", label: "Raw sources", className: "bg-sky-400/70 dark:bg-sky-500/60" },
-  { key: "oldVersionsBytes", label: "Old versions", className: "bg-amber-400/70 dark:bg-amber-500/60" },
-  { key: "hqFilesBytes", label: "HQ files", className: "bg-violet-400/70 dark:bg-violet-500/60" },
-  { key: "commentImagesBytes", label: "Comment images", className: "bg-emerald-400/70 dark:bg-emerald-500/60" },
-  { key: "otherBytes", label: "Other", className: "bg-muted-foreground/40" },
-] as const satisfies readonly { key: keyof StorageBreakdown; label: string; className: string }[]
+  { key: "deliverablesBytes", label: "Deliverables", className: "bg-primary", stroke: "stroke-primary" },
+  {
+    key: "oldVersionsBytes",
+    label: "Old versions",
+    className: "bg-amber-400 dark:bg-amber-500",
+    stroke: "stroke-amber-400 dark:stroke-amber-500",
+  },
+  { key: "rawSourcesBytes", label: "Raw files", className: "bg-sky-400 dark:bg-sky-500", stroke: "stroke-sky-400 dark:stroke-sky-500" },
+  {
+    key: "hqFilesBytes",
+    label: "HQ & project files",
+    className: "bg-violet-400 dark:bg-violet-500",
+    stroke: "stroke-violet-400 dark:stroke-violet-500",
+  },
+  {
+    key: "commentImagesBytes",
+    label: "Comment files",
+    className: "bg-emerald-400 dark:bg-emerald-500",
+    stroke: "stroke-emerald-400 dark:stroke-emerald-500",
+  },
+  { key: "otherBytes", label: "Other", className: "bg-muted-foreground/40", stroke: "stroke-muted-foreground/40" },
+] as const satisfies readonly { key: keyof StorageBreakdown; label: string; className: string; stroke: string }[]
 
 /**
- * Velox Storage (VX-D24): what the agency stores and why the quota grows — used (against the plan when it has a
- * limit), raw sources, deliverables and trash, then one bar split by category, with the largest category and what
- * cleanup could free spelled out. Agency-wide: every workspace's files count toward the same plan.
+ * Velox Storage (VX-D24), laid out like Timeliner's Storage Management: what's used (against the plan when it has a
+ * limit), the largest category, what cleanup could free and what's in the trash; then where the bytes go by brand and
+ * by category. Agency-wide: every workspace's files count toward the same plan.
  */
 export function StorageUsage({ workspaceId, profileId }: { workspaceId: string; profileId: string | null }) {
   const [breakdown, setBreakdown] = useState<{ key: string; data: StorageBreakdown } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [usage, setUsage] = useState<UsageResponse | null>(null)
+  const { byId } = useClientTree()
 
   useEffect(() => {
     let cancelled = false
@@ -69,15 +86,17 @@ export function StorageUsage({ workspaceId, profileId }: { workspaceId: string; 
 
   if (error) return <FormAlert variant="error">{error}</FormAlert>
   const data = breakdown?.key === workspaceId ? breakdown.data : null
-  if (!data) return <Skeleton className="h-40 w-full rounded-xl" />
+  if (!data) return <Skeleton className="h-64 w-full rounded-xl" />
 
   const limit = usage?.storageLimitBytes ?? null
   const used = usage ? usage.storageUsedBytes : data.countedBytes
   // Other agencies sharing the plan: counted in `used`, not in this agency's categories.
   const otherAgencies = Math.max(0, used - data.countedBytes)
-  const scale = Math.max(limit ?? 0, used, 1)
   const largest = [...SEGMENTS].sort((a, b) => data[b.key] - data[a.key])[0]
-  const reclaimable = data.oldVersionsBytes + data.trashBytes
+  const categoryTotal = SEGMENTS.reduce((sum, s) => sum + data[s.key], 0)
+  const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
+  const brands = data.byBrand ?? []
+  const brandMax = Math.max(...brands.map((b) => b.bytes), 1)
 
   return (
     <section aria-label="Storage usage" className="flex flex-col gap-3">
@@ -85,73 +104,146 @@ export function StorageUsage({ workspaceId, profileId }: { workspaceId: string; 
         <Stat
           label="Storage used"
           value={formatBytes(used)}
-          detail={limit ? `of ${formatBytes(limit)} on your plan` : usage ? "No storage limit on your plan" : "This agency's files"}
+          detail={
+            limit ? `of ${formatBytes(limit)} · ${pctOf(used, limit)}%` : usage ? "No storage limit on your plan" : "This agency's files"
+          }
         />
-        <Stat label="Raw sources" value={formatBytes(data.rawSourcesBytes)} detail="Footage and assets on no task" />
-        <Stat label="Deliverables" value={formatBytes(data.deliverablesBytes)} detail="Latest version of task outputs" />
+        <Stat
+          label="Largest category"
+          value={data[largest.key] > 0 ? largest.label : "—"}
+          detail={
+            data[largest.key] > 0
+              ? `${formatBytes(data[largest.key])} · ${pctOf(data[largest.key], categoryTotal)}% of usage`
+              : "Nothing stored yet"
+          }
+        />
+        <Stat
+          label="Reclaimable"
+          value={formatBytes(data.oldVersionsBytes)}
+          detail={data.oldVersionsBytes > 0 ? "Old versions you could clean" : "Nothing needs cleaning"}
+        />
         <Stat
           label="In trash"
           value={formatBytes(data.trashBytes)}
-          detail={`Restorable ${data.trashRetentionDays} days, then deleted · not counted`}
+          detail={`Deleted forever after ${data.trashRetentionDays} days · not counted`}
         />
       </div>
 
-      <div
-        className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted"
-        role="img"
-        aria-label={`${formatBytes(used)} used${limit ? ` of ${formatBytes(limit)}` : ""}`}
-      >
-        {SEGMENTS.map((s) =>
-          data[s.key] > 0 ? (
-            <span
-              key={s.key}
-              title={`${s.label}: ${formatBytes(data[s.key])}`}
-              className={cn("h-full", s.className)}
-              style={{ width: `${(data[s.key] / scale) * 100}%` }}
-            />
-          ) : null
-        )}
-        {otherAgencies > 0 && (
-          <span
-            title={`Other agencies on your plan: ${formatBytes(otherAgencies)}`}
-            className="h-full bg-foreground/20"
-            style={{ width: `${(otherAgencies / scale) * 100}%` }}
-          />
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-        {SEGMENTS.filter((s) => data[s.key] > 0).map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-1.5">
-            <span className={cn("size-2 rounded-full", s.className)} />
-            {s.label} {formatBytes(data[s.key])}
-          </span>
-        ))}
-        {otherAgencies > 0 && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-foreground/20" />
-            Other agencies on your plan {formatBytes(otherAgencies)}
-          </span>
-        )}
-        <span className="ml-auto">
-          {data[largest.key] > 0 && (
-            <>
-              Largest: <span className="font-medium text-foreground">{largest.label}</span> ·{" "}
-            </>
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-sm font-semibold">Where your storage goes</h3>
+            <span className="text-xs text-muted-foreground">All brands</span>
+          </div>
+          {brands.length === 0 ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">No files yet.</p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {brands.map((brand) => {
+                const name = brand.name ?? "Not on a brand"
+                const node = brand.clientId ? byId.get(Number(brand.clientId)) : undefined
+                return (
+                  <li key={brand.clientId ?? "none"} className="flex items-center gap-3">
+                    {brand.clientId ? (
+                      <LetterAvatar label={name} className="size-6 shrink-0 text-[10px]" />
+                    ) : (
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                        <Folder className="size-3" />
+                      </span>
+                    )}
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="flex items-center justify-between gap-2 text-sm">
+                        {node ? (
+                          <Link href={`/dashboard/projects/${node.id}`} className="truncate font-medium hover:underline">
+                            {name}
+                          </Link>
+                        ) : (
+                          <span className="truncate font-medium">{name}</span>
+                        )}
+                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                          <span className="font-medium text-foreground">{formatBytes(brand.bytes)}</span> · {brand.files}{" "}
+                          {brand.files === 1 ? "file" : "files"}
+                        </span>
+                      </span>
+                      <span className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                        <span
+                          className="block h-full rounded-full bg-primary"
+                          style={{ width: `${Math.max((brand.bytes / brandMax) * 100, brand.bytes > 0 ? 2 : 0)}%` }}
+                        />
+                      </span>
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
           )}
-          Reclaimable: <span className="font-medium text-foreground">{formatBytes(reclaimable)}</span>
-          <span title="Old versions you could delete, plus what's already in the trash"> (old versions + trash)</span>
-        </span>
+          {otherAgencies > 0 && (
+            <p className="text-[11px] text-muted-foreground">Other agencies on your plan use {formatBytes(otherAgencies)} more.</p>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+          <h3 className="text-sm font-semibold">By category</h3>
+          <div className="flex items-center gap-5">
+            <CategoryRing data={data} total={categoryTotal} />
+            <ul className="flex min-w-0 flex-1 flex-col gap-1.5 text-xs">
+              {SEGMENTS.filter((s) => s.key !== "otherBytes" || data.otherBytes > 0).map((s) => (
+                <li key={s.key} className="flex items-center gap-2">
+                  <span className={cn("size-2 shrink-0 rounded-full", s.className)} />
+                  <span className="min-w-0 flex-1 truncate">{s.label}</span>
+                  <span className="text-muted-foreground tabular-nums">{formatBytes(data[s.key])}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       </div>
     </section>
+  )
+}
+
+/** A ring split by category, the total in the middle. */
+function CategoryRing({ data, total }: { data: StorageBreakdown; total: number }) {
+  const radius = 42
+  const circumference = 2 * Math.PI * radius
+  const arcs = SEGMENTS.filter((s) => data[s.key] > 0).reduce<{ key: string; stroke: string; length: number; offset: number }[]>(
+    (list, s) => {
+      const start = list.length > 0 ? list[list.length - 1].offset + list[list.length - 1].length : 0
+      return [...list, { key: s.key, stroke: s.stroke, length: total > 0 ? (data[s.key] / total) * circumference : 0, offset: start }]
+    },
+    []
+  )
+  return (
+    <div className="relative size-28 shrink-0">
+      <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden>
+        <circle cx="50" cy="50" r={radius} fill="none" strokeWidth="10" className="stroke-muted" />
+        {arcs.map((arc) => (
+          <circle
+            key={arc.key}
+            cx="50"
+            cy="50"
+            r={radius}
+            fill="none"
+            strokeWidth="10"
+            className={arc.stroke}
+            strokeDasharray={`${arc.length} ${circumference - arc.length}`}
+            strokeDashoffset={-arc.offset}
+          />
+        ))}
+      </svg>
+      <span className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-sm font-semibold tabular-nums">{formatBytes(total)}</span>
+        <span className="text-[10px] text-muted-foreground">Total</span>
+      </span>
+    </div>
   )
 }
 
 function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="flex flex-col gap-1 rounded-xl border border-border bg-card px-4 py-3">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="font-heading text-2xl font-semibold tabular-nums">{value}</span>
+      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{label}</span>
+      <span className="truncate font-heading text-2xl font-semibold tabular-nums">{value}</span>
       <span className="truncate text-[11px] text-muted-foreground" title={detail}>
         {detail}
       </span>
@@ -178,9 +270,9 @@ export function storageFiltersActive(f: StorageFilters) {
 }
 
 const CATEGORY_ITEMS = [
-  { value: "all", label: "Any category" },
+  { value: "all", label: "All" },
   { value: "DELIVERABLE", label: "Deliverables" },
-  { value: "RAW_SOURCE", label: "Raw sources" },
+  { value: "RAW_SOURCE", label: "Raw files" },
 ]
 const TYPE_ITEMS = [
   { value: "all", label: "Any type" },
@@ -210,7 +302,7 @@ export function StorageFilterBar({
 }) {
   const { roots } = useClientTree()
   const clientItems = [
-    { value: "all", label: "Any client" },
+    { value: "all", label: "Any brand" },
     ...roots.flatMap((root) => [
       { value: String(root.id), label: root.name },
       ...root.children.map((c) => ({ value: String(c.id), label: `${root.name} / ${c.name}` })),
@@ -232,8 +324,32 @@ export function StorageFilterBar({
   )
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter files">
-      {pick("category", "Category", CATEGORY_ITEMS, "w-36")}
-      {pick("clientId", "Client", clientItems, "w-44")}
+      {/* Timeliner's file explorer chips: what kind of file, one tap each. */}
+      <div className="flex items-center gap-1" role="group" aria-label="Category">
+        {CATEGORY_ITEMS.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            aria-pressed={filters.category === item.value}
+            onClick={() => onChange({ ...filters, category: item.value as StorageFilters["category"] })}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
+              filters.category === item.value
+                ? "border-foreground bg-foreground text-background"
+                : "border-border bg-background text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {item.value !== "all" && (
+              <span
+                className={cn("size-1.5 rounded-full", item.value === "DELIVERABLE" ? "bg-primary" : "bg-sky-400 dark:bg-sky-500")}
+              />
+            )}
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+      {pick("clientId", "Brand", clientItems, "w-44")}
       {pick("mediaKind", "Type", TYPE_ITEMS, "w-28")}
       {pick("minBytes", "Size", SIZE_ITEMS, "w-32")}
       {pick("days", "Date", DATE_ITEMS, "w-32")}

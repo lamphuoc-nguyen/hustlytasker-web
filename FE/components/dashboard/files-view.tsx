@@ -24,6 +24,7 @@ import { hotkeysCoreFeature, syncDataLoaderFeature } from "@headless-tree/core"
 import { useTree } from "@headless-tree/react"
 
 import { cn } from "@/lib/utils"
+import { folderDisplayName, useTaskTitles } from "@/lib/hooks/use-task-titles"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import {
@@ -256,6 +257,9 @@ function useFilesViewSize() {
  * `initialFolderId` opens straight into a folder (the project page's "Raw files & assets" links here with `?folder=`);
  * `initialTrash` opens "Recently deleted" (the Trash page's Files tab, `?section=trash`).
  */
+/** A task folder's name: the task's id, maybe with a " (2)" after it. */
+const TASK_ID_PREFIX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+
 export default function FilesView({
   initialFolderId,
   initialAssetId,
@@ -547,6 +551,14 @@ export default function FilesView({
 
   // ─── Rail tree ───
 
+  // A task's folder is named after the task's id (so renaming the task never breaks it) — show the task's title instead.
+  const taskTitles = useTaskTitles([
+    ...folders.map((f) => f.name.match(TASK_ID_PREFIX)?.[0]).filter((id): id is string => !!id),
+    ...(currentListing?.folders ?? []).map((f) => f.taskId).filter((id): id is string => !!id),
+  ])
+  const folderName = (f: { name: string; taskId?: string | null }) =>
+    folderDisplayName({ name: f.name, taskId: f.taskId ?? f.name.match(TASK_ID_PREFIX)?.[0] ?? null }, taskTitles)
+
   const railItems = useMemo<Record<string, RailItem>>(() => {
     const folderItems: Record<string, RailItem> = Object.fromEntries(
       folders
@@ -554,7 +566,7 @@ export default function FilesView({
         .map((f) => [
           railId(f.id),
           {
-            name: f.name,
+            name: folderName(f),
             icon: Folder,
             children: f.hasChildren ? (childIds.get(f.id) ?? []).map(railId) : undefined,
           },
@@ -572,7 +584,8 @@ export default function FilesView({
       [SHARE_LINKS_ID]: { name: "Share Links", children: ["all-share-links"] },
       "all-share-links": { name: "All Share Links", icon: List, count: shareLinks?.length },
     }
-  }, [folders, childIds, rootFolder, shareLinks])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- folderName reads taskTitles, listed here
+  }, [folders, childIds, rootFolder, shareLinks, taskTitles])
 
   const tree = useTree<RailItem>({
     initialState: { expandedItems: [COLLECTIONS_ID, SHARE_LINKS_ID] },
@@ -1537,6 +1550,7 @@ export default function FilesView({
                         <FolderCard
                           key={folder.id}
                           folder={folder}
+                          displayName={folderName(folder)}
                           isDragging={draggingKey === `FOLDER:${folder.id}`}
                           isDropTarget={dropTargetKey === `card:${folder.id}`}
                           dndProps={{ ...dragSourceProps(movable), ...dropZoneProps(folder.id, `card:${folder.id}`) }}
