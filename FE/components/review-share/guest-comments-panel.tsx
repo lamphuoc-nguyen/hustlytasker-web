@@ -26,6 +26,7 @@ import {
   COMMENT_ATTACHMENT_ACCEPT,
   COMMENT_ATTACHMENT_MAX_COUNT,
   commentAttachmentProblem,
+  isVoiceNote,
   uploadGuestCommentAttachment,
 } from "@/lib/review-comment-attachments"
 import {
@@ -793,6 +794,10 @@ function GuestCommentBubble({
 function GuestAttachmentThumb({ attachment }: { attachment: ReviewCommentAttachment }) {
   const [broken, setBroken] = useState(false)
   const src = guestAttachmentSrc(attachment.url)
+
+  if (isVoiceNote(attachment.mimeType)) {
+    return <audio controls preload="none" src={src} className="h-8 w-60 max-w-full" aria-label="Voice note" />
+  }
 
   if (broken) {
     return (

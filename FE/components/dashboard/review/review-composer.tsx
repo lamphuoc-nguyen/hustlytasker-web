@@ -5,12 +5,95 @@
  * title, Timecoded or General, the text, then emoji, images, who will see it and send. Leaf component: the review
  * page decides where a note points and posts it.
  */
-import { useRef } from "react"
-import { ImageIcon, ImagePlus, Loader2, Lock, Send, Smile, X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { ImageIcon, ImagePlus, Loader2, Lock, Mic, Send, Smile, Square, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { formatClock } from "@/lib/format-timecode"
+import { isVoiceNote } from "@/lib/review-comment-attachments"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+
+/** A voice note stops on its own after this long — a few minutes is a note, not a meeting (and stays well under 10 MB). */
+const MAX_RECORDING_SECONDS = 5 * 60
+
+/** The first container this browser can record into: WebM/Opus (Chrome, Firefox), else MP4/AAC (Safari). */
+function recordingMime() {
+  if (typeof MediaRecorder === "undefined") return null
+  return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported(type)) ?? ""
+}
+
+/**
+ * Records one voice note from the microphone. `start` asks for the mic (the browser's own prompt), `stop` hands the
+ * recording over as a file, `cancel` throws it away. The mic is released either way.
+ */
+function useVoiceRecorder(onRecorded: (file: File) => void, onError: (message: string) => void) {
+  const [recording, setRecording] = useState(false)
+  const [seconds, setSeconds] = useState(0)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const keepRef = useRef(true)
+
+  useEffect(() => {
+    if (!recording) return
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000)
+    const cap = setTimeout(() => recorderRef.current?.stop(), MAX_RECORDING_SECONDS * 1000)
+    return () => {
+      clearInterval(timer)
+      clearTimeout(cap)
+    }
+  }, [recording])
+
+  // A recording left running when the composer closes is discarded and the mic released.
+  useEffect(
+    () => () => {
+      keepRef.current = false
+      recorderRef.current?.stop()
+    },
+    []
+  )
+
+  async function start() {
+    if (recorderRef.current) return
+    const mime = recordingMime()
+    if (mime === null || !navigator.mediaDevices?.getUserMedia) {
+      onError("This browser can't record audio.")
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+      const chunks: Blob[] = []
+      recorder.ondataavailable = (event) => event.data.size > 0 && chunks.push(event.data)
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop())
+        setRecording(false)
+        recorderRef.current = null
+        if (!keepRef.current || chunks.length === 0) return
+        const type = recorder.mimeType || mime || "audio/webm"
+        const extension = type.includes("mp4") ? "m4a" : "webm"
+        onRecorded(new File(chunks, `voice-note-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${extension}`, { type }))
+      }
+      recorderRef.current = recorder
+      keepRef.current = true
+      setSeconds(0)
+      recorder.start()
+      setRecording(true)
+    } catch {
+      onError("Couldn't use the microphone — allow it in the browser to record a voice note.")
+    }
+  }
+
+  return {
+    recording,
+    seconds,
+    start,
+    stop: () => recorderRef.current?.stop(),
+    cancel: () => {
+      keepRef.current = false
+      recorderRef.current?.stop()
+    },
+  }
+}
 
 const EMOJIS = ["👍", "👎", "🎉", "❤️", "🔥", "👀", "😂", "🙏", "✅", "❌", "⚠️", "💡", "🎵", "✂️", "🎬", "⏱️"]
 
@@ -31,6 +114,8 @@ export default function ReviewComposer({
   attachAccept,
   canAttachMore,
   onAddFiles,
+  onAddVoiceNote,
+  autoRecordToken = 0,
   onRemoveFile,
   chips,
   audience,
@@ -56,6 +141,10 @@ export default function ReviewComposer({
   attachAccept: string
   canAttachMore: boolean
   onAddFiles: (files: FileList | null) => void
+  /** A voice note recorded with the mic — present when this composer can take one. */
+  onAddVoiceNote?: (file: File) => void
+  /** Changes (to a new non-zero value) to start recording right away — the player's mic button. */
+  autoRecordToken?: number
   onRemoveFile: (index: number) => void
   /** A range or a drawing going out with this note. */
   chips?: React.ReactNode
@@ -67,6 +156,21 @@ export default function ReviewComposer({
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const localRef = useRef<HTMLTextAreaElement>(null)
+  const [recordError, setRecordError] = useState<string | null>(null)
+  const recorder = useVoiceRecorder(
+    (file) => {
+      setRecordError(null)
+      onAddVoiceNote?.(file)
+    },
+    setRecordError
+  )
+  const startRef = useRef(recorder.start)
+  useEffect(() => {
+    startRef.current = recorder.start
+  })
+  useEffect(() => {
+    if (autoRecordToken) void startRef.current()
+  }, [autoRecordToken])
   const areaRef = textareaRef ?? localRef
 
   function insert(text: string) {
@@ -167,8 +271,12 @@ export default function ReviewComposer({
               key={`${file.name}-${index}`}
               className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs"
             >
-              <ImageIcon className="size-3 shrink-0 text-muted-foreground" />
-              <span className="max-w-36 truncate">{file.name}</span>
+              {isVoiceNote(file.type) ? (
+                <Mic className="size-3 shrink-0 text-muted-foreground" />
+              ) : (
+                <ImageIcon className="size-3 shrink-0 text-muted-foreground" />
+              )}
+              <span className="max-w-36 truncate">{isVoiceNote(file.type) ? "Voice note" : file.name}</span>
               <button
                 type="button"
                 aria-label={`Remove ${file.name}`}
@@ -182,7 +290,21 @@ export default function ReviewComposer({
           ))}
         </div>
       )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {(error || recordError) && <p className="text-xs text-destructive">{error ?? recordError}</p>}
+      {recorder.recording && (
+        <div className="flex items-center gap-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-xs" role="status">
+          <span className="size-2 animate-pulse rounded-full bg-destructive" aria-hidden />
+          <span className="font-medium text-destructive">Recording</span>
+          <span className="font-mono text-muted-foreground tabular-nums">{formatClock(recorder.seconds)}</span>
+          <button type="button" onClick={recorder.cancel} className="ml-auto text-muted-foreground hover:text-foreground">
+            Discard
+          </button>
+          <Button size="xs" variant="destructive" className="gap-1" onClick={recorder.stop}>
+            <Square className="size-3" fill="currentColor" />
+            Stop
+          </Button>
+        </div>
+      )}
 
       <div className="flex items-center gap-1">
         <Popover>
@@ -221,6 +343,22 @@ export default function ReviewComposer({
         >
           <ImagePlus className="size-4" />
         </button>
+        {onAddVoiceNote && (
+          <button
+            type="button"
+            title="Voice message"
+            aria-label="Record a voice message"
+            aria-pressed={recorder.recording}
+            disabled={posting || !canAttachMore || recorder.recording}
+            onClick={() => void recorder.start()}
+            className={cn(
+              "inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40",
+              recorder.recording && "text-destructive"
+            )}
+          >
+            <Mic className="size-4" />
+          </button>
+        )}
         <input
           ref={fileRef}
           type="file"

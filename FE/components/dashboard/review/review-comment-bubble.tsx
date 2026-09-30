@@ -3,10 +3,11 @@
 /** One comment in a review thread, and the shape of a thread. Split out of video-review-view
  *  because a comment answers to itself: it knows how to render, edit, react and reply, and the
  *  page around it only supplies the callbacks. */
-import { Check, Lock, MessageCircle, MoreHorizontal, Pencil, PenLine, Trash2 } from "lucide-react"
+import { Check, Download, Lock, MessageCircle, Mic, MoreHorizontal, Pencil, PenLine, Trash2 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
+import { isVoiceNote } from "@/lib/review-comment-attachments"
 import { ApiError, reviewAttachmentSrc } from "@/lib/api"
 import type { ReviewCommentResponse } from "@/lib/api"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -283,6 +284,17 @@ export function CommentBubble({
         <div className="flex flex-wrap gap-1.5">
           {comment.attachments.map((attachment) => {
             const src = reviewAttachmentSrc(attachment.url)
+            if (isVoiceNote(attachment.mimeType)) {
+              return (
+                <span key={attachment.id} className="flex w-full max-w-72 items-center gap-2 rounded-lg border border-border bg-muted/40 px-2 py-1.5">
+                  <Mic className="size-3.5 shrink-0 text-muted-foreground" />
+                  <audio controls preload="none" src={src} className="h-8 min-w-0 flex-1" aria-label="Voice note" />
+                  <a href={src} target="_blank" rel="noopener noreferrer" title="Download voice note" className="text-muted-foreground hover:text-foreground">
+                    <Download className="size-3.5" />
+                  </a>
+                </span>
+              )
+            }
             return (
               <a
                 key={attachment.id}

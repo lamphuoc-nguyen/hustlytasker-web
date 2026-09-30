@@ -19,6 +19,7 @@ import {
   Loader2,
   Lock,
   MessageSquare,
+  Mic,
   MoreHorizontal,
   PenLine,
   Plus,
@@ -271,6 +272,8 @@ export default function VideoReviewView({
   const [searchOpen, setSearchOpen] = useState(false)
   // The note being written floats over the player; a reply opens under its thread instead.
   const [composerOpen, setComposerOpen] = useState(false)
+  // Bumped by the player's mic button: the composer opens and starts recording a voice note.
+  const [recordToken, setRecordToken] = useState(0)
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null)
   const [speed, setSpeed] = useState(1)
   const [fullscreen, setFullscreen] = useState(false)
@@ -796,6 +799,7 @@ export default function VideoReviewView({
   // was about — they only exist for the note being written.
   function closeComposer() {
     setComposerOpen(false)
+    setRecordToken(0)
     setReplyTo(null)
     setComposerError(null)
     setSection(null)
@@ -1098,6 +1102,7 @@ export default function VideoReviewView({
       setDraft("")
       setReplyTo(null)
       setComposerOpen(false)
+      setRecordToken(0)
       setPendingFiles([])
       setSection(null)
       setDrawing(null)
@@ -1107,6 +1112,21 @@ export default function VideoReviewView({
     } finally {
       setPosting(false)
     }
+  }
+
+  /** A recorded voice note joins the note's attachments, under the same count and size rules as an image. */
+  function addVoiceNote(file: File) {
+    const problem = commentAttachmentProblem(file)
+    if (problem) {
+      setComposerError(problem)
+      return
+    }
+    if (pendingFiles.length >= COMMENT_ATTACHMENT_MAX_COUNT) {
+      setComposerError(`You can attach up to ${COMMENT_ATTACHMENT_MAX_COUNT} files to one comment.`)
+      return
+    }
+    setPendingFiles((prev) => [...prev, file])
+    setComposerError(null)
   }
 
   function addPendingFiles(files: FileList | null) {
@@ -1559,6 +1579,15 @@ export default function VideoReviewView({
         title="Draw on the frame (D)"
         onClick={toggleDraw}
       />
+      <PlayerTool
+        icon={Mic}
+        label="Voice"
+        title="Record a voice note at the playhead"
+        onClick={() => {
+          startComment()
+          setRecordToken(Date.now())
+        }}
+      />
     </>
   )
 
@@ -1580,6 +1609,8 @@ export default function VideoReviewView({
       attachAccept={COMMENT_ATTACHMENT_ACCEPT}
       canAttachMore={pendingFiles.length < COMMENT_ATTACHMENT_MAX_COUNT}
       onAddFiles={addPendingFiles}
+      onAddVoiceNote={addVoiceNote}
+      autoRecordToken={replyTarget ? 0 : recordToken}
       onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
       audience={replyTarget && !replyTarget.internal ? "client" : "internal"}
       chips={

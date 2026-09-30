@@ -3,13 +3,28 @@ import type { InitiateReviewCommentAttachmentResponse, ReviewCommentAttachmentIn
 
 /** What the backend accepts for review comment images. */
 export const COMMENT_ATTACHMENT_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"]
+/** Voice notes (Timeliner's mic) — what browsers record and phones export. */
+export const COMMENT_VOICE_TYPES = ["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav"]
 export const COMMENT_ATTACHMENT_ACCEPT = COMMENT_ATTACHMENT_TYPES.join(",")
 export const COMMENT_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
 export const COMMENT_ATTACHMENT_MAX_COUNT = 6
 
+/** "audio/webm;codecs=opus" → "audio/webm". */
+function baseMime(type: string) {
+  return type.split(";")[0].trim().toLowerCase()
+}
+
+/** A voice note rather than an image — by its mime type. */
+export function isVoiceNote(mimeType: string | null | undefined) {
+  return !!mimeType && baseMime(mimeType).startsWith("audio/")
+}
+
 /** Why a picked file can't be attached, or `null` if it can. */
 export function commentAttachmentProblem(file: File): string | null {
-  if (!COMMENT_ATTACHMENT_TYPES.includes(file.type)) return `"${file.name}" isn't a JPEG, PNG, WebP or GIF image.`
+  const type = baseMime(file.type)
+  if (!COMMENT_ATTACHMENT_TYPES.includes(type) && !COMMENT_VOICE_TYPES.includes(type)) {
+    return `"${file.name}" isn't a JPEG, PNG, WebP or GIF image or a voice note.`
+  }
   if (file.size > COMMENT_ATTACHMENT_MAX_BYTES) return `"${file.name}" is over 10 MB.`
   return null
 }
@@ -37,7 +52,8 @@ async function putAttachment(
     body: file,
   })
   if (!response.ok) throw new Error(`Couldn't upload "${file.name}" (storage answered ${response.status}).`)
-  return { attachmentId: ticket.attachmentId, fileName: file.name, mimeType: ticket.mimeType, ...(await imageSize(file)) }
+  const size = isVoiceNote(ticket.mimeType) ? {} : await imageSize(file)
+  return { attachmentId: ticket.attachmentId, fileName: file.name, mimeType: ticket.mimeType, ...size }
 }
 
 /** Uploads one image for a staff comment. Nothing is attached until the comment itself is created. */
