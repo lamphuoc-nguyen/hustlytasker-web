@@ -10,6 +10,36 @@ export interface SignedPlaybackTicket {
 /** Fresh tickets minted in a row before giving up — reset as soon as playback resumes. */
 const MAX_RECOVERIES = 2
 
+/** The hls.js player attached to each <video>, so a quality picker can list and pick renditions. */
+const players = new WeakMap<HTMLVideoElement, import("hls.js").default>()
+
+export interface QualityLevels {
+  /** Renditions by height, highest first, with the index hls.js knows them by. */
+  levels: { index: number; height: number }[]
+  /** -1 = automatic (adaptive). */
+  selected: number
+  /** The rendition playing now (what "Auto" landed on), when known. */
+  playingHeight: number | null
+}
+
+/** The renditions of the stream on `video`, or null when it plays natively (Safari) or hasn't loaded yet. */
+export function qualityLevels(video: HTMLVideoElement | null): QualityLevels | null {
+  const hls = video ? players.get(video) : undefined
+  if (!hls || hls.levels.length === 0) return null
+  const levels = hls.levels
+    .map((level, index) => ({ index, height: level.height }))
+    .filter((level) => level.height > 0)
+    .sort((a, b) => b.height - a.height)
+  const playing = hls.currentLevel >= 0 ? hls.levels[hls.currentLevel]?.height ?? null : null
+  return { levels, selected: hls.autoLevelEnabled ? -1 : hls.currentLevel, playingHeight: playing }
+}
+
+/** Plays `video` at one rendition (`-1` = back to automatic). */
+export function setQualityLevel(video: HTMLVideoElement | null, index: number) {
+  const hls = video ? players.get(video) : undefined
+  if (hls) hls.currentLevel = index
+}
+
 /**
  * Attaches a Mux signed-playback HLS stream to a `<video>`.
  *
@@ -75,6 +105,7 @@ export function useSignedHlsPlayback(
       }
       const instance = new Hls()
       hls = instance
+      players.set(video, instance)
       instance.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal || hls !== instance) return
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && recoveries < MAX_RECOVERIES) {
@@ -92,6 +123,7 @@ export function useSignedHlsPlayback(
       const at = video?.currentTime ?? 0
       hls?.destroy()
       hls = null
+      if (video) players.delete(video)
       void attach(at)
     }
 
@@ -112,6 +144,7 @@ export function useSignedHlsPlayback(
     return () => {
       cancelled = true
       hls?.destroy()
+      players.delete(video)
       video.removeEventListener("error", onNativeError)
       video.removeEventListener("playing", onPlaying)
     }

@@ -60,7 +60,7 @@ import {
 import { uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
 import { startBrowserDownload } from "@/lib/review-folder-download"
 import { muxThumbnailUrl } from "@/lib/video-preview"
-import { useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
+import { qualityLevels, setQualityLevel, useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useEntitlements } from "@/lib/hooks/use-entitlements"
 import {
@@ -2222,6 +2222,10 @@ export default function VideoReviewView({
           section={section}
           activeMarkerId={activeCommentId}
           tools={toolButtons}
+          quality={{
+            read: () => qualityLevels(videoRef.current),
+            select: (index) => setQualityLevel(videoRef.current, index),
+          }}
           onSeek={seekTo}
           onTogglePlay={togglePlay}
           onRestart={() => seekTo(0)}

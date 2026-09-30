@@ -6,10 +6,11 @@
  * shortcuts and full screen on the right. Leaf component: the player owns the <video>, this only reports intents.
  */
 import { useRef, useState } from "react"
-import { Gauge, Keyboard, Maximize, Minimize, Pause, Play, SkipBack, Volume2, VolumeX } from "lucide-react"
+import { Check, Gauge, Keyboard, Maximize, Minimize, Pause, Play, Settings, SkipBack, Volume2, VolumeX } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
+import type { QualityLevels } from "@/lib/hooks/use-signed-hls"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 export interface TimelineMarker {
@@ -56,6 +57,7 @@ export default function ReviewPlayerBar({
   activeMarkerId,
   tools,
   extra,
+  quality,
   onSeek,
   onTogglePlay,
   onRestart,
@@ -80,6 +82,8 @@ export default function ReviewPlayerBar({
   tools?: React.ReactNode
   /** Anything else the player offers (Compare), before speed. */
   extra?: React.ReactNode
+  /** The stream's renditions, read when the picker opens (none when the browser plays HLS itself). */
+  quality?: { read: () => QualityLevels | null; select: (index: number) => void }
   onSeek: (seconds: number) => void
   onTogglePlay: () => void
   onRestart: () => void
@@ -91,6 +95,9 @@ export default function ReviewPlayerBar({
 }) {
   const trackRef = useRef<HTMLDivElement>(null)
   const [scrubbing, setScrubbing] = useState(false)
+  const [levels, setLevels] = useState<QualityLevels | null>(null)
+  const pickedHeight = levels && levels.selected >= 0 ? levels.levels.find((l) => l.index === levels.selected)?.height : null
+  const qualityLabel = pickedHeight ? `${pickedHeight}p` : "Auto"
   const pct = (seconds: number) => (duration > 0 ? Math.min(Math.max((seconds / duration) * 100, 0), 100) : 0)
 
   function seekFromPointer(clientX: number) {
@@ -255,6 +262,53 @@ export default function ReviewPlayerBar({
               </ul>
             </PopoverContent>
           </Popover>
+          {quality && (
+            <Popover onOpenChange={(open) => open && setLevels(quality.read())}>
+              <PopoverTrigger
+                render={
+                  <button
+                    type="button"
+                    className={cn(ICON_BUTTON, "w-auto gap-1 px-2 text-xs font-semibold text-foreground")}
+                    aria-label={`Quality: ${qualityLabel}`}
+                    title="Quality"
+                  />
+                }
+              >
+                <Settings className="size-4" />
+                <span className="max-md:hidden">{qualityLabel}</span>
+              </PopoverTrigger>
+              <PopoverContent side="top" align="end" className="w-44 gap-0.5 p-1">
+                <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">Quality</p>
+                {!levels ? (
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">Chosen automatically by this browser.</p>
+                ) : (
+                  [{ index: -1, height: 0 }, ...levels.levels].map((level) => {
+                    const selected = level.index === levels.selected
+                    return (
+                      <button
+                        key={level.index}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          quality.select(level.index)
+                          setLevels({ ...levels, selected: level.index })
+                        }}
+                        className={cn(
+                          "flex items-center justify-between rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-muted",
+                          selected && "bg-muted font-medium"
+                        )}
+                      >
+                        {level.index === -1
+                          ? `Auto${levels.playingHeight && levels.selected === -1 ? ` · ${levels.playingHeight}p` : ""}`
+                          : `${level.height}p`}
+                        {selected && <Check className="size-3.5 text-primary" />}
+                      </button>
+                    )
+                  })
+                )}
+              </PopoverContent>
+            </Popover>
+          )}
           <Popover>
             <PopoverTrigger
               render={
