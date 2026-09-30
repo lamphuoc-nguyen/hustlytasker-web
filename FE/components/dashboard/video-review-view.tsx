@@ -1,31 +1,35 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import {
+  ArrowUpDown,
+  Captions,
   Check,
   Columns2,
+  Copy,
+  Download,
+  FileText,
+  Globe,
+  GripVertical,
+  History,
   Link2,
-  ImageIcon,
-  ImagePlus,
+  ListFilter,
   Loader2,
+  Lock,
   MessageSquare,
-  Pause,
+  MoreHorizontal,
   PenLine,
-  Play,
   Plus,
-  RotateCcw,
-  RotateCw,
-  Scan,
-  Send,
+  Search,
+  Share2,
   Undo2,
+  UnfoldHorizontal,
   Upload,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react"
 
-import { cn, getInitials } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
 import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
 import { canManageWorkspace } from "@/lib/access"
@@ -46,13 +50,14 @@ import {
   ClientReviewBanner,
   EmptyState,
   FailedState,
-  NextReviewPrompt,
   PendingReopenNotice,
   ProcessingPanel,
   ProcessingState,
   UploadReceipt,
 } from "@/components/dashboard/review/video-review-panels"
 import { uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
+import { startBrowserDownload } from "@/lib/review-folder-download"
+import { muxThumbnailUrl } from "@/lib/video-preview"
 import { useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useEntitlements } from "@/lib/hooks/use-entitlements"
@@ -87,6 +92,7 @@ import {
   setTaskClientDownload,
   getReviewComments,
   getReviewPlaybackTicket,
+  getReviewVersionDownloadUrl,
   getTask,
   getWorkspaceSettings,
   markReviewFeedbackDone,
@@ -103,7 +109,6 @@ import type {
   WorkspaceSettingsResponse,
   ReviewShareLinkResponse,
 } from "@/lib/api"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
 import {
@@ -114,13 +119,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { toast } from "@/components/ui/toast"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import ReviewAssetStatus from "@/components/dashboard/review-asset-status"
 import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
-import ToolButton from "@/components/dashboard/review/tool-button"
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
-import VersionSelect, { versionLabel } from "@/components/dashboard/review/version-select"
+import { versionLabel } from "@/components/dashboard/review/version-select"
+import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
+import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
+import ReviewComposer from "@/components/dashboard/review/review-composer"
 import PdfPageView from "@/components/dashboard/review/pdf-page-view"
 import VersionCompare from "@/components/dashboard/review/version-compare"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
@@ -147,30 +161,33 @@ function isInFlight(status: TaskReviewAssetResponse["pipelineStatus"]): boolean 
   return status === "UPLOADING" || status === "UPLOADED" || status === "PROCESSING"
 }
 
-function SkipButton({
-  direction,
-  seconds,
-  onClick,
-}: {
-  direction: "back" | "forward"
-  seconds: number
-  onClick: () => void
-}) {
-  const Icon = direction === "back" ? RotateCcw : RotateCw
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`${direction === "back" ? "Rewind" : "Forward"} ${seconds} seconds`}
-      className="relative flex size-8 items-center justify-center text-white/90 transition-colors hover:text-white"
-    >
-      <Icon className="size-5" strokeWidth={1.75} />
-      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[9px] font-semibold">
-        {seconds}
-      </span>
-    </button>
-  )
+/** The review panel's width, dragged by its edge and remembered in this browser. */
+const PANEL_WIDTH_KEY = "velox-review-panel-width"
+const PANEL_WIDTH_DEFAULT = 380
+
+function clampPanelWidth(width: number) {
+  return Math.round(Math.min(Math.max(width, 300), 640))
 }
+
+function storedPanelWidth() {
+  try {
+    const stored = typeof window === "undefined" ? null : Number(window.localStorage.getItem(PANEL_WIDTH_KEY))
+    return stored ? clampPanelWidth(stored) : PANEL_WIDTH_DEFAULT
+  } catch {
+    return PANEL_WIDTH_DEFAULT
+  }
+}
+
+function rememberPanelWidth(width: number) {
+  try {
+    window.localStorage.setItem(PANEL_WIDTH_KEY, String(width))
+  } catch {
+    // Private mode or blocked storage: the panel just opens at its default width next time.
+  }
+}
+
+/** One frame at the 30 fps most review cuts are delivered at — what ← and → step by. */
+const FRAME_SECONDS = 1 / 30
 
 export default function VideoReviewView({
   taskId,
@@ -245,30 +262,28 @@ export default function VideoReviewView({
     }
   }, [workspaceId])
   const [clientCommentsError, setClientCommentsError] = useState<string | null>(null)
-  const [commentTab, setCommentTab] = useState<"team" | "client">("team")
+  // Timeliner's one list, narrowed from its filter: everyone, the team's internal notes, or the client's.
+  const [audience, setAudience] = useState<"all" | "internal" | "client">("all")
+  const [commentSort, setCommentSort] = useState<"timecode" | "newest" | "oldest">("timecode")
+  const [commentSearch, setCommentSearch] = useState("")
+  const [searchOpen, setSearchOpen] = useState(false)
+  // The note being written floats over the player; a reply opens under its thread instead.
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null)
+  const [speed, setSpeed] = useState(1)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [downloading, setDownloading] = useState(false)
+  const [panelWidth, setPanelWidth] = useState(storedPanelWidth)
+  const [resizing, setResizing] = useState(false)
+  const stageColumnRef = useRef<HTMLDivElement>(null)
+  const splitRef = useRef<HTMLDivElement>(null)
+  const threadListRef = useRef<HTMLDivElement>(null)
 
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null)
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null)
   // VX-E05: what this browser just delivered — kept after the upload so "sent", "processing" and "ready for review"
   // stay three separate, visible steps instead of one spinner.
   const [receipt, setReceipt] = useState<{ fileName: string; totalBytes: number } | null>(null)
-  // VX-E08: "Ready for the next review?" — "Not now" hides it for this version only (remembered in this browser).
-  const nextStepKey = `velox-next-review-dismissed:${taskId}`
-  const [dismissedNextStep, setDismissedNextStep] = useState<string | null>(() => {
-    try {
-      return typeof window === "undefined" ? null : window.localStorage.getItem(nextStepKey)
-    } catch {
-      return null
-    }
-  })
-  function dismissNextStep(versionId: string) {
-    setDismissedNextStep(versionId)
-    try {
-      window.localStorage.setItem(nextStepKey, versionId)
-    } catch {
-      // Private mode or blocked storage: it just comes back on the next visit.
-    }
-  }
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploadSessionId, setUploadSessionId] = useState<string | null>(null)
   const [cancellingUpload, setCancellingUpload] = useState(false)
@@ -300,7 +315,7 @@ export default function VideoReviewView({
   // VX-E09: Compare opens VersionCompare (its own two players and transport) in place of the review player.
   const [compareOn, setCompareOn] = useState(false)
 
-  const [sidebarTab, setSidebarTab] = useState<"comments" | "instructions" | "history">("comments")
+  const [sidebarTab, setSidebarTab] = useState<"comments" | "instructions" | "history" | "transcript">("comments")
   const [commentFilter, setCommentFilter] = useState<"all" | "open" | "resolved">("all")
   // Section: a time range for the next comment — in-point first, then out-point.
   const [section, setSection] = useState<{ startMs: number; endMs: number | null } | null>(null)
@@ -632,9 +647,6 @@ export default function VideoReviewView({
   const canApproveAndSend =
     !!reviewAsset?.callerCanSendToClient && (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7)
   const canConfirmFix = canManage && (status === REVIEW_A3 || status === REVIEW_A6)
-  // VX-E14: the newest cut has no notes on it yet — it's the revision, not the version the changes were asked on.
-  const latestVersionIsFresh =
-    !!reviewAsset && (versions.find((v) => v.id === reviewAsset.versionId)?.commentCount ?? 0) === 0
   // Backend confirm-complete: the task is at A2 or A5 and this cut's status is Completed. A client approval on the
   // review link sets that status itself (task waits at A5); otherwise someone sets it from the cut status menu.
   const canConfirmComplete =
@@ -762,11 +774,124 @@ export default function VideoReviewView({
   /* ---- review tools ---- */
 
   function startComment() {
+    pause()
     setSidebarTab("comments")
     setCommentFilter((f) => (f === "resolved" ? "all" : f))
     setReplyTo(null)
-    setAttachTimestamp(true)
-    composerRef.current?.focus()
+    setComposerOpen(true)
+    requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
+  function startReply(commentId: string) {
+    setComposerOpen(false)
+    setReplyTo(commentId)
+    requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
+  // Closing keeps what was typed (it comes back with the next Comment) but lets go of the range and the drawing it
+  // was about — they only exist for the note being written.
+  function closeComposer() {
+    setComposerOpen(false)
+    setReplyTo(null)
+    setComposerError(null)
+    setSection(null)
+    setDrawing(null)
+  }
+
+  /** A note's avatar on the timeline: go to its moment, show its drawing, and bring its card into view. */
+  function pickMarker(marker: TimelineMarker) {
+    pause()
+    seekTo(marker.atMs / 1000)
+    setActiveCommentId(marker.id)
+    setSidebarTab("comments")
+    const root = [...comments, ...clientComments].find((c) => c.id === marker.id)
+    const strokes = root ? parseDrawing(root.annotation)?.strokes : undefined
+    setShownDrawing(strokes && root ? { commentId: root.id, strokes } : null)
+    if (root?.resolvedAt && commentFilter === "open") setCommentFilter("all")
+    requestAnimationFrame(() =>
+      threadListRef.current
+        ?.querySelector(`[data-thread-id="${marker.id}"]`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    )
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void stageColumnRef.current?.requestFullscreen?.()
+  }
+
+  async function downloadVersion() {
+    if (!activeVersionId) return
+    setDownloading(true)
+    try {
+      const { data } = await getReviewVersionDownloadUrl(activeVersionId)
+      startBrowserDownload(data.url)
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't download this version",
+        description: err instanceof ApiError ? err.message : undefined,
+      })
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  async function copyTaskLink() {
+    const url = new URL(window.location.href)
+    url.searchParams.set("task", taskId)
+    try {
+      await navigator.clipboard.writeText(url.toString())
+      toast.add({ type: "success", title: "Link copied", description: "Anyone on your team can open this task with it." })
+    } catch {
+      toast.add({ type: "error", title: "Couldn't copy the link" })
+    }
+  }
+
+  /** Every note on this version, oldest moment first — for pasting into a brief or a chat. */
+  function commentRows() {
+    return [...threads.map((t) => ({ ...t, client: false })), ...clientThreads.map((t) => ({ ...t, client: true }))]
+      .flatMap(({ root, replies, client }) => [root, ...replies].map((c) => ({ comment: c, client, reply: c !== root })))
+      .map(({ comment, client, reply }) => ({
+        at: comment.timecodeMs !== null ? formatClock(comment.timecodeMs / 1000) : comment.pageNumber != null ? `Page ${comment.pageNumber}` : "",
+        author: commentAuthor(comment).name,
+        audience: client ? "Client" : "Internal",
+        status: comment.resolvedAt ? "Resolved" : "Open",
+        reply,
+        body: comment.body ?? (comment.attachments.length > 0 ? "[image]" : "[drawing]"),
+        createdAt: comment.createdAt,
+      }))
+  }
+
+  async function copyCommentsAsText() {
+    const text = commentRows()
+      .map((row) => `${row.reply ? "    ↳ " : ""}${row.at ? `[${row.at}] ` : ""}${row.author}: ${row.body}`)
+      .join("\n")
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.add({ type: "success", title: "Comments copied" })
+    } catch {
+      toast.add({ type: "error", title: "Couldn't copy the comments" })
+    }
+  }
+
+  function downloadCommentsCsv() {
+    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`
+    const lines = [
+      ["Timecode", "Author", "Visibility", "Status", "Reply", "Comment", "Created"].join(","),
+      ...commentRows().map((row) =>
+        [row.at, row.author, row.audience, row.status, row.reply ? "yes" : "", row.body, row.createdAt].map(quote).join(",")
+      ),
+    ]
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `${(task?.title ?? "comments").replace(/[\\/:*?"<>|]+/g, " ").trim()} - comments.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
   }
 
   // First press marks one end of a range at the playhead, the second the other end (either order); a third clears it.
@@ -827,7 +952,61 @@ export default function VideoReviewView({
     if (video) video.muted = next
   }
 
-  const threads = useMemo(() => buildThreads(comments), [comments])
+  // The chosen speed survives a new stream being attached (a newer cut, a re-minted ticket).
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    video.defaultPlaybackRate = speed
+    video.playbackRate = speed
+  }, [speed, playerKey])
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(!!document.fullscreenElement)
+    document.addEventListener("fullscreenchange", onChange)
+    return () => document.removeEventListener("fullscreenchange", onChange)
+  }, [])
+
+  // Timeliner's keys. The handler is re-read on each press, so it always sees this render's state.
+  const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  useEffect(() => {
+    shortcutRef.current = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return
+      if (document.querySelector("[role=dialog]:not([data-task-view]), [role=menu], [role=listbox]")) return
+      if (!playerKey && !isPdf) return
+      const key = event.key.toLowerCase()
+      const video = videoRef.current
+      if (isPdf) {
+        if (key === "c") startComment()
+        else if (key === "d") toggleDraw()
+        else return
+      } else if (key === " " || key === "k") togglePlay()
+      else if (key === "j") skip(-5)
+      else if (key === "l") skip(5)
+      else if (key === "arrowleft") {
+        pause()
+        skip(-FRAME_SECONDS)
+      } else if (key === "arrowright") {
+        pause()
+        skip(FRAME_SECONDS)
+      } else if (key === "c") startComment()
+      else if (key === "d") toggleDraw()
+      else if (key === "s") toggleSection()
+      else if (key === "m") toggleMute()
+      else if (key === "f") toggleFullscreen()
+      else if (key === "0" && video) seekTo(0)
+      else return
+      event.preventDefault()
+    }
+  })
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => shortcutRef.current(event)
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+
+  const threads = buildThreads(comments)
   const authorInfo = useCallback(
     (authorId: string | null) => {
       const member = authorId ? members.find((m) => m.userId === authorId) : undefined
@@ -838,7 +1017,7 @@ export default function VideoReviewView({
     },
     [members]
   )
-  const clientThreads = useMemo(() => buildThreads(clientComments), [clientComments])
+  const clientThreads = buildThreads(clientComments)
   /** Guests have no member row — they're identified by the name they gave on the review link. */
   const commentAuthor = useCallback(
     (comment: ReviewCommentResponse) =>
@@ -914,9 +1093,11 @@ export default function VideoReviewView({
       else setClientComments((prev) => [...prev, res.data])
       setDraft("")
       setReplyTo(null)
+      setComposerOpen(false)
       setPendingFiles([])
       setSection(null)
       setDrawing(null)
+      setActiveCommentId(res.data.parentId ?? res.data.id)
     } catch (err) {
       setComposerError(reviewCommentErrorMessage(err, "Failed to post comment."))
     } finally {
@@ -1040,22 +1221,63 @@ export default function VideoReviewView({
     }
   }
 
-  const progressPct = duration > 0 ? (currentTime / duration) * 100 : 0
   const replyTarget = replyTo ? [...comments, ...clientComments].find((c) => c.id === replyTo) : null
-  const tabThreads = commentTab === "team" ? threads : clientThreads
-  const openCount = tabThreads.filter((t) => t.root.resolvedAt === null).length
-  const resolvedCount = tabThreads.length - openCount
-  const visibleThreads = tabThreads.filter((t) =>
-    commentFilter === "all" ? true : commentFilter === "open" ? t.root.resolvedAt === null : t.root.resolvedAt !== null
-  )
   const { byId: clientsById } = useClientTree()
   const clientName = task?.clientId != null ? clientsById.get(task.clientId)?.name ?? null : null
   const assigneeMember = task?.assigneeId ? members.find((m) => m.userId === task.assigneeId) : undefined
+
+  // Timeliner keeps one list: the team's notes (locked — the client never sees them) and the client's, together.
+  const allThreads = [
+    ...threads.map((t) => ({ ...t, client: false })),
+    ...clientThreads.map((t) => ({ ...t, client: true })),
+  ]
+  const audienceThreads = allThreads.filter((t) => audience === "all" || (audience === "client") === t.client)
+  const openCount = audienceThreads.filter((t) => t.root.resolvedAt === null).length
+  const resolvedCount = audienceThreads.length - openCount
+  const allOpenCount = allThreads.filter((t) => t.root.resolvedAt === null).length
+  const teamOpenCount = threads.filter((t) => t.root.resolvedAt === null).length
+  const query = commentSearch.trim().toLowerCase()
+  const visibleThreads = audienceThreads
+    .filter((t) =>
+      commentFilter === "all" ? true : commentFilter === "open" ? t.root.resolvedAt === null : t.root.resolvedAt !== null
+    )
+    .filter(
+      (t) =>
+        !query ||
+        [t.root, ...t.replies].some(
+          (c) => (c.body ?? "").toLowerCase().includes(query) || commentAuthor(c).name.toLowerCase().includes(query)
+        )
+    )
+    .sort((a, b) => {
+      if (commentSort === "newest") return b.root.createdAt.localeCompare(a.root.createdAt)
+      if (commentSort === "oldest") return a.root.createdAt.localeCompare(b.root.createdAt)
+      const at = (c: ReviewCommentResponse) => c.timecodeMs ?? (c.pageNumber != null ? c.pageNumber * 1e9 : Number.POSITIVE_INFINITY)
+      return at(a.root) - at(b.root) || a.root.createdAt.localeCompare(b.root.createdAt)
+    })
   // VX-R12: the first note written after the cut was approved. Saving a comment doesn't reopen anything, and the
   // thread is the one place that could suggest otherwise — so it says which side of the decision each note is on.
   const firstThreadAfterApproval = standingApproval
     ? (visibleThreads.find((t) => Date.parse(t.root.createdAt) > Date.parse(standingApproval))?.root.id ?? null)
     : null
+
+  // Each note's author under the moment it is about.
+  const markers: TimelineMarker[] = isPdf
+    ? []
+    : allThreads
+        .filter((t) => t.root.timecodeMs !== null)
+        .map(({ root, client }) => {
+          const author = commentAuthor(root)
+          return {
+            id: root.id,
+            atMs: root.timecodeMs as number,
+            durationMs: root.durationMs ?? null,
+            title: `${author.name}: ${root.body ?? (root.attachments.length > 0 ? "Image" : "Drawing")}`,
+            authorName: author.name,
+            avatarUrl: author.avatarUrl,
+            resolved: root.resolvedAt !== null,
+            client,
+          }
+        })
 
   const hasDecision = canSubmitForReview || canRequestChanges || canConfirmFix || canApproveAndSend || canConfirmComplete
   // VX-R12: what you may do here is role AND status together, never one admin flag. When that combination leaves
@@ -1084,30 +1306,20 @@ export default function VideoReviewView({
       ? `Add a comment on ${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}...`
       : isPdf
         ? `Add a comment on page ${pdfPage}...`
-        : `Add a comment at ${formatClock(currentTime)}...`
+        : "Add a comment..."
+  const composerAnchor =
+    section?.endMs != null
+      ? `${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}`
+      : isPdf
+        ? `Page ${hasDrawing ? (drawing!.page ?? pdfPage) : pdfPage}`
+        : formatClock(hasDrawing ? drawing!.atMs / 1000 : currentTime)
+  const canSend = !posting && (!!draft.trim() || pendingFiles.length > 0 || (hasDrawing && !replyTarget))
 
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
 
-  const versionControl =
-    versions.length > 1 ? (
-      <VersionSelect
-        versions={versions}
-        value={activeVersionId}
-        onChange={(id) => setViewVersionId(id === readyVersionId ? null : id)}
-        className={overlay ? "h-7 w-32 text-xs" : "h-8 w-40 text-sm"}
-      />
-    ) : reviewAsset ? (
-      overlay ? (
-        <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-foreground">
-          V{reviewAsset.versionNumber}
-        </span>
-      ) : (
-        <span className="rounded-lg border border-border px-2.5 py-1 text-sm">Version {reviewAsset.versionNumber}</span>
-      )
-    ) : null
   const assetStatusControl =
     reviewAsset && isReady ? (
       <ReviewAssetStatus
@@ -1120,160 +1332,294 @@ export default function VideoReviewView({
         onParentAdvanced={() => void loadTask()}
       />
     ) : null
-  const clientLinkButton = canShowClientLink ? (
-    <Button variant="outline" size="sm" className="gap-1.5" disabled={clientLinkLoading} onClick={() => void showClientLink()}>
-      {clientLinkLoading ? <Loader2 className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
-      Client link
-    </Button>
+  // Timeliner's "V1" badge: the versions, newest first — and Velox's per-cut tools under them.
+  const versionControl = reviewAsset ? (
+    <ReviewVersionsPopover
+      versions={versions}
+      currentNumber={reviewAsset.versionNumber}
+      value={activeVersionId ?? reviewAsset.versionId}
+      onChange={(id) => setViewVersionId(id === readyVersionId ? null : id)}
+      uploaderName={historyNameOf}
+      footer={
+        assetStatusControl || !isPdf ? (
+          <>
+            {assetStatusControl && (
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-muted-foreground">Cut status</span>
+                {assetStatusControl}
+              </div>
+            )}
+            {!isPdf && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                disabled={!compareAvailable}
+                title={
+                  !canCompare
+                    ? "Version compare isn't on this plan"
+                    : readyVersions.length < 2
+                      ? "Needs a second version"
+                      : "Play two versions side by side"
+                }
+                onClick={() => {
+                  pause()
+                  setCompareOn(true)
+                }}
+              >
+                <Columns2 className="size-3.5" />
+                Compare versions
+              </Button>
+            )}
+          </>
+        ) : null
+      }
+    />
   ) : null
+  const thumbVersion = activeVersion ?? versions.find((v) => v.current)
+  const thumbnail =
+    thumbVersion?.playbackId && thumbVersion.thumbnailToken ? (
+      // eslint-disable-next-line @next/next/no-img-element -- a signed Mux poster
+      <img
+        src={muxThumbnailUrl(thumbVersion.playbackId, thumbVersion.thumbnailToken)}
+        alt=""
+        className="size-8 shrink-0 rounded-md bg-muted object-cover"
+      />
+    ) : null
   const uploadButton = canUpload ? (
     // The backend decides whether a new cut is allowed now (assignee only, review state) — this only offers it.
-    <Button size="sm" variant={overlay ? "outline" : "default"} className="gap-1.5" onClick={pickUploadFile}>
-      {overlay ? <Plus className="size-3.5" /> : <Upload className="size-3.5" />}
-      {reviewAsset ? "New version" : "Upload file"}
+    <Button size="sm" variant="outline" className="gap-1.5" onClick={pickUploadFile}>
+      {reviewAsset ? <Plus className="size-3.5" /> : <Upload className="size-3.5" />}
+      {reviewAsset ? "New Version" : "Upload file"}
     </Button>
   ) : null
+  // The decision for the whole cut — separate from resolving single notes, and next to the stage it moves.
+  const decisionButtons = hasDecision ? (
+    <div
+      className="flex items-center gap-1.5"
+      title={
+        sendIsWithAnAdmin
+          ? "Approve & send isn't yours here — the workspace keeps sending to the client with an admin."
+          : viewingOlder && reviewAsset
+            ? `Applies to the latest cut (Version ${reviewAsset.versionNumber}), not the one on screen.`
+            : "Resolving comments doesn't approve the cut."
+      }
+    >
+      {canRequestChanges && (
+        <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => setConfirmDecision("request-changes")}>
+          {actionLoading === "request-changes" && <Loader2 className="size-3.5 animate-spin" />}
+          Request changes
+        </Button>
+      )}
+      {canConfirmFix && (
+        <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={confirmFix}>
+          {actionLoading === "confirm-fix" && <Loader2 className="size-3.5 animate-spin" />}
+          Confirm fix done
+        </Button>
+      )}
+      {canSubmitForReview && (
+        <Button size="sm" disabled={actionLoading !== null} onClick={submitForReview}>
+          {actionLoading === "submit" && <Loader2 className="size-3.5 animate-spin" />}
+          Submit for review
+        </Button>
+      )}
+      {canApproveAndSend && (
+        <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => setConfirmDecision("approve-send")}>
+          {actionLoading === "approve-send" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+          Approve &amp; send
+        </Button>
+      )}
+      {canConfirmComplete && (
+        <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={confirmComplete}>
+          {actionLoading === "confirm-complete" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+          Mark complete
+        </Button>
+      )}
+    </div>
+  ) : null
+  const stageSelect = task ? (
+    <span title={decisionNote ?? undefined} className="inline-flex">
+      <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />
+    </span>
+  ) : null
+  const downloadButton = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Download this version"
+      title={isReady ? "Download this version" : "Ready to download once it's processed"}
+      disabled={!activeVersionId || downloading}
+      onClick={() => void downloadVersion()}
+    >
+      {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+    </Button>
+  )
+  const shareButton = (
+    <Popover>
+      <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Share" title="Share" />}>
+        <Share2 className="size-4" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 gap-3">
+        <p className="text-sm font-semibold">Share</p>
+        <button
+          type="button"
+          onClick={() => void copyTaskLink()}
+          className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
+        >
+          <Link2 className="size-4 shrink-0 text-muted-foreground" />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium">Copy link to this task</span>
+            <span className="text-xs text-muted-foreground">For your team — it opens this view.</span>
+          </span>
+        </button>
+        {canShowClientLink ? (
+          <button
+            type="button"
+            disabled={clientLinkLoading}
+            onClick={() => void showClientLink()}
+            className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
+          >
+            {clientLinkLoading ? (
+              <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
+            ) : (
+              <Globe className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm font-medium">Client review link</span>
+              <span className="text-xs text-muted-foreground">Where your client watches, comments and approves.</span>
+            </span>
+          </button>
+        ) : (
+          <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            The client link opens once this cut is approved and sent (Approve &amp; send).
+          </p>
+        )}
+        {/* VX-R02 — what the client may take home, and the per-task switch the Manual policy needs. */}
+        {task && reviewRules && (
+          <ClientDownloadRow
+            policy={reviewRules.clientDownloadPolicy}
+            granted={task.clientDownloadGranted}
+            canChange={!!reviewAsset?.callerCanSendToClient}
+            onChange={async (next) => {
+              try {
+                const { data } = await setTaskClientDownload(task.id, next)
+                setTask((prev) => (prev ? { ...prev, clientDownloadGranted: data.granted } : prev))
+              } catch (err) {
+                toast.add({
+                  type: "error",
+                  title: "Couldn't change client downloads",
+                  description: err instanceof ApiError ? err.message : undefined,
+                })
+              }
+            }}
+          />
+        )}
+      </PopoverContent>
+    </Popover>
+  )
 
-  return (
-    <div className={cn("flex flex-col", overlay ? "h-full min-h-0" : "gap-3")}>
-      {overlay && (
-        <TaskViewHeader
-          task={task}
-          projectName={clientName}
-          canRename={isWorkspaceAdmin}
-          onClose={() => onClose?.()}
-          onRenamed={(next) => setTask(next)}
-          onOpenDetails={onOpenDetails}
-          version={versionControl}
-          leftActions={reviewAsset ? uploadButton : null}
-          status={
-            <>
-              {assetStatusControl}
-              {task && <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />}
-            </>
+  const toolButtons = (
+    <>
+      {!isPdf && (
+        <PlayerTool
+          icon={UnfoldHorizontal}
+          label={
+            !section
+              ? "Section"
+              : section.endMs === null
+                ? `From ${formatClock(section.startMs / 1000)}`
+                : `${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}`
           }
-          rightActions={clientLinkButton}
+          active={!!section}
+          title={
+            !section
+              ? "Mark the start of a range at the playhead (S)"
+              : section.endMs === null
+                ? "Play or seek to the end, then press again"
+                : "Clear the range"
+          }
+          onClick={toggleSection}
         />
       )}
-      <div className={cn("flex flex-col gap-3", overlay && "min-h-0 flex-1 overflow-y-auto p-4")}>
-      {/* Header: where this is, what it is, which cut */}
-      {!overlay && (
-      <div className="flex flex-col gap-2">
-        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <Link href="/dashboard/tasks" className="hover:text-foreground">
-            Task Board
-          </Link>
-          {task?.clientId != null && clientName && (
-            <>
-              <span aria-hidden="true">/</span>
-              <Link href={`/dashboard/projects/${task.clientId}`} className="truncate hover:text-foreground">
-                {clientName}
-              </Link>
-            </>
-          )}
-          <span aria-hidden="true">/</span>
-          <span className="text-foreground">Review</span>
-        </nav>
-
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="truncate font-heading text-2xl font-semibold text-foreground">
-              {taskLoading ? "Loading…" : task?.title ?? "Task not found"}
-            </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              {status && (
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
-                    isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-                  )}
-                >
-                  {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
-                </span>
-              )}
-              <span>
-                {[clientName, assigneeMember ? `Assigned to ${memberDisplayName(assigneeMember)}` : task && !task.assigneeId ? "Unassigned" : null]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {versionControl}
-            {assetStatusControl}
-            {clientLinkButton}
-            {uploadButton}
-          </div>
-        </div>
-      </div>
-      )}
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        // VX-E07: the first file may be a video or a PDF; a new version must be the same kind (the server says 1328).
-        accept={isPdf ? "application/pdf" : reviewAsset ? "video/*" : "video/*,application/pdf"}
-        className="hidden"
-        onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
+      <PlayerTool
+        icon={MessageSquare}
+        label="Comment"
+        active={composerOpen && !replyTo}
+        title={isPdf ? "Comment on this page (C)" : "Comment at the playhead (C)"}
+        onClick={startComment}
       />
+      <PlayerTool
+        icon={PenLine}
+        label={drawing?.editing ? "Done" : hasDrawing ? "Edit drawing" : "Draw"}
+        active={!!drawing?.editing}
+        title="Draw on the frame (D)"
+        onClick={toggleDraw}
+      />
+    </>
+  )
 
+  const composer = (
+    <ReviewComposer
+      textareaRef={composerRef}
+      title={replyTarget ? `Reply to ${commentAuthor(replyTarget).name}` : "Comment"}
+      anchor={replyTarget || section?.endMs != null ? null : composerAnchor}
+      mode={!replyTarget && section?.endMs == null && !hasDrawing ? (attachTimestamp ? "timecoded" : "general") : undefined}
+      onModeChange={(mode) => setAttachTimestamp(mode === "timecoded")}
+      draft={draft}
+      onDraftChange={setDraft}
+      placeholder={composerPlaceholder}
+      maxLength={COMMENT_BODY_MAX}
+      posting={posting}
+      error={composerError}
+      canSend={canSend}
+      pendingFiles={pendingFiles}
+      attachAccept={COMMENT_ATTACHMENT_ACCEPT}
+      canAttachMore={pendingFiles.length < COMMENT_ATTACHMENT_MAX_COUNT}
+      onAddFiles={addPendingFiles}
+      onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
+      audience={replyTarget && !replyTarget.internal ? "client" : "internal"}
+      chips={
+        !replyTarget && (section?.endMs != null || hasDrawing) ? (
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {section?.endMs != null && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
+                <UnfoldHorizontal className="size-3" />
+                {formatClock(section.startMs / 1000)} – {formatClock(section.endMs / 1000)}
+                <button type="button" aria-label="Remove the range" onClick={() => setSection(null)}>
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
+            {hasDrawing && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary">
+                <PenLine className="size-3" />
+                Drawing · {drawing!.strokes.length} stroke{drawing!.strokes.length === 1 ? "" : "s"}
+                <button type="button" aria-label="Discard the drawing" onClick={() => setDrawing(null)}>
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
+          </div>
+        ) : null
+      }
+      onSubmit={() => void submitComment()}
+      onClose={closeComposer}
+      className={replyTarget ? "w-full max-w-none border-border/70 shadow-none" : undefined}
+    />
+  )
+
+  const notices = (
+    <>
       {taskError && <FormAlert variant="error">{taskError}</FormAlert>}
       {assetError && <FormAlert variant="error">{assetError}</FormAlert>}
       {uploadError && <FormAlert variant="error">{uploadError}</FormAlert>}
       {actionError && <FormAlert variant="error">{actionError}</FormAlert>}
-      {task && <ClientReviewBanner task={task} canUpload={isAssignee} />}
-      {/* VX-R02 — what the client may take home, and the per-task switch the Manual policy needs. */}
-      {task && reviewRules && (
-        <ClientDownloadRow
-          policy={reviewRules.clientDownloadPolicy}
-          granted={task.clientDownloadGranted}
-          canChange={!!reviewAsset?.callerCanSendToClient}
-          onChange={async (next) => {
-            try {
-              const { data } = await setTaskClientDownload(task.id, next)
-              setTask((prev) => (prev ? { ...prev, clientDownloadGranted: data.granted } : prev))
-            } catch (err) {
-              toast.add({
-                type: "error",
-                title: "Couldn't change client downloads",
-                description: err instanceof ApiError ? err.message : undefined,
-              })
-            }
-          }}
-        />
-      )}
+      {task && <ClientReviewBanner task={task} canUpload={isAssignee} compact />}
       {task &&
         reviewRules?.reopenAfterClientFeedback &&
         task.status === REVIEW_A5 &&
         task.clientReview === "AWAITING" &&
         clientComments.length > 0 && <PendingReopenNotice comments={clientComments} />}
-      {task && reviewAsset && isReady && canSubmitForReview && !viewingOlder && dismissedNextStep !== reviewAsset.versionId && (
-        <NextReviewPrompt
-          versionNumber={reviewAsset.versionNumber}
-          revision={status === "Revision"}
-          busy={actionLoading === "submit"}
-          onSubmit={submitForReview}
-          onNotNow={() => dismissNextStep(reviewAsset.versionId)}
-        />
-      )}
-      {/* VX-E14: changes were requested and a fresh version (no notes on it yet) is ready — the manual send-back. */}
-      {task &&
-        reviewAsset &&
-        isReady &&
-        canConfirmFix &&
-        !viewingOlder &&
-        reviewAsset.versionNumber > 1 &&
-        latestVersionIsFresh &&
-        dismissedNextStep !== reviewAsset.versionId && (
-          <NextReviewPrompt
-            versionNumber={reviewAsset.versionNumber}
-            revision
-            busy={actionLoading === "confirm-fix"}
-            onSubmit={confirmFix}
-            onNotNow={() => dismissNextStep(reviewAsset.versionId)}
-          />
-        )}
       {receipt && !uploadingFileName && (
         <UploadReceipt
           fileName={receipt.fileName}
@@ -1283,111 +1629,444 @@ export default function VideoReviewView({
           onDismiss={() => setReceipt(null)}
         />
       )}
+    </>
+  )
+  const hasNotices =
+    !!taskError ||
+    !!assetError ||
+    !!uploadError ||
+    !!actionError ||
+    (!!task && task.clientReview != null && ["CHANGES", "APPROVED", "AWAITING"].includes(task.clientReview)) ||
+    (!!receipt && !uploadingFileName) ||
+    (!!task && !!reviewRules?.reopenAfterClientFeedback && task.status === REVIEW_A5 && task.clientReview === "AWAITING" && clientComments.length > 0)
 
-      {/* Body */}
-      {taskLoading || assetLoading ? (
-        <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
-          <Loader2 className="mr-2 size-4 animate-spin" />
-          Loading…
-        </div>
-      ) : !reviewAsset && !uploadingFileName ? (
-        overlay ? (
-          // Nothing uploaded yet: the drop zone where the player will be, and the brief beside it — the editor reads
-          // what's wanted before there's anything to review.
-          <div className="flex min-h-0 flex-1 flex-col gap-5 lg:h-[calc(100dvh-7rem)] lg:flex-row">
-            <EmptyState
-              fill
-              canUpload={isAssignee}
-              hasAssignee={task?.assigneeId != null}
-              assigneeName={
-                task?.assigneeId ? memberDisplayName(members.find((m) => m.userId === task.assigneeId) ?? { userId: task.assigneeId, role: "MEMBER", username: null, displayName: null, avatarUrl: null }) : null
-              }
-              onPick={() => fileInputRef.current?.click()}
-              onDropFile={(file) => void handleFileSelected(file)}
-            />
-            <aside className="flex w-full shrink-0 flex-col rounded-2xl border border-border bg-card max-lg:min-h-[420px] lg:w-[380px]">
-              <div className="flex items-center gap-1 border-b border-border px-2 pt-2" role="tablist" aria-label="Task panel">
-                <span role="tab" aria-selected className="-mb-px border-b-2 border-foreground px-2.5 pb-2 text-sm font-medium">
-                  Brief
-                </span>
-              </div>
-              <div className="flex-1 overflow-y-auto">
-                <ReviewInstructions task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
-              </div>
-            </aside>
-          </div>
-        ) : (
-        <EmptyState
-          canUpload={isAssignee}
-          hasAssignee={task?.assigneeId != null}
-          assigneeName={
-            task?.assigneeId ? memberDisplayName(members.find((m) => m.userId === task.assigneeId) ?? { userId: task.assigneeId, role: "MEMBER", username: null, displayName: null, avatarUrl: null }) : null
-          }
-          onPick={() => fileInputRef.current?.click()}
-          onDropFile={(file) => void handleFileSelected(file)}
-        />
-        )
-      ) : uploadingFileName || reviewAsset?.pipelineStatus === "UPLOADING" || reviewAsset?.pipelineStatus === "UPLOADED" ? (
-        <ProcessingState
-          fileName={uploadingFileName ?? reviewAsset?.fileName ?? ""}
-          label="Uploading…"
-          progress={uploadProgress}
-          // Only the client-side PUT phase (uploadingFileName set, this browser
-          // tab is actively sending bytes) can be cancelled — once the pipeline
-          // reports UPLOADING/UPLOADED on its own (e.g. a different tab/device
-          // started it), there's no local AbortController for this button to stop.
-          onCancel={uploadingFileName ? handleCancelUpload : undefined}
-          cancelling={cancellingUpload}
-        />
-      ) : compareOn && compareLeftId && compareRightId ? (
-        <VersionCompare
-          versions={compareVersions}
-          initialLeftId={compareLeftId}
-          initialRightId={compareRightId}
-          authorName={(c) => commentAuthor(c).name}
-          onClose={() => setCompareOn(false)}
-        />
-      ) : reviewAsset?.pipelineStatus === "PROCESSING" && !viewVersionId ? (
-        <ProcessingPanel
-          fileName={reviewAsset.fileName}
-          versionNumber={reviewAsset.versionNumber}
-          previous={versions
+  const showPlayer =
+    !taskLoading &&
+    !assetLoading &&
+    !!reviewAsset &&
+    !uploadingFileName &&
+    reviewAsset.pipelineStatus !== "UPLOADING" &&
+    reviewAsset.pipelineStatus !== "UPLOADED" &&
+    !(compareOn && compareLeftId && compareRightId) &&
+    !(reviewAsset.pipelineStatus === "PROCESSING" && !viewVersionId) &&
+    reviewAsset.pipelineStatus !== "FAILED"
+
+  // What fills the stage when there's no cut to play (yet).
+  const stageState =
+    taskLoading || assetLoading ? (
+      <div className="flex items-center text-sm text-muted-foreground">
+        <Loader2 className="mr-2 size-4 animate-spin" />
+        Loading…
+      </div>
+    ) : !reviewAsset && !uploadingFileName ? (
+      <EmptyState
+        fill
+        canUpload={isAssignee}
+        hasAssignee={task?.assigneeId != null}
+        assigneeName={assigneeMember ? memberDisplayName(assigneeMember) : task?.assigneeId ? "the assignee" : null}
+        onPick={() => fileInputRef.current?.click()}
+        onDropFile={(file) => void handleFileSelected(file)}
+      />
+    ) : uploadingFileName || reviewAsset?.pipelineStatus === "UPLOADING" || reviewAsset?.pipelineStatus === "UPLOADED" ? (
+      <ProcessingState
+        fileName={uploadingFileName ?? reviewAsset?.fileName ?? ""}
+        label="Uploading…"
+        progress={uploadProgress}
+        // Only the client-side PUT phase (this tab is sending bytes) can be cancelled — once the pipeline reports
+        // UPLOADING/UPLOADED on its own (another tab or device started it), there's no local upload to stop.
+        onCancel={uploadingFileName ? handleCancelUpload : undefined}
+        cancelling={cancellingUpload}
+      />
+    ) : compareOn && compareLeftId && compareRightId ? (
+      <VersionCompare
+        versions={compareVersions}
+        initialLeftId={compareLeftId}
+        initialRightId={compareRightId}
+        authorName={(c) => commentAuthor(c).name}
+        onClose={() => setCompareOn(false)}
+      />
+    ) : reviewAsset?.pipelineStatus === "PROCESSING" && !viewVersionId ? (
+      <ProcessingPanel
+        fileName={reviewAsset.fileName}
+        versionNumber={reviewAsset.versionNumber}
+        previous={
+          versions
             .filter((v) => v.pipelineStatus === "READY" && v.id !== reviewAsset.versionId)
-            .sort((a, b) => b.versionNumber - a.versionNumber)[0] ?? null}
-          onWatchPrevious={(id) => setViewVersionId(id)}
-          onCompare={compareAvailable ? () => setCompareOn(true) : undefined}
-        />
-      ) : reviewAsset?.pipelineStatus === "FAILED" ? (
-        <FailedState
-          fileName={reviewAsset.fileName}
-          errorMessage={reviewAsset.errorMessage}
-          canUpload={isAssignee}
-          onRetry={() => fileInputRef.current?.click()}
-        />
-      ) : (
-        // Side by side from lg; below it the panel stacks under the player — a fixed 360px panel beside the player
-        // squeezed the video column to 0px on a phone.
-        <div
-          className={cn(
-            "flex flex-col gap-5 lg:min-h-[520px] lg:flex-row",
-            overlay ? "lg:h-[calc(100dvh-7rem)]" : "lg:h-[calc(100dvh-16rem)]"
-          )}
-        >
-          {/* Video column */}
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            {viewingOlder && activeVersion && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground">
-                <span>
-                  Viewing {versionLabel(activeVersion)} and its feedback. New comments go on this version.
+            .sort((a, b) => b.versionNumber - a.versionNumber)[0] ?? null
+        }
+        onWatchPrevious={(id) => setViewVersionId(id)}
+        onCompare={compareAvailable ? () => setCompareOn(true) : undefined}
+      />
+    ) : reviewAsset?.pipelineStatus === "FAILED" ? (
+      <FailedState
+        fileName={reviewAsset.fileName}
+        errorMessage={reviewAsset.errorMessage}
+        canUpload={isAssignee}
+        onRetry={() => fileInputRef.current?.click()}
+      />
+    ) : null
+
+  const panelTabs: { key: typeof sidebarTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
+    { key: "comments", label: "Review", icon: MessageSquare, count: allOpenCount },
+    { key: "instructions", label: "Instructions", icon: FileText },
+    // VX-R12 — the workflow, apart from the conversation.
+    { key: "history", label: "History", icon: History },
+    { key: "transcript", label: "Transcript", icon: Captions },
+  ]
+
+  const panel = (
+    <aside
+      aria-label="Review panel"
+      style={{ ["--panel-w" as string]: `${panelWidth}px` }}
+      className="flex min-h-0 w-full shrink-0 flex-col bg-background max-lg:min-h-[480px] max-lg:border-t max-lg:border-border lg:w-(--panel-w)"
+    >
+      <div className="flex items-center gap-1 border-b border-border px-2 py-2" role="tablist" aria-label="Task panel">
+        {panelTabs.map((tab) => {
+          const selected = sidebarTab === tab.key
+          const Icon = tab.icon
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-label={tab.label}
+              title={tab.label}
+              onClick={() => setSidebarTab(tab.key)}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium transition-colors",
+                selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+              )}
+            >
+              <Icon className={cn("size-4", selected && tab.key === "comments" && "text-primary")} />
+              {selected && <span>{tab.label}</span>}
+              {selected && tab.count != null && tab.count > 0 && (
+                <span className="rounded-md bg-background px-1.5 text-[11px] font-semibold text-muted-foreground tabular-nums">
+                  {tab.count}
                 </span>
-                <button type="button" onClick={() => setViewVersionId(null)} className="font-medium text-foreground hover:underline">
-                  Back to latest
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {sidebarTab === "instructions" ? (
+        <div className="flex-1 overflow-y-auto">
+          <ReviewInstructions task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
+        </div>
+      ) : sidebarTab === "history" ? (
+        <div className="flex-1 overflow-y-auto">
+          <ReviewHistory
+            entries={history.entries}
+            versions={versions}
+            nameOf={historyNameOf}
+            loading={history.loading}
+            error={history.error}
+            onRetry={history.reload}
+          />
+        </div>
+      ) : sidebarTab === "transcript" ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
+          <Captions className="size-8 text-muted-foreground" strokeWidth={1.5} />
+          <p className="text-sm font-semibold">No transcript yet</p>
+          <p className="text-xs text-muted-foreground">
+            Timecoded transcripts need a speech-to-text service, which isn&apos;t connected to this workspace.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-1 border-b border-border px-2 py-2">
+            <div className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Filter comments">
+              {(
+                [
+                  ["all", "All", null],
+                  ["open", "Open", openCount],
+                  ["resolved", "Resolved", resolvedCount],
+                ] as const
+              ).map(([key, label, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={commentFilter === key}
+                  onClick={() => setCommentFilter(key)}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors",
+                    commentFilter === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {label}
+                  {count != null && count > 0 && <span className="text-muted-foreground tabular-nums">{count}</span>}
                 </button>
+              ))}
+            </div>
+            <div className="ml-auto flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Search comments"
+                aria-pressed={searchOpen}
+                title="Search"
+                className={cn(searchOpen && "bg-muted")}
+                onClick={() => {
+                  if (searchOpen) setCommentSearch("")
+                  setSearchOpen(!searchOpen)
+                }}
+              >
+                <Search className="size-4" />
+              </Button>
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Filter comments"
+                      title="Filter"
+                      className={cn(audience !== "all" && "bg-muted text-primary")}
+                    />
+                  }
+                >
+                  <ListFilter className="size-4" />
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-56 gap-1 p-1.5">
+                  <p className="px-2 pt-1 pb-0.5 text-xs font-semibold text-muted-foreground">Show comments from</p>
+                  {(
+                    [
+                      ["all", "Everyone", "The team's and the client's"],
+                      ["internal", "Team only", "Internal — the client never sees them"],
+                      ["client", "Client", "From the client's review link"],
+                    ] as const
+                  ).map(([key, label, hint]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={audience === key}
+                      onClick={() => setAudience(key)}
+                      className={cn(
+                        "flex items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted",
+                        audience === key && "bg-muted"
+                      )}
+                    >
+                      {key === "internal" ? (
+                        <Lock className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      ) : key === "client" ? (
+                        <Globe className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <span className="flex flex-col">
+                        <span className="text-sm">{label}</span>
+                        <span className="text-[11px] text-muted-foreground">{hint}</span>
+                      </span>
+                      {audience === key && <Check className="mt-0.5 ml-auto size-3.5 shrink-0 text-primary" />}
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+              <Popover>
+                <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Sort comments" title="Sort" />}>
+                  <ArrowUpDown className="size-4" />
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-48 gap-0.5 p-1.5">
+                  <p className="px-2 pt-1 pb-0.5 text-xs font-semibold text-muted-foreground">Sort by</p>
+                  {(
+                    [
+                      ["timecode", isPdf ? "Page" : "Timecode"],
+                      ["newest", "Newest first"],
+                      ["oldest", "Oldest first"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={commentSort === key}
+                      onClick={() => setCommentSort(key)}
+                      className={cn(
+                        "flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted",
+                        commentSort === key && "bg-muted"
+                      )}
+                    >
+                      {label}
+                      {commentSort === key && <Check className="size-3.5 text-primary" />}
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="More" title="More" />}>
+                  <MoreHorizontal className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem disabled={allThreads.length === 0} onClick={() => void copyCommentsAsText()}>
+                    <Copy />
+                    Copy comments as text
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={allThreads.length === 0} onClick={downloadCommentsCsv}>
+                    <Download />
+                    Download as CSV
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+          {searchOpen && (
+            <div className="border-b border-border px-3 py-2">
+              <input
+                autoFocus
+                value={commentSearch}
+                onChange={(e) => setCommentSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation()
+                  if (e.key === "Escape") {
+                    setCommentSearch("")
+                    setSearchOpen(false)
+                  }
+                }}
+                placeholder="Search comments or people"
+                aria-label="Search comments"
+                className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+              />
+            </div>
+          )}
+
+          <div ref={threadListRef} className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+            {commentError && audience !== "client" && <FormAlert variant="error">{commentError}</FormAlert>}
+            {clientCommentsError && audience !== "internal" && <FormAlert variant="error">{clientCommentsError}</FormAlert>}
+            {visibleThreads.length === 0 && audienceThreads.length > 0 ? (
+              <p className="mt-8 text-center text-sm text-muted-foreground">
+                {query
+                  ? "No comments match your search."
+                  : commentFilter === "open"
+                    ? "Nothing open — every note on this version is resolved."
+                    : "No resolved notes yet."}
+              </p>
+            ) : visibleThreads.length === 0 ? (
+              <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+                <MessageSquare className="size-6" strokeWidth={1.5} />
+                <p>
+                  {!reviewAsset
+                    ? "Comments appear here once there's a version to review."
+                    : audience === "client"
+                      ? "No client comments yet. They show up here once the client reviews the link you sent."
+                      : activeVersion && activeVersion.versionNumber > 1
+                        ? `No comments on ${versionLabel(activeVersion)} yet — it starts clean.`
+                        : isPdf
+                          ? "No comments yet. Press Comment to leave the first note on this page."
+                          : "No comments yet. Play the video and press Comment to leave the first note."}
+                </p>
+                {/* VX-E14: earlier feedback stays on the version it was about, one click away. */}
+                {audience !== "client" && previousWithNotes && (
+                  <button
+                    type="button"
+                    onClick={() => setViewVersionId(previousWithNotes.id)}
+                    className="text-xs font-medium text-foreground underline underline-offset-2"
+                  >
+                    {versionLabel(previousWithNotes)}&apos;s {previousWithNotes.commentCount}{" "}
+                    {previousWithNotes.commentCount === 1 ? "comment" : "comments"} — view them
+                  </button>
+                )}
               </div>
+            ) : (
+              visibleThreads.map(({ root, replies, client }) => {
+                const rootAuthor = commentAuthor(root)
+                const highlighted = activeCommentId === root.id
+                return (
+                  <Fragment key={root.id}>
+                    {root.id === firstThreadAfterApproval && standingApproval && (
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="h-px flex-1 bg-border" />
+                        <span className="shrink-0">
+                          Approved {new Date(standingApproval).toLocaleDateString([], { day: "numeric", month: "short" })} —
+                          notes below don&apos;t reopen it
+                        </span>
+                        <span className="h-px flex-1 bg-border" />
+                      </div>
+                    )}
+                    <div
+                      data-thread-id={root.id}
+                      className={cn(
+                        "flex flex-col gap-2 rounded-xl border bg-card p-3 transition-colors",
+                        highlighted ? "border-primary/70 ring-1 ring-primary/30" : "border-border hover:border-foreground/20",
+                        client && "border-l-2 border-l-amber-500/60"
+                      )}
+                    >
+                      <CommentBubble
+                        variant="bare"
+                        comment={root}
+                        authorName={rootAuthor.name}
+                        authorAvatarUrl={rootAuthor.avatarUrl}
+                        isClient={rootAuthor.isClient}
+                        isOwn={root.authorId === currentUser?.id}
+                        onSeek={(ms) => {
+                          setActiveCommentId(root.id)
+                          seekTo(ms / 1000)
+                        }}
+                        onGoToPage={(page) => {
+                          setPdfPage(page)
+                          setShownDrawing(null)
+                        }}
+                        onReply={() => startReply(root.id)}
+                        onShowDrawing={
+                          parseDrawing(root.annotation)
+                            ? () => {
+                                pause()
+                                if (drawing?.editing) setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+                                if (root.timecodeMs !== null) seekTo(root.timecodeMs / 1000)
+                                if (root.pageNumber != null) setPdfPage(root.pageNumber)
+                                setShownDrawing({ commentId: root.id, strokes: parseDrawing(root.annotation)!.strokes })
+                              }
+                            : undefined
+                        }
+                        actions={commentActions(root, replies.length > 0)}
+                      />
+                      {replies.length > 0 && (
+                        <div className="ml-3 flex flex-col gap-2 border-l border-border pl-3">
+                          {replies.map((reply) => {
+                            const replyAuthor = commentAuthor(reply)
+                            return (
+                              <CommentBubble
+                                key={reply.id}
+                                variant="bare"
+                                comment={reply}
+                                authorName={replyAuthor.name}
+                                authorAvatarUrl={replyAuthor.avatarUrl}
+                                isClient={replyAuthor.isClient}
+                                isOwn={reply.authorId === currentUser?.id}
+                                onSeek={(ms) => seekTo(ms / 1000)}
+                                actions={commentActions(reply, false)}
+                              />
+                            )
+                          })}
+                        </div>
+                      )}
+                      {replyTo === root.id && composer}
+                    </div>
+                  </Fragment>
+                )
+              })
             )}
-            <div className="flex min-h-0 flex-1">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
-            {isPdf && activeVersionId ? (
+          </div>
+        </>
+      )}
+    </aside>
+  )
+
+  const stage = (
+    <div
+      ref={stageColumnRef}
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background", !overlay && "lg:min-h-[520px]")}
+    >
+      {hasNotices && <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">{notices}</div>}
+      <div
+        className={cn(
+          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden max-lg:min-h-64",
+          showPlayer && !isPdf ? "bg-black" : "bg-muted/30",
+          (!showPlayer || isPdf) && "overflow-y-auto p-4"
+        )}
+      >
+        {showPlayer ? (
+          isPdf && activeVersionId ? (
+            <div className="flex size-full min-h-0 flex-col">
               <PdfPageView
                 versionId={activeVersionId}
                 page={pdfPage}
@@ -1420,616 +2099,245 @@ export default function VideoReviewView({
                   />
                 }
               />
-            ) : playbackError ? (
-              <FormAlert variant="error">{playbackError}</FormAlert>
-            ) : (
-              <div className="relative flex flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black max-lg:min-h-56">
-                <video ref={videoRef} className="max-h-full max-w-full" onClick={togglePlay} playsInline />
-                {(drawing?.editing || shownDrawing) && (
-                  <DrawingOverlay
-                    videoRef={videoRef}
-                    strokes={drawing?.editing ? drawing.strokes : (shownDrawing?.strokes ?? [])}
-                    editable={!!drawing?.editing}
-                    color={drawColor}
-                    strokeWidth={DRAWING_STROKE_WIDTH}
-                    onStrokesChange={(strokes) => drawing && setDrawing({ ...drawing, strokes })}
-                  />
-                )}
-
-                <div className="absolute inset-x-0 bottom-[52px] px-4">
-                  <div className="relative h-0">
-                    {duration > 0 &&
-                      section && (
-                        <div
-                          aria-hidden="true"
-                          className="absolute top-0 h-1.5 -translate-y-1/2 rounded-full bg-sky-400/80"
-                          style={{
-                            left: `${(section.startMs / 1000 / duration) * 100}%`,
-                            width: `${Math.max((((section.endMs ?? currentTime * 1000) - section.startMs) / 1000 / duration) * 100, 0.5)}%`,
-                          }}
-                        />
-                      )}
-                    {duration > 0 &&
-                      threads.map(({ root }) =>
-                        root.timecodeMs === null ? null : (
-                          <button
-                            key={root.id}
-                            type="button"
-                            title={`${authorInfo(root.authorId).name}: ${root.body ?? "Image"}`}
-                            onClick={() => seekTo(root.timecodeMs! / 1000)}
-                            className={cn(
-                              "absolute top-0 h-2 min-w-2 -translate-y-1/2 rounded-full ring-2 ring-black/60 transition-transform hover:scale-y-125",
-                              root.resolvedAt ? "bg-emerald-400/80" : "bg-amber-400",
-                              !root.durationMs && "-translate-x-1/2"
-                            )}
-                            style={{
-                              left: `${(root.timecodeMs! / 1000 / duration) * 100}%`,
-                              width: root.durationMs ? `${(root.durationMs / 1000 / duration) * 100}%` : undefined,
-                            }}
-                          />
-                        )
-                      )}
-                  </div>
-                </div>
-
-                <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/80 to-transparent px-4 pt-6 pb-3">
-                  <input
-                    type="range"
-                    min={0}
-                    max={duration || 0}
-                    step={0.01}
-                    value={currentTime}
-                    onChange={(e) => seekTo(Number(e.target.value))}
-                    className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/25 accent-white [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
-                    style={{
-                      background: `linear-gradient(to right, white ${progressPct}%, rgba(255,255,255,0.25) ${progressPct}%)`,
-                    }}
-                    aria-label="Seek"
-                  />
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={togglePlay}
-                      aria-label={playing ? "Pause" : "Play"}
-                      className="flex size-8 items-center justify-center text-white transition-colors hover:text-white/80"
-                    >
-                      {playing ? (
-                        <Pause className="size-5" fill="currentColor" />
-                      ) : (
-                        <Play className="size-5" fill="currentColor" />
-                      )}
-                    </button>
-                    <SkipButton direction="back" seconds={30} onClick={() => skip(-30)} />
-                    <SkipButton direction="forward" seconds={30} onClick={() => skip(30)} />
-
-                    <div className="flex-1" />
-
-                    <span className="font-mono text-xs text-white/90 tabular-nums">
-                      {formatClock(currentTime)} / {formatClock(duration)}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={toggleMute}
-                      aria-label={muted ? "Unmute" : "Mute"}
-                      className="flex size-7 items-center justify-center text-white/90 transition-colors hover:text-white"
-                    >
-                      {muted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={muted ? 0 : volume}
-                      onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                      className="h-1 w-20 cursor-pointer appearance-none rounded-full bg-white/25 accent-white [&::-webkit-slider-thumb]:size-2.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
-                      aria-label="Volume"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
             </div>
-            </div>
-
-            {/* Review tools: Comment · Section · Draw · Compare */}
-            <div className="flex flex-wrap items-center gap-2">
-              <ToolButton icon={MessageSquare} label="Comment" onClick={startComment} />
-              {!isPdf && (
-              <ToolButton
-                icon={Scan}
-                label={
-                  !section
-                    ? "Section"
-                    : section.endMs === null
-                      ? `Section from ${formatClock(section.startMs / 1000)} — set end`
-                      : `Section ${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}`
-                }
-                active={!!section}
-                title={
-                  !section
-                    ? "Mark the start of a range at the playhead"
-                    : section.endMs === null
-                      ? "Play or seek to the end, then press again"
-                      : "Clear the range"
-                }
-                onClick={toggleSection}
-              />
-              )}
-              <ToolButton
-                icon={PenLine}
-                label={drawing?.editing ? "Done drawing" : hasDrawing ? "Edit drawing" : "Draw"}
-                active={!!drawing?.editing}
-                onClick={toggleDraw}
-              />
-              {!isPdf && (
-              <ToolButton
-                icon={Columns2}
-                label="Compare"
-                active={compareOn}
-                disabled={!compareAvailable}
-                title={
-                  !canCompare
-                    ? "Version compare isn't on this plan"
-                    : readyVersions.length < 2
-                      ? "Needs a second version"
-                      : "Play two versions side by side"
-                }
-                onClick={() => {
-                  pause()
-                  setCompareOn(!compareOn)
-                }}
-              />
-              )}
-              {drawing?.editing && (
-                <div className="ml-1 flex items-center gap-1.5">
-                  {DRAWING_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-label={`Draw in ${c}`}
-                      aria-pressed={drawColor === c}
-                      onClick={() => setDrawColor(c)}
-                      className={cn(
-                        "size-5 rounded-full border border-border",
-                        drawColor === c && "ring-2 ring-ring ring-offset-1 ring-offset-background"
-                      )}
-                      style={{ background: c }}
-                    />
-                  ))}
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Undo last stroke"
-                    disabled={drawing.strokes.length === 0}
-                    onClick={() => setDrawing({ ...drawing, strokes: drawing.strokes.slice(0, -1) })}
-                  >
-                    <Undo2 className="size-3.5" />
-                  </Button>
-                  <span className="text-xs text-muted-foreground">
-                    Drawing on {isPdf ? `page ${drawing.page ?? pdfPage}` : formatClock(drawing.atMs / 1000)} — add a note and send
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* The decision for the whole cut — separate from resolving single notes. */}
-            {!hasDecision && decisionNote && (
-              <p
-                aria-label="Review decision"
-                className="rounded-xl border border-dashed border-border px-3 py-2.5 text-xs text-muted-foreground"
-              >
-                {decisionNote}
-              </p>
-            )}
-            {hasDecision && (
-              <section aria-label="Review decision" className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold">
-                    {status === REVIEW_A5 || status === REVIEW_A6 || status === REVIEW_A7 ? "Client review decision" : "Internal review decision"}
-                  </h2>
-                  <span className="text-xs text-muted-foreground">
-                    {viewingOlder && reviewAsset
-                      ? `Applies to the latest cut (Version ${reviewAsset.versionNumber}), not the one on screen.`
-                      : "Resolving comments doesn't approve the cut."}
-                  </span>
-                </div>
-                {sendIsWithAnAdmin && (
-                  <p className="text-xs text-muted-foreground">
-                    Approve &amp; send isn&apos;t on this list for you — the workspace keeps sending to the client with
-                    an admin (Agency settings → Team permissions).
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-2">
-                  {canSubmitForReview && (
-                    <Button size="sm" disabled={actionLoading !== null} onClick={submitForReview}>
-                      {actionLoading === "submit" && <Loader2 className="size-3.5 animate-spin" />}
-                      Submit for review
-                    </Button>
-                  )}
-                  {canRequestChanges && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={actionLoading !== null}
-                      onClick={() => setConfirmDecision("request-changes")}
-                    >
-                      {actionLoading === "request-changes" && <Loader2 className="size-3.5 animate-spin" />}
-                      Request changes
-                    </Button>
-                  )}
-                  {canConfirmFix && (
-                    <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={confirmFix}>
-                      {actionLoading === "confirm-fix" && <Loader2 className="size-3.5 animate-spin" />}
-                      Confirm fix done
-                    </Button>
-                  )}
-                  {canApproveAndSend && (
-                    <Button
-                      size="sm"
-                      className="gap-1.5"
-                      disabled={actionLoading !== null}
-                      onClick={() => setConfirmDecision("approve-send")}
-                    >
-                      {actionLoading === "approve-send" ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Check className="size-3.5" />
-                      )}
-                      Approve &amp; send
-                    </Button>
-                  )}
-                  {canConfirmComplete && (
-                    <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={confirmComplete}>
-                      {actionLoading === "confirm-complete" ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Check className="size-3.5" />
-                      )}
-                      Mark complete
-                    </Button>
-                  )}
-                </div>
-              </section>
-            )}
-          </div>
-
-          {/* Comment sidebar — the team thread and the client's review-link comments are separate lists */}
-          <aside className="flex w-full shrink-0 flex-col rounded-2xl border border-border bg-card max-lg:min-h-[420px] lg:w-[360px]">
-            <div className="flex items-center gap-1 border-b border-border px-2 pt-2" role="tablist" aria-label="Review panel">
-              {(
-                [
-                  ["comments", "Review"],
-                  ["instructions", "Brief"],
-                  // VX-R12 — the workflow, apart from the conversation.
-                  ["history", "History"],
-                ] as const
-              ).map(([tab, label]) => (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={sidebarTab === tab}
-                  onClick={() => setSidebarTab(tab)}
-                  className={cn(
-                    "-mb-px border-b-2 px-2.5 pb-2 text-sm font-medium transition-colors",
-                    sidebarTab === tab ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-              <span
-                role="tab"
-                aria-selected={false}
-                aria-disabled="true"
-                title="Transcripts aren't generated for review videos yet"
-                className="-mb-px ml-auto cursor-not-allowed border-b-2 border-transparent px-2.5 pb-2 text-sm text-muted-foreground/60"
-              >
-                Transcript
-              </span>
-            </div>
-
-            {sidebarTab === "instructions" ? (
-              <div className="flex-1 overflow-y-auto">
-                <ReviewInstructions task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
-              </div>
-            ) : sidebarTab === "history" ? (
-              <div className="flex-1 overflow-y-auto">
-                <ReviewHistory
-                  entries={history.entries}
-                  versions={versions}
-                  nameOf={historyNameOf}
-                  loading={history.loading}
-                  error={history.error}
-                  onRetry={history.reload}
-                />
-              </div>
-            ) : (
+          ) : playbackError ? (
+            <FormAlert variant="error">{playbackError}</FormAlert>
+          ) : (
             <>
-            <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-              <div className="flex items-center gap-1" role="group" aria-label="Filter comments">
-                {(
-                  [
-                    ["all", "All", tabThreads.length],
-                    ["open", "Open", openCount],
-                    ["resolved", "Resolved", resolvedCount],
-                  ] as const
-                ).map(([key, label, count]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={commentFilter === key}
-                    onClick={() => setCommentFilter(key)}
-                    className={cn(
-                      "rounded-md px-2 py-1 text-xs font-medium transition-colors",
-                      commentFilter === key ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {label} <span className="tabular-nums">{count}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-0.5 rounded-md border border-border p-0.5" role="tablist" aria-label="Audience">
-              {(["team", "client"] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={commentTab === tab}
-                  onClick={() => {
-                    setCommentTab(tab)
-                    setReplyTo(null)
-                  }}
-                  className={cn(
-                    "rounded px-2 py-0.5 text-xs font-medium transition-colors",
-                    commentTab === tab ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {tab === "team" ? "Internal" : "Client"}
-                </button>
-              ))}
-              </div>
-            </div>
-
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-              {commentTab === "team" && commentError && <FormAlert variant="error">{commentError}</FormAlert>}
-              {commentTab === "client" && clientCommentsError && (
-                <FormAlert variant="error">{clientCommentsError}</FormAlert>
+              <video ref={videoRef} className="max-h-full max-w-full" onClick={togglePlay} playsInline />
+              {(drawing?.editing || shownDrawing) && (
+                <DrawingOverlay
+                  videoRef={videoRef}
+                  strokes={drawing?.editing ? drawing.strokes : (shownDrawing?.strokes ?? [])}
+                  editable={!!drawing?.editing}
+                  color={drawColor}
+                  strokeWidth={DRAWING_STROKE_WIDTH}
+                  onStrokesChange={(strokes) => drawing && setDrawing({ ...drawing, strokes })}
+                />
               )}
-              {visibleThreads.length === 0 && tabThreads.length > 0 ? (
-                <p className="mt-8 text-center text-sm text-muted-foreground">
-                  {commentFilter === "open" ? "Nothing open — every note on this version is resolved." : "No resolved notes yet."}
-                </p>
-              ) : visibleThreads.length === 0 ? (
-                <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-                  <p>
-                    {commentTab === "team"
-                      ? activeVersion && activeVersion.versionNumber > 1
-                        ? `No comments on ${versionLabel(activeVersion)} yet — it starts clean.`
-                        : "No comments yet. Play the video and leave the first note."
-                      : "No client comments yet. They show up here once the client reviews the link you sent."}
-                  </p>
-                  {/* VX-E14: earlier feedback stays on the version it was about, one click away. */}
-                  {commentTab === "team" && previousWithNotes && (
-                    <button
-                      type="button"
-                      onClick={() => setViewVersionId(previousWithNotes.id)}
-                      className="text-xs font-medium text-foreground underline underline-offset-2"
-                    >
-                      {versionLabel(previousWithNotes)}&apos;s {previousWithNotes.commentCount}{" "}
-                      {previousWithNotes.commentCount === 1 ? "comment" : "comments"} — view them
-                    </button>
-                  )}
-                </div>
-              ) : (
-                visibleThreads.map(({ root, replies }) => {
-                  const rootAuthor = commentAuthor(root)
-                  return (
-                    <Fragment key={root.id}>
-                    {root.id === firstThreadAfterApproval && standingApproval && (
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="h-px flex-1 bg-border" />
-                        <span className="shrink-0">
-                          Approved {new Date(standingApproval).toLocaleDateString([], { day: "numeric", month: "short" })} —
-                          notes below don&apos;t reopen it
-                        </span>
-                        <span className="h-px flex-1 bg-border" />
-                      </div>
-                    )}
-                    <div className="flex flex-col gap-2">
-                      <CommentBubble
-                        comment={root}
-                        authorName={rootAuthor.name}
-                        authorAvatarUrl={rootAuthor.avatarUrl}
-                        isClient={rootAuthor.isClient}
-                        isOwn={root.authorId === currentUser?.id}
-                        onSeek={(ms) => seekTo(ms / 1000)}
-                        onGoToPage={(page) => {
-                          setPdfPage(page)
-                          setShownDrawing(null)
-                        }}
-                        onReply={() => setReplyTo(root.id)}
-                        onShowDrawing={
-                          parseDrawing(root.annotation)
-                            ? () => {
-                                pause()
-                                if (drawing?.editing) setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
-                                if (root.timecodeMs !== null) seekTo(root.timecodeMs / 1000)
-                                if (root.pageNumber != null) setPdfPage(root.pageNumber)
-                                setShownDrawing({ commentId: root.id, strokes: parseDrawing(root.annotation)!.strokes })
-                              }
-                            : undefined
-                        }
-                        actions={commentActions(root, replies.length > 0)}
-                      />
-                      {replies.length > 0 && (
-                        <div className="ml-9 flex flex-col gap-2 border-l border-border pl-3">
-                          {replies.map((reply) => {
-                            const replyAuthor = commentAuthor(reply)
-                            return (
-                              <CommentBubble
-                                key={reply.id}
-                                comment={reply}
-                                authorName={replyAuthor.name}
-                                authorAvatarUrl={replyAuthor.avatarUrl}
-                                isClient={replyAuthor.isClient}
-                                isOwn={reply.authorId === currentUser?.id}
-                                onSeek={(ms) => seekTo(ms / 1000)}
-                                actions={commentActions(reply, false)}
-                              />
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                    </Fragment>
-                  )
-                })
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2 border-t border-border p-3">
-              {replyTarget && (
-                <div className="flex items-center justify-between rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
-                  <span className="truncate">
-                    Replying to{" "}
-                    <span className="font-medium text-foreground">{commentAuthor(replyTarget).name}</span>
-                    {!replyTarget.internal && " · visible to the client"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setReplyTo(null)}
-                    className="shrink-0 font-medium text-foreground hover:underline"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-              {commentTab === "client" && !replyTarget ? (
-                // A new staff comment is always internal — the only way to talk to the client here is a reply.
-                <p className="px-1 text-xs text-muted-foreground">
-                  Reply to a client comment to answer them; your reply shows on their review link. Internal notes go in
-                  the Team tab.
-                </p>
-              ) : (
-                <>
-                  {composerError && <p className="px-1 text-xs text-destructive">{composerError}</p>}
-                  {pendingFiles.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 px-1">
-                      {pendingFiles.map((file, index) => (
-                        <span
-                          key={`${file.name}-${index}`}
-                          className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground"
-                        >
-                          <ImageIcon className="size-3 shrink-0 text-muted-foreground" />
-                          <span className="max-w-36 truncate">{file.name}</span>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${file.name}`}
-                            disabled={posting}
-                            onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
-                            className="text-muted-foreground hover:text-foreground"
-                          >
-                            <X className="size-3" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex items-end gap-2">
-                    <Avatar size="sm" className="mb-1">
-                      <AvatarImage src={currentUser?.avatarUrl || undefined} alt={currentUser?.displayName || "You"} />
-                      <AvatarFallback>{getInitials(currentUser?.displayName || currentUser?.username || "You")}</AvatarFallback>
-                    </Avatar>
-                    <textarea
-                      ref={composerRef}
-                      value={draft}
-                      maxLength={COMMENT_BODY_MAX}
-                      onChange={(e) => setDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault()
-                          submitComment()
-                        }
-                      }}
-                      placeholder={composerPlaceholder}
-                      rows={2}
-                      disabled={posting}
-                      className="min-h-9 flex-1 resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                    />
-                    <div className="mb-1 flex shrink-0 flex-col gap-1">
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        onClick={() => attachmentInputRef.current?.click()}
-                        disabled={posting || pendingFiles.length >= COMMENT_ATTACHMENT_MAX_COUNT}
-                        aria-label="Attach images"
-                        title="Attach images"
-                      >
-                        <ImagePlus className="size-3.5" />
-                      </Button>
-                      <Button
-                        size="icon-sm"
-                        onClick={submitComment}
-                        disabled={posting || (!draft.trim() && pendingFiles.length === 0 && !hasDrawing)}
-                        aria-label="Send comment"
-                      >
-                        {posting ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
-                      </Button>
-                    </div>
-                  </div>
-                  <input
-                    ref={attachmentInputRef}
-                    type="file"
-                    accept={COMMENT_ATTACHMENT_ACCEPT}
-                    multiple
-                    className="hidden"
-                    onChange={(e) => addPendingFiles(e.target.files)}
-                  />
-                  {!replyTarget && (section?.endMs != null || hasDrawing) && (
-                    <div className="flex flex-wrap gap-1.5 px-1 text-xs">
-                      {section?.endMs != null && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
-                          <Scan className="size-3" />
-                          {formatClock(section.startMs / 1000)} – {formatClock(section.endMs / 1000)}
-                          <button type="button" aria-label="Remove the range" onClick={() => setSection(null)}>
-                            <X className="size-3" />
-                          </button>
-                        </span>
-                      )}
-                      {hasDrawing && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary">
-                          <PenLine className="size-3" />
-                          Drawing {isPdf ? `on page ${drawing!.page ?? pdfPage}` : `at ${formatClock(drawing!.atMs / 1000)}`} · {drawing!.strokes.length} stroke
-                          {drawing!.strokes.length === 1 ? "" : "s"}
-                          <button type="button" aria-label="Discard the drawing" onClick={() => setDrawing(null)}>
-                            <X className="size-3" />
-                          </button>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {!replyTarget && section?.endMs == null && !hasDrawing && (
-                    <label className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground select-none">
-                      <input
-                        type="checkbox"
-                        checked={attachTimestamp}
-                        onChange={(e) => setAttachTimestamp(e.target.checked)}
-                        className="size-3.5 accent-primary"
-                      />
-                      Pin to {isPdf ? `page ${pdfPage}` : formatClock(currentTime)}
-                    </label>
-                  )}
-                </>
-              )}
-            </div>
             </>
+          )
+        ) : (
+          stageState
+        )}
+
+        {showPlayer && viewingOlder && activeVersion && (
+          <div className="absolute top-3 left-3 z-10 flex items-center gap-2 rounded-full bg-background/90 px-3 py-1 text-xs shadow-md backdrop-blur">
+            <span className="text-muted-foreground">Viewing {versionLabel(activeVersion)} and its feedback</span>
+            <button type="button" onClick={() => setViewVersionId(null)} className="font-medium text-foreground hover:underline">
+              Back to latest
+            </button>
+          </div>
+        )}
+        {showPlayer && drawing?.editing && (
+          <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-background/95 px-2.5 py-1.5 shadow-lg backdrop-blur">
+            {DRAWING_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`Draw in ${c}`}
+                aria-pressed={drawColor === c}
+                onClick={() => setDrawColor(c)}
+                className={cn(
+                  "size-5 rounded-full border border-border",
+                  drawColor === c && "ring-2 ring-ring ring-offset-1 ring-offset-background"
+                )}
+                style={{ background: c }}
+              />
+            ))}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Undo last stroke"
+              disabled={drawing.strokes.length === 0}
+              onClick={() => setDrawing({ ...drawing, strokes: drawing.strokes.slice(0, -1) })}
+            >
+              <Undo2 className="size-3.5" />
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {isPdf ? `Page ${drawing.page ?? pdfPage}` : formatClock(drawing.atMs / 1000)}
+            </span>
+            <Button size="xs" onClick={toggleDraw}>
+              Done
+            </Button>
+          </div>
+        )}
+        {showPlayer && composerOpen && !replyTarget && (
+          <div className="absolute bottom-3 left-3 z-20">{composer}</div>
+        )}
+      </div>
+      {showPlayer && !isPdf && !playbackError && (
+        <ReviewPlayerBar
+          duration={duration}
+          currentTime={currentTime}
+          playing={playing}
+          muted={muted}
+          volume={volume}
+          speed={speed}
+          fullscreen={fullscreen}
+          markers={markers}
+          section={section}
+          activeMarkerId={activeCommentId}
+          tools={toolButtons}
+          onSeek={seekTo}
+          onTogglePlay={togglePlay}
+          onRestart={() => seekTo(0)}
+          onToggleMute={toggleMute}
+          onVolume={handleVolumeChange}
+          onSpeed={setSpeed}
+          onToggleFullscreen={toggleFullscreen}
+          onMarker={pickMarker}
+        />
+      )}
+      {showPlayer && isPdf && (
+        <div className="flex shrink-0 items-center justify-center gap-1 border-t border-border px-3 py-2">{toolButtons}</div>
+      )}
+    </div>
+  )
+
+  return (
+    <div className={cn("flex flex-col", overlay ? "h-full min-h-0" : "gap-3")}>
+      {overlay && (
+        <TaskViewHeader
+          task={task}
+          projectName={clientName}
+          canRename={isWorkspaceAdmin}
+          onClose={() => onClose?.()}
+          onRenamed={(next) => setTask(next)}
+          onOpenDetails={onOpenDetails}
+          onVersionHistory={reviewAsset ? () => setSidebarTab("history") : undefined}
+          thumbnail={thumbnail}
+          version={versionControl}
+          leftActions={uploadButton}
+          status={
+            <>
+              {decisionButtons}
+              {stageSelect}
+            </>
+          }
+          rightActions={
+            <>
+              {reviewAsset && downloadButton}
+              {shareButton}
+            </>
+          }
+        />
+      )}
+
+      {/* Page variant: where this is, what it is, which cut */}
+      {!overlay && (
+        <div className="flex flex-col gap-2">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <Link href="/dashboard/tasks" className="hover:text-foreground">
+              Task Board
+            </Link>
+            {task?.clientId != null && clientName && (
+              <>
+                <span aria-hidden="true">/</span>
+                <Link href={`/dashboard/projects/${task.clientId}`} className="truncate hover:text-foreground">
+                  {clientName}
+                </Link>
+              </>
             )}
-          </aside>
+            <span aria-hidden="true">/</span>
+            <span className="text-foreground">Review</span>
+          </nav>
+
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              {thumbnail}
+              <div className="min-w-0">
+                <h1 className="flex items-center gap-2 truncate font-heading text-2xl font-semibold text-foreground">
+                  <span className="truncate">{taskLoading ? "Loading…" : task?.title ?? "Task not found"}</span>
+                  {versionControl}
+                </h1>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  {status && (
+                    <span
+                      className={cn(
+                        "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
+                        isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
+                      )}
+                    >
+                      {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
+                    </span>
+                  )}
+                  <span>
+                    {[
+                      clientName,
+                      assigneeMember
+                        ? `Assigned to ${memberDisplayName(assigneeMember)}`
+                        : task && !task.assigneeId
+                          ? "Unassigned"
+                          : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {decisionButtons}
+              {uploadButton}
+              {reviewAsset && downloadButton}
+              {shareButton}
+            </div>
+          </div>
         </div>
       )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        // VX-E07: the first file may be a video or a PDF; a new version must be the same kind (the server says 1328).
+        accept={isPdf ? "application/pdf" : reviewAsset ? "video/*" : "video/*,application/pdf"}
+        className="hidden"
+        onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
+      />
+
+      <div
+        ref={splitRef}
+        className={cn(
+          "flex min-h-0 flex-col lg:flex-row",
+          overlay ? "flex-1" : "overflow-hidden rounded-2xl border border-border lg:h-[calc(100dvh-14rem)]"
+        )}
+      >
+        {stage}
+        {/* Drag to give the panel more or less room — remembered in this browser. */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the review panel"
+          tabIndex={0}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            setResizing(true)
+          }}
+          onPointerMove={(e) => {
+            if (!resizing || !splitRef.current) return
+            const rect = splitRef.current.getBoundingClientRect()
+            setPanelWidth(clampPanelWidth(rect.right - e.clientX))
+          }}
+          onPointerUp={() => {
+            setResizing(false)
+            rememberPanelWidth(panelWidth)
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+            e.preventDefault()
+            e.stopPropagation()
+            const next = clampPanelWidth(panelWidth + (e.key === "ArrowLeft" ? 20 : -20))
+            setPanelWidth(next)
+            rememberPanelWidth(next)
+          }}
+          className="group/resize relative hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center border-l border-border bg-background outline-none hover:bg-muted focus-visible:bg-muted lg:flex"
+        >
+          <GripVertical className="size-3 text-muted-foreground/60 group-hover/resize:text-muted-foreground" />
+        </div>
+        {panel}
+      </div>
 
       <ClientLinkDialog
         link={clientLink}
@@ -2056,7 +2364,7 @@ export default function VideoReviewView({
             <p className="text-muted-foreground">The current version and its feedback are preserved.</p>
             {/* Nothing here writes a note, so the comments ARE the explanation — say so when there are none, rather
                 than letting the editor receive a status change and no reason. */}
-            {openCount === 0 && (
+            {teamOpenCount === 0 && (
               <p className="text-muted-foreground">
                 There are no open comments on this version. Add one on the timeline first, or the editor sees only
                 the status change.
@@ -2139,7 +2447,6 @@ export default function VideoReviewView({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      </div>
     </div>
   )
 }

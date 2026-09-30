@@ -3,19 +3,20 @@
 /** One comment in a review thread, and the shape of a thread. Split out of video-review-view
  *  because a comment answers to itself: it knows how to render, edit, react and reply, and the
  *  page around it only supplies the callbacks. */
-import { Fragment } from "react"
-import { Check, Pencil, PenLine, Reply, RotateCcw, Trash2 } from "lucide-react"
+import { Check, Lock, MessageCircle, MoreHorizontal, Pencil, PenLine, Trash2 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
-import { formatDateLabel } from "@/lib/format-invitation"
 import { formatClock } from "@/lib/format-timecode"
 import { ApiError, reviewAttachmentSrc } from "@/lib/api"
 import type { ReviewCommentResponse } from "@/lib/api"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble"
-import { Message, MessageAvatar, MessageContent, MessageFooter } from "@/components/ui/message"
-import { Marker, MarkerContent } from "@/components/ui/marker"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 
 export interface CommentThread {
   root: ReviewCommentResponse
@@ -40,6 +41,8 @@ export function buildThreads(comments: ReviewCommentResponse[]): CommentThread[]
 
 const QUICK_REACTIONS = ["👍", "🎉", "❤️", "👀"]
 export const COMMENT_BODY_MAX = 5000
+const ICON_BUTTON =
+  "inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 const FOOTER_BUTTON =
   "inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
 
@@ -98,6 +101,8 @@ export function CommentBubble({
   authorAvatarUrl,
   isClient = false,
   isOwn,
+  variant = "card",
+  highlighted = false,
   onSeek,
   onGoToPage,
   onReply,
@@ -110,6 +115,10 @@ export function CommentBubble({
   /** Written on the client's review link, not by a team member. */
   isClient?: boolean
   isOwn: boolean
+  /** "card" stands on its own; "bare" sits inside a thread's card (the page draws the card). */
+  variant?: "card" | "bare"
+  /** The note the playhead is on (or was just picked on the timeline). */
+  highlighted?: boolean
   onSeek: (ms: number) => void
   /** VX-E07 — a PDF comment's page badge opens that page. */
   onGoToPage?: (page: number) => void
@@ -121,228 +130,245 @@ export function CommentBubble({
   const resolved = comment.resolvedAt !== null
   const activeReactions = comment.reactions.filter((r) => r.count > 0)
   const unusedQuickReactions = QUICK_REACTIONS.filter((emoji) => !activeReactions.some((r) => r.emoji === emoji))
+  const bare = variant === "bare"
 
   return (
-    <Message align={isOwn ? "end" : "start"}>
-      <MessageAvatar>
-        <Avatar size="sm">
+    <article
+      data-comment-id={comment.id}
+      aria-label={`Comment by ${authorName}`}
+      className={cn(
+        "group/comment flex flex-col gap-2 transition-colors",
+        !bare && "rounded-xl border bg-card p-3",
+        !bare && (highlighted ? "border-primary/70 ring-1 ring-primary/30" : "border-border hover:border-foreground/20")
+      )}
+    >
+      <div className="flex items-start gap-2.5">
+        <Avatar size="sm" className="mt-0.5">
           <AvatarImage src={authorAvatarUrl || undefined} alt={authorName} />
           <AvatarFallback>{getInitials(authorName)}</AvatarFallback>
         </Avatar>
-      </MessageAvatar>
-      <MessageContent>
-        <div className="flex items-center gap-1.5 px-1">
-          <span className="text-xs font-medium text-foreground">{authorName}</span>
-          {isClient && (
-            <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-              Client
-            </span>
-          )}
-          {/* VX-E05: the team's QC layer — stored as internal, never returned on the client's review link. */}
-          {!isClient && comment.internal && (
-            <span
-              className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-              title="Team only — the client never sees internal comments"
-            >
-              Internal
-            </span>
-          )}
-          {resolved && (
-            <span className="rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-              Resolved
-            </span>
-          )}
-          {comment.pageNumber != null && (
-            <Marker>
-              <MarkerContent
-                asChild
-                onClick={() => onGoToPage?.(comment.pageNumber as number)}
-                className="cursor-pointer bg-primary/10 text-primary hover:bg-primary/15"
-              >
-                Page {comment.pageNumber}
-              </MarkerContent>
-            </Marker>
-          )}
-          {comment.timecodeMs !== null && (
-            <Marker>
-              <MarkerContent
-                asChild
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className={cn("truncate text-sm font-semibold", resolved && "text-muted-foreground")}>{authorName}</span>
+            {isOwn && <span className="text-[10px] text-muted-foreground">(you)</span>}
+            {isClient && (
+              <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                Client
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span title={new Date(comment.createdAt).toLocaleString()}>{shortDate(comment.createdAt)}</span>
+            {comment.timecodeMs !== null && (
+              <button
+                type="button"
                 onClick={() => onSeek(comment.timecodeMs as number)}
-                className="cursor-pointer bg-primary/10 text-primary hover:bg-primary/15"
+                title="Go to this moment"
+                className="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary transition-colors hover:bg-primary/25"
               >
                 {formatClock(comment.timecodeMs / 1000)}
                 {comment.durationMs ? ` – ${formatClock((comment.timecodeMs + comment.durationMs) / 1000)}` : ""}
-              </MarkerContent>
-            </Marker>
+              </button>
+            )}
+            {comment.pageNumber != null && (
+              <button
+                type="button"
+                onClick={() => onGoToPage?.(comment.pageNumber as number)}
+                className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/25"
+              >
+                Page {comment.pageNumber}
+              </button>
+            )}
+            {/* VX-E05: the team's QC layer — stored as internal, never returned on the client's review link. */}
+            {!isClient && comment.internal && (
+              <span title="Internal — only your team can see this" aria-label="Internal" className="inline-flex">
+                <Lock className="size-3" />
+              </span>
+            )}
+            {onShowDrawing && (
+              <button
+                type="button"
+                onClick={onShowDrawing}
+                title="Show the drawing on the frame"
+                className="inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+              >
+                <PenLine className="size-3" />
+                Drawing
+              </button>
+            )}
+            {comment.editedAt && <span>(edited)</span>}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          {onReply && (
+            <button type="button" onClick={onReply} title="Reply" aria-label="Reply" className={ICON_BUTTON}>
+              <MessageCircle className="size-3.5" />
+            </button>
           )}
-          {onShowDrawing && (
+          {(actions.canEdit || actions.canDelete) && !actions.editing && (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<button type="button" aria-label="Comment actions" className={ICON_BUTTON} />}>
+                <MoreHorizontal className="size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-36">
+                {actions.canEdit && (
+                  <DropdownMenuItem onClick={actions.onStartEdit} disabled={actions.busy}>
+                    <Pencil />
+                    Edit
+                  </DropdownMenuItem>
+                )}
+                {actions.canDelete && (
+                  <DropdownMenuItem variant="destructive" onClick={actions.onAskDelete} disabled={actions.busy}>
+                    <Trash2 />
+                    Delete
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {actions.canResolve && (
             <button
               type="button"
-              onClick={onShowDrawing}
-              title="Show the drawing on the frame"
-              className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
+              onClick={actions.onToggleResolved}
+              disabled={actions.busy}
+              title={resolved ? "Reopen" : "Mark as resolved"}
+              aria-label={resolved ? "Reopen" : "Mark as resolved"}
+              aria-pressed={resolved}
+              className={cn(
+                "ml-0.5 inline-flex size-7 items-center justify-center rounded-md border transition-colors disabled:opacity-50",
+                resolved
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              )}
             >
-              <PenLine className="size-3" />
-              Drawing
+              <Check className="size-3.5" />
             </button>
           )}
         </div>
+      </div>
 
-        {actions.editing ? (
-          <div className="flex w-64 flex-col gap-1.5">
-            <textarea
-              autoFocus
-              value={actions.editDraft}
-              maxLength={COMMENT_BODY_MAX}
-              onChange={(e) => actions.onEditDraftChange(e.target.value)}
-              rows={3}
-              disabled={actions.busy}
-              aria-label="Edit comment"
-              className="min-h-9 w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            />
-            <div className="flex justify-end gap-1.5">
-              <Button variant="ghost" size="xs" onClick={actions.onCancelEdit} disabled={actions.busy}>
-                Cancel
-              </Button>
-              <Button size="xs" onClick={actions.onSubmitEdit} disabled={actions.busy || !actions.editDraft.trim()}>
-                Save
-              </Button>
-            </div>
+      {actions.editing ? (
+        <div className="flex flex-col gap-1.5">
+          <textarea
+            autoFocus
+            value={actions.editDraft}
+            maxLength={COMMENT_BODY_MAX}
+            onChange={(e) => actions.onEditDraftChange(e.target.value)}
+            onKeyDown={(e) => e.stopPropagation()}
+            rows={3}
+            disabled={actions.busy}
+            aria-label="Edit comment"
+            className="min-h-9 w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+          <div className="flex justify-end gap-1.5">
+            <Button variant="ghost" size="xs" onClick={actions.onCancelEdit} disabled={actions.busy}>
+              Cancel
+            </Button>
+            <Button size="xs" onClick={actions.onSubmitEdit} disabled={actions.busy || !actions.editDraft.trim()}>
+              Save
+            </Button>
           </div>
-        ) : (
-          <Bubble variant={isOwn ? "default" : "muted"}>
-            <BubbleContent>
-              {comment.body || (
-                <span className="italic opacity-70">
-                  {comment.attachments.length > 0 ? (comment.attachments.length === 1 ? "Image" : "Images") : "Drawing"}
-                </span>
-              )}
-            </BubbleContent>
-            <BubbleReactions
-              aria-label={
-                activeReactions.length > 0
-                  ? `Reactions: ${activeReactions.map((r) => `${r.emoji} ${r.count}`).join(", ")}`
-                  : "Add a reaction"
-              }
-              className={cn(
-                "gap-1",
-                activeReactions.length === 0 && "opacity-0 transition-opacity group-hover/message:opacity-100"
-              )}
-            >
-              {activeReactions.map((reaction) => (
-                <button
-                  key={reaction.emoji}
-                  type="button"
-                  disabled={actions.busy}
-                  aria-pressed={reaction.reactedByMe}
-                  title={reaction.reactedByMe ? "Remove your reaction" : `React ${reaction.emoji}`}
-                  onClick={() => actions.onReact(reaction.emoji, reaction.reactedByMe)}
-                  className={cn(
-                    "inline-flex items-center gap-0.5 rounded-full px-1 hover:opacity-70",
-                    reaction.reactedByMe && "bg-primary/15"
-                  )}
-                >
-                  <span>{reaction.emoji}</span>
-                  <span className="text-[11px] text-muted-foreground">{reaction.count}</span>
-                </button>
-              ))}
-              {unusedQuickReactions.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  disabled={actions.busy}
-                  onClick={() => actions.onReact(emoji, false)}
-                  title={`React ${emoji}`}
-                  className={cn(
-                    activeReactions.length > 0 &&
-                      "opacity-0 transition-opacity group-hover/message:opacity-60 hover:!opacity-100"
-                  )}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </BubbleReactions>
-          </Bubble>
-        )}
-
-        {comment.attachments.length > 0 && (
-          <div className={cn("flex flex-wrap gap-1.5 px-1", isOwn && "justify-end")}>
-            {comment.attachments.map((attachment) => {
-              const src = reviewAttachmentSrc(attachment.url)
-              return (
-                <a
-                  key={attachment.id}
-                  href={src}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={attachment.fileName}
-                  className="block overflow-hidden rounded-md border border-border"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- an authenticated API redirect to a short-lived storage link; next/image can't fetch it */}
-                  <img src={src} alt={attachment.fileName} loading="lazy" className="h-20 max-w-32 object-cover" />
-                </a>
-              )
-            })}
-          </div>
-        )}
-
-        <MessageFooter className="flex flex-wrap items-center gap-2">
-          <span>{formatDateLabel(comment.createdAt)}</span>
-          {comment.editedAt && <span>(edited)</span>}
-          {actions.confirmingDelete ? (
-            <>
-              <span className="text-destructive">
-                {actions.hasReplies ? "Delete it and its replies?" : "Delete this comment?"}
-              </span>
-              <button
-                type="button"
-                onClick={actions.onDelete}
-                disabled={actions.busy}
-                className={cn(FOOTER_BUTTON, "text-destructive hover:text-destructive")}
-              >
-                Delete
-              </button>
-              <button type="button" onClick={actions.onCancelDelete} disabled={actions.busy} className={FOOTER_BUTTON}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <>
-              {onReply && (
-                <button type="button" onClick={onReply} className={FOOTER_BUTTON}>
-                  <Reply className="size-3" />
-                  Reply
-                </button>
-              )}
-              {actions.canResolve && (
-                <button type="button" onClick={actions.onToggleResolved} disabled={actions.busy} className={FOOTER_BUTTON}>
-                  {resolved ? <RotateCcw className="size-3" /> : <Check className="size-3" />}
-                  {resolved ? "Reopen" : "Resolve"}
-                </button>
-              )}
-              {actions.canEdit && !actions.editing && (
-                <button type="button" onClick={actions.onStartEdit} disabled={actions.busy} className={FOOTER_BUTTON}>
-                  <Pencil className="size-3" />
-                  Edit
-                </button>
-              )}
-              {actions.canDelete && (
-                <button
-                  type="button"
-                  onClick={actions.onAskDelete}
-                  disabled={actions.busy}
-                  className={cn(FOOTER_BUTTON, "hover:text-destructive")}
-                >
-                  <Trash2 className="size-3" />
-                  Delete
-                </button>
-              )}
-            </>
+        </div>
+      ) : (
+        <p className={cn("text-sm break-words whitespace-pre-wrap", resolved ? "text-muted-foreground" : "text-foreground")}>
+          {comment.body || (
+            <span className="italic opacity-70">
+              {comment.attachments.length > 0 ? (comment.attachments.length === 1 ? "Image" : "Images") : "Drawing"}
+            </span>
           )}
-        </MessageFooter>
-      </MessageContent>
-    </Message>
+        </p>
+      )}
+
+      {comment.attachments.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {comment.attachments.map((attachment) => {
+            const src = reviewAttachmentSrc(attachment.url)
+            return (
+              <a
+                key={attachment.id}
+                href={src}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={attachment.fileName}
+                className="block overflow-hidden rounded-md border border-border"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- an authenticated API redirect to a short-lived storage link; next/image can't fetch it */}
+                <img src={src} alt={attachment.fileName} loading="lazy" className="h-20 max-w-32 object-cover" />
+              </a>
+            )
+          })}
+        </div>
+      )}
+
+      <div
+        aria-label={
+          activeReactions.length > 0
+            ? `Reactions: ${activeReactions.map((r) => `${r.emoji} ${r.count}`).join(", ")}`
+            : "Add a reaction"
+        }
+        className={cn(
+          "flex-wrap items-center gap-1 text-sm",
+          activeReactions.length === 0 ? "hidden group-hover/comment:flex" : "flex"
+        )}
+      >
+        {activeReactions.map((reaction) => (
+          <button
+            key={reaction.emoji}
+            type="button"
+            disabled={actions.busy}
+            aria-pressed={reaction.reactedByMe}
+            title={reaction.reactedByMe ? "Remove your reaction" : `React ${reaction.emoji}`}
+            onClick={() => actions.onReact(reaction.emoji, reaction.reactedByMe)}
+            className={cn(
+              "inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px hover:bg-muted",
+              reaction.reactedByMe ? "border-primary/40 bg-primary/10" : "border-border"
+            )}
+          >
+            <span>{reaction.emoji}</span>
+            <span className="text-[11px] text-muted-foreground">{reaction.count}</span>
+          </button>
+        ))}
+        {unusedQuickReactions.map((emoji) => (
+          <button
+            key={emoji}
+            type="button"
+            disabled={actions.busy}
+            onClick={() => actions.onReact(emoji, false)}
+            title={`React ${emoji}`}
+            className="rounded-full px-1 opacity-0 transition-opacity group-hover/comment:opacity-60 hover:!opacity-100"
+          >
+            {emoji}
+          </button>
+        ))}
+      </div>
+
+      {actions.confirmingDelete && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-destructive">
+            {actions.hasReplies ? "Delete it and its replies?" : "Delete this comment?"}
+          </span>
+          <button
+            type="button"
+            onClick={actions.onDelete}
+            disabled={actions.busy}
+            className={cn(FOOTER_BUTTON, "text-destructive hover:text-destructive")}
+          >
+            Delete
+          </button>
+          <button type="button" onClick={actions.onCancelDelete} disabled={actions.busy} className={FOOTER_BUTTON}>
+            Cancel
+          </button>
+        </div>
+      )}
+    </article>
   )
+}
+
+/** "Sep 29" this year, "Sep 29, 2025" before it — the way the review panel dates a note. */
+function shortDate(iso: string): string {
+  const at = new Date(iso)
+  const sameYear = at.getFullYear() === new Date().getFullYear()
+  return at.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })
 }
 
 /* ─────────────────────────────────────────────

@@ -378,12 +378,22 @@ export function ProcessingState({
  * approve / request-changes (which also stores the typed `clientFeedback`) and the /r/ review link (whose notes
  * arrive as client comments). A new upload clears a live AWAITING/CHANGES verdict, so this can't go stale.
  */
-export function ClientReviewBanner({ task, canUpload }: { task: TaskResponse; canUpload: boolean }) {
+export function ClientReviewBanner({
+  task,
+  canUpload,
+  compact = false,
+}: {
+  task: TaskResponse
+  canUpload: boolean
+  /** A slim strip above the player (the full-screen task view) instead of a card. */
+  compact?: boolean
+}) {
   const when = task.clientReviewedAt ? formatDateLabel(task.clientReviewedAt) : null
+  const box = compact ? "rounded-lg px-3 py-2" : "rounded-xl px-4 py-3"
 
   if (task.clientReview === "CHANGES") {
     return (
-      <div className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3">
+      <div className={cn("flex gap-3 border border-amber-500/30 bg-amber-500/5", box)}>
         <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-sm font-medium text-foreground">
@@ -403,7 +413,7 @@ export function ClientReviewBanner({ task, canUpload }: { task: TaskResponse; ca
   }
   if (task.clientReview === "APPROVED") {
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3">
+      <div className={cn("flex items-center gap-3 border border-emerald-500/30 bg-emerald-500/5", box)}>
         <Check className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
         <p className="text-sm font-medium text-foreground">
           Client approved this delivery{when && <span className="font-normal text-muted-foreground"> · {when}</span>}
@@ -413,7 +423,7 @@ export function ClientReviewBanner({ task, canUpload }: { task: TaskResponse; ca
   }
   if (task.clientReview === "AWAITING") {
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-sky-500/30 bg-sky-500/5 px-4 py-3">
+      <div className={cn("flex items-center gap-3 border border-sky-500/30 bg-sky-500/5", box)}>
         <Clock className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
         <p className="text-sm text-foreground">Sent to the client — waiting for their review.</p>
       </div>

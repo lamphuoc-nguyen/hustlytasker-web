@@ -2,11 +2,12 @@
 
 import { useRef, useState } from "react"
 import Link from "next/link"
-import { ExternalLink, Info, MoreVertical, Pencil, Trash2, X } from "lucide-react"
+import { ExternalLink, History, Info, Moon, MoreVertical, Pencil, Sun, Trash2, X } from "lucide-react"
 
 import { ApiError, updateTask, updateTaskStatus } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { useTheme } from "@/lib/hooks/use-theme"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import {
@@ -20,9 +21,9 @@ import { toast } from "@/components/ui/toast"
 import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 
 /**
- * The full-screen task view's top bar, Timeliner-style: close, the task's name (renamed in place), its version,
- * a ⋯ menu, the project it belongs to and the upload action on the left; its status and sharing on the right.
- * The review screen passes the pieces it already owns (version picker, status, buttons) in as slots.
+ * The full-screen task view's top bar, Timeliner-style: close, a thumbnail, the task's name (renamed in place), its
+ * version, a ⋮ menu, the project it belongs to and the upload action on the left; its stage, download, sharing and the
+ * light/dark switch on the right. The review screen passes the pieces it already owns in as slots.
  */
 export default function TaskViewHeader({
   task,
@@ -31,6 +32,8 @@ export default function TaskViewHeader({
   onClose,
   onRenamed,
   onOpenDetails,
+  onVersionHistory,
+  thumbnail,
   version,
   leftActions,
   status,
@@ -43,6 +46,9 @@ export default function TaskViewHeader({
   onRenamed: (task: TaskResponse) => void
   /** Velox's own details — assignee, deadline, finance, resources — in their panel. */
   onOpenDetails?: () => void
+  /** Opens the cut's workflow history (the review panel's History tab). */
+  onVersionHistory?: () => void
+  thumbnail?: React.ReactNode
   version?: React.ReactNode
   leftActions?: React.ReactNode
   status?: React.ReactNode
@@ -111,6 +117,7 @@ export default function TaskViewHeader({
       </Button>
 
       <div className="flex min-w-0 items-center gap-2">
+        {thumbnail}
         {editing ? (
           <input
             autoFocus
@@ -169,6 +176,12 @@ export default function TaskViewHeader({
               Task details
             </DropdownMenuItem>
           )}
+          {onVersionHistory && (
+            <DropdownMenuItem onClick={onVersionHistory}>
+              <History />
+              Version history
+            </DropdownMenuItem>
+          )}
           {task && (
             <>
               <DropdownMenuSeparator />
@@ -218,10 +231,37 @@ export default function TaskViewHeader({
 
       {leftActions}
 
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {status}
         {rightActions}
+        <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+        <ThemeToggle />
       </div>
     </header>
+  )
+}
+
+/** Light and dark side by side, the one in use highlighted — the pair Timeliner keeps at the end of the bar. */
+function ThemeToggle() {
+  const { setTheme } = useTheme()
+  return (
+    <div className="flex items-center gap-0.5 rounded-lg border border-border p-0.5">
+      <button
+        type="button"
+        aria-label="Switch to light mode"
+        onClick={() => setTheme("light")}
+        className="inline-flex size-6 items-center justify-center rounded-md bg-muted text-foreground transition-colors dark:bg-transparent dark:text-muted-foreground dark:hover:text-foreground"
+      >
+        <Sun className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        aria-label="Switch to dark mode"
+        onClick={() => setTheme("dark")}
+        className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground dark:bg-muted dark:text-foreground"
+      >
+        <Moon className="size-3.5" />
+      </button>
+    </div>
   )
 }
