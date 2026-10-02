@@ -374,7 +374,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
       >
-      <div className="flex min-w-[640px] flex-col gap-4">
+      <div className="flex w-max min-w-[max(640px,100%)] flex-col gap-4">
         <DataTableHeader
           layout={layout}
           className="overflow-hidden rounded-lg border-b-0 bg-muted"
