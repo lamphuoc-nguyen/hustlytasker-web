@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useRef, useState } from "react"
+import type { DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core"
 import Link from "next/link"
 import {
   useColumnLayout,
@@ -73,6 +74,14 @@ import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
 import FootageCell, { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
 import { toast } from "@/components/ui/toast"
+import {
+  Kanban,
+  KanbanBoard,
+  KanbanColumn,
+  KanbanColumnContent,
+  KanbanItem,
+  KanbanOverlay,
+} from "@/components/reui/kanban"
 
 /** Optional columns — Task is always shown. Order here is display order. */
 export type ListColumn =
@@ -140,9 +149,6 @@ const CAN_ADD_TO: Partial<Record<TaskColumn, boolean>> = {
   todo: true,
   ...Object.fromEntries(Object.keys(CREATE_COLUMN_TO_STATUS).map((c) => [c, true])),
 }
-
-/** What a dragged row carries, so a stage can tell a task being moved from files being dropped in. */
-const TASK_DRAG_TYPE = "application/x-velox-task"
 
 /** "09/17" — the day a task was created, first on its subtitle line. */
 function shortDate(iso: string): string {
@@ -218,6 +224,25 @@ export const projectListLayoutKey = (clientId: number) => `velox-project-task-co
  * task. Two separate hit targets on purpose — the row opens the task, the title renames it — so nobody
  * renames a task by trying to open it. Inline controls (checkbox, assignee, status) stop the row's click.
  */
+type Groups = Record<string, TaskListItemResponse[]>
+
+function groupByStage(tasks: TaskListItemResponse[]): Groups {
+  const groups: Groups = Object.fromEntries(LIST_GROUPS.map((c) => [c, []]))
+  for (const task of tasks) {
+    const column = taskColumnOf(task.status)
+    if (column) groups[column].push(task)
+  }
+  return groups
+}
+
+function groupOf(groups: Groups, id: string): TaskColumn | null {
+  if (id in groups) return id as TaskColumn
+  return (Object.keys(groups).find((key) => groups[key].some((t) => t.id === id)) as TaskColumn | undefined) ?? null
+}
+
+/** Not drop targets: the approval stages move only through the review screen, and Posted has no status yet. */
+const canDropInto = (column: TaskColumn) => !READONLY_COLUMNS.has(column) && !!DROP_COLUMN_TO_STATUS[column]
+
 export default function ProjectTaskList(props: ProjectTaskListProps) {
   const { tasks, members, columns, canManage, selected, onSelectedChange } = props
   const customColumns = props.customColumns ?? NO_CUSTOM_COLUMNS
@@ -226,21 +251,47 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   const [toggled, setToggled] = useState<Map<TaskColumn, boolean>>(new Map())
   // The stage a file is being dragged over, to light it up as the drop target.
   const [dropTarget, setDropTarget] = useState<TaskColumn | null>(null)
-  // A row being dragged to another stage (as on the board), and the stage it is over.
-  const [dragging, setDragging] = useState<TaskListItemResponse | null>(null)
-  const [taskOver, setTaskOver] = useState<TaskColumn | null>(null)
 
-  function endTaskDrag() {
-    setDragging(null)
-    setTaskOver(null)
+  // Rows drag between stages as cards do on the board: the row follows the pointer, the rows around it make room,
+  // and the drop writes that stage's status. A board-local copy carries the mid-drag moves; it resets whenever the
+  // page's tasks change (adjusted during render, not in an effect).
+  const sourceGroups = useMemo(() => groupByStage(tasks), [tasks])
+  const [stageRows, setStageRows] = useState(sourceGroups)
+  const [syncedSource, setSyncedSource] = useState(sourceGroups)
+  if (sourceGroups !== syncedSource) {
+    setSyncedSource(sourceGroups)
+    setStageRows(sourceGroups)
+  }
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dragFrom, setDragFrom] = useState<TaskColumn | null>(null)
+  const [dragOver, setDragOver] = useState<TaskColumn | null>(null)
+
+  function handleDragStart(event: DragStartEvent) {
+    const id = String(event.active.id)
+    setDraggingId(id)
+    setDragFrom(groupOf(stageRows, id))
   }
 
-  /** The board's rules: approval stages move only from the review screen, and Posted has no status yet. */
-  function moveTo(task: TaskListItemResponse, to: TaskColumn) {
-    const from = taskColumnOf(task.status)
-    const status = DROP_COLUMN_TO_STATUS[to]
-    if (!from || from === to) return
+  function handleDragOver(event: DragOverEvent) {
+    setDragOver(event.over ? groupOf(stageRows, String(event.over.id)) : null)
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const taskId = String(event.active.id)
+    const from = dragFrom
+    const to = groupOf(stageRows, taskId)
+    setDraggingId(null)
+    setDragFrom(null)
+    setDragOver(null)
+    const task = tasks.find((t) => t.id === taskId)
+    const status = to ? DROP_COLUMN_TO_STATUS[to] : undefined
+    if (!from || !to || from === to || !task) {
+      // A reorder inside a stage: the page's sort decides the order, so the row goes back.
+      setStageRows(sourceGroups)
+      return
+    }
     if (READONLY_COLUMNS.has(from) || READONLY_COLUMNS.has(to) || !status) {
+      setStageRows(sourceGroups)
       toast.add({
         type: "error",
         title: "Can't move this task here",
@@ -251,7 +302,14 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       })
       return
     }
+    // The row stays in its new stage until the page reloads tasks — success or not, that resyncs the list.
     props.onSetStatus(task, status)
+  }
+
+  function handleDragCancel() {
+    setDraggingId(null)
+    setDragFrom(null)
+    setDragOver(null)
   }
   const canCreateIn = (column: TaskColumn) =>
     canManage && !!CAN_ADD_TO[column] && (!!props.onAddToGroup || !!props.onDropFiles)
@@ -285,7 +343,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   // Cancelled work is archived server-side and never reaches this list, so these buckets are the lot.
   const groups = LIST_GROUPS.map((column) => ({
     column,
-    tasks: tasks.filter((t) => taskColumnOf(t.status) === column),
+    tasks: stageRows[column] ?? [],
   }))
 
   const allIds = tasks.map((t) => t.id)
@@ -305,6 +363,17 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
     // `relative` makes this the containing block for absolutely positioned bits in the rows (an sr-only button):
     // without it they escaped the scroll box and stretched a 375px page to ~800px.
     <div className="relative -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <Kanban
+        value={stageRows}
+        onValueChange={setStageRows}
+        getItemValue={(task) => task.id}
+        orientation="vertical"
+        disabled={!canManage}
+        onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
+        onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
+      >
       <div className="flex min-w-[640px] flex-col gap-4">
         <DataTableHeader
           layout={layout}
@@ -350,13 +419,17 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
           <p className="py-10 text-center text-sm text-muted-foreground">No tasks match.</p>
         )}
 
+        <KanbanBoard className="flex-col items-stretch gap-4">
         {(tasks.length > 0 || groups.some((g) => canCreateIn(g.column))) &&
           groups.map(({ column, tasks: groupTasks }) => {
             const creatable = canCreateIn(column)
             // As on the reference, the stages work starts in (To Do, In Progress) stay open even when empty, showing
             // where to drop files; the later ones sit closed until something reaches them.
             const openWhenEmpty = creatable && (column === "todo" || column === "inProgress")
-            const isCollapsed = !(toggled.get(column) ?? (groupTasks.length > 0 || openWhenEmpty))
+            // A collapsed stage opens while a dragged row sits in it, so the row never vanishes mid-drag.
+            const holdsDragged = !!draggingId && groupTasks.some((t) => t.id === draggingId)
+            const isCollapsed = !holdsDragged && !(toggled.get(column) ?? (groupTasks.length > 0 || openWhenEmpty))
+            const dragTarget = !!draggingId && dragOver === column && dragFrom !== column
             const groupIds = groupTasks.map((t) => t.id)
             const groupAllSelected = groupIds.length > 0 && groupIds.every((id) => selected.has(id))
             const title = COLUMN_TITLES[column]
@@ -364,50 +437,45 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
             const acceptsFiles = creatable && !!props.onDropFiles
             return (
               // Each stage is a block with its colour down the left edge: the heading, then its rows.
+              <KanbanColumn key={column} value={column} locked>
               <section
-                key={column}
                 aria-label={title}
                 className={cn(
                   "flex flex-col gap-1 rounded-lg border-l-[3px] pl-2 transition-colors",
                   COLUMN_ACCENTS[column].bar,
                   dropTarget === column && "bg-primary/5 ring-2 ring-primary/40",
-                  taskOver === column &&
-                    dragging &&
-                    taskColumnOf(dragging.status) !== column &&
-                    (READONLY_COLUMNS.has(column) || !DROP_COLUMN_TO_STATUS[column]
-                      ? "bg-destructive/5 ring-2 ring-destructive/40"
-                      : "bg-primary/5 ring-2 ring-primary/40")
+                  dragTarget &&
+                    (canDropInto(column)
+                      ? "bg-primary/5 ring-2 ring-primary/40"
+                      : "bg-destructive/5 ring-2 ring-destructive/40")
                 )}
-                onDragOver={(e) => {
-                  if (dragging && e.dataTransfer.types.includes(TASK_DRAG_TYPE)) {
-                    e.preventDefault()
-                    e.dataTransfer.dropEffect = "move"
-                    if (taskOver !== column) setTaskOver(column)
-                    return
-                  }
-                  if (!acceptsFiles || !e.dataTransfer.types.includes("Files")) return
-                  e.preventDefault()
-                  e.dataTransfer.dropEffect = "copy"
-                  if (dropTarget !== column) setDropTarget(column)
-                }}
-                onDragLeave={(e) => {
-                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
-                  if (taskOver === column) setTaskOver(null)
-                  if (dropTarget === column) setDropTarget(null)
-                }}
-                onDrop={(e) => {
-                  if (dragging && e.dataTransfer.types.includes(TASK_DRAG_TYPE)) {
-                    e.preventDefault()
-                    const task = dragging
-                    endTaskDrag()
-                    moveTo(task, column)
-                    return
-                  }
-                  if (!acceptsFiles || !e.dataTransfer.files.length) return
-                  e.preventDefault()
-                  setDropTarget(null)
-                  props.onDropFiles?.(column, Array.from(e.dataTransfer.files))
-                }}
+                onDragOver={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.dataTransfer.types.includes("Files")) return
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = "copy"
+                        if (dropTarget !== column) setDropTarget(column)
+                      }
+                    : undefined
+                }
+                onDragLeave={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null)
+                      }
+                    : undefined
+                }
+                onDrop={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.dataTransfer.files.length) return
+                        e.preventDefault()
+                        setDropTarget(null)
+                        props.onDropFiles?.(column, Array.from(e.dataTransfer.files))
+                      }
+                    : undefined
+                }
               >
                 <div className="group/stage flex items-center gap-2 py-1.5">
                   <button
@@ -450,19 +518,14 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                   )}
                 </div>
 
-                {!isCollapsed &&
-                  groupTasks.map((task) => (
-                    <TaskRow
-                      key={task.id}
-                      {...props}
-                      membersById={membersById}
-                      task={task}
-                      layout={layout}
-                      isDragging={dragging?.id === task.id}
-                      onRowDragStart={canManage ? () => setDragging(task) : undefined}
-                      onRowDragEnd={endTaskDrag}
-                    />
-                  ))}
+                <KanbanColumnContent value={column} className="min-h-0 gap-1">
+                  {!isCollapsed &&
+                    groupTasks.map((task) => (
+                      <KanbanItem key={task.id} value={task.id} className="rounded-lg outline-none">
+                        <TaskRow {...props} membersById={membersById} task={task} layout={layout} />
+                      </KanbanItem>
+                    ))}
+                </KanbanColumnContent>
                 {!isCollapsed && groupTasks.length === 0 && creatable && (
                   <EmptyStage
                     title={title}
@@ -472,9 +535,18 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                   />
                 )}
               </section>
+              </KanbanColumn>
             )
           })}
+        </KanbanBoard>
       </div>
+      <KanbanOverlay className="rotate-[0.6deg] scale-[1.01] rounded-lg shadow-2xl">
+        {({ value }) => {
+          const task = tasks.find((t) => t.id === value)
+          return task ? <TaskRow {...props} membersById={membersById} task={task} layout={layout} /> : null
+        }}
+      </KanbanOverlay>
+      </Kanban>
     </div>
   )
 }
@@ -534,10 +606,21 @@ function EmptyStage({
   )
 }
 
+function stopInField(e: React.SyntheticEvent) {
+  if ((e.target as HTMLElement).closest("input, textarea, [contenteditable='true']")) e.stopPropagation()
+}
+
 /** Wraps an inline control so clicking or typing in it doesn't also open the task. */
 function Cell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-w-0" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+    <div
+      className="min-w-0"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      // Typing or selecting text in a cell's field is not the start of a row drag.
+      onMouseDown={stopInField}
+      onTouchStart={stopInField}
+    >
       {children}
     </div>
   )
@@ -567,17 +650,10 @@ function TaskRow({
   onReloadTasks,
   placeOf,
   membersById,
-  isDragging,
-  onRowDragStart,
-  onRowDragEnd,
 }: ProjectTaskListProps & {
   task: TaskListItemResponse
   layout: ColumnLayout
   membersById: Map<string, WorkspaceMemberRow>
-  isDragging: boolean
-  /** Workspace ADMIN+: the row drags to another stage from anywhere but its thumbnail. */
-  onRowDragStart?: () => void
-  onRowDragEnd: () => void
 }) {
   const [editing, setEditing] = useState(false)
   // VX-TASK-FOOTAGE-URL-001: the cell owns the address form; the row only says when to open it.
@@ -587,8 +663,6 @@ function TaskRow({
   // Esc removes the focused input, and Chrome fires blur on removal — that blur must not save the draft just discarded.
   const discarding = useRef(false)
   const [error, setError] = useState<string | null>(null)
-  // Where the press that may become a drag began: the thumbnail opens the task, so a drag can't start there.
-  const pressedOnThumbnail = useRef(false)
 
   const status = isKnownTaskStatus(task.status) ? task.status : null
   const inReviewPipeline = status !== null && REVIEW_PIPELINE_STATUSES.includes(status)
@@ -833,8 +907,10 @@ function TaskRow({
     {/* The thumbnail is the way in — the name beside it renames. */}
     <button
       type="button"
-      data-no-drag
-      draggable={false}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
       onClick={() => onOpen(task.id)}
       aria-label="Open task"
       title="Open task"
@@ -923,32 +999,14 @@ function TaskRow({
   )
 
   // The row itself does nothing on click: its controls each do one thing (thumbnail opens, name renames, cells
-  // edit), so a click meant for a cell's menu can never also open the task behind it. Pressed and dragged from
-  // anywhere but the thumbnail, it moves to another stage, as a card does on the board.
-  const draggable = !!onRowDragStart && !editing
+  // edit), so a click meant for a cell's menu can never also open the task behind it. Pressed and moved from anywhere
+  // but the thumbnail, it drags to another stage (the KanbanItem around it).
   const row = (
     <div
       style={{ gridTemplateColumns: layout.gridTemplateColumns }}
-      draggable={draggable}
-      onPointerDownCapture={(e) => {
-        pressedOnThumbnail.current = !!(e.target as Element).closest("[data-no-drag]")
-      }}
-      onDragStart={(e) => {
-        if (!draggable || pressedOnThumbnail.current) {
-          e.preventDefault()
-          return
-        }
-        e.dataTransfer.effectAllowed = "move"
-        e.dataTransfer.setData(TASK_DRAG_TYPE, task.id)
-        e.dataTransfer.setDragImage(e.currentTarget, 24, 20)
-        onRowDragStart?.()
-      }}
-      onDragEnd={onRowDragEnd}
       className={cn(
         "group/row grid items-stretch overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-accent/40",
-        draggable && "cursor-grab active:cursor-grabbing",
-        isSelected && "border-primary/60 bg-primary/5",
-        isDragging && "opacity-50"
+        isSelected && "border-primary/60 bg-primary/5"
       )}
     >
       {layout.visible.map((spec) => {
