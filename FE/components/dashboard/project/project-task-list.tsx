@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core"
 import Link from "next/link"
 import {
@@ -251,6 +251,8 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   const [toggled, setToggled] = useState<Map<TaskColumn, boolean>>(new Map())
   // The stage a file is being dragged over, to light it up as the drop target.
   const [dropTarget, setDropTarget] = useState<TaskColumn | null>(null)
+  // The sideways-scrolling box, driven by the bar pinned to the bottom of the screen.
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   // Rows drag between stages as cards do on the board: the row follows the pointer, the rows around it make room,
   // and the drop writes that stage's status. A board-local copy carries the mid-drag moves; it resets whenever the
@@ -361,8 +363,14 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   return (
     // On a phone the columns don't fit: the list scrolls sideways inside itself instead of widening the page.
     // `relative` makes this the containing block for absolutely positioned bits in the rows (an sr-only button):
-    // without it they escaped the scroll box and stretched a 375px page to ~800px.
-    <div className="relative -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+    // without it they escaped the scroll box and stretched a 375px page to ~800px. Its own scrollbar is hidden: the
+    // one that drives it sits pinned to the bottom of the screen (StickyScrollbar), so a long list scrolls sideways
+    // without first scrolling all the way down to find the bar.
+    <>
+    <div
+      ref={scrollRef}
+      className="relative -mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
+    >
       <Kanban
         value={stageRows}
         onValueChange={setStageRows}
@@ -547,6 +555,52 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         }}
       </KanbanOverlay>
       </Kanban>
+    </div>
+    <StickyScrollbar target={scrollRef} />
+    </>
+  )
+}
+
+/**
+ * A horizontal scrollbar pinned to the bottom of the viewport (above the phone bottom bar) that scrolls `target` sideways — the target's own bar
+ * is at the end of a list that can be hundreds of rows long. Shown only while the target overflows; both stay in step
+ * whichever one is moved (the bar, or the list by trackpad / shift-wheel).
+ */
+function StickyScrollbar({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
+  const barRef = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ content: 0, view: 0 })
+
+  useEffect(() => {
+    const el = target.current
+    if (!el) return
+    const measure = () => setSize({ content: el.scrollWidth, view: el.clientWidth })
+    // Not in every environment (jsdom in tests); without it the bar simply never shows.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
+    observer?.observe(el)
+    if (el.firstElementChild) observer?.observe(el.firstElementChild)
+    const onScroll = () => {
+      if (barRef.current && barRef.current.scrollLeft !== el.scrollLeft) barRef.current.scrollTo({ left: el.scrollLeft })
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+    return () => {
+      observer?.disconnect()
+      el.removeEventListener("scroll", onScroll)
+    }
+  }, [target])
+
+  if (size.content <= size.view + 1) return null
+  return (
+    <div
+      ref={barRef}
+      aria-hidden="true"
+      onScroll={(e) => {
+        const el = target.current
+        const left = e.currentTarget.scrollLeft
+        if (el && el.scrollLeft !== left) el.scrollTo({ left })
+      }}
+      className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 overflow-x-auto overflow-y-hidden bg-background/90 backdrop-blur-sm sm:mx-0 md:bottom-0"
+    >
+      <div style={{ width: size.content, height: 1 }} />
     </div>
   )
 }
