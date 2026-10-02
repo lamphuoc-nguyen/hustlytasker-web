@@ -9,8 +9,6 @@ import type { TaskStatusValue } from "@/lib/api"
 export const TASK_TYPES = ["Short form", "Long form", "Reel", "Carousel", "Story"] as const
 export type TaskTypeValue = (typeof TASK_TYPES)[number]
 
-/** Reference rate shown in the create-task finance step; also sent as the Task's exchangeRate. */
-export const DEFAULT_USD_TO_VND_RATE = 26078
 
 /** Human-readable labels for `TASK_STATUSES` — shared between the tasks list and task detail modal. */
 export const TASK_STATUS_LABELS: Record<TaskStatusValue, string> = {

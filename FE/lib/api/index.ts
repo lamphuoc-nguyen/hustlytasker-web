@@ -129,6 +129,8 @@ export {
   getCancelledTasks,
   getTask,
   updateTask,
+  updateTaskPricing,
+  getExchangeRates,
   assignTask,
   unassignTask,
   updateTaskStatus,
@@ -729,6 +731,8 @@ export type {
   PortalNotifySubscriptionResponse,
   SubmitPortalRatingRequest,
   PortalUnsubscribePreviewResponse,
+  ExchangeRates,
+  UpdateTaskPricingRequest,
 } from "./types";
 
 export { TASK_STATUSES, NOTIFICATION_TYPES } from "./types";

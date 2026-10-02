@@ -1,6 +1,5 @@
 import { ApiError, bulkUpdateTasks, createClient, createTask, createTaskBatch } from "@/lib/api"
 import type { CreateTaskBatchRow } from "@/lib/api"
-import { DEFAULT_USD_TO_VND_RATE } from "@/lib/constants/task"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import {
@@ -70,7 +69,6 @@ export async function submitTaskWizard(
         kind: form.kind,
         jobPriceUSD,
         wageVND,
-        exchangeRate: DEFAULT_USD_TO_VND_RATE,
         collectFilesLink: form.collectedFile || undefined,
         fileLink: form.submission || undefined,
         notesEn: form.notes ? sanitizeNotesHtml(form.notes) : undefined,
@@ -87,7 +85,6 @@ export async function submitTaskWizard(
         kind: form.kind,
         jobPriceUSD,
         wageVND,
-        exchangeRate: DEFAULT_USD_TO_VND_RATE,
       }))
       const res = await createTaskBatch(workspaceId, { rows, skipInvalid: false })
       createdIds = res.data.taskIds

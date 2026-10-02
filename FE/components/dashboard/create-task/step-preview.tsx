@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
-import { DEFAULT_USD_TO_VND_RATE } from "@/lib/constants/task"
+import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { getVideoNames, type CreateTaskFormData } from "@/components/dashboard/create-task/types"
 import { taskKindOption } from "@/components/dashboard/create-task/task-kinds"
@@ -69,7 +69,8 @@ export default function StepPreview({ form, members }: StepPreviewProps) {
   const kind = taskKindOption(form.kind)
   const jobPriceUsd = Number(form.jobPriceUsd) || 0
   const editorRewardVnd = Number(form.editorRewardVnd) || 0
-  const revenueVnd = jobPriceUsd * DEFAULT_USD_TO_VND_RATE - editorRewardVnd
+  const usdRate = vndPerUnit(useExchangeRates(), "USD")
+  const revenueVnd = jobPriceUsd * (usdRate ?? 0) - editorRewardVnd
 
   return (
     <div className="flex flex-col gap-3">

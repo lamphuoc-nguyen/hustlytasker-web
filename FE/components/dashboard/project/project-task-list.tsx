@@ -147,7 +147,7 @@ const COLUMN_WIDTHS: Record<ListColumn, number> = {
   type: 96,
   due: 96,
   assignee: 168,
-  pricing: 132,
+  pricing: 150,
   status: 168,
   revisions: 112,
   raw: 160,
@@ -898,7 +898,10 @@ function TaskRow({
       return (
         <Cell>
           <PricingCell
+            clientPrice={task.clientPrice}
+            clientCurrency={task.clientCurrency}
             clientUSD={task.jobPriceUSD}
+            usdRate={task.exchangeRate}
             editorVND={task.wageVND}
             canEdit={canManage && !!onSetPricing}
             onSave={(pricing) => onSetPricing?.(task, pricing) ?? Promise.resolve(null)}

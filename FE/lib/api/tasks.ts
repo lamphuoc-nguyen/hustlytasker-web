@@ -5,6 +5,8 @@
 
 import { apiFetch } from "./client";
 import type {
+  ExchangeRates,
+  UpdateTaskPricingRequest,
   TaskDocumentResponse,
   ProjectProgressResponse,
   ProjectAccessResponse,
@@ -97,6 +99,22 @@ export async function getTask(taskId: string): Promise<ApiResponse<TaskResponse>
  * Update Task fields (title/deadline/pricing/notes/...) — does NOT change
  * status or assignee, those have dedicated endpoints. Requires ADMIN+.
  */
+/** Task Pricing: the client price in its currency and the editor's pay (VND). Requires ADMIN+. */
+export async function updateTaskPricing(
+  taskId: string,
+  payload: UpdateTaskPricingRequest,
+): Promise<ApiResponse<TaskResponse>> {
+  return apiFetch<TaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/pricing`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** VND per unit of each billing currency — live, cached on the server for 30 minutes. */
+export async function getExchangeRates(): Promise<ApiResponse<ExchangeRates>> {
+  return apiFetch<ExchangeRates>("/api/v1/exchange-rates");
+}
+
 export async function updateTask(
   taskId: string,
   payload: UpdateTaskRequest,

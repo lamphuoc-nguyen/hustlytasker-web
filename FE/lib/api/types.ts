@@ -474,6 +474,9 @@ export interface TaskResponse {
   /** Always 0 today — no code path computes this yet (see F14 Finance & Invoice). */
   profitVND: number | null;
   wageVND: number;
+  /** V63: billing currency and the client price in it (null for non-admins, like jobPriceUSD). */
+  clientCurrency: string;
+  clientPrice: number | null;
   clientId: number | null;
   collectFilesLink: string | null;
   version: number;
@@ -516,6 +519,10 @@ export interface TaskListItemResponse {
   profitVND: number | null;
   /** The editor's pay (VND); null unless the caller is an admin or this task's assignee. */
   wageVND: number | null;
+  /** V63: the currency the client is billed in, the price in it (admin-only, like jobPriceUSD), VND per US dollar. */
+  clientCurrency: string;
+  clientPrice: number | null;
+  exchangeRate: number | null;
   isArchived: boolean;
   isPenalized: boolean;
   version: number;
@@ -542,6 +549,21 @@ export interface CreateTaskRequest {
   notesEn?: string;
   fileLink?: string;
   collectFilesLink?: string;
+}
+
+/** `PATCH /api/v1/tasks/{taskId}/pricing` — the server converts `clientPrice` at its own rate. */
+export interface UpdateTaskPricingRequest {
+  clientCurrency: string;
+  clientPrice: number;
+  editorVND: number;
+  version: number;
+}
+
+/** `GET /api/v1/exchange-rates` — VND per unit of each billing currency. `live` is false on the fallback table. */
+export interface ExchangeRates {
+  rates: { code: string; name: string; symbol: string; vnd: number }[];
+  asOf: string;
+  live: boolean;
 }
 
 export interface CreateTaskBatchRow {

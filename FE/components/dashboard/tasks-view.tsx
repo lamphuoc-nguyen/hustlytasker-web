@@ -46,6 +46,7 @@ import {
   getUsage,
   returnTask,
   unassignTask,
+  updateTaskPricing,
   updateTask,
   updateTaskStatus,
 } from "@/lib/api"
@@ -98,6 +99,7 @@ import ProjectTaskList, {
   LIST_COLUMN_LABELS,
   type ListColumn,
 } from "@/components/dashboard/project/project-task-list"
+import type { TaskPricing } from "@/components/dashboard/project/pricing-cell"
 import TaskFilterPopover, {
   EMPTY_TASK_FILTERS,
   matchesTaskFilters,
@@ -415,14 +417,15 @@ export default function TasksView({
     }
   }
 
-  /** Pricing: the client's price in USD and the editor's pay in VND — `value` and `wageVND` both carry the pay, since
-   * payroll counts `value` (HustlyTasker's rule). The server recomputes profit and locks money once payroll closes. */
-  async function setPricing(task: TaskListItemResponse, pricing: { clientUSD: number; editorVND: number }) {
+  /** Pricing: the client's price in their currency and the editor's pay in VND. The server converts the price at its
+   * live rate, writes the pay to value and wageVND (payroll counts value), recomputes profit, and locks money once
+   * payroll closes. */
+  async function setPricing(task: TaskListItemResponse, pricing: TaskPricing) {
     try {
-      await updateTask(task.id, {
-        jobPriceUSD: pricing.clientUSD,
-        wageVND: pricing.editorVND,
-        value: pricing.editorVND,
+      await updateTaskPricing(task.id, {
+        clientCurrency: pricing.clientCurrency,
+        clientPrice: pricing.clientPrice,
+        editorVND: pricing.editorVND,
         version: task.version,
       })
       await loadTasks()
