@@ -11,7 +11,6 @@ import {
   Menu,
   MessagesSquare,
   Trash2,
-  LayoutDashboard,
   MailCheck,
   FolderOpen,
 } from "lucide-react"
@@ -38,9 +37,6 @@ import HqBoardTree from "@/components/dashboard/hq/hq-board-tree"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import ProjectTreePanel from "@/components/dashboard/project-tree-panel"
 
-// "/dashboard" is a path prefix of every other page here, so it can't use the
-// same nested-route fallback the rest of the nav relies on — that would light
-// it up on every page, not just its own.
 const HQ_HREF = "/dashboard/hq"
 /** Velox Discussions (VX-D30) — project channels, client conversations, direct messages. */
 const DISCUSSIONS_HREF = "/dashboard/discussions"
@@ -49,12 +45,6 @@ const HQ_NAV_ITEM: NavItem = {
   label: "Headquarters",
   href: HQ_HREF,
   icon: Building,
-}
-const DASHBOARD_NAV_ITEM: NavItem = {
-  label: "Dashboard",
-  href: "/dashboard",
-  icon: LayoutDashboard,
-  exact: true,
 }
 const MY_INVITATIONS_NAV_ITEM: NavItem = {
   label: "My Invitations",
@@ -188,7 +178,7 @@ export default function DashboardSidebar({
   ]
 
   const navSections: ShellNavSection[] = [
-    { items: [HQ_NAV_ITEM, DASHBOARD_NAV_ITEM] },
+    { items: [HQ_NAV_ITEM] },
     {
       heading: "Workspace",
       items: workspaceNav
@@ -247,7 +237,7 @@ export default function DashboardSidebar({
       >
         <ShellRail
           logo={
-            <Link href="/dashboard" title={BRAND}>
+            <Link href="/dashboard/tasks" title={BRAND}>
               <BrandMark />
             </Link>
           }
@@ -322,7 +312,7 @@ function NavPanel({
   return (
     <div className="flex h-full w-[246px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex h-12 items-center px-4">
-        <Link href="/dashboard" className="font-heading text-lg font-bold tracking-tight">
+        <Link href="/dashboard/tasks" className="font-heading text-lg font-bold tracking-tight">
           {BRAND}
         </Link>
       </div>

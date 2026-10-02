@@ -88,7 +88,7 @@ export default function LoginPageClient() {
         password: formData.password,
       });
       // Redirect after successful login
-      router.push("/dashboard");
+      router.push("/dashboard/tasks");
     } catch (err) {
       if (err instanceof ApiError) {
         setApiError(err.message);

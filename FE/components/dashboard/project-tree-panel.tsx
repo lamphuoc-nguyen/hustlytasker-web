@@ -459,7 +459,7 @@ export default function ProjectTreePanel({
   return (
     <div className="flex h-full w-[246px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex h-12 items-center px-4">
-        <Link href="/dashboard" className="font-heading text-lg font-bold tracking-tight">
+        <Link href="/dashboard/tasks" className="font-heading text-lg font-bold tracking-tight">
           {brand}
         </Link>
       </div>
