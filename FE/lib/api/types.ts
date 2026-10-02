@@ -477,6 +477,9 @@ export interface TaskResponse {
   /** V63: billing currency and the client price in it (null for non-admins, like jobPriceUSD). */
   clientCurrency: string;
   clientPrice: number | null;
+  /** V64: the editor's pay as agreed (masked like wageVND). */
+  editorCurrency: string;
+  editorAmount: number | null;
   clientId: number | null;
   collectFilesLink: string | null;
   version: number;
@@ -523,6 +526,9 @@ export interface TaskListItemResponse {
   clientCurrency: string;
   clientPrice: number | null;
   exchangeRate: number | null;
+  /** V64: the editor's pay as agreed — its currency and amount (null unless admin or this task's editor). */
+  editorCurrency: string;
+  editorAmount: number | null;
   isArchived: boolean;
   isPenalized: boolean;
   version: number;
@@ -555,7 +561,8 @@ export interface CreateTaskRequest {
 export interface UpdateTaskPricingRequest {
   clientCurrency: string;
   clientPrice: number;
-  editorVND: number;
+  editorCurrency: string;
+  editorAmount: number;
   version: number;
 }
 

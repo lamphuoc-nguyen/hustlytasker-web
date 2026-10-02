@@ -902,6 +902,8 @@ function TaskRow({
             clientCurrency={task.clientCurrency}
             clientUSD={task.jobPriceUSD}
             usdRate={task.exchangeRate}
+            editorAmount={task.editorAmount}
+            editorCurrency={task.editorCurrency}
             editorVND={task.wageVND}
             canEdit={canManage && !!onSetPricing}
             onSave={(pricing) => onSetPricing?.(task, pricing) ?? Promise.resolve(null)}

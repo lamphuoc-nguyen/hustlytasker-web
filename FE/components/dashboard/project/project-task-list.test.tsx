@@ -22,6 +22,8 @@ function task(id: string, status: string, title = id): TaskListItemResponse {
   clientCurrency: "USD",
   clientPrice: null,
   exchangeRate: null,
+  editorCurrency: "VND",
+  editorAmount: null,
     isArchived: false,
     isPenalized: false,
     version: 1,

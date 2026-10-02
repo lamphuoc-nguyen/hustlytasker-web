@@ -417,15 +417,16 @@ export default function TasksView({
     }
   }
 
-  /** Pricing: the client's price in their currency and the editor's pay in VND. The server converts the price at its
-   * live rate, writes the pay to value and wageVND (payroll counts value), recomputes profit, and locks money once
+  /** Pricing: the client's price and the editor's pay, each in its own currency. The server converts both at its live
+   * rate, writes the pay in dong to value and wageVND (payroll counts value), recomputes profit, and locks money once
    * payroll closes. */
   async function setPricing(task: TaskListItemResponse, pricing: TaskPricing) {
     try {
       await updateTaskPricing(task.id, {
         clientCurrency: pricing.clientCurrency,
         clientPrice: pricing.clientPrice,
-        editorVND: pricing.editorVND,
+        editorCurrency: pricing.editorCurrency,
+        editorAmount: pricing.editorAmount,
         version: task.version,
       })
       await loadTasks()
