@@ -49,7 +49,9 @@ import {
   COLUMN_ACCENTS,
   COLUMN_TITLES,
   CREATE_COLUMN_TO_STATUS,
+  DROP_COLUMN_TO_STATUS,
   LIST_GROUPS,
+  READONLY_COLUMNS,
   taskColumnOf,
   type TaskColumn,
 } from "@/lib/task-status"
@@ -70,6 +72,7 @@ import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
 import FootageCell, { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
+import { toast } from "@/components/ui/toast"
 
 /** Optional columns — Task is always shown. Order here is display order. */
 export type ListColumn =
@@ -137,6 +140,9 @@ const CAN_ADD_TO: Partial<Record<TaskColumn, boolean>> = {
   todo: true,
   ...Object.fromEntries(Object.keys(CREATE_COLUMN_TO_STATUS).map((c) => [c, true])),
 }
+
+/** What a dragged row carries, so a stage can tell a task being moved from files being dropped in. */
+const TASK_DRAG_TYPE = "application/x-velox-task"
 
 /** "09/17" — the day a task was created, first on its subtitle line. */
 function shortDate(iso: string): string {
@@ -220,6 +226,33 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   const [toggled, setToggled] = useState<Map<TaskColumn, boolean>>(new Map())
   // The stage a file is being dragged over, to light it up as the drop target.
   const [dropTarget, setDropTarget] = useState<TaskColumn | null>(null)
+  // A row being dragged to another stage (as on the board), and the stage it is over.
+  const [dragging, setDragging] = useState<TaskListItemResponse | null>(null)
+  const [taskOver, setTaskOver] = useState<TaskColumn | null>(null)
+
+  function endTaskDrag() {
+    setDragging(null)
+    setTaskOver(null)
+  }
+
+  /** The board's rules: approval stages move only from the review screen, and Posted has no status yet. */
+  function moveTo(task: TaskListItemResponse, to: TaskColumn) {
+    const from = taskColumnOf(task.status)
+    const status = DROP_COLUMN_TO_STATUS[to]
+    if (!from || from === to) return
+    if (READONLY_COLUMNS.has(from) || READONLY_COLUMNS.has(to) || !status) {
+      toast.add({
+        type: "error",
+        title: "Can't move this task here",
+        description:
+          from === "posted" || to === "posted"
+            ? "Posting isn't tracked as a status yet."
+            : "Approval stages change from the task's review screen.",
+      })
+      return
+    }
+    props.onSetStatus(task, status)
+  }
   const canCreateIn = (column: TaskColumn) =>
     canManage && !!CAN_ADD_TO[column] && (!!props.onAddToGroup || !!props.onDropFiles)
   // One lookup table for every row, instead of each row scanning the roster.
@@ -337,35 +370,44 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                 className={cn(
                   "flex flex-col gap-1 rounded-lg border-l-[3px] pl-2 transition-colors",
                   COLUMN_ACCENTS[column].bar,
-                  dropTarget === column && "bg-primary/5 ring-2 ring-primary/40"
+                  dropTarget === column && "bg-primary/5 ring-2 ring-primary/40",
+                  taskOver === column &&
+                    dragging &&
+                    taskColumnOf(dragging.status) !== column &&
+                    (READONLY_COLUMNS.has(column) || !DROP_COLUMN_TO_STATUS[column]
+                      ? "bg-destructive/5 ring-2 ring-destructive/40"
+                      : "bg-primary/5 ring-2 ring-primary/40")
                 )}
-                onDragOver={
-                  acceptsFiles
-                    ? (e) => {
-                        if (!e.dataTransfer.types.includes("Files")) return
-                        e.preventDefault()
-                        e.dataTransfer.dropEffect = "copy"
-                        if (dropTarget !== column) setDropTarget(column)
-                      }
-                    : undefined
-                }
-                onDragLeave={
-                  acceptsFiles
-                    ? (e) => {
-                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null)
-                      }
-                    : undefined
-                }
-                onDrop={
-                  acceptsFiles
-                    ? (e) => {
-                        if (!e.dataTransfer.files.length) return
-                        e.preventDefault()
-                        setDropTarget(null)
-                        props.onDropFiles?.(column, Array.from(e.dataTransfer.files))
-                      }
-                    : undefined
-                }
+                onDragOver={(e) => {
+                  if (dragging && e.dataTransfer.types.includes(TASK_DRAG_TYPE)) {
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = "move"
+                    if (taskOver !== column) setTaskOver(column)
+                    return
+                  }
+                  if (!acceptsFiles || !e.dataTransfer.types.includes("Files")) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = "copy"
+                  if (dropTarget !== column) setDropTarget(column)
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+                  if (taskOver === column) setTaskOver(null)
+                  if (dropTarget === column) setDropTarget(null)
+                }}
+                onDrop={(e) => {
+                  if (dragging && e.dataTransfer.types.includes(TASK_DRAG_TYPE)) {
+                    e.preventDefault()
+                    const task = dragging
+                    endTaskDrag()
+                    moveTo(task, column)
+                    return
+                  }
+                  if (!acceptsFiles || !e.dataTransfer.files.length) return
+                  e.preventDefault()
+                  setDropTarget(null)
+                  props.onDropFiles?.(column, Array.from(e.dataTransfer.files))
+                }}
               >
                 <div className="group/stage flex items-center gap-2 py-1.5">
                   <button
@@ -410,7 +452,16 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
 
                 {!isCollapsed &&
                   groupTasks.map((task) => (
-                    <TaskRow key={task.id} {...props} membersById={membersById} task={task} layout={layout} />
+                    <TaskRow
+                      key={task.id}
+                      {...props}
+                      membersById={membersById}
+                      task={task}
+                      layout={layout}
+                      isDragging={dragging?.id === task.id}
+                      onRowDragStart={canManage ? () => setDragging(task) : undefined}
+                      onRowDragEnd={endTaskDrag}
+                    />
                   ))}
                 {!isCollapsed && groupTasks.length === 0 && creatable && (
                   <EmptyStage
@@ -516,10 +567,17 @@ function TaskRow({
   onReloadTasks,
   placeOf,
   membersById,
+  isDragging,
+  onRowDragStart,
+  onRowDragEnd,
 }: ProjectTaskListProps & {
   task: TaskListItemResponse
   layout: ColumnLayout
   membersById: Map<string, WorkspaceMemberRow>
+  isDragging: boolean
+  /** Workspace ADMIN+: the row drags to another stage from anywhere but its thumbnail. */
+  onRowDragStart?: () => void
+  onRowDragEnd: () => void
 }) {
   const [editing, setEditing] = useState(false)
   // VX-TASK-FOOTAGE-URL-001: the cell owns the address form; the row only says when to open it.
@@ -529,6 +587,8 @@ function TaskRow({
   // Esc removes the focused input, and Chrome fires blur on removal — that blur must not save the draft just discarded.
   const discarding = useRef(false)
   const [error, setError] = useState<string | null>(null)
+  // Where the press that may become a drag began: the thumbnail opens the task, so a drag can't start there.
+  const pressedOnThumbnail = useRef(false)
 
   const status = isKnownTaskStatus(task.status) ? task.status : null
   const inReviewPipeline = status !== null && REVIEW_PIPELINE_STATUSES.includes(status)
@@ -773,6 +833,8 @@ function TaskRow({
     {/* The thumbnail is the way in — the name beside it renames. */}
     <button
       type="button"
+      data-no-drag
+      draggable={false}
       onClick={() => onOpen(task.id)}
       aria-label="Open task"
       title="Open task"
@@ -861,13 +923,32 @@ function TaskRow({
   )
 
   // The row itself does nothing on click: its controls each do one thing (thumbnail opens, name renames, cells
-  // edit), so a click meant for a cell's menu can never also open the task behind it.
+  // edit), so a click meant for a cell's menu can never also open the task behind it. Pressed and dragged from
+  // anywhere but the thumbnail, it moves to another stage, as a card does on the board.
+  const draggable = !!onRowDragStart && !editing
   const row = (
     <div
       style={{ gridTemplateColumns: layout.gridTemplateColumns }}
+      draggable={draggable}
+      onPointerDownCapture={(e) => {
+        pressedOnThumbnail.current = !!(e.target as Element).closest("[data-no-drag]")
+      }}
+      onDragStart={(e) => {
+        if (!draggable || pressedOnThumbnail.current) {
+          e.preventDefault()
+          return
+        }
+        e.dataTransfer.effectAllowed = "move"
+        e.dataTransfer.setData(TASK_DRAG_TYPE, task.id)
+        e.dataTransfer.setDragImage(e.currentTarget, 24, 20)
+        onRowDragStart?.()
+      }}
+      onDragEnd={onRowDragEnd}
       className={cn(
         "group/row grid items-stretch overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-accent/40",
-        isSelected && "border-primary/60 bg-primary/5"
+        draggable && "cursor-grab active:cursor-grabbing",
+        isSelected && "border-primary/60 bg-primary/5",
+        isDragging && "opacity-50"
       )}
     >
       {layout.visible.map((spec) => {
