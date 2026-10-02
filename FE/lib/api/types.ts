@@ -514,6 +514,8 @@ export interface TaskListItemResponse {
   workspaceId: string;
   jobPriceUSD: number | null;
   profitVND: number | null;
+  /** The editor's pay (VND); null unless the caller is an admin or this task's assignee. */
+  wageVND: number | null;
   isArchived: boolean;
   isPenalized: boolean;
   version: number;

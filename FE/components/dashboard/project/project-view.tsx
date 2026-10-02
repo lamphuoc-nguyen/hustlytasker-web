@@ -152,8 +152,8 @@ const DISCUSSION_UNREAD_POLL_MS = 30_000
 /** Backend TASK_VERSION_CONFLICT — the task changed after this page loaded it. */
 const TASK_VERSION_CONFLICT = 1128
 const NO_FOLDERS: ProjectFolderResponse[] = []
-const DEFAULT_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "status", "raw"]
-const WIDE_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "status", "revisions", "raw"]
+const DEFAULT_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "pricing", "status", "raw"]
+const WIDE_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "pricing", "status", "revisions", "raw"]
 
 type View = "list" | "kanban" | "folders"
 
@@ -709,6 +709,27 @@ export default function ProjectView({
     }
   }
 
+  /** Pricing: the client's price in USD and the editor's pay in VND — `value` and `wageVND` both carry the pay, since
+   * payroll counts `value` (HustlyTasker's rule). The server recomputes profit and locks money once payroll closes. */
+  async function setPricing(task: TaskListItemResponse, pricing: { clientUSD: number; editorVND: number }) {
+    try {
+      await updateTask(task.id, {
+        jobPriceUSD: pricing.clientUSD,
+        wageVND: pricing.editorVND,
+        value: pricing.editorVND,
+        version: task.version,
+      })
+      await loadTasks()
+      return null
+    } catch (err) {
+      if (err instanceof ApiError && err.code === TASK_VERSION_CONFLICT) {
+        await loadTasks()
+        return "Changed by someone else — reloaded. Save again to keep your prices."
+      }
+      return err instanceof ApiError ? err.message : "Couldn't save the prices."
+    }
+  }
+
   async function renameTask(task: TaskListItemResponse, title: string) {
     try {
       await updateTask(task.id, { title, version: task.version })
@@ -1138,6 +1159,7 @@ export default function ProjectView({
           onSelectedChange={setSelected}
           onOpen={openTask}
           onRename={renameTask}
+          onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
           onSetStatus={setStatus}
           onSetAssignee={setAssignee}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}

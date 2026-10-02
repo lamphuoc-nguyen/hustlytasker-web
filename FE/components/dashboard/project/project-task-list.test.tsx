@@ -18,6 +18,7 @@ function task(id: string, status: string, title = id): TaskListItemResponse {
     workspaceId: "ws-1",
     jobPriceUSD: null,
     profitVND: null,
+  wageVND: null,
     isArchived: false,
     isPenalized: false,
     version: 1,

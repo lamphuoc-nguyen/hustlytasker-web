@@ -73,6 +73,7 @@ import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
 import FootageCell, { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
+import PricingCell, { type TaskPricing } from "@/components/dashboard/project/pricing-cell"
 import { toast } from "@/components/ui/toast"
 import {
   Kanban,
@@ -92,6 +93,7 @@ export type ListColumn =
   | "type"
   | "due"
   | "assignee"
+  | "pricing"
   | "status"
   | "revisions"
   | "raw"
@@ -104,13 +106,24 @@ export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
   type: "Type",
   due: "Deadline",
   assignee: "Assignees",
+  pricing: "Pricing",
   status: "Status",
   revisions: "Revisions",
   raw: "Raw footage",
 }
 
 /** A project's own list: every task is in this project, so where it sits is only its sub-folder. */
-export const ALL_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "type", "due", "assignee", "status", "revisions", "raw"]
+export const ALL_LIST_COLUMNS: ListColumn[] = [
+  "chat",
+  "subfolder",
+  "type",
+  "due",
+  "assignee",
+  "pricing",
+  "status",
+  "revisions",
+  "raw",
+]
 
 /** Global View spans every brand and project, so it can also say whose work each task is. */
 export const GLOBAL_LIST_COLUMNS: ListColumn[] = [
@@ -121,6 +134,7 @@ export const GLOBAL_LIST_COLUMNS: ListColumn[] = [
   "type",
   "due",
   "assignee",
+  "pricing",
   "status",
   "revisions",
 ]
@@ -133,6 +147,7 @@ const COLUMN_WIDTHS: Record<ListColumn, number> = {
   type: 96,
   due: 96,
   assignee: 168,
+  pricing: 132,
   status: 168,
   revisions: 112,
   raw: 160,
@@ -174,6 +189,8 @@ export interface ProjectTaskListProps {
   onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue) => void
   onSetAssignee: (task: TaskListItemResponse, assigneeId: string | null) => void
   onCancel: (task: TaskListItemResponse) => void
+  /** Pricing: what the client pays and what the editor earns. Resolves to an error message, or null once saved. */
+  onSetPricing?: (task: TaskListItemResponse, pricing: TaskPricing) => Promise<string | null>
   /** Resolves to what went wrong, or null once saved. Without it the Raw footage column only reads. */
   onSetRawFootage?: (task: TaskListItemResponse, url: string) => Promise<CellSaveFailure | null>
   /**
@@ -695,6 +712,7 @@ function TaskRow({
   onSetStatus,
   onSetAssignee,
   onCancel,
+  onSetPricing,
   onSetRawFootage,
   onPickRawFiles,
   workspaceId,
@@ -872,6 +890,18 @@ function TaskRow({
             onReload={onReloadTasks}
             editing={rawEditing}
             onEditingChange={setRawEditing}
+          />
+        </Cell>
+      )
+    }
+    if (column === "pricing") {
+      return (
+        <Cell>
+          <PricingCell
+            clientUSD={task.jobPriceUSD}
+            editorVND={task.wageVND}
+            canEdit={canManage && !!onSetPricing}
+            onSave={(pricing) => onSetPricing?.(task, pricing) ?? Promise.resolve(null)}
           />
         </Cell>
       )

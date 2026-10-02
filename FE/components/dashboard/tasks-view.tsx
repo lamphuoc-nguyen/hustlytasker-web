@@ -112,7 +112,17 @@ const TASKS_PAGE_SIZE = 200
 
 const TASKS_PATH = "/dashboard/tasks"
 const GLOBAL_LAYOUT_KEY = "velox-global-task-columns"
-const DEFAULT_COLUMNS: ListColumn[] = ["chat", "brand", "project", "subfolder", "due", "assignee", "status", "revisions"]
+const DEFAULT_COLUMNS: ListColumn[] = [
+  "chat",
+  "brand",
+  "project",
+  "subfolder",
+  "due",
+  "assignee",
+  "pricing",
+  "status",
+  "revisions",
+]
 const VIEWS = ["list", "kanban", "folders", "workload", "calendar", "analytics"] as const
 type View = (typeof VIEWS)[number]
 /** Views that show the workspace's own pages in place, as the reference does, rather than the task list. */
@@ -402,6 +412,27 @@ export default function TasksView({
         return "Changed by someone else — reloaded. Press Enter to save your name anyway."
       }
       return err instanceof ApiError ? err.message : "Couldn't rename the task."
+    }
+  }
+
+  /** Pricing: the client's price in USD and the editor's pay in VND — `value` and `wageVND` both carry the pay, since
+   * payroll counts `value` (HustlyTasker's rule). The server recomputes profit and locks money once payroll closes. */
+  async function setPricing(task: TaskListItemResponse, pricing: { clientUSD: number; editorVND: number }) {
+    try {
+      await updateTask(task.id, {
+        jobPriceUSD: pricing.clientUSD,
+        wageVND: pricing.editorVND,
+        value: pricing.editorVND,
+        version: task.version,
+      })
+      await loadTasks()
+      return null
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 1128) {
+        await loadTasks()
+        return "Changed by someone else — reloaded. Save again to keep your prices."
+      }
+      return err instanceof ApiError ? err.message : "Couldn't save the prices."
     }
   }
 
@@ -738,6 +769,7 @@ export default function TasksView({
             onSetStatus={setStatus}
             onSetAssignee={setAssignee}
             onCancel={(task) => void setStatus(task, "Đã huỷ")}
+            onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
             workspaceId={workspaceId}
             layoutKey={GLOBAL_LAYOUT_KEY}
             placeOf={placeOf}
