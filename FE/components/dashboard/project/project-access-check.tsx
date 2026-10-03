@@ -217,7 +217,7 @@ function VerdictIcon({ verdict }: { verdict: "ALLOWED" | "DENIED" | "NEEDS_TASK"
     <span
       className={cn(
         "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full",
-        verdict === "ALLOWED" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+        verdict === "ALLOWED" ? "bg-primary/10 text-primary-ink" : "bg-muted text-muted-foreground"
       )}
       title={label}
     >

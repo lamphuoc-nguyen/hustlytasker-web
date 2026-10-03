@@ -63,14 +63,20 @@ export function CenteredSpinner() {
   )
 }
 
-export function EmptyState({ hasQuery, onUploadClick }: { hasQuery: boolean; onUploadClick: () => void }) {
+/** No `onUploadClick` = read-only viewer (a workspace editor): nothing to upload, so no call to. */
+export function EmptyState({ hasQuery, onUploadClick }: { hasQuery: boolean; onUploadClick?: () => void }) {
+  const Icon = onUploadClick ? CloudUpload : FolderOpen
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center">
       <span className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <CloudUpload className="size-6" strokeWidth={1.75} />
+        <Icon className="size-6" strokeWidth={1.75} />
       </span>
       {hasQuery ? (
         <p className="text-sm text-muted-foreground">No files match your search.</p>
+      ) : !onUploadClick ? (
+        <p className="max-w-xs text-sm text-muted-foreground">
+          Nothing here yet. Files of your projects and tasks show up here — ask an admin to add or reorganise files.
+        </p>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">Drag images, videos, or folders here to upload.</p>
@@ -146,12 +152,13 @@ export function FolderCard({
   dndProps: DragSourceHandlers & DropZoneHandlers
   onContextMenu: () => void
   onOpen: () => void
-  onRename: () => void
-  onMove: () => void
-  onCopy: () => void
+  /** Rename / move / copy / delete are absent for a read-only viewer. */
+  onRename?: () => void
+  onMove?: () => void
+  onCopy?: () => void
   onDownload: () => void
   downloading: boolean
-  onDelete: () => void
+  onDelete?: () => void
   /** Absent when the caller may not ungroup this folder. */
   onUngroup?: () => void
 }) {
@@ -193,7 +200,7 @@ export function FolderCard({
             onError={() => setPosterBroken(true)}
           />
         ) : isDropTarget ? (
-          <FolderOpen className="size-9 text-primary" strokeWidth={1.5} />
+          <FolderOpen className="size-9 text-primary-ink" strokeWidth={1.5} />
         ) : (
           <Folder className="size-9 text-muted-foreground" strokeWidth={1.5} />
         )}
@@ -212,18 +219,24 @@ export function FolderCard({
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={onRename}>
-              <Pencil aria-hidden="true" />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onMove}>
-              <FolderInput aria-hidden="true" />
-              Move to…
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onCopy}>
-              <Copy aria-hidden="true" />
-              Copy to…
-            </DropdownMenuItem>
+            {onRename && (
+              <DropdownMenuItem onClick={onRename}>
+                <Pencil aria-hidden="true" />
+                Rename
+              </DropdownMenuItem>
+            )}
+            {onMove && (
+              <DropdownMenuItem onClick={onMove}>
+                <FolderInput aria-hidden="true" />
+                Move to…
+              </DropdownMenuItem>
+            )}
+            {onCopy && (
+              <DropdownMenuItem onClick={onCopy}>
+                <Copy aria-hidden="true" />
+                Copy to…
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onClick={onDownload} disabled={downloading}>
               <Download aria-hidden="true" />
               {downloading ? "Downloading…" : "Download"}
@@ -234,11 +247,15 @@ export function FolderCard({
                 Ungroup
               </DropdownMenuItem>
             )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={onDelete}>
-              <Trash2 aria-hidden="true" />
-              Delete
-            </DropdownMenuItem>
+            {onDelete && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                  <Trash2 aria-hidden="true" />
+                  Delete
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -310,6 +327,7 @@ export function FileCard({
   dndProps,
   onContextMenu,
   onOpen,
+  onDownload,
   onMove,
   onCopy,
   onVersions,
@@ -325,20 +343,27 @@ export function FileCard({
   dndProps: DragSourceHandlers
   onContextMenu: () => void
   onOpen?: () => void
-  onMove: () => void
-  onCopy: () => void
-  onVersions: () => void
+  /** Downloads the current version; only offered where the versions dialog isn't. */
+  onDownload?: () => void
+  /** Every write (and the versions dialog, which can split versions off) is absent for a read-only viewer. */
+  onMove?: () => void
+  onCopy?: () => void
+  onVersions?: () => void
   /** Absent while the file is still processing. */
   onStack?: () => void
-  onDelete: () => void
-  onCreateShareLink: () => void
+  onDelete?: () => void
+  onCreateShareLink?: () => void
   selected: boolean
   /** Something is selected — keep every checkbox visible, not just on hover. */
   selectionActive: boolean
-  onToggleSelect: () => void
+  /** Absent = no checkbox: selecting only feeds "Group". */
+  onToggleSelect?: () => void
 }) {
   const status = asset.currentVersion?.pipelineStatus
   const sizeBytes = asset.currentVersion?.sizeBytes
+  const hasFileActions = Boolean(onDownload || onCreateShareLink || onMove || onCopy)
+  const hasVersionActions = Boolean(onVersions || onStack)
+  const hasMenu = hasFileActions || hasVersionActions || Boolean(onDelete)
 
   return (
     <div
@@ -367,18 +392,20 @@ export function FileCard({
       >
         <AssetPreview asset={asset} />
         {/* Its own click target — must not open the file underneath. */}
-        <span
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-          className={cn(
-            "absolute top-1.5 left-1.5 flex rounded-md bg-background/90 p-1 shadow-sm transition-opacity",
-            selected || selectionActive
-              ? "opacity-100"
-              : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-          )}
-        >
-          <Checkbox checked={selected} onCheckedChange={() => onToggleSelect()} aria-label={`Select ${asset.name}`} />
-        </span>
+        {onToggleSelect && (
+          <span
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            className={cn(
+              "absolute top-1.5 left-1.5 flex rounded-md bg-background/90 p-1 shadow-sm transition-opacity",
+              selected || selectionActive
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+            )}
+          >
+            <Checkbox checked={selected} onCheckedChange={() => onToggleSelect()} aria-label={`Select ${asset.name}`} />
+          </span>
+        )}
         {(isProcessing(status) || status === "FAILED" || asset.versionCount > 1) && (
           <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
             {isProcessing(status) && (
@@ -399,51 +426,71 @@ export function FileCard({
             )}
           </div>
         )}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="secondary"
-                size="icon-sm"
-                onClick={(e: React.MouseEvent) => e.stopPropagation()}
-                className="absolute top-1.5 right-1.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
-                aria-label="File actions"
-              />
-            }
-          >
-            <MoreHorizontal className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={onCreateShareLink}>
-              <Link2 aria-hidden="true" />
-              Create share link
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onMove}>
-              <FolderInput aria-hidden="true" />
-              Move to…
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onCopy}>
-              <Copy aria-hidden="true" />
-              Copy to…
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onVersions}>
-              <History aria-hidden="true" />
-              Versions{asset.versionCount > 1 ? ` (${asset.versionCount})` : ""}
-            </DropdownMenuItem>
-            {onStack && (
-              <DropdownMenuItem onClick={onStack}>
-                <Layers aria-hidden="true" />
-                Stack onto another file…
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={onDelete}>
-              <Trash2 aria-hidden="true" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {hasMenu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="secondary"
+                  size="icon-sm"
+                  onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                  className="absolute top-1.5 right-1.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
+                  aria-label="File actions"
+                />
+              }
+            >
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {onDownload && (
+                <DropdownMenuItem onClick={onDownload}>
+                  <Download aria-hidden="true" />
+                  Download
+                </DropdownMenuItem>
+              )}
+              {onCreateShareLink && (
+                <DropdownMenuItem onClick={onCreateShareLink}>
+                  <Link2 aria-hidden="true" />
+                  Create share link
+                </DropdownMenuItem>
+              )}
+              {onMove && (
+                <DropdownMenuItem onClick={onMove}>
+                  <FolderInput aria-hidden="true" />
+                  Move to…
+                </DropdownMenuItem>
+              )}
+              {onCopy && (
+                <DropdownMenuItem onClick={onCopy}>
+                  <Copy aria-hidden="true" />
+                  Copy to…
+                </DropdownMenuItem>
+              )}
+              {hasFileActions && hasVersionActions && <DropdownMenuSeparator />}
+              {onVersions && (
+                <DropdownMenuItem onClick={onVersions}>
+                  <History aria-hidden="true" />
+                  Versions{asset.versionCount > 1 ? ` (${asset.versionCount})` : ""}
+                </DropdownMenuItem>
+              )}
+              {onStack && (
+                <DropdownMenuItem onClick={onStack}>
+                  <Layers aria-hidden="true" />
+                  Stack onto another file…
+                </DropdownMenuItem>
+              )}
+              {onDelete && (
+                <>
+                  {(hasFileActions || hasVersionActions) && <DropdownMenuSeparator />}
+                  <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                    <Trash2 aria-hidden="true" />
+                    Delete
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       <div className="flex flex-col gap-0.5 p-3">
         <p className="truncate text-sm font-medium text-foreground" title={asset.name}>

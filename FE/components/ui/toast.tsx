@@ -21,7 +21,7 @@ const typeIcon: Record<string, React.ComponentType<{ className?: string; strokeW
 const typeIconStyles: Record<string, string> = {
   success: "text-emerald-600 dark:text-emerald-400",
   error: "text-destructive",
-  info: "text-primary",
+  info: "text-primary-ink",
 }
 
 function ToastList() {
@@ -53,7 +53,7 @@ function ToastList() {
             {item.actionProps && (
               <Toast.Action
                 {...item.actionProps}
-                className="mt-1.5 w-fit text-sm font-semibold text-primary underline underline-offset-2 hover:text-primary/80"
+                className="mt-1.5 w-fit text-sm font-semibold text-primary-ink underline underline-offset-2 hover:text-primary-ink/80"
               />
             )}
           </div>

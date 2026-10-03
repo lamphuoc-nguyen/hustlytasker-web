@@ -172,9 +172,13 @@ export default function DashboardSidebar({
       active: section === "discussion",
     },
   ]
+  // Storage is every member's: an editor reads the files of their own projects and tasks (the server cuts the tree).
+  // Trash stays with workspace managers and isn't drawn at all for anyone else.
   const railBottomItems: RailItem[] = [
-    { key: "storage", label: "Storage", icon: FolderOpen, href: canSeeFiles ? FILES_HREF : undefined, active: section === "storage" },
-    { key: "trash", label: "Trash", icon: Trash2, href: canSeeTrash ? TRASH_HREF : undefined, active: section === "trash" },
+    { key: "storage", label: "Storage", icon: FolderOpen, href: FILES_HREF, active: section === "storage" },
+    ...(canSeeTrash
+      ? [{ key: "trash", label: "Trash", icon: Trash2, href: TRASH_HREF, active: section === "trash" } satisfies RailItem]
+      : []),
   ]
 
   const navSections: ShellNavSection[] = [

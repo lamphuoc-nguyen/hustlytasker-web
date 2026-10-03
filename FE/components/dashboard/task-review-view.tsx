@@ -18,14 +18,15 @@ export default function TaskReviewView({
   assetId = null,
   variant = "page",
   onClose,
-  onOpenDetails,
+  onOpenChat,
 }: {
   taskId: string
   /** VX-OUTPUTS-001 — the output picked from the task's list; null opens the task's most recent upload. */
   assetId?: string | null
   variant?: "page" | "overlay"
   onClose?: () => void
-  onOpenDetails?: () => void
+  /** Opens the task's chat panel (the header menu's "Chat"). */
+  onOpenChat?: () => void
 }) {
   const [result, setResult] = useState<{ taskId: string; task: TaskResponse | null } | null>(null)
 
@@ -59,7 +60,7 @@ export default function TaskReviewView({
         initialTask={result.task}
         variant={variant}
         onClose={onClose}
-        onOpenDetails={onOpenDetails}
+        onOpenChat={onOpenChat}
       />
     )
   }
@@ -69,7 +70,7 @@ export default function TaskReviewView({
       assetId={assetId}
       variant={variant}
       onClose={onClose}
-      onOpenDetails={onOpenDetails}
+      onOpenChat={onOpenChat}
     />
   )
 }

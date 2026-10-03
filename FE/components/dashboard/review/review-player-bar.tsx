@@ -289,7 +289,7 @@ export default function ReviewPlayerBar({
               render={
                 <button
                   type="button"
-                  className={cn(ICON_BUTTON, zoom > 1 && "text-primary")}
+                  className={cn(ICON_BUTTON, zoom > 1 && "text-primary-ink")}
                   aria-label={`Zoom timeline (${zoom}x)`}
                   title="Zoom timeline"
                 />
@@ -311,7 +311,7 @@ export default function ReviewPlayerBar({
                   )}
                 >
                   {option === 1 ? "Fit" : `${option}x`}
-                  {zoom === option && <Check className="size-3.5 text-primary" />}
+                  {zoom === option && <Check className="size-3.5 text-primary-ink" />}
                 </button>
               ))}
             </PopoverContent>
@@ -355,7 +355,7 @@ export default function ReviewPlayerBar({
                         {level.index === -1
                           ? `Auto${levels.playingHeight && levels.selected === -1 ? ` · ${levels.playingHeight}p` : ""}`
                           : `${level.height}p`}
-                        {selected && <Check className="size-3.5 text-primary" />}
+                        {selected && <Check className="size-3.5 text-primary-ink" />}
                       </button>
                     )
                   })
@@ -437,7 +437,7 @@ export function PlayerTool({
       title={title}
       className={cn(
         "inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-        active ? "bg-primary/15 text-primary" : "text-foreground hover:bg-muted"
+        active ? "bg-primary/15 text-primary-ink" : "text-foreground hover:bg-muted"
       )}
     >
       <Icon className="size-4" />

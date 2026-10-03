@@ -1,14 +1,11 @@
 "use client"
 
-import { Suspense, useCallback, useEffect, useState } from "react"
+import { Suspense, useCallback, useEffect } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 
-import { canManageWorkspace } from "@/lib/access"
-import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
-import { useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { notifyTasksChanged } from "@/lib/task-events"
 import TaskReviewView from "@/components/dashboard/task-review-view"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
+import { useTaskChat } from "@/components/dashboard/chat/chat-dock"
 
 /** The search parameter that holds the open task — any dashboard page can carry it. */
 export const TASK_PARAM = "task"
@@ -45,9 +42,8 @@ function TaskViewOverlayInner() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const taskId = searchParams.get(TASK_PARAM)
-  const [detailsFor, setDetailsFor] = useState<string | null>(null)
-  const { profile, workspaceId, workspaceRole } = useActiveWorkspace()
-  const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
+  // The menu's "Chat" docks the task's chat in the corner, over the task view.
+  const openChat = useTaskChat()
 
   const close = useCallback(() => {
     const params = new URLSearchParams(searchParams.toString())
@@ -92,23 +88,8 @@ function TaskViewOverlayInner() {
         data-task-view
         className="fixed inset-0 z-40 flex flex-col bg-background"
       >
-        <TaskReviewView
-          key={taskId}
-          taskId={taskId}
-          variant="overlay"
-          onClose={close}
-          onOpenDetails={() => setDetailsFor(taskId)}
-        />
+        <TaskReviewView key={taskId} taskId={taskId} variant="overlay" onClose={close} onOpenChat={() => openChat(taskId)} />
       </div>
-      <TaskDetailModal
-        taskId={detailsFor}
-        onOpenChange={(open) => {
-          if (!open) setDetailsFor(null)
-        }}
-        members={members}
-        isWorkspaceAdmin={canManageWorkspace(workspaceRole)}
-        onUpdated={() => notifyTasksChanged()}
-      />
     </>
   )
 }

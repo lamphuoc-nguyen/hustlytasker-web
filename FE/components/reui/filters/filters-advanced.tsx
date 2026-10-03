@@ -1265,7 +1265,7 @@ function FilterAdvancedGroup<V, O>({
                 "text-foreground/70 rounded-md border border-dashed px-2 py-3",
                 "text-center text-xs",
                 "data-drop-into:border-primary/60 data-drop-into:bg-primary/5",
-                "data-drop-into:text-primary"
+                "data-drop-into:text-primary-ink"
               )}
               data-slot="filter-group-empty"
               data-drop-parent={group.id}

@@ -187,7 +187,7 @@ export function MoveDialog({
               style={{ paddingInlineStart: `${0.5 + option.depth * 1}rem` }}
               className={cn(
                 "flex items-center gap-2 rounded-md py-1.5 pe-2 text-left text-sm text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40",
-                selected === option.id && "bg-primary/10 text-primary hover:bg-primary/10"
+                selected === option.id && "bg-primary/10 text-primary-ink hover:bg-primary/10"
               )}
             >
               {option.id === null ? (

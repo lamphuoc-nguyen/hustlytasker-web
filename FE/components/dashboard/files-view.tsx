@@ -59,6 +59,7 @@ import {
   getReviewFolderChildren,
   getReviewImageViewUrl,
   getReviewTree,
+  getReviewVersionDownloadUrl,
   groupReviewItems,
   listReviewTrash,
   moveReviewItems,
@@ -76,7 +77,7 @@ import {
   type ReviewTreeNode,
 } from "@/lib/api"
 import { isReviewUploadable, uploadFileToReviewLibrary } from "@/lib/review-upload"
-import { downloadReviewFolder } from "@/lib/review-folder-download"
+import { downloadReviewFolder, startBrowserDownload } from "@/lib/review-folder-download"
 import { Button } from "@/components/ui/button"
 import {
   ContextMenu,
@@ -267,18 +268,24 @@ export default function FilesView({
 }: { initialFolderId?: string; initialAssetId?: string; initialTrash?: boolean } = {}) {
   const router = useRouter()
   const { workspaceId, workspaceRole, profile, loading: workspaceLoading } = useActiveWorkspace()
+  // Editors browse read-only: the backend scopes the tree to their projects/tasks and rejects every write, share
+  // link, trash and storage-overview call, so none of those controls (or fetches) exist for them here.
+  const readOnly = !canManageWorkspace(workspaceRole)
   const { user: currentUser } = useCurrentUser()
   const { viewSize, setViewSize } = useFilesViewSize()
-  // Velox Storage: any filter set turns the listing into a flat, workspace-wide finder.
+  // Velox Storage: any filter set turns the listing into a flat, workspace-wide finder (an admin-only search).
   const [storageFilters, setStorageFilters] = useState<StorageFilters>(EMPTY_STORAGE_FILTERS)
-  const finding = storageFiltersActive(storageFilters)
+  const finding = !readOnly && storageFiltersActive(storageFilters)
 
   // Section is remembered per workspace, so switching workspaces never shows a folder id from the old one.
   const [sectionState, setSectionState] = useState<{ workspaceId: string | null; section: Section }>({
     workspaceId,
     section: initialFolderId ? { folderId: initialFolderId } : initialTrash ? "recently-deleted" : "assets",
   })
-  const section: Section = sectionState.workspaceId === workspaceId ? sectionState.section : "assets"
+  const storedSection: Section = sectionState.workspaceId === workspaceId ? sectionState.section : "assets"
+  // Derived rather than reset, so `?section=trash` still opens the trash once an admin's role has loaded.
+  const section: Section =
+    readOnly && (storedSection === "recently-deleted" || storedSection === "share-links") ? "assets" : storedSection
 
   const [treeState, setTreeState] = useState<{ workspaceId: string; folders: ReviewTreeNode[] } | null>(null)
   const [listing, setListing] = useState<Listing | null>(null)
@@ -313,7 +320,7 @@ export default function FilesView({
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!workspaceId) return
+    if (!workspaceId || readOnly) return
     const id = workspaceId
     let cancelled = false
 
@@ -332,7 +339,7 @@ export default function FilesView({
     return () => {
       cancelled = true
     }
-  }, [workspaceId, shareLinksToken])
+  }, [workspaceId, readOnly, shareLinksToken])
   const [nameDialog, setNameDialog] = useState<NameDialogState | null>(null)
   const [moveRequest, setMoveRequest] = useState<MovableItem | null>(null)
   const [copyRequest, setCopyRequest] = useState<MovableItem | null>(null)
@@ -573,7 +580,10 @@ export default function FilesView({
         ])
     )
     return {
-      [ROOT_ID]: { name: "Files", children: ["assets", COLLECTIONS_ID, "recently-deleted", SHARE_LINKS_ID] },
+      [ROOT_ID]: {
+        name: "Files",
+        children: readOnly ? ["assets", COLLECTIONS_ID] : ["assets", COLLECTIONS_ID, "recently-deleted", SHARE_LINKS_ID],
+      },
       assets: { name: "Assets", icon: FolderOpen },
       [COLLECTIONS_ID]: {
         name: "Collections",
@@ -585,7 +595,7 @@ export default function FilesView({
       "all-share-links": { name: "All Share Links", icon: List, count: shareLinks?.length },
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- folderName reads taskTitles, listed here
-  }, [folders, childIds, rootFolder, shareLinks, taskTitles])
+  }, [folders, childIds, rootFolder, shareLinks, taskTitles, readOnly])
 
   const tree = useTree<RailItem>({
     initialState: { expandedItems: [COLLECTIONS_ID, SHARE_LINKS_ID] },
@@ -1009,6 +1019,7 @@ export default function FilesView({
   }
 
   function dragSourceProps(item: MovableItem): DragSourceHandlers {
+    if (readOnly) return {}
     return {
       draggable: true,
       onDragStart: (e) => {
@@ -1028,6 +1039,8 @@ export default function FilesView({
    * `targetFolderId` null = workspace root.
    */
   function dropZoneProps(targetFolderId: string | null, key: string): DropZoneHandlers {
+    // No handlers = the browser refuses the drop: no moves, no OS uploads. Editors only upload into their own folders.
+    if (!canWriteInto(targetFolderId)) return {}
     const accepts = (e: React.DragEvent) => {
       if (isInPageDrag(e)) return dragging !== null && canMoveInto(dragging, targetFolderId)
       return Boolean(workspaceId) && e.dataTransfer.types.includes("Files")
@@ -1095,7 +1108,7 @@ export default function FilesView({
   }
 
   async function loadMoreShareLinks() {
-    if (!workspaceId || shareLinksState?.workspaceId !== workspaceId || !shareLinksState.nextCursor) return
+    if (!workspaceId || readOnly || shareLinksState?.workspaceId !== workspaceId || !shareLinksState.nextCursor) return
     const id = workspaceId
     setLoadingMoreLinks(true)
     try {
@@ -1140,7 +1153,8 @@ export default function FilesView({
 
   // ─── Render ───
 
-  const canUploadHere = Boolean(workspaceId && folderKey)
+  const inFolderListing = Boolean(workspaceId && folderKey)
+  const canUploadHere = inFolderListing && canWriteInto(currentFolderId)
 
   const sectionTitle = isFolderSection(section)
     ? folderById.get(section.folderId)?.name ?? "Folder"
@@ -1158,11 +1172,30 @@ export default function FilesView({
   const visibleUploads = uploads.filter((u) => u.folderKey === folderKey)
   const containerId = currentFolderId ?? rootFolder?.id ?? null
   const selectedAssets = (currentListing?.assets ?? []).filter((a) => selectedIds.has(a.id))
-  const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
+  const isWorkspaceAdmin = !readOnly
 
-  // Mirrors the backend: only user-made folders, and only by their creator or a workspace admin.
+  // Mirrors the backend: only user-made folders, and only by their creator or a workspace admin — never by an
+  // editor, whose explorer is read-only even for a folder they once made.
   function canUngroup(folder: ReviewFolderResponse): boolean {
-    return folder.origin === "MANUAL" && (isWorkspaceAdmin || folder.createdById === currentUser?.id)
+    return !readOnly && folder.origin === "MANUAL" && (isWorkspaceAdmin || folder.createdById === currentUser?.id)
+  }
+
+  /** An editor's way to one file: the versions dialog that admins download from can also split versions off. */
+  async function downloadAsset(asset: ReviewExplorerAssetResponse) {
+    const versionId = asset.currentVersion?.id
+    if (!versionId) return
+    try {
+      const { data } = await getReviewVersionDownloadUrl(versionId)
+      startBrowserDownload(data.url)
+    } catch (err) {
+      toast.add({ type: "error", title: `Couldn't download “${asset.name}”`, description: describeError(err) })
+    }
+  }
+
+  /** Admins add files and folders anywhere; an editor only inside their tasks' and projects' folders (never the root). */
+  function canWriteInto(folderId: string | null): boolean {
+    if (!readOnly) return true
+    return folderId !== null && folderById.get(folderId)?.writable === true
   }
 
   function openCreateFolderDialog() {
@@ -1181,7 +1214,7 @@ export default function FilesView({
                 type="button"
                 onClick={() => setSection("assets")}
                 data-drop-target={dropTargetKey === "crumb:root" || undefined}
-                className="rounded px-0.5 hover:text-foreground data-[drop-target=true]:bg-primary/15 data-[drop-target=true]:text-primary"
+                className="rounded px-0.5 hover:text-foreground data-[drop-target=true]:bg-primary/15 data-[drop-target=true]:text-primary-ink"
                 {...dropZoneProps(null, "crumb:root")}
               >
                 All files
@@ -1193,7 +1226,7 @@ export default function FilesView({
                     type="button"
                     onClick={() => openFolder(crumb.id)}
                     data-drop-target={dropTargetKey === `crumb:${crumb.id}` || undefined}
-                    className="truncate rounded px-0.5 hover:text-foreground data-[drop-target=true]:bg-primary/15 data-[drop-target=true]:text-primary"
+                    className="truncate rounded px-0.5 hover:text-foreground data-[drop-target=true]:bg-primary/15 data-[drop-target=true]:text-primary-ink"
                     {...dropZoneProps(crumb.id, `crumb:${crumb.id}`)}
                   >
                     {crumb.name}
@@ -1208,13 +1241,15 @@ export default function FilesView({
           <h1 className="truncate font-heading text-2xl font-semibold text-foreground">{sectionTitle}</h1>
           {section === "assets" && (
             <p className="text-xs text-muted-foreground">
-              Everything you clean goes to Trash first — restore it from there before it&apos;s deleted for good.
+              {readOnly
+                ? "Files of your projects and tasks. Open one of your folders to upload into it."
+                : "Everything you clean goes to Trash first — restore it from there before it's deleted for good."}
             </p>
           )}
         </div>
         {section !== "recently-deleted" && (
           <div className="flex flex-wrap items-center gap-2.5">
-            {selectedAssets.length > 0 && (
+            {!readOnly && selectedAssets.length > 0 && (
               <div className="flex items-center gap-1.5">
                 <span className="text-sm text-muted-foreground tabular-nums">{selectedAssets.length} selected</span>
                 <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={clearSelection}>
@@ -1247,43 +1282,53 @@ export default function FilesView({
                 className="h-9 w-full rounded-lg border border-border bg-background pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               />
             </div>
-            {canUploadHere && (
+            {inFolderListing && (
               <>
-                <Button
-                  variant="outline"
-                  className="gap-1.5"
-                  disabled={downloadingKey !== null}
-                  title="Download every finished file in this folder"
-                  onClick={() => folderKey && void downloadFolder(folderKey, sectionTitle)}
-                >
-                  {downloadingKey === folderKey ? <Spinner className="size-4" /> : <Download className="size-4" />}
-                  Download
-                </Button>
-                <Button variant="outline" className="gap-1.5" onClick={openCreateFolderDialog}>
-                  <FolderPlus className="size-4" />
-                  New folder
-                </Button>
-                <Button onClick={() => fileInputRef.current?.click()} className="gap-1.5">
-                  <CloudUpload className="size-4" />
-                  Upload
-                </Button>
+                {/* The root holds every project's files, so the server refuses an editor's whole-root download — they
+                    download their own folders instead. */}
+                {!(readOnly && section === "assets") && (
+                  <Button
+                    variant="outline"
+                    className="gap-1.5"
+                    disabled={downloadingKey !== null}
+                    title="Download every finished file in this folder"
+                    onClick={() => folderKey && void downloadFolder(folderKey, sectionTitle)}
+                  >
+                    {downloadingKey === folderKey ? <Spinner className="size-4" /> : <Download className="size-4" />}
+                    Download
+                  </Button>
+                )}
+                {canUploadHere && (
+                  <>
+                    <Button variant="outline" className="gap-1.5" onClick={openCreateFolderDialog}>
+                      <FolderPlus className="size-4" />
+                      New folder
+                    </Button>
+                    <Button onClick={() => fileInputRef.current?.click()} className="gap-1.5">
+                      <CloudUpload className="size-4" />
+                      Upload
+                    </Button>
+                  </>
+                )}
               </>
             )}
           </div>
         )}
       </div>
 
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept="image/*,video/*"
-        className="hidden"
-        onChange={(e) => {
-          uploadFiles(e.target.files, currentFolderId)
-          e.target.value = ""
-        }}
-      />
+      {(!readOnly || canUploadHere) && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/*,video/*"
+          className="hidden"
+          onChange={(e) => {
+            uploadFiles(e.target.files, currentFolderId)
+            e.target.value = ""
+          }}
+        />
+      )}
 
       {/* Left rail */}
       <div className="flex max-h-56 min-h-0 flex-col overflow-y-auto md:col-start-1 md:row-start-2 md:max-h-none">
@@ -1296,7 +1341,7 @@ export default function FilesView({
             const id = item.getId()
             const data = item.getItemData()
             const LeafIcon = data.icon ?? FileIcon
-            const hasActions = id === COLLECTIONS_ID || id === SHARE_LINKS_ID
+            const hasActions = !readOnly && (id === COLLECTIONS_ID || id === SHARE_LINKS_ID)
             const folderId = id.startsWith(FOLDER_PREFIX) ? id.slice(FOLDER_PREFIX.length) : null
             const dropKey = `rail:${id}`
             // "Assets" (root) and every folder row take drops; folder rows can also be dragged.
@@ -1337,10 +1382,10 @@ export default function FilesView({
                     <TreeItemLabel
                       className={cn(
                         // bg-transparent: no mask needed (see wrapper comment) — rows sit on the page's own tint.
-                        "w-full bg-transparent in-data-[selected=true]:bg-primary/10 in-data-[selected=true]:text-primary",
-                        "in-data-[drop-target=true]:bg-primary/15 in-data-[drop-target=true]:text-primary in-data-[drop-target=true]:ring-1 in-data-[drop-target=true]:ring-primary/40",
-                        id === COLLECTIONS_ID && "pe-8",
-                        id === SHARE_LINKS_ID && "pe-14"
+                        "w-full bg-transparent in-data-[selected=true]:bg-primary/10 in-data-[selected=true]:text-primary-ink",
+                        "in-data-[drop-target=true]:bg-primary/15 in-data-[drop-target=true]:text-primary-ink in-data-[drop-target=true]:ring-1 in-data-[drop-target=true]:ring-primary/40",
+                        hasActions && id === COLLECTIONS_ID && "pe-8",
+                        hasActions && id === SHARE_LINKS_ID && "pe-14"
                       )}
                     >
                       <span className="ms-1 flex min-w-0 flex-1 items-center gap-2">
@@ -1410,7 +1455,9 @@ export default function FilesView({
                           className="h-7 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                         />
                       ) : (
-                        <p className="py-1.5 text-xs text-muted-foreground">No collections yet.</p>
+                        <p className="py-1.5 text-xs text-muted-foreground">
+                          {readOnly ? "Nothing assigned to you yet." : "No collections yet."}
+                        </p>
                       )}
                     </div>
                   )}
@@ -1448,7 +1495,7 @@ export default function FilesView({
       >
         {dragDepth > 0 && canUploadHere && !dropTargetKey && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/5">
-            <p className="text-sm font-semibold text-primary">Drop to upload to “{sectionTitle}”</p>
+            <p className="text-sm font-semibold text-primary-ink">Drop to upload to “{sectionTitle}”</p>
           </div>
         )}
 
@@ -1494,8 +1541,11 @@ export default function FilesView({
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-4">
             {/* The agency's usage on the top level; filters everywhere a listing is. */}
-            {section === "assets" && !finding && <StorageUsage workspaceId={workspaceId} profileId={profile?.id ?? null} />}
-            <StorageFilterBar filters={storageFilters} onChange={setStorageFilters} />
+            {/* Usage and the filtered finder both hit admin-only endpoints, so editors get the plain listing. */}
+            {!readOnly && section === "assets" && !finding && (
+              <StorageUsage workspaceId={workspaceId} profileId={profile?.id ?? null} />
+            )}
+            {!readOnly && <StorageFilterBar filters={storageFilters} onChange={setStorageFilters} />}
             {finding ? (
               <StorageFinder
                 workspaceId={workspaceId}
@@ -1531,7 +1581,10 @@ export default function FilesView({
               ) : !currentListing ? (
                 <CenteredSpinner />
               ) : visibleFolders.length === 0 && visibleAssets.length === 0 && visibleUploads.length === 0 ? (
-                <EmptyState hasQuery={q.length > 0} onUploadClick={() => fileInputRef.current?.click()} />
+                <EmptyState
+                  hasQuery={q.length > 0}
+                  onUploadClick={canUploadHere ? () => fileInputRef.current?.click() : undefined}
+                />
               ) : (
                 <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
                   <div className={cn("grid", GRID_CLASSES[viewSize])}>
@@ -1556,12 +1609,12 @@ export default function FilesView({
                           dndProps={{ ...dragSourceProps(movable), ...dropZoneProps(folder.id, `card:${folder.id}`) }}
                           onContextMenu={() => setContextTarget({ type: "FOLDER", folder })}
                           onOpen={() => openFolder(folder.id)}
-                          onRename={() => setNameDialog({ mode: "rename", folder })}
-                          onMove={() => setMoveRequest(movable)}
-                          onCopy={() => setCopyRequest(movable)}
+                          onRename={readOnly ? undefined : () => setNameDialog({ mode: "rename", folder })}
+                          onMove={readOnly ? undefined : () => setMoveRequest(movable)}
+                          onCopy={readOnly ? undefined : () => setCopyRequest(movable)}
                           onDownload={() => void downloadFolder(folder.id, folder.name)}
                           downloading={downloadingKey === folder.id}
-                          onDelete={() => void trashItem("FOLDER", folder.id, folder.name)}
+                          onDelete={readOnly ? undefined : () => void trashItem("FOLDER", folder.id, folder.name)}
                           onUngroup={canUngroup(folder) ? () => void ungroupFolder(folder) : undefined}
                         />
                       )
@@ -1585,19 +1638,24 @@ export default function FilesView({
                           dndProps={dragSourceProps(movable)}
                           onContextMenu={() => setContextTarget({ type: "ASSET", asset })}
                           onOpen={canOpen ? () => void openAsset(asset) : undefined}
-                          onMove={() => setMoveRequest(movable)}
-                          onCopy={() => setCopyRequest(movable)}
-                          onVersions={() => setVersionsAsset(asset)}
+                          onDownload={
+                            readOnly && asset.currentVersion?.pipelineStatus === "READY"
+                              ? () => void downloadAsset(asset)
+                              : undefined
+                          }
+                          onMove={readOnly ? undefined : () => setMoveRequest(movable)}
+                          onCopy={readOnly ? undefined : () => setCopyRequest(movable)}
+                          onVersions={readOnly ? undefined : () => setVersionsAsset(asset)}
                           onStack={
-                            isProcessing(asset.currentVersion?.pipelineStatus)
+                            readOnly || isProcessing(asset.currentVersion?.pipelineStatus)
                               ? undefined
                               : () => setStackSource(asset)
                           }
-                          onDelete={() => void trashItem("ASSET", asset.id, asset.name)}
-                          onCreateShareLink={() => createShareLink(asset)}
+                          onDelete={readOnly ? undefined : () => void trashItem("ASSET", asset.id, asset.name)}
+                          onCreateShareLink={readOnly ? undefined : () => createShareLink(asset)}
                           selected={selectedIds.has(asset.id)}
                           selectionActive={selectedAssets.length > 0}
-                          onToggleSelect={() => toggleAssetSelected(asset.id)}
+                          onToggleSelect={readOnly ? undefined : () => toggleAssetSelected(asset.id)}
                         />
                       )
                     })}
@@ -1634,21 +1692,27 @@ export default function FilesView({
                 </ContextMenuRadioGroup>
               </ContextMenuGroup>
               <ContextMenuSeparator />
-              <ContextMenuItem onClick={openCreateFolderDialog}>
-                <FolderPlus aria-hidden="true" />
-                Create folder
-              </ContextMenuItem>
-              <ContextMenuItem
-                disabled={!(contextTarget?.type === "FOLDER" && canUngroup(contextTarget.folder))}
-                onClick={() => {
-                  if (contextTarget?.type === "FOLDER" && canUngroup(contextTarget.folder)) {
-                    void ungroupFolder(contextTarget.folder)
-                  }
-                }}
-              >
-                <Ungroup aria-hidden="true" />
-                Ungroup folder
-              </ContextMenuItem>
+              {(!readOnly || canUploadHere) && (
+                <ContextMenuItem onClick={openCreateFolderDialog}>
+                  <FolderPlus aria-hidden="true" />
+                  Create folder
+                </ContextMenuItem>
+              )}
+              {!readOnly && (
+                <>
+                  <ContextMenuItem
+                    disabled={!(contextTarget?.type === "FOLDER" && canUngroup(contextTarget.folder))}
+                    onClick={() => {
+                      if (contextTarget?.type === "FOLDER" && canUngroup(contextTarget.folder)) {
+                        void ungroupFolder(contextTarget.folder)
+                      }
+                    }}
+                  >
+                    <Ungroup aria-hidden="true" />
+                    Ungroup folder
+                  </ContextMenuItem>
+                </>
+              )}
               <ContextMenuItem
                 disabled={contextTarget?.type !== "FOLDER" || downloadingKey !== null}
                 onClick={() => {
@@ -1660,31 +1724,47 @@ export default function FilesView({
                 <Download aria-hidden="true" />
                 Download folder
               </ContextMenuItem>
-              <ContextMenuSeparator />
-              <ContextMenuItem
-                variant="destructive"
-                disabled={contextTarget?.type !== "FOLDER"}
-                onClick={() => {
-                  if (contextTarget?.type === "FOLDER") {
-                    void trashItem("FOLDER", contextTarget.folder.id, contextTarget.folder.name)
+              {readOnly ? (
+                <ContextMenuItem
+                  disabled={
+                    !(contextTarget?.type === "ASSET" && contextTarget.asset.currentVersion?.pipelineStatus === "READY")
                   }
-                }}
-              >
-                <Trash2 aria-hidden="true" />
-                Delete folder
-              </ContextMenuItem>
-              <ContextMenuItem
-                variant="destructive"
-                disabled={contextTarget?.type !== "ASSET"}
-                onClick={() => {
-                  if (contextTarget?.type === "ASSET") {
-                    void trashItem("ASSET", contextTarget.asset.id, contextTarget.asset.name)
-                  }
-                }}
-              >
-                <Trash2 aria-hidden="true" />
-                Delete file
-              </ContextMenuItem>
+                  onClick={() => {
+                    if (contextTarget?.type === "ASSET") void downloadAsset(contextTarget.asset)
+                  }}
+                >
+                  <Download aria-hidden="true" />
+                  Download file
+                </ContextMenuItem>
+              ) : (
+                <>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    variant="destructive"
+                    disabled={contextTarget?.type !== "FOLDER"}
+                    onClick={() => {
+                      if (contextTarget?.type === "FOLDER") {
+                        void trashItem("FOLDER", contextTarget.folder.id, contextTarget.folder.name)
+                      }
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Delete folder
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    variant="destructive"
+                    disabled={contextTarget?.type !== "ASSET"}
+                    onClick={() => {
+                      if (contextTarget?.type === "ASSET") {
+                        void trashItem("ASSET", contextTarget.asset.id, contextTarget.asset.name)
+                      }
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Delete file
+                  </ContextMenuItem>
+                </>
+              )}
             </ContextMenuContent>
           </ContextMenu>
             )}

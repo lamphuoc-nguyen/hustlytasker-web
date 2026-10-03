@@ -74,6 +74,7 @@ import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
 import FootageCell, { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
 import PricingCell, { type TaskPricing } from "@/components/dashboard/project/pricing-cell"
+import { DeadlineCell } from "@/components/dashboard/project/deadline-cell"
 import { toast } from "@/components/ui/toast"
 import {
   Kanban,
@@ -157,8 +158,6 @@ const COLUMN_WIDTHS: Record<ListColumn, number> = {
 /** A custom column's starting width — the same for all of them, until someone drags one. */
 const CUSTOM_COLUMN_WIDTH = 140
 
-const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
-
 /** Stages whose "+" can make a task there: To Do is where tasks start, the rest have a status to move it into. */
 const CAN_ADD_TO: Partial<Record<TaskColumn, boolean>> = {
   todo: true,
@@ -184,6 +183,8 @@ export interface ProjectTaskListProps {
   selected: Set<string>
   onSelectedChange: (next: Set<string>) => void
   onOpen: (taskId: string) => void
+  /** The Chat column: opens the task with its details and chat. Without it Chat opens the task like a row click. */
+  onOpenChat?: (taskId: string) => void
   /** Resolves to an error message, or null once saved. */
   onRename: (task: TaskListItemResponse, title: string) => Promise<string | null>
   onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue) => void
@@ -191,6 +192,8 @@ export interface ProjectTaskListProps {
   onCancel: (task: TaskListItemResponse) => void
   /** Pricing: what the client pays and what the editor earns. Resolves to an error message, or null once saved. */
   onSetPricing?: (task: TaskListItemResponse, pricing: TaskPricing) => Promise<string | null>
+  /** Deadline: an ISO date-time, or null to clear it. Resolves to an error message, or null once saved. */
+  onSetDeadline?: (task: TaskListItemResponse, deadline: string | null) => Promise<string | null>
   /** Resolves to what went wrong, or null once saved. Without it the Raw footage column only reads. */
   onSetRawFootage?: (task: TaskListItemResponse, url: string) => Promise<CellSaveFailure | null>
   /**
@@ -708,11 +711,13 @@ function TaskRow({
   selected,
   onSelectedChange,
   onOpen,
+  onOpenChat,
   onRename,
   onSetStatus,
   onSetAssignee,
   onCancel,
   onSetPricing,
+  onSetDeadline,
   onSetRawFootage,
   onPickRawFiles,
   workspaceId,
@@ -816,7 +821,7 @@ function TaskRow({
         <Cell>
           <button
             type="button"
-            onClick={() => onOpen(task.id)}
+            onClick={() => (onOpenChat ?? onOpen)(task.id)}
             aria-label={unread > 0 ? `Open chat, ${unread} unread` : "Open chat"}
             title="Open chat"
             className="flex items-center gap-1 rounded-md px-1.5 py-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -912,7 +917,15 @@ function TaskRow({
       )
     }
     if (column === "due") {
-      return <span className="text-sm">{task.deadline ? dueFormatter.format(new Date(task.deadline)) : "—"}</span>
+      return (
+        <Cell>
+          <DeadlineCell
+            deadline={task.deadline}
+            canEdit={canManage && !!onSetDeadline}
+            onSave={(deadline) => onSetDeadline?.(task, deadline) ?? Promise.resolve(null)}
+          />
+        </Cell>
+      )
     }
     if (column === "assignee") {
       if (canManage) {

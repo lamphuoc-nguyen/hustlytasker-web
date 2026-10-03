@@ -180,7 +180,7 @@ function DataGridColumnHeaderInner<TData extends object, TValue>({
               hugeicons="Tick02Icon"
               phosphor="CheckIcon"
               remixicon="RiCheckLine"
-              className="text-primary size-4 opacity-100!"
+              className="text-primary-ink size-4 opacity-100!"
             />
           )}
         </DropdownMenuItem>,
@@ -211,7 +211,7 @@ function DataGridColumnHeaderInner<TData extends object, TValue>({
               hugeicons="Tick02Icon"
               phosphor="CheckIcon"
               remixicon="RiCheckLine"
-              className="text-primary size-4 opacity-100!"
+              className="text-primary-ink size-4 opacity-100!"
             />
           )}
         </DropdownMenuItem>
@@ -246,7 +246,7 @@ function DataGridColumnHeaderInner<TData extends object, TValue>({
               hugeicons="Tick02Icon"
               phosphor="CheckIcon"
               remixicon="RiCheckLine"
-              className="text-primary size-4 opacity-100!"
+              className="text-primary-ink size-4 opacity-100!"
             />
           )}
         </DropdownMenuItem>,
@@ -271,7 +271,7 @@ function DataGridColumnHeaderInner<TData extends object, TValue>({
               hugeicons="Tick02Icon"
               phosphor="CheckIcon"
               remixicon="RiCheckLine"
-              className="text-primary size-4 opacity-100!"
+              className="text-primary-ink size-4 opacity-100!"
             />
           )}
         </DropdownMenuItem>

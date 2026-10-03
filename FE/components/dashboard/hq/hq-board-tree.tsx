@@ -108,7 +108,7 @@ function BoardLink({ board, pathname, nested }: { board: HqBoard; pathname: stri
       className={cn(
         "flex items-center gap-2 rounded-lg py-1.5 pr-2.5 text-sm transition-colors",
         nested ? "pl-7" : "pl-2.5",
-        active ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+        active ? "bg-primary/10 font-medium text-primary-ink" : "text-muted-foreground hover:bg-muted hover:text-foreground"
       )}
     >
       <ClipboardList className="size-4 shrink-0" />

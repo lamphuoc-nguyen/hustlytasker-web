@@ -5,18 +5,11 @@ import { Loader2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { formatVnd } from "@/lib/format-money"
-import {
-  BILLING_CURRENCIES,
-  BILLING_CURRENCY_GROUPS,
-  billingCurrency,
-  formatMoney,
-  groupAmount,
-  parseAmount,
-} from "@/lib/currency"
+import { billingCurrency, formatMoney, groupAmount, parseAmount } from "@/lib/currency"
 import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
+import { CurrencySelect } from "@/components/dashboard/currency-select"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 export interface TaskPricing {
   /** The currency the client is billed in, and what they pay in it — agency revenue, admin-only. */
@@ -48,9 +41,6 @@ interface PricingCellProps {
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null)
 const RATE = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
 
-// No flag emoji: Windows renders them as two letters ("US"). The currency's own symbol says it instead.
-const CURRENCY_ITEMS = BILLING_CURRENCIES.map((c) => ({ value: c.code, label: `${c.symbol} ${c.code}` }))
-
 /** Re-writes a typed amount for another currency: same number, the new currency's grouping (dong drops cents). */
 function regroup(text: string, from: string, to: string): string {
   const amount = parseAmount(text, from)
@@ -81,29 +71,7 @@ function MoneyField({
     <div className="flex flex-col gap-1">
       <span className="text-xs text-muted-foreground">{label}</span>
       <div className="flex gap-2">
-        <Select items={CURRENCY_ITEMS} value={currency} onValueChange={(v) => v && onCurrencyChange(v)}>
-          <SelectTrigger aria-label={`${label} currency`} className="h-8 w-[6.5rem] shrink-0 text-sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {BILLING_CURRENCY_GROUPS.map((group) => (
-              <SelectGroup key={group}>
-                <div className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-muted-foreground">{group}</div>
-                {BILLING_CURRENCIES.filter((c) => c.group === group).map((c) => (
-                  <SelectItem key={c.code} value={c.code}>
-                    <span className="flex items-center gap-2">
-                      <span className="w-8 shrink-0 text-muted-foreground" aria-hidden="true">
-                        {c.symbol}
-                      </span>
-                      <span className="w-9 shrink-0 font-medium">{c.code}</span>
-                      <span className="text-muted-foreground">{c.name}</span>
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            ))}
-          </SelectContent>
-        </Select>
+        <CurrencySelect value={currency} onValueChange={onCurrencyChange} ariaLabel={`${label} currency`} />
         <label className="relative flex min-w-0 flex-1 items-center">
           <span className="sr-only">{label}</span>
           <span className="pointer-events-none absolute left-2 text-sm text-muted-foreground">{symbol}</span>
@@ -169,7 +137,7 @@ export default function PricingCell({
             <span
               className={cn(
                 "rounded px-1 text-[10px] font-semibold",
-                storedShare > 100 ? "bg-destructive/15 text-destructive" : "bg-primary/10 text-primary"
+                storedShare > 100 ? "bg-destructive/15 text-destructive" : "bg-primary/10 text-primary-ink"
               )}
               title="Editor's share of the client price"
             >

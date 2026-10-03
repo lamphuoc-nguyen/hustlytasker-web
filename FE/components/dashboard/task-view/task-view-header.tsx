@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react"
 import Link from "next/link"
-import { ExternalLink, History, Info, Moon, MoreVertical, Pencil, Sun, Trash2, X } from "lucide-react"
+import { ExternalLink, History, MessageSquare, Moon, MoreVertical, Pencil, Sun, Trash2, X } from "lucide-react"
 
 import { ApiError, updateTask, updateTaskStatus } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
@@ -31,7 +31,7 @@ export default function TaskViewHeader({
   canRename,
   onClose,
   onRenamed,
-  onOpenDetails,
+  onOpenChat,
   onVersionHistory,
   thumbnail,
   version,
@@ -44,8 +44,8 @@ export default function TaskViewHeader({
   canRename: boolean
   onClose: () => void
   onRenamed: (task: TaskResponse) => void
-  /** Velox's own details — assignee, deadline, finance, resources — in their panel. */
-  onOpenDetails?: () => void
+  /** The task's chat, slid in from the right. */
+  onOpenChat?: () => void
   /** Opens the cut's workflow history (the review panel's History tab). */
   onVersionHistory?: () => void
   thumbnail?: React.ReactNode
@@ -170,10 +170,10 @@ export default function TaskViewHeader({
               Rename
             </DropdownMenuItem>
           )}
-          {onOpenDetails && (
-            <DropdownMenuItem onClick={onOpenDetails}>
-              <Info />
-              Task details
+          {onOpenChat && (
+            <DropdownMenuItem onClick={onOpenChat}>
+              <MessageSquare />
+              Chat
             </DropdownMenuItem>
           )}
           {onVersionHistory && (

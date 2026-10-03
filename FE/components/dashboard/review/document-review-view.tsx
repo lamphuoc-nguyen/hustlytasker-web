@@ -100,14 +100,14 @@ export default function DocumentReviewView({
   initialTask,
   variant = "page",
   onClose,
-  onOpenDetails,
+  onOpenChat,
 }: {
   taskId: string
   initialTask: TaskResponse
   /** "overlay" is the full-screen task view opened from a list (`?task=`), with its own top bar. */
   variant?: "page" | "overlay"
   onClose?: () => void
-  onOpenDetails?: () => void
+  onOpenChat?: () => void
 }) {
   const overlay = variant === "overlay"
   const { profile, workspaceId, workspaceRole, loading: workspaceLoading, error: workspaceError, reload: reloadWorkspace } =
@@ -554,7 +554,7 @@ export default function DocumentReviewView({
         "inline-flex h-6 shrink-0 items-center rounded-md px-1.5 text-xs font-bold transition-colors",
         viewing === "draft"
           ? "bg-muted text-muted-foreground hover:text-foreground"
-          : "bg-primary/15 text-primary hover:bg-primary/25"
+          : "bg-primary/15 text-primary-ink hover:bg-primary/25"
       )}
     >
       {viewing === "draft" ? "Draft" : `V${viewing}`}
@@ -631,7 +631,7 @@ export default function DocumentReviewView({
                 selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
               )}
             >
-              <Icon className={cn("size-4", selected && tab.key === "comments" && "text-primary")} />
+              <Icon className={cn("size-4", selected && tab.key === "comments" && "text-primary-ink")} />
               {tab.label}
               {tab.key === "comments" && tab.count > 0 && (
                 <span className="rounded-md bg-background px-1.5 text-[11px] font-semibold text-muted-foreground tabular-nums">
@@ -676,7 +676,7 @@ export default function DocumentReviewView({
                     <span
                       className={cn(
                         "mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold",
-                        v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary"
+                        v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary-ink"
                       )}
                     >
                       {v.number === 0 ? "Draft" : `V${v.number}`}
@@ -692,7 +692,7 @@ export default function DocumentReviewView({
                         {v.createdAt ? `Frozen ${when(v.createdAt)}` : "The live text — saved as you type"}
                       </span>
                     </span>
-                    {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary" />}
+                    {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
                   </button>
                 </li>
               )
@@ -1008,7 +1008,7 @@ export default function DocumentReviewView({
           canRename={isWorkspaceAdmin}
           onClose={() => onClose?.()}
           onRenamed={(next) => setTask(next)}
-          onOpenDetails={onOpenDetails}
+          onOpenChat={onOpenChat}
           onVersionHistory={() => setSidebarTab("versions")}
           thumbnail={thumbnail}
           version={versionBadge}
@@ -1146,7 +1146,7 @@ function NoteCard({
             <span className={cn("truncate text-sm font-semibold", resolved && "text-muted-foreground")}>{author}</span>
             <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               {when(note.createdAt)}
-              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary">{where}</span>
+              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary-ink">{where}</span>
               {isSuggestion && <span>Suggested edit</span>}
               {resolved && (
                 <span>

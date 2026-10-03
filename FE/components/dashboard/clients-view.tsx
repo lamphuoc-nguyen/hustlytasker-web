@@ -23,9 +23,7 @@ import {
 } from "lucide-react"
 
 import { USD_FORMATTER } from "@/lib/format-money"
-import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
-import { useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import {
   ApiError,
   deleteClient,
@@ -90,7 +88,7 @@ import {
   type ClientDragPayload,
   type ClientTableRow,
 } from "@/components/dashboard/client/clients-table-parts"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
+import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 
 
 export default function ClientsView() {
@@ -98,13 +96,11 @@ export default function ClientsView() {
   const {
     profile,
     workspaceId,
-    workspaceRole,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
   } = useActiveWorkspace()
-  const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
-  const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
+  const openTask = useOpenTask()
 
   const [clients, setClients] = useState<ClientResponse[]>([])
   const [loading, setLoading] = useState(true)
@@ -123,7 +119,6 @@ export default function ClientsView() {
   const [createParent, setCreateParent] = useState<{ id: number; name: string } | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
   const [selectedClient, setSelectedClient] = useState<ClientResponse | null>(null)
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
 
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dragOverRootId, setDragOverRootId] = useState<number | null>(null)
@@ -715,17 +710,15 @@ export default function ClientsView() {
         client={selectedClient}
         onOpenChange={(open) => !open && setSelectedClient(null)}
         workspaceId={workspaceId}
-        onOpenTask={setSelectedTaskId}
+        onOpenTask={(taskId) => {
+          // The task view opens over the page; the client's sheet would sit on top of it.
+          setSelectedClient(null)
+          openTask(taskId)
+        }}
         onUpdated={(updated) => {
           setSelectedClient(updated)
           reloadClients()
         }}
-      />
-      <TaskDetailModal
-        taskId={selectedTaskId}
-        onOpenChange={(open) => !open && setSelectedTaskId(null)}
-        members={members}
-        isWorkspaceAdmin={isWorkspaceAdmin}
       />
     </div>
   )

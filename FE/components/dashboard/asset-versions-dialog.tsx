@@ -130,7 +130,7 @@ export default function AssetVersionsDialog({
                         {version.fileName}
                       </span>
                       {version.current && (
-                        <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                        <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary-ink">
                           Current
                         </span>
                       )}

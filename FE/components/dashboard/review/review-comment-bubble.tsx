@@ -165,7 +165,7 @@ export function CommentBubble({
                 type="button"
                 onClick={() => onSeek(comment.timecodeMs as number)}
                 title="Go to this moment"
-                className="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary transition-colors hover:bg-primary/25"
+                className="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary-ink transition-colors hover:bg-primary/25"
               >
                 {formatClock(comment.timecodeMs / 1000)}
                 {comment.durationMs ? ` – ${formatClock((comment.timecodeMs + comment.durationMs) / 1000)}` : ""}
@@ -175,7 +175,7 @@ export function CommentBubble({
               <button
                 type="button"
                 onClick={() => onGoToPage?.(comment.pageNumber as number)}
-                className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/25"
+                className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary-ink transition-colors hover:bg-primary/25"
               >
                 Page {comment.pageNumber}
               </button>
@@ -191,7 +191,7 @@ export function CommentBubble({
                 type="button"
                 onClick={onShowDrawing}
                 title="Show the drawing on the frame"
-                className="inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+                className="inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[11px] font-medium text-primary-ink hover:bg-primary/10"
               >
                 <PenLine className="size-3" />
                 Drawing

@@ -119,7 +119,7 @@ function TimelineBody({ workspaceId, onNavigate }: { workspaceId: string; onNavi
             ))}
             <span
               style={{ left: at(now) }}
-              className="absolute bottom-1 -translate-x-1/2 text-[10px] font-medium text-primary"
+              className="absolute bottom-1 -translate-x-1/2 text-[10px] font-medium text-primary-ink"
             >
               Today
             </span>

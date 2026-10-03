@@ -59,7 +59,7 @@ export default function ReviewVersionsPopover({
             aria-label={`Version ${number} — versions`}
             className={cn(
               "inline-flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs font-bold transition-colors",
-              number === newest ? "bg-primary/15 text-primary hover:bg-primary/25" : "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+              number === newest ? "bg-primary/15 text-primary-ink hover:bg-primary/25" : "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
             )}
           />
         }
@@ -85,7 +85,7 @@ export default function ReviewVersionsPopover({
                     selected ? "bg-muted" : "hover:bg-muted/60"
                   )}
                 >
-                  <span className="mt-0.5 rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-bold text-primary">
+                  <span className="mt-0.5 rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-bold text-primary-ink">
                     V{v.versionNumber}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -104,7 +104,7 @@ export default function ReviewVersionsPopover({
                     {who && <span className="truncate text-xs text-muted-foreground">{who}</span>}
                     <span className="text-xs text-muted-foreground">{uploadedAt(v.createdAt)}</span>
                   </span>
-                  {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary" />}
+                  {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
                 </button>
               </li>
             )

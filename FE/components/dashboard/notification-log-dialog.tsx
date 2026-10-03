@@ -334,7 +334,7 @@ function LogRow({ entry, name, onOpenTask }: { entry: NotificationLogEntry; name
         <p className="text-sm text-foreground">{entry.title}</p>
         {entry.body && entry.body !== entry.title && <p className="line-clamp-2 text-xs text-muted-foreground">{entry.body}</p>}
         {entry.taskTitle && onOpenTask && (
-          <button type="button" onClick={onOpenTask} className="self-start text-xs font-medium text-primary hover:underline">
+          <button type="button" onClick={onOpenTask} className="self-start text-xs font-medium text-primary-ink hover:underline">
             {entry.taskTitle}
           </button>
         )}

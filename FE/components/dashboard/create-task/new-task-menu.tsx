@@ -6,16 +6,18 @@ import { ListPlus, Plus } from "lucide-react"
 import {
   ApiError,
   bulkSetTaskFolder,
+  bulkUpdateTasks,
   bulkUpdateTaskStatus,
   createClient,
   createTask,
   createTaskBatch,
   getTask,
+  setTaskTags,
 } from "@/lib/api"
-import type { TaskKind } from "@/lib/api"
+import type { BulkTaskUpdateRequest, TaskKind } from "@/lib/api"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { COLUMN_TITLES, CREATE_COLUMN_TO_STATUS, type TaskColumn } from "@/lib/task-status"
-import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -28,10 +30,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FormAlert } from "@/components/ui/form-alert"
-import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import { toast } from "@/components/ui/toast"
 import { SearchPicker } from "@/components/dashboard/create-task/search-picker"
 import { TASK_KIND_OPTIONS, taskKindOption } from "@/components/dashboard/create-task/task-kinds"
+import { BulkCreateDialog } from "@/components/dashboard/create-task/bulk-create-dialog"
 
 /** Where a new task lands: a project (a sub-client, or a brand with no projects) and optionally one of its sub-folders. */
 export interface TaskScope {
@@ -41,9 +43,21 @@ export interface TaskScope {
 
 export const UNTITLED_TASK = "Untitled task"
 
+/** What the "Several tasks" form adds on top of a name: price, note, links and tags, the same on every task. */
+export interface TaskExtras {
+  jobPriceUSD?: number
+  wageVND?: number
+  notesEn?: string
+  collectFilesLink?: string
+  /** Packed resource links — written through the bulk links route, which owns their format. */
+  links?: NonNullable<BulkTaskUpdateRequest["links"]>
+  tagIds?: string[]
+}
+
 /**
  * Creates tasks of one kind in a scope — one call for a single task, the batch route for several — then files them
- * into the scope's sub-folder. Returns the new ids, or an error message.
+ * into the scope's sub-folder. Returns the new ids (with a `warning` when the tasks exist but a follow-up write —
+ * links, tags, filing — failed), or an error message.
  */
 export async function createTasksInScope(
   workspaceId: string,
@@ -52,38 +66,71 @@ export async function createTasksInScope(
     kind: TaskKind
     titles: string[]
     type?: string
+    /** "yyyy-MM-dd" (midnight) or a full "yyyy-MM-ddTHH:mm:ss". */
     deadline?: string
     assigneeId?: string
+    extras?: TaskExtras
   },
-): Promise<{ ids: string[] } | { error: string }> {
+): Promise<{ ids: string[]; warning?: string } | { error: string }> {
   const type = input.type ?? taskKindOption(input.kind).types[0]
-  const deadline = input.deadline ? `${input.deadline}T00:00:00` : undefined
+  const deadline = input.deadline
+    ? input.deadline.includes("T")
+      ? input.deadline
+      : `${input.deadline}T00:00:00`
+    : undefined
+  const extras = input.extras ?? {}
+  const shared = {
+    clientId: scope.clientId,
+    kind: input.kind,
+    type,
+    deadline,
+    assigneeId: input.assigneeId,
+    jobPriceUSD: extras.jobPriceUSD,
+    wageVND: extras.wageVND,
+    notesEn: extras.notesEn,
+    collectFilesLink: extras.collectFilesLink,
+  }
+  let ids: string[]
   try {
-    let ids: string[]
     if (input.titles.length === 1) {
-      const res = await createTask(workspaceId, {
-        title: input.titles[0],
-        clientId: scope.clientId,
-        kind: input.kind,
-        type,
-        deadline,
-        assigneeId: input.assigneeId,
-      })
+      const res = await createTask(workspaceId, { title: input.titles[0], ...shared })
       ids = [res.data.id]
     } else {
       const res = await createTaskBatch(workspaceId, {
-        rows: input.titles.map((title) => ({
-          title,
-          clientId: scope.clientId,
-          kind: input.kind,
-          type,
-          deadline,
-          assigneeId: input.assigneeId,
-        })),
+        rows: input.titles.map((title) => ({ title, ...shared })),
         skipInvalid: false,
       })
       ids = res.data.taskIds
     }
+  } catch (err) {
+    return { error: assigneeErrorMessage(err, "Couldn't create the task.") }
+  }
+
+  // From here the tasks exist: a failed follow-up is a warning, never "couldn't create".
+  const problems: string[] = []
+  if (extras.links && Object.keys(extras.links).length > 0 && ids.length > 0) {
+    try {
+      // Fresh tasks are version 0 — someone editing one in between gets a per-row failure, not an overwrite.
+      const res = await bulkUpdateTasks(workspaceId, {
+        items: ids.map((taskId) => ({ taskId, version: 0 })),
+        links: extras.links,
+      })
+      if (res.data.results.some((row) => !row.ok)) problems.push("resource links")
+    } catch {
+      problems.push("resource links")
+    }
+  }
+  if (extras.tagIds && extras.tagIds.length > 0) {
+    const tagIds = extras.tagIds
+    const results = await Promise.allSettled(ids.map((id) => setTaskTags(id, tagIds)))
+    if (results.some((r) => r.status === "rejected")) problems.push("tags")
+  }
+  let warning =
+    problems.length > 0
+      ? `Created, but the ${problems.join(" and ")} weren't saved on every task — add them on the task.`
+      : undefined
+
+  try {
     if (scope.folderId && ids.length > 0) {
       // Filing needs each task's current version; a fresh task is 0 unless creating it also assigned it.
       const created = await Promise.all(ids.map((id) => getTask(id)))
@@ -95,10 +142,10 @@ export async function createTasksInScope(
         projectFolderId: scope.folderId,
       })
     }
-    return { ids }
-  } catch (err) {
-    return { error: assigneeErrorMessage(err, "Couldn't create the task.") }
+  } catch {
+    warning = warning ?? "Created, but couldn't file the tasks into this folder."
   }
+  return { ids, warning }
 }
 
 /**
@@ -292,7 +339,7 @@ function SelectProjectForm({
 }
 
 /** Brand * and Project * pickers; the project list ends with "+ New Project", created under the picked brand. */
-function ProjectFields({
+export function ProjectFields({
   workspaceId,
   brandId,
   projectId,
@@ -406,167 +453,5 @@ function ProjectFields({
         {error && <FormAlert variant="error">{error}</FormAlert>}
       </div>
     </div>
-  )
-}
-
-interface BulkCreateProps {
-  onOpenChange: (open: boolean) => void
-  workspaceId: string | null
-  scope?: TaskScope
-  members: WorkspaceMemberRow[]
-  onCreated: (taskIds: string[]) => void | Promise<void>
-}
-
-/** Velox batch: several tasks of one kind at once, one name per line. */
-function BulkCreateDialog({ open, ...props }: BulkCreateProps & { open: boolean }) {
-  return (
-    <Dialog open={open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-w-lg">
-        {/* Inside the popup so closing it unmounts the form — every opening starts empty. */}
-        <BulkCreateForm {...props} />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function BulkCreateForm({ onOpenChange, workspaceId, scope, members, onCreated }: BulkCreateProps) {
-  const [kind, setKind] = useState<TaskKind>("MEDIA")
-  const [type, setType] = useState<string>(taskKindOption("MEDIA").types[0])
-  const [names, setNames] = useState("")
-  const [deadline, setDeadline] = useState("")
-  const [assigneeId, setAssigneeId] = useState("")
-  const [brandId, setBrandId] = useState<number | null>(null)
-  const [projectId, setProjectId] = useState<number | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const titles = names
-    .split("\n")
-    .map((n) => n.trim())
-    .filter(Boolean)
-  const target: TaskScope | null = scope ?? (projectId !== null ? { clientId: projectId } : null)
-
-  async function submit() {
-    if (!workspaceId || !target || titles.length === 0) return
-    setSubmitting(true)
-    setError(null)
-    const result = await createTasksInScope(workspaceId, target, {
-      kind,
-      titles,
-      type,
-      deadline: deadline || undefined,
-      assigneeId: assigneeId || undefined,
-    })
-    setSubmitting(false)
-    if ("error" in result) {
-      setError(result.error)
-      return
-    }
-    onOpenChange(false)
-    toast.add({
-      type: "success",
-      title: `${result.ids.length} task${result.ids.length === 1 ? "" : "s"} created`,
-    })
-    await onCreated(result.ids)
-  }
-
-  return (
-    <>
-      <DialogTitle>Create several tasks</DialogTitle>
-      <DialogDescription>Every line becomes its own task of the same kind.</DialogDescription>
-      <div className="mt-4 flex flex-col gap-4">
-        <SegmentedToggle
-          value={kind}
-          onChange={(next) => {
-            setKind(next)
-            setType(taskKindOption(next).types[0])
-          }}
-          options={TASK_KIND_OPTIONS.map((o) => ({
-            value: o.kind,
-            label: o.label,
-            icon: o.icon,
-          }))}
-        />
-        {!scope && (
-          <ProjectFields
-            workspaceId={workspaceId}
-            brandId={brandId}
-            projectId={projectId}
-            onBrand={(id) => {
-              setBrandId(id)
-              setProjectId(null)
-            }}
-            onProject={setProjectId}
-          />
-        )}
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">
-            Task names <span className="text-destructive">*</span>
-          </span>
-          <textarea
-            autoFocus
-            value={names}
-            onChange={(e) => setNames(e.target.value)}
-            rows={6}
-            placeholder={"One task per line, e.g.\nIntro video\nReview video 1\nReview video 2"}
-            className="min-h-32 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring"
-          />
-          <span className="text-xs text-muted-foreground">
-            {titles.length === 0
-              ? "No names yet."
-              : `${titles.length} task${titles.length === 1 ? "" : "s"} will be created.`}
-          </span>
-        </label>
-        <div className="grid grid-cols-3 gap-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">Type</span>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value)}
-              className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
-            >
-              {taskKindOption(kind).types.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">Deadline</span>
-            <input
-              type="date"
-              value={deadline}
-              onChange={(e) => setDeadline(e.target.value)}
-              className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">Assignee</span>
-            <select
-              value={assigneeId}
-              onChange={(e) => setAssigneeId(e.target.value)}
-              className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
-            >
-              <option value="">Nobody yet</option>
-              {members.map((m) => (
-                <option key={m.userId} value={m.userId}>
-                  {memberDisplayName(m)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {error && <FormAlert variant="error">{error}</FormAlert>}
-      </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-          Cancel
-        </Button>
-        <Button type="button" disabled={submitting || !target || titles.length === 0} onClick={() => void submit()}>
-          {submitting ? "Creating..." : titles.length > 1 ? `Create ${titles.length} tasks` : "Create task"}
-        </Button>
-      </div>
-    </>
   )
 }

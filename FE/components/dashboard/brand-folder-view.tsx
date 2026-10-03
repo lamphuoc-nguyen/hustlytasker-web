@@ -53,6 +53,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
   const {
     roots,
     enabled,
+    canManage,
     reload,
     applyUpdate,
     brandFolders,
@@ -60,8 +61,9 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
     reloadBrandFolders,
   } = useClientTree()
 
-  // Folder writes are profile ADMIN+ on the server (the same gate as every other client-tree write).
-  const canEdit = profile?.role === "OWNER" || profile?.role === "ADMIN"
+  // Folder writes are profile ADMIN+ on the server (the same gate as every other client-tree write) — and workspace
+  // admin work: an editor sees the folder (cut to their own brands) but doesn't change it.
+  const canEdit = canManage && (profile?.role === "OWNER" || profile?.role === "ADMIN")
 
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameDraft, setRenameDraft] = useState("")
@@ -79,21 +81,9 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
 
-  // VX-R10: the brand list is workspace ADMIN+ server-side, so a member has no tree this folder could be found in —
-  // "not found" would blame the folder for a permission they don't have.
+  // Until the member's role is known there is no tree to look the folder up in.
   if (!enabled) {
-    return (
-      <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium">Brand folders are managed by workspace admins.</p>
-        <p className="text-sm text-muted-foreground">
-          Your work is on the{" "}
-          <Link href="/dashboard/tasks" className="underline underline-offset-2">
-            task list
-          </Link>
-          .
-        </p>
-      </div>
-    )
+    return <p className="text-sm text-muted-foreground">Loading folder...</p>
   }
 
   if (!folder) {

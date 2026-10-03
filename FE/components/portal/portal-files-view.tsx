@@ -467,7 +467,7 @@ export default function PortalFilesView() {
           title="No requested tasks yet"
           description="Files for the work you request show up here once the team accepts the request."
           action={
-            <Link href={`${base}/requests`} className="text-sm font-medium text-primary hover:underline">
+            <Link href={`${base}/requests`} className="text-sm font-medium text-primary-ink hover:underline">
               Go to Requests
             </Link>
           }
@@ -624,7 +624,7 @@ export default function PortalFilesView() {
                   className="relative flex flex-col not-last:pb-0.5 before:pointer-events-none before:absolute before:inset-y-0 before:-start-1.25 before:w-(--tree-padding) before:bg-[repeating-linear-gradient(to_right,transparent_0,transparent_calc(var(--tree-indent)-1px),var(--border)_calc(var(--tree-indent)-1px),var(--border)_calc(var(--tree-indent)))]"
                 >
                   <TreeItem item={item} data-selected={isActive} className="not-last:pb-0">
-                    <TreeItemLabel className="w-full bg-transparent in-data-[selected=true]:bg-primary/10 in-data-[selected=true]:text-primary">
+                    <TreeItemLabel className="w-full bg-transparent in-data-[selected=true]:bg-primary/10 in-data-[selected=true]:text-primary-ink">
                       <span className="ms-1 flex min-w-0 flex-1 items-center gap-2">
                         {item.isFolder() ? (
                           item.isExpanded() ? (

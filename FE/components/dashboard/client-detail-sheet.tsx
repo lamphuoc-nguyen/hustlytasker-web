@@ -67,7 +67,7 @@ function StatTile({
 }) {
   return (
     <div className="rounded-lg border border-border p-3.5">
-      <div className="text-xs text-primary">{label}</div>
+      <div className="text-xs text-primary-ink">{label}</div>
       <p className="mt-1.5 text-xl font-bold text-foreground">{value}</p>
       {sub && <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>}
     </div>
@@ -86,7 +86,7 @@ function Panel({
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-border px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold tracking-wide text-primary uppercase">{title}</h3>
+        <h3 className="text-xs font-semibold tracking-wide text-primary-ink uppercase">{title}</h3>
         {action}
       </div>
       {children}
@@ -430,7 +430,7 @@ export default function ClientDetailSheet({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="w-32 gap-1.5 text-primary"
+                    className="w-32 gap-1.5 text-primary-ink"
                     onClick={() => setShareDialogOpen(true)}
                   >
                     <Link2 className="size-3.5" />

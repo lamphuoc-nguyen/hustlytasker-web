@@ -272,7 +272,7 @@ export default function ProjectFilePanel({
                     {file.fileName}
                   </span>
                   {file.current && (
-                    <span className="shrink-0 rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary">Current</span>
+                    <span className="shrink-0 rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary-ink">Current</span>
                   )}
                 </span>
                 <span className="truncate text-[11px] text-muted-foreground">

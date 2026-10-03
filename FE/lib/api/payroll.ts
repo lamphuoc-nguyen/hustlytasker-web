@@ -16,6 +16,7 @@ import type {
   MonthlyBonusResponse,
   PayrollDataResponse,
   PayrollLockStatusResponse,
+  PayoutCurrencyResponse,
   PayrollResponse,
 } from "./types";
 
@@ -78,6 +79,21 @@ export async function confirmPayrollPayment(
   return apiFetch<PayrollResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/payments`,
     { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/**
+ * Sets the currency one member is paid in, in this workspace. Allowed locked or not: a recorded payment keeps the
+ * currency and rate it was paid at. Requires workspace ADMIN+ and Profile ADMIN.
+ */
+export async function setPayoutCurrency(
+  workspaceId: string,
+  targetUserId: string,
+  currency: string,
+): Promise<ApiResponse<PayoutCurrencyResponse>> {
+  return apiFetch<PayoutCurrencyResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/members/${encodeURIComponent(targetUserId)}/payout-currency`,
+    { method: "PUT", body: JSON.stringify({ currency }) },
   );
 }
 

@@ -584,6 +584,9 @@ export interface CreateTaskBatchRow {
   jobPriceUSD?: number;
   wageVND?: number;
   exchangeRate?: number;
+  notesVi?: string;
+  notesEn?: string;
+  collectFilesLink?: string;
 }
 
 export interface CreateTaskBatchRequest {
@@ -599,7 +602,9 @@ export interface TaskBatchResultResponse {
 
 export interface UpdateTaskRequest {
   title?: string;
+  /** null or absent keeps the deadline — removing it takes `clearDeadline`. */
   deadline?: string | null;
+  clearDeadline?: boolean;
   type?: string;
   value?: number;
   jobPriceUSD?: number;
@@ -1035,6 +1040,8 @@ export interface ReviewTreeNode {
   parentId: string | null;
   name: string;
   hasChildren: boolean;
+  /** The caller may upload and add subfolders here: always for admins, for an editor only inside their own folders. */
+  writable: boolean;
 }
 
 /** Every live folder of the workspace, root included, sorted by name. Empty until the workspace's first upload/folder. */
@@ -1779,6 +1786,21 @@ export interface PayrollEditorRow {
   paidTotalAmount: number | null;
   paymentStatus: string | null;
   paidAt: string | null;
+  /**
+   * The member's payout currency (dong unless they chose another) and the same figures in it: tasks agreed in that
+   * currency count as agreed, the rest and the bonus are converted at `payoutRate` (VND per unit). The dong figures
+   * above stay payroll's internal numbers.
+   */
+  payoutCurrency: string;
+  payoutRate: number;
+  completedPayout: number;
+  pendingPayout: number;
+  /** null together with `bonus`. */
+  bonusPayout: number | null;
+  /** What the recorded payment was paid in — null together with `paidTotalAmount`. */
+  paidPayoutCurrency: string | null;
+  paidPayoutAmount: number | null;
+  paidPayoutRate: number | null;
 }
 
 /** One combined read replacing four separate round-trips — see `PayrollDataResponse` javadoc. */
@@ -1787,6 +1809,9 @@ export interface PayrollDataResponse {
   year: number;
   lockStatus: PayrollLockStatusResponse;
   editors: PayrollEditorRow[];
+  /** The rate table the payout figures were converted with; `ratesLive` is false on the built-in fallback table. */
+  ratesAsOf: string | null;
+  ratesLive: boolean | null;
 }
 
 export interface PayrollResponse {
@@ -1799,6 +1824,10 @@ export interface PayrollResponse {
   totalAmount: number;
   status: string;
   paidAt: string | null;
+  /** What was actually paid: the currency, the amount in it, and VND per unit of it at the time. */
+  payoutCurrency: string;
+  payoutAmount: number | null;
+  payoutRate: number | null;
 }
 
 /**
@@ -1812,6 +1841,17 @@ export interface ConfirmPaymentRequest {
   baseSalary: number;
   bonus: number;
   totalAmount: number;
+  /**
+   * What is actually paid, optional: the currency (defaults to the member's payout currency) and the amount in it
+   * (defaults to `totalAmount` converted at today's rate). Paid in dong, it must equal `totalAmount`.
+   */
+  payoutCurrency?: string;
+  payoutAmount?: number;
+}
+
+export interface PayoutCurrencyResponse {
+  userId: string;
+  currency: string;
 }
 
 export interface BonusConfigResponse {
@@ -1865,6 +1905,22 @@ export interface TagCategoryResponse {
   id: string;
   name: string;
   createdAt: string;
+}
+
+/** A named price pair for the create-task form. `priceUSD` is null for editors (and when the template has none). */
+export interface PriceTemplateResponse {
+  id: string;
+  name: string;
+  priceUSD: number | null;
+  wageVND: number | null;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface CreatePriceTemplateRequest {
+  name: string;
+  priceUSD?: number;
+  wageVND?: number;
 }
 
 // ─── Availability (P1) ───────────────────────────────────────────────────────

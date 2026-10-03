@@ -199,7 +199,7 @@ export default function VideoReviewView({
   assetId = null,
   variant = "page",
   onClose,
-  onOpenDetails,
+  onOpenChat,
 }: {
   taskId: string
   /** VX-OUTPUTS-001 — which of the task's outputs to review; null opens its most recent upload. */
@@ -207,7 +207,7 @@ export default function VideoReviewView({
   /** "overlay" is the full-screen task view opened from a list (`?task=`): its own top bar, the body fills the screen. */
   variant?: "page" | "overlay"
   onClose?: () => void
-  onOpenDetails?: () => void
+  onOpenChat?: () => void
 }) {
   const overlay = variant === "overlay"
   const { user: currentUser } = useCurrentUser()
@@ -1629,7 +1629,7 @@ export default function VideoReviewView({
               </span>
             )}
             {hasDrawing && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary">
+              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary-ink">
                 <PenLine className="size-3" />
                 Drawing · {drawing!.strokes.length} stroke{drawing!.strokes.length === 1 ? "" : "s"}
                 <button type="button" aria-label="Discard the drawing" onClick={() => setDrawing(null)}>
@@ -1778,7 +1778,7 @@ export default function VideoReviewView({
                 selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
               )}
             >
-              <Icon className={cn("size-4", selected && tab.key === "comments" && "text-primary")} />
+              <Icon className={cn("size-4", selected && tab.key === "comments" && "text-primary-ink")} />
               {/* Every tab names itself once the panel is wide enough; the open one always does. */}
               <span className={cn(!selected && "hidden @[34rem]:inline")}>{tab.label}</span>
               {selected && tab.count != null && tab.count > 0 && (
@@ -1865,7 +1865,7 @@ export default function VideoReviewView({
                       size="icon-sm"
                       aria-label="Filter comments"
                       title="Filter"
-                      className={cn(audience !== "all" && "bg-muted text-primary")}
+                      className={cn(audience !== "all" && "bg-muted text-primary-ink")}
                     />
                   }
                 >
@@ -1901,7 +1901,7 @@ export default function VideoReviewView({
                         <span className="text-sm">{label}</span>
                         <span className="text-[11px] text-muted-foreground">{hint}</span>
                       </span>
-                      {audience === key && <Check className="mt-0.5 ml-auto size-3.5 shrink-0 text-primary" />}
+                      {audience === key && <Check className="mt-0.5 ml-auto size-3.5 shrink-0 text-primary-ink" />}
                     </button>
                   ))}
                 </PopoverContent>
@@ -1930,7 +1930,7 @@ export default function VideoReviewView({
                       )}
                     >
                       {label}
-                      {commentSort === key && <Check className="size-3.5 text-primary" />}
+                      {commentSort === key && <Check className="size-3.5 text-primary-ink" />}
                     </button>
                   ))}
                 </PopoverContent>
@@ -2251,7 +2251,7 @@ export default function VideoReviewView({
           canRename={isWorkspaceAdmin}
           onClose={() => onClose?.()}
           onRenamed={(next) => setTask(next)}
-          onOpenDetails={onOpenDetails}
+          onOpenChat={onOpenChat}
           onVersionHistory={reviewAsset ? () => setSidebarTab("history") : undefined}
           thumbnail={thumbnail}
           version={versionControl}

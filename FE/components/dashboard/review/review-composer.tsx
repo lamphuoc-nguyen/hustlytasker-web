@@ -209,7 +209,7 @@ export default function ReviewComposer({
         <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
           <span className="truncate">{title}</span>
           {anchor && mode !== "general" && (
-            <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
+            <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary-ink">
               {anchor}
             </span>
           )}

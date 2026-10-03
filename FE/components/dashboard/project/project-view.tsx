@@ -114,6 +114,7 @@ import {
   UNTITLED_TASK,
 } from "@/components/dashboard/create-task/new-task-menu"
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
+import { useTaskChat } from "@/components/dashboard/chat/chat-dock"
 import ProjectBriefSheet from "@/components/dashboard/project/project-brief-sheet"
 import ProjectFoldersView from "@/components/dashboard/project/project-folders-view"
 import PortalPreviewDialog from "@/components/dashboard/project/portal-preview-dialog"
@@ -213,8 +214,9 @@ export default function ProjectView({
   const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
   const { user: currentUser } = useCurrentUser()
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
-  // Brief and link writes are profile ADMIN+ server-side, same as every other client-tree write.
-  const canEditProject = profile?.role === "OWNER" || profile?.role === "ADMIN"
+  // Brief and link writes are profile ADMIN+ server-side, same as every other client-tree write — and a workspace
+  // admin's: an editor reads a project (its brief, links and pages), never edits it.
+  const canEditProject = isWorkspaceAdmin && (profile?.role === "OWNER" || profile?.role === "ADMIN")
 
   const trail = projectTrail(byId, clientId, brandFolders)
   const project = trail.nodes.at(-1)
@@ -273,6 +275,8 @@ export default function ProjectView({
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const openTaskView = useOpenTask()
+  // The list's Chat button docks the task's chat in the corner, Messenger-style.
+  const openChat = useTaskChat()
   const [linksOpen, setLinksOpen] = useState(false)
   const [briefOpen, setBriefOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -406,8 +410,9 @@ export default function ProjectView({
     return () => window.removeEventListener(TASKS_CHANGED_EVENT, onChanged)
   }, [loadTasks])
 
+  // Editors read these too (the server allows the projects their tasks are in), so they load for every member.
   useEffect(() => {
-    if (!workspaceId || !isWorkspaceAdmin) return
+    if (!workspaceId) return
     let cancelled = false
     // Either card just shows its empty state if its read fails; opening the sheet still works.
     getClientLinks(workspaceId, clientId)
@@ -428,7 +433,7 @@ export default function ProjectView({
     return () => {
       cancelled = true
     }
-  }, [workspaceId, clientId, isWorkspaceAdmin])
+  }, [workspaceId, clientId])
 
   // The Discussion button's unread count, while the dock is closed (the dock itself clears it when it reads).
   const profileId = profile?.id ?? null
@@ -480,6 +485,11 @@ export default function ProjectView({
   const openTask = (taskId: string) => {
     clearUnreadComments(taskId)
     openTaskView(taskId)
+  }
+
+  const openTaskChat = (taskId: string) => {
+    clearUnreadComments(taskId)
+    openChat(taskId)
   }
 
   const taskTypes = useMemo(() => [...new Set(tasks.map((t) => t.type).filter(Boolean))].sort(), [tasks])
@@ -750,21 +760,35 @@ export default function ProjectView({
     }
   }
 
+  /** Deadline from the list's calendar: an ISO date-time, or null to clear it. */
+  async function setDeadline(task: TaskListItemResponse, deadline: string | null) {
+    try {
+      await updateTask(task.id, deadline ? { deadline, version: task.version } : { clearDeadline: true, version: task.version })
+      await loadTasks()
+      return null
+    } catch (err) {
+      if (err instanceof ApiError && err.code === TASK_VERSION_CONFLICT) {
+        await loadTasks()
+        return "Changed by someone else — reloaded. Pick the date again."
+      }
+      return err instanceof ApiError ? err.message : "Please try again."
+    }
+  }
+
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!project) {
-    // VX-R10: the brands list is workspace ADMIN+ on the server, so a member has no tree to find this project in —
-    // "not found" would blame the project for a permission they don't have.
-    if (!treeEnabled) {
+    // An editor's tree holds only the projects their tasks are in — another project isn't "missing", it isn't theirs.
+    if (treeEnabled && !isWorkspaceAdmin && !treeLoading) {
       return (
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">Projects are managed by workspace admins.</p>
+          <p className="text-sm font-medium">This project isn&apos;t one of yours.</p>
           <p className="text-sm text-muted-foreground">
-            Your work is on the{" "}
+            You see the projects you have a task in. Your work is on the{" "}
             <Link href="/dashboard/tasks" className="underline underline-offset-2">
               task list
             </Link>
-            . Ask an admin of this workspace if you need this project.
+            ; ask an admin of this workspace if you need this project.
           </p>
         </div>
       )
@@ -925,13 +949,13 @@ export default function ProjectView({
               icon={FileText}
               title="Brief"
               description={briefText ?? "Campaign goals, audience and deliverables"}
-              onClick={isWorkspaceAdmin ? () => setBriefOpen(true) : undefined}
+              onClick={() => setBriefOpen(true)}
             />
             <ResourceCard
               icon={FolderOpen}
               title="Raw files & Assets"
               description={openingFolder ? "Opening folder..." : "Uploads go to storage — they don't create tasks"}
-              onClick={isWorkspaceAdmin && !openingFolder ? () => void openProjectFolder() : undefined}
+              onClick={!openingFolder ? () => void openProjectFolder() : undefined}
               extra={<WhereFilesGo />}
             />
             {pages
@@ -957,7 +981,7 @@ export default function ProjectView({
                       .map((l) => l.label)
                       .join(" · ") + (links.length > 3 ? ` · +${links.length - 3}` : "")
               }
-              onClick={isWorkspaceAdmin ? () => setLinksOpen(true) : undefined}
+              onClick={() => setLinksOpen(true)}
             />
             {pages
               .filter((p) => p.section === "MANAGEMENT")
@@ -1022,6 +1046,7 @@ export default function ProjectView({
           onApply={setFilters}
           people={members.map((m) => ({ id: m.userId, name: memberDisplayName(m) }))}
           formats={taskTypes}
+          showPeople={isWorkspaceAdmin}
         />
         <SortPopover value={sort} onChange={setSort} />
         <DropdownMenu>
@@ -1162,8 +1187,10 @@ export default function ProjectView({
           selected={selected}
           onSelectedChange={setSelected}
           onOpen={openTask}
+          onOpenChat={openTaskChat}
           onRename={renameTask}
           onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
+          onSetDeadline={setDeadline}
           onSetStatus={setStatus}
           onSetAssignee={setAssignee}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}

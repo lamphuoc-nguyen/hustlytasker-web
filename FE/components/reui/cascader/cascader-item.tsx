@@ -742,7 +742,7 @@ const CascaderItem = React.memo(function CascaderItem({
           aria-hidden="true"
           className={cn(
             "text-muted-foreground ms-auto shrink-0 text-xs tabular-nums",
-            showsSelectedCount && "text-primary!"
+            showsSelectedCount && "text-primary-ink!"
           )}
         >
           {trailingCount}

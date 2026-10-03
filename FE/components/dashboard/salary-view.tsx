@@ -23,6 +23,7 @@ import {
 
 import { cn, getInitials } from "@/lib/utils"
 import { formatVnd } from "@/lib/format-money"
+import { billingCurrency, formatMoney, groupAmount, parseAmount } from "@/lib/currency"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import {
   ApiError,
@@ -33,6 +34,7 @@ import {
   revertMonthlyBonus,
   revertPayrollPayment,
   rolloverWorkspace,
+  setPayoutCurrency,
   updateBonusConfig,
 } from "@/lib/api"
 import type { BonusConfigResponse, PayrollDataResponse, PayrollEditorRow } from "@/lib/api"
@@ -83,6 +85,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { CurrencySelect } from "@/components/dashboard/currency-select"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import { PageError } from "@/components/errors/page-error"
 import { toCsv } from "@/lib/csv"
@@ -103,16 +106,68 @@ function rankLabel(rank: string | null): string {
   return !rank || rank === "UNRANKED" ? "Unranked" : rank
 }
 
+const cents = (n: number) => Math.round(n * 100) / 100
+const RATE = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
+
+interface Payout {
+  currency: string
+  base: number
+  bonus: number
+  total: number
+  /** VND per unit the figures were converted at — 1 in dong. */
+  rate: number
+}
+
+/**
+ * A row's base, bonus and total in the member's payout currency. Paid: what the payment recorded (its currency can
+ * differ from today's choice), with the bonus at the rate it was paid at. Unpaid: what would be paid now, from the
+ * server's payout figures (tasks agreed in that currency count as agreed).
+ */
+function payoutOf(r: PayrollEditorRow): Payout {
+  if (r.paidTotalAmount != null) {
+    const currency = r.paidPayoutCurrency ?? "VND"
+    const rate = r.paidPayoutRate ?? 1
+    const total = r.paidPayoutAmount ?? r.paidTotalAmount
+    const bonus = currency === "VND" ? (r.paidBonus ?? 0) : cents((r.paidBonus ?? 0) / rate)
+    return { currency, base: cents(total - bonus), bonus, total, rate }
+  }
+  const bonus = r.bonusPayout ?? 0
+  return {
+    currency: r.payoutCurrency,
+    base: r.completedPayout,
+    bonus,
+    total: cents(r.completedPayout + bonus),
+    rate: r.payoutRate,
+  }
+}
+
+/** Amounts added up per currency, then written "$1,200 · 12.500.000 ₫". */
+function byCurrency(items: { currency: string; amount: number }[]): string {
+  const sums = new Map<string, number>()
+  for (const { currency, amount } of items) sums.set(currency, (sums.get(currency) ?? 0) + amount)
+  return [...sums].map(([currency, amount]) => formatMoney(cents(amount), currency)).join(" · ")
+}
+
 function downloadCsv(rows: PayrollEditorRow[], month: number | undefined, year: number | undefined) {
-  const header = ["Editor", "Rank", "Base salary (VND)", "Penalty", "Bonus (VND)", "Status"]
-  const lines = rows.map((r) => [
-    editorName(r),
-    rankLabel(r.rank),
-    String(r.paidBaseSalary ?? r.completedRevenue),
-    String(r.totalPenalty),
-    String(r.bonus?.bonusAmount ?? 0),
-    r.paidTotalAmount != null ? "Paid" : "Unpaid",
-  ])
+  const header = [
+    "Editor", "Rank", "Currency", "Base salary", "Bonus", "Total",
+    "Base salary (VND)", "Bonus (VND)", "Penalty", "Status",
+  ]
+  const lines = rows.map((r) => {
+    const payout = payoutOf(r)
+    return [
+      editorName(r),
+      rankLabel(r.rank),
+      payout.currency,
+      String(payout.base),
+      String(payout.bonus),
+      String(payout.total),
+      String(r.paidBaseSalary ?? r.completedRevenue),
+      String(r.bonus?.bonusAmount ?? 0),
+      String(r.totalPenalty),
+      r.paidTotalAmount != null ? "Paid" : "Unpaid",
+    ]
+  })
   // toCsv neutralises formula-looking cells — editorName is a nickname any editor sets on their own profile.
   const csv = toCsv([header, ...lines])
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
@@ -300,21 +355,44 @@ export default function SalaryView() {
    * the value of the tasks they completed in it, which is what the payment form prefills — so a row that has been
    * paid counts the amount actually recorded, and one that hasn't counts what it would be paid today.
    */
+  // Members can be paid in different currencies, so each figure is written per currency ("$1,200 · 12.500.000 ₫");
+  // the dong sums stay alongside as payroll's internal total.
   const totals = useMemo(() => {
-    if (!payroll) return { paidOut: 0, bonuses: 0, base: 0, paidCount: 0 }
+    if (!payroll) return { paidOut: 0, bonuses: 0, base: 0, paidCount: 0, paidOutText: "", bonusesText: "", baseText: "", mixed: false }
     let paidOut = 0
     let bonuses = 0
     let base = 0
     let paidCount = 0
+    const baseItems: { currency: string; amount: number }[] = []
+    const bonusItems: { currency: string; amount: number }[] = []
+    const paidItems: { currency: string; amount: number }[] = []
     for (const e of payroll.editors) {
+      const payout = payoutOf(e)
       if (e.paidTotalAmount != null) {
         paidOut += e.paidTotalAmount
         paidCount += 1
+        paidItems.push({ currency: payout.currency, amount: payout.total })
       }
-      if (e.bonus) bonuses += e.bonus.bonusAmount
+      if (e.bonus) {
+        bonuses += e.bonus.bonusAmount
+        bonusItems.push({ currency: payout.currency, amount: payout.bonus })
+      }
       base += e.paidBaseSalary ?? e.completedRevenue
+      baseItems.push({ currency: payout.currency, amount: payout.base })
     }
-    return { paidOut, bonuses, base, paidCount }
+    // An empty figure is written in the one currency everybody shares, or in dong when they differ.
+    const shared = new Set(baseItems.map((i) => i.currency))
+    const zero = formatMoney(0, shared.size === 1 ? [...shared][0] : "VND")
+    return {
+      paidOut,
+      bonuses,
+      base,
+      paidCount,
+      paidOutText: paidItems.length ? byCurrency(paidItems) : zero,
+      bonusesText: bonusItems.length ? byCurrency(bonusItems) : zero,
+      baseText: baseItems.length ? byCurrency(baseItems) : zero,
+      mixed: payroll.editors.some((e) => payoutOf(e).currency !== "VND"),
+    }
   }, [payroll])
 
   // Payments are recorded only after bonuses lock the cycle, and bonuses can't
@@ -397,11 +475,15 @@ export default function SalaryView() {
     const results = await Promise.allSettled(
       selectedUnpaid.map((r) => {
         const bonus = r.bonus?.bonusAmount ?? 0
+        const payout = payoutOf(r)
         return confirmPayrollPayment(workspaceId, {
           userId: r.userId,
           baseSalary: r.completedRevenue,
           bonus,
           totalAmount: r.completedRevenue + bonus,
+          payoutCurrency: payout.currency,
+          // In dong the payout is the dong total itself, cents and all.
+          payoutAmount: payout.currency === "VND" ? r.completedRevenue + bonus : payout.total,
         })
       })
     )
@@ -511,23 +593,50 @@ export default function SalaryView() {
 
   function openPaymentModal(row: PayrollEditorRow) {
     setPaymentTarget(row)
-    setPaymentBase(String(row.completedRevenue))
+    setPaymentBase(groupAmount(String(row.completedPayout), row.payoutCurrency))
   }
 
-  // Not editable — the server rejects anything but this cycle's calculated
-  // bonus (PAYROLL_BONUS_MISMATCH).
+  async function changePayoutCurrency(row: PayrollEditorRow, currency: string) {
+    if (!workspaceId || currency === row.payoutCurrency) return
+    try {
+      await setPayoutCurrency(workspaceId, row.userId, currency)
+      await loadPayroll()
+      toast.add({ type: "success", title: `${editorName(row)} is paid in ${currency}` })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't change the payout currency",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      })
+    }
+  }
+
+  // The form works in the member's payout currency; payroll still records dong. The bonus isn't editable — the server
+  // rejects anything but this cycle's calculated bonus (PAYROLL_BONUS_MISMATCH).
+  const paymentCurrency = paymentTarget?.payoutCurrency ?? "VND"
+  const paymentRate = paymentTarget?.payoutRate ?? 1
+  const paymentBaseAmount = parseAmount(paymentBase, paymentCurrency)
+  const paymentBonusPayout = paymentTarget?.bonusPayout ?? 0
+  const paymentTotalPayout = cents((paymentBaseAmount ?? 0) + paymentBonusPayout)
   const paymentBonus = paymentTarget?.bonus?.bonusAmount ?? 0
-  const paymentTotal = (Number(paymentBase) || 0) + paymentBonus
+  // Untouched, the base is exactly the dong value of the completed tasks; edited, it is converted at today's rate.
+  const paymentBaseVnd =
+    paymentTarget && paymentBaseAmount === paymentTarget.completedPayout
+      ? paymentTarget.completedRevenue
+      : Math.round((paymentBaseAmount ?? 0) * paymentRate)
+  const paymentTotal = paymentBaseVnd + paymentBonus
 
   async function submitPayment() {
-    if (!workspaceId || !paymentTarget) return
+    if (!workspaceId || !paymentTarget || paymentBaseAmount == null) return
     setSubmittingPayment(true)
     try {
       await confirmPayrollPayment(workspaceId, {
         userId: paymentTarget.userId,
-        baseSalary: Number(paymentBase) || 0,
+        baseSalary: paymentBaseVnd,
         bonus: paymentBonus,
         totalAmount: paymentTotal,
+        payoutCurrency: paymentCurrency,
+        payoutAmount: paymentCurrency === "VND" ? paymentTotal : paymentTotalPayout,
       })
       setPaymentTarget(null)
       await loadPayroll()
@@ -637,22 +746,44 @@ export default function SalaryView() {
         },
       },
       {
+        // The currency this member is paid in. Changing it re-reads their unpaid figures in it; a recorded payment
+        // keeps the currency and rate it was paid at.
+        accessorKey: "payoutCurrency",
+        id: "currency",
+        header: ({ column }) => <DataGridColumnHeader title="Paid in" visibility column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => (
+          <CurrencySelect
+            value={row.original.payoutCurrency}
+            onValueChange={(code) => changePayoutCurrency(row.original, code)}
+            ariaLabel={`${editorName(row.original)}'s payout currency`}
+          />
+        ),
+        size: 130,
+        meta: { skeleton: <Skeleton className="h-8 w-24 rounded-md" /> },
+      },
+      {
+        // Sorted by the dong value, the one scale every member shares; shown in the member's payout currency.
         accessorFn: (row) => row.paidBaseSalary ?? row.completedRevenue,
         id: "revenue",
         header: ({ column }) => <DataGridColumnHeader title="Base salary" visibility column={column} />,
         // Paid: the amount recorded. Unpaid: this cycle's completed task value, which is what the form starts from.
-        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => (
-          <div
-            className="text-right font-medium tabular-nums text-foreground"
-            title={
-              row.original.paidBaseSalary != null
-                ? "The base salary recorded with this payment"
-                : "Value of this editor's completed tasks in this cycle"
-            }
-          >
-            {formatVnd(row.original.paidBaseSalary ?? row.original.completedRevenue)}
-          </div>
-        ),
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
+          const payout = payoutOf(row.original)
+          const vnd = row.original.paidBaseSalary ?? row.original.completedRevenue
+          return (
+            <div
+              className="text-right font-medium tabular-nums text-foreground"
+              title={
+                (row.original.paidBaseSalary != null
+                  ? "The base salary recorded with this payment"
+                  : "Value of this editor's completed tasks in this cycle") +
+                (payout.currency !== "VND" ? ` · ${formatVnd(vnd)}` : "")
+              }
+            >
+              {formatMoney(payout.base, payout.currency)}
+            </div>
+          )
+        },
         size: 140,
         meta: { skeleton: <Skeleton className="ml-auto h-4 w-20" /> },
       },
@@ -683,9 +814,15 @@ export default function SalaryView() {
         cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
           const bonus = row.original.bonus
           if (!bonus) return <div className="text-right text-muted-foreground">—</div>
+          const payout = payoutOf(row.original)
           return (
             <div className="flex flex-col items-end">
-              <span className="font-medium tabular-nums text-foreground">{formatVnd(bonus.bonusAmount)}</span>
+              <span
+                className="font-medium tabular-nums text-foreground"
+                title={payout.currency !== "VND" ? formatVnd(bonus.bonusAmount) : undefined}
+              >
+                {formatMoney(payout.bonus, payout.currency)}
+              </span>
               <span className="text-[11px] text-muted-foreground">Rank #{bonus.rank}</span>
             </div>
           )
@@ -701,10 +838,22 @@ export default function SalaryView() {
         cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
           const r = row.original
           const total = r.paidTotalAmount ?? (r.paidBaseSalary ?? r.completedRevenue) + (r.bonus?.bonusAmount ?? 0)
+          const payout = payoutOf(r)
           return (
             <div className="flex flex-col items-end">
-              <span className="font-semibold tabular-nums text-foreground">{formatVnd(total)}</span>
-              {r.paidTotalAmount == null && <span className="text-[11px] text-muted-foreground">If paid now</span>}
+              <span
+                className="font-semibold tabular-nums text-foreground"
+                title={payout.currency !== "VND" ? `${formatVnd(total)} at ${RATE.format(payout.rate)} ₫` : undefined}
+              >
+                {formatMoney(payout.total, payout.currency)}
+              </span>
+              {r.paidTotalAmount == null ? (
+                <span className="text-[11px] text-muted-foreground">If paid now</span>
+              ) : (
+                payout.currency !== r.payoutCurrency && (
+                  <span className="text-[11px] text-muted-foreground">Paid in {payout.currency}</span>
+                )
+              )}
             </div>
           )
         },
@@ -764,7 +913,8 @@ export default function SalaryView() {
         meta: { skeleton: <Skeleton className="h-8 w-full rounded-md" /> },
       },
     ],
-    [locked]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- changePayoutCurrency only reads workspaceId and loadPayroll
+    [locked, workspaceId, loadPayroll]
   )
 
   const table = useTable({
@@ -855,21 +1005,28 @@ export default function SalaryView() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-border p-4">
               <p className="text-xs text-muted-foreground">Base salaries</p>
-              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{formatVnd(totals.base)}</p>
+              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{totals.baseText}</p>
+              {totals.mixed && <p className="text-xs text-muted-foreground tabular-nums">≈ {formatVnd(totals.base)}</p>}
               <p className="mt-1 text-xs text-muted-foreground">
                 {payroll.editors.length} {payroll.editors.length === 1 ? "editor" : "editors"} in this period
               </p>
             </div>
             <div className="rounded-xl border border-border p-4">
               <p className="text-xs text-muted-foreground">Bonuses</p>
-              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{formatVnd(totals.bonuses)}</p>
+              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{totals.bonusesText}</p>
+              {totals.mixed && totals.bonuses > 0 && (
+                <p className="text-xs text-muted-foreground tabular-nums">≈ {formatVnd(totals.bonuses)}</p>
+              )}
               <p className="mt-1 text-xs text-muted-foreground">
                 {locked ? "Calculated for this period" : "Not calculated yet"}
               </p>
             </div>
             <div className="rounded-xl border border-border p-4">
               <p className="text-xs text-muted-foreground">Payments recorded</p>
-              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{formatVnd(totals.paidOut)}</p>
+              <p className="font-heading text-xl font-bold text-foreground tabular-nums">{totals.paidOutText}</p>
+              {totals.mixed && totals.paidOut > 0 && (
+                <p className="text-xs text-muted-foreground tabular-nums">≈ {formatVnd(totals.paidOut)}</p>
+              )}
               <p className="mt-1 text-xs text-muted-foreground">
                 {totals.paidCount} of {payroll.editors.length} paid
               </p>
@@ -1103,35 +1260,52 @@ export default function SalaryView() {
                 the one figure the server takes from us, and a correction has nowhere else to go. */}
             <label className="flex items-center justify-between gap-3 px-1 text-sm">
               <span className="text-muted-foreground">Base salary</span>
-              <input
-                type="number"
-                min={0}
-                value={paymentBase}
-                onChange={(e) => setPaymentBase(e.target.value)}
-                aria-label="Base salary"
-                className="h-9 w-40 rounded-lg border border-border bg-background px-3 text-right text-sm font-medium tabular-nums text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              />
+              <span className="relative flex w-44 items-center">
+                <span className="pointer-events-none absolute left-3 text-sm text-muted-foreground">
+                  {billingCurrency(paymentCurrency).symbol}
+                </span>
+                <input
+                  inputMode={paymentCurrency === "VND" ? "numeric" : "decimal"}
+                  value={paymentBase}
+                  onChange={(e) => setPaymentBase(groupAmount(e.target.value, paymentCurrency))}
+                  aria-label={`Base salary in ${paymentCurrency}`}
+                  aria-invalid={paymentBaseAmount == null}
+                  className="h-9 w-full rounded-lg border border-border bg-background pr-3 pl-10 text-right text-sm font-medium tabular-nums text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+                />
+              </span>
             </label>
             <div className="flex items-center justify-between px-1 text-sm">
               <span className="text-muted-foreground">
                 Bonus{paymentTarget?.bonus ? ` (rank #${paymentTarget.bonus.rank})` : ""}
               </span>
-              <span className="font-medium text-foreground tabular-nums">{formatVnd(paymentBonus)}</span>
+              <span className="font-medium text-foreground tabular-nums">
+                {formatMoney(paymentBonusPayout, paymentCurrency)}
+              </span>
             </div>
             <div className="flex items-center justify-between border-t border-border px-1 pt-3 text-sm">
               <span className="text-muted-foreground">Total payment</span>
-              <span className="font-semibold text-foreground tabular-nums">{formatVnd(paymentTotal)}</span>
+              <span className="flex flex-col items-end">
+                <span className="font-semibold text-foreground tabular-nums">
+                  {formatMoney(paymentCurrency === "VND" ? paymentTotal : paymentTotalPayout, paymentCurrency)}
+                </span>
+                {paymentCurrency !== "VND" && (
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    ≈ {formatVnd(paymentTotal)} · 1 {paymentCurrency} = {RATE.format(paymentRate)} ₫
+                  </span>
+                )}
+              </span>
             </div>
             <p className="px-1 text-xs text-muted-foreground">
-              Record the payment after checking the amounts. The bonus is this period&apos;s calculated figure — the
-              server refuses any other.
+              Paid in {paymentCurrency} — change it in the Paid in column. Tasks agreed in {paymentCurrency} count as
+              agreed; the rest and the bonus are converted at today&apos;s rate, which is recorded with the payment. The
+              bonus is this period&apos;s calculated figure — the server refuses any other.
             </p>
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setPaymentTarget(null)} disabled={submittingPayment}>
               Cancel
             </Button>
-            <Button onClick={submitPayment} disabled={submittingPayment}>
+            <Button onClick={submitPayment} disabled={submittingPayment || paymentBaseAmount == null}>
               {submittingPayment ? "Recording..." : "Record payment"}
             </Button>
           </DialogFooter>

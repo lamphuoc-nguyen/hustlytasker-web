@@ -82,7 +82,7 @@ export default function StackAssetDialog({
                 onClick={() => setTargetId(candidate.id)}
                 className={cn(
                   "flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted",
-                  targetId === candidate.id && "bg-primary/10 text-primary hover:bg-primary/10"
+                  targetId === candidate.id && "bg-primary/10 text-primary-ink hover:bg-primary/10"
                 )}
               >
                 <KindIcon className="size-4 shrink-0 text-muted-foreground" />

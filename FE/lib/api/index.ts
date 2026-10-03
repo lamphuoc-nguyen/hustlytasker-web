@@ -161,6 +161,13 @@ export {
 } from "./tags";
 
 export {
+  // Price templates — named USD/VND pairs for the create-task price fields
+  getPriceTemplates,
+  createPriceTemplate,
+  deletePriceTemplate,
+} from "./price-templates";
+
+export {
   // Staff availability (P1, /api/v1/workspaces/{id}/availability)
   getMyAvailability,
   getTeamAvailability,
@@ -277,6 +284,7 @@ export {
   revertMonthlyBonus,
   confirmPayrollPayment,
   revertPayrollPayment,
+  setPayoutCurrency,
 } from "./payroll";
 
 export {
@@ -451,6 +459,8 @@ export type {
   ImpersonatorInfo,
   UserPublicResponse,
   TagCategoryResponse,
+  PriceTemplateResponse,
+  CreatePriceTemplateRequest,
   ScheduleExceptionType,
   AvailabilitySlotValue,
   ScheduleRuleResponse,

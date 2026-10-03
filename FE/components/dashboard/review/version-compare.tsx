@@ -384,7 +384,7 @@ export default function VersionCompare({
                       {v ? `V${v.versionNumber}` : "V?"}
                     </span>
                     {c.timecodeMs !== null && (
-                      <span className="shrink-0 font-mono text-xs text-primary tabular-nums">{formatTimecode(c.timecodeMs)}</span>
+                      <span className="shrink-0 font-mono text-xs text-primary-ink tabular-nums">{formatTimecode(c.timecodeMs)}</span>
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="text-xs text-muted-foreground">{authorName(c)} · </span>

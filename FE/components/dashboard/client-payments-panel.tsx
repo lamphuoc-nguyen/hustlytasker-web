@@ -141,7 +141,7 @@ export default function ClientPaymentsPanel({
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-border px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold tracking-wide text-primary uppercase">Payments</h3>
+        <h3 className="text-xs font-semibold tracking-wide text-primary-ink uppercase">Payments</h3>
         {!formOpen && (
           <Button variant="ghost" size="sm" className="gap-1" onClick={() => setFormOpen(true)}>
             <Plus className="size-3.5" />

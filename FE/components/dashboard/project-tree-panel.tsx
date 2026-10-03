@@ -162,6 +162,7 @@ export default function ProjectTreePanel({
     loading,
     error,
     enabled,
+    canManage,
     reload,
     applyUpdate,
     brandFolders,
@@ -501,7 +502,8 @@ export default function ProjectTreePanel({
             </button>
           </div>
         )}
-        {enabled && (
+        {/* Editors read the tree: no +, no row menus — the server refuses their writes anyway. */}
+        {canManage && (
           /* VX-NAV-ADD-001 — the + says what each thing IS before you pick it, because "brand" and "project" are
              two levels of the same tree and the wrong one is only obvious afterwards. The drawn menu also lists
              "Folder" (a heading to group brands under) and "Import" (brands and projects from a spreadsheet);
@@ -563,7 +565,7 @@ export default function ProjectTreePanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {!enabled ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">Projects are visible to workspace admins.</p>
+          <p className="px-2 py-3 text-xs text-muted-foreground">Loading...</p>
         ) : error ? (
           <div className="px-2 py-3 text-xs text-muted-foreground">
             {error}{" "}
@@ -574,7 +576,9 @@ export default function ProjectTreePanel({
         ) : loading && roots.length === 0 ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">Loading...</p>
         ) : roots.length === 0 && brandFolders.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">No brands yet — add one with +.</p>
+          <p className="px-2 py-3 text-xs text-muted-foreground">
+            {canManage ? "No brands yet — add one with +." : "No projects yet — they show up here once a task is assigned to you."}
+          </p>
         ) : (
           <Tree indent={TREE_INDENT} tree={tree}>
             {tree.getItems().map((item) => {
@@ -635,7 +639,7 @@ export default function ProjectTreePanel({
                     </TreeItem>
 
                     {/* VX-NAV-FOLDER-SAVED-001 — a heading is a thing now, so it has the actions a thing has. */}
-                    {data.kind === "group" && (
+                    {canManage && data.kind === "group" && (
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           aria-label={`${data.name} actions`}
@@ -681,7 +685,7 @@ export default function ProjectTreePanel({
                       </DropdownMenu>
                     )}
 
-                    {node && (
+                    {canManage && node && (
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           aria-label={`${node.name} actions`}

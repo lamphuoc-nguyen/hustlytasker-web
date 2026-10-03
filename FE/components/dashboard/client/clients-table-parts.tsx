@@ -161,7 +161,7 @@ export function ClientNameCell({
           onViewDetails(client.clientId)
         }}
         className={cn(
-          "min-w-0 truncate rounded-sm text-left outline-none hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring/50",
+          "min-w-0 truncate rounded-sm text-left outline-none hover:text-primary-ink hover:underline focus-visible:ring-2 focus-visible:ring-ring/50",
           client.isSubBrand ? "text-sm text-foreground" : "font-medium text-foreground"
         )}
       >

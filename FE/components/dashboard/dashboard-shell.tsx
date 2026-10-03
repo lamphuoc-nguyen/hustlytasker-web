@@ -24,6 +24,7 @@ import ImpersonationBanner from "@/components/dashboard/impersonation-banner"
 import { IDENTITY_CHANGED_KEY } from "@/lib/identity-events"
 import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
 import TaskViewOverlay from "@/components/dashboard/task-view/task-view-overlay"
+import { ChatDock, ChatDockProvider } from "@/components/dashboard/chat/chat-dock"
 
 export default function DashboardShell({
   children,
@@ -121,7 +122,10 @@ function DashboardShellContent({
   const openCreateWorkspace = () => (profile ? setCreateWorkspaceOpen(true) : setCreateProfileOpen(true))
 
   return (
-    <ClientTreeProvider workspaceId={workspaceId} enabled={canManage}>
+    // Every member gets the Projects tree — an editor's is cut server-side to the projects their tasks are in, and
+    // only admins (canManage) can change it.
+    <ClientTreeProvider workspaceId={workspaceId} enabled={workspaceRole !== null} canManage={canManage}>
+      <ChatDockProvider>
       <AppShell
         bottomBar
         banner={
@@ -176,11 +180,14 @@ function DashboardShellContent({
               }}
             />
             <TaskViewOverlay />
+            {/* Task chats docked in the corner, Messenger-style — above the task view so one opened there stays. */}
+            <ChatDock />
           </>
         }
       >
         {children}
       </AppShell>
+      </ChatDockProvider>
     </ClientTreeProvider>
   )
 }

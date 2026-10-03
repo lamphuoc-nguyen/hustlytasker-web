@@ -203,7 +203,7 @@ export default function ActionTrayView() {
                   waitTime={1200}
                   loop={false}
                   cursorChar="_"
-                  cursorClassName="ml-1 text-primary"
+                  cursorClassName="ml-1 text-primary-ink"
                   onComplete={() => {
                     markWelcomeSeen(token)
                     setGreeted(true)
@@ -371,7 +371,7 @@ function DeliveryLink({ task }: { task: PortalTask }) {
       href={task.productLink}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+      className="inline-flex items-center gap-1.5 text-sm font-medium text-primary-ink hover:underline"
     >
       <ExternalLink className="size-3.5" />
       View delivery

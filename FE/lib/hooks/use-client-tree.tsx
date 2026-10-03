@@ -30,8 +30,10 @@ interface ClientTreeValue {
   byId: Map<number, ClientNode>
   loading: boolean
   error: string | null
-  /** False when the caller can't read the client list (workspace ADMIN+ server-side). */
+  /** False until the caller is a workspace member. An editor's list is already cut to their own projects server-side. */
   enabled: boolean
+  /** Workspace ADMIN+: may create, rename, move and delete brands, projects and folders. An editor reads the tree. */
+  canManage: boolean
   reload: () => void
   /** Swap in one client returned by a write (rename, group change) without refetching everything. */
   applyUpdate: (client: ClientResponse) => void
@@ -75,10 +77,12 @@ function toNode(c: ClientResponse): ClientNode {
 export function ClientTreeProvider({
   workspaceId,
   enabled,
+  canManage,
   children,
 }: {
   workspaceId: string | null
   enabled: boolean
+  canManage: boolean
   children: React.ReactNode
 }) {
   const [reloadKey, setReloadKey] = useState(0)
@@ -210,6 +214,7 @@ export function ClientTreeProvider({
       loading,
       error,
       enabled,
+      canManage,
       reload,
       applyUpdate,
       brandFolders: brandFoldersHere,
@@ -226,6 +231,7 @@ export function ClientTreeProvider({
     loading,
     error,
     enabled,
+    canManage,
     reload,
     applyUpdate,
     brandFoldersHere,

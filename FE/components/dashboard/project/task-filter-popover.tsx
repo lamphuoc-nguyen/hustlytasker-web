@@ -161,10 +161,13 @@ export default function TaskFilterPopover({
   onApply,
   people,
   formats,
+  showPeople = true,
 }: {
   value: TaskFilters
   onApply: (next: TaskFilters) => void
   people: { id: string; name: string }[]
+  /** The "Editor" column — off for an editor, whose list is only ever their own tasks. */
+  showPeople?: boolean
   /** The formats present on this project's tasks. */
   formats: string[]
 }) {
@@ -225,13 +228,14 @@ export default function TaskFilterPopover({
       >
         <PopoverTitle className="text-sm font-semibold">Quick filters · tasks</PopoverTitle>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {column(
-            "Editor",
-            "Anyone",
-            [{ value: UNASSIGNED, label: "None assigned" }, ...people.map((p) => ({ value: p.id, label: p.name }))],
-            draft.assignees,
-            (assignees) => setDraft({ ...draft, assignees })
-          )}
+          {showPeople &&
+            column(
+              "Editor",
+              "Anyone",
+              [{ value: UNASSIGNED, label: "None assigned" }, ...people.map((p) => ({ value: p.id, label: p.name }))],
+              draft.assignees,
+              (assignees) => setDraft({ ...draft, assignees })
+            )}
           {column("File type", "Any", MEDIA_KIND_OPTIONS, draft.mediaKinds, (mediaKinds) =>
             setDraft({ ...draft, mediaKinds })
           )}

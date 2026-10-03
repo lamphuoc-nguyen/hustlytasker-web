@@ -7,12 +7,11 @@ import { FolderOpen, Trash2 } from "lucide-react"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
-import { canManageWorkspace } from "@/lib/access"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import CancelledTasksPanel from "@/components/dashboard/cancelled-tasks-panel"
 import ClientTrashList from "@/components/dashboard/client-trash-list"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
+import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 
 type TrashTab = "tasks" | "clients" | "files"
@@ -26,7 +25,6 @@ export default function TrashView() {
   const {
     profile,
     workspaceId,
-    workspaceRole,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
@@ -34,7 +32,8 @@ export default function TrashView() {
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const { reload: reloadClientTree } = useClientTree()
   const [tab, setTab] = useState<TrashTab>("tasks")
-  const [openTaskId, setOpenTaskId] = useState<string | null>(null)
+  // A cancelled task opens in the full task view, over the Trash page.
+  const openTask = useOpenTask()
 
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
@@ -68,7 +67,7 @@ export default function TrashView() {
             key={workspaceId}
             workspaceId={workspaceId}
             members={members}
-            onOpenTask={setOpenTaskId}
+            onOpenTask={openTask}
             onRestored={() => {}}
           />
         </TabsContent>
@@ -97,13 +96,6 @@ export default function TrashView() {
           </div>
         </TabsContent>
       </Tabs>
-
-      <TaskDetailModal
-        taskId={openTaskId}
-        onOpenChange={(open) => !open && setOpenTaskId(null)}
-        members={members}
-        isWorkspaceAdmin={canManageWorkspace(workspaceRole)}
-      />
     </div>
   )
 }

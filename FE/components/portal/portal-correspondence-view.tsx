@@ -50,7 +50,7 @@ export default function PortalCorrespondenceView() {
               className={cn(
                 "flex w-full items-center gap-2 px-4 py-3 text-left text-sm transition-colors",
                 activeId === GENERAL
-                  ? "bg-primary/10 font-medium text-primary"
+                  ? "bg-primary/10 font-medium text-primary-ink"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
@@ -66,7 +66,7 @@ export default function PortalCorrespondenceView() {
                 className={cn(
                   "w-full px-4 py-3 text-left text-sm transition-colors",
                   task.id === activeId
-                    ? "bg-primary/10 font-medium text-primary"
+                    ? "bg-primary/10 font-medium text-primary-ink"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >

@@ -127,7 +127,7 @@ export function renderBody(body: string, mentionNames: string[]) {
     }
     if (part.startsWith("@")) {
       return (
-        <span key={i} className="font-medium text-primary">
+        <span key={i} className="font-medium text-primary-ink">
           {part}
         </span>
       )
@@ -526,7 +526,7 @@ export default function ChannelThread({
                       aria-hidden
                       className={cn(
                         "flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
-                        fromClient ? "bg-primary/15 text-primary" : "bg-muted",
+                        fromClient ? "bg-primary/15 text-primary-ink" : "bg-muted",
                         grouped && "invisible"
                       )}
                     >
@@ -537,7 +537,7 @@ export default function ChannelThread({
                         <p className="flex flex-wrap items-baseline gap-1.5 text-xs">
                           <span className="font-semibold">{name}</span>
                           {fromClient && (
-                            <span className="rounded bg-primary/10 px-1 text-[10px] font-medium text-primary">Client</span>
+                            <span className="rounded bg-primary/10 px-1 text-[10px] font-medium text-primary-ink">Client</span>
                           )}
                           <time dateTime={m.createdAt} className="text-muted-foreground">
                             {timeLabel(m.createdAt)}

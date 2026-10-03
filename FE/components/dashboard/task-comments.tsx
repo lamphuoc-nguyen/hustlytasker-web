@@ -394,9 +394,12 @@ interface TaskCommentsProps {
   taskId: string
   members: WorkspaceMemberRow[]
   isWorkspaceAdmin: boolean
+  /** The docked chat window's fit: no "Comments & activity" label (its header names the task), tighter padding and a
+   *  one-line composer. */
+  compact?: boolean
 }
 
-export default function TaskComments({ taskId, members, isWorkspaceAdmin }: TaskCommentsProps) {
+export default function TaskComments({ taskId, members, isWorkspaceAdmin, compact = false }: TaskCommentsProps) {
   const { user: currentUser } = useCurrentUser()
 
   const [comments, setComments] = useState<StaffCommentResponse[]>([])
@@ -404,7 +407,9 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
   const [error, setError] = useState<string | null>(null)
 
   const [draft, setDraft] = useState("")
-  const [visibility, setVisibility] = useState<CommentVisibility | "">("")
+  // Team-only unless switched: a message reaches the client only when someone picks "Client-visible" on purpose. The
+  // choice then stays for the next message.
+  const [visibility, setVisibility] = useState<CommentVisibility>("INTERNAL")
   const [replyTo, setReplyTo] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -414,6 +419,13 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionResults, setMentionResults] = useState<MentionTargetResponse[]>([])
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  // A chat opens on its latest message and follows new ones down.
+  useEffect(() => {
+    const list = listRef.current
+    if (list) list.scrollTo({ top: list.scrollHeight })
+  }, [comments.length, loading])
 
   async function loadFeed() {
     setLoading(true)
@@ -489,7 +501,7 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
 
   async function submitComment() {
     const body = draft.trim()
-    if (!body || !visibility) return
+    if (!body) return
     setSubmitting(true)
     setError(null)
     try {
@@ -605,29 +617,34 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3.5">
-      <h3 className="shrink-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        Comments &amp; activity
-      </h3>
+    <div className={cn("flex h-full min-h-0 flex-col", compact ? "gap-2.5 p-3" : "gap-3 p-3.5")}>
+      {!compact && (
+        <h3 className="shrink-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          Comments &amp; activity
+        </h3>
+      )}
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
       {loading ? (
-        <p className="py-4 text-center text-sm text-muted-foreground">Loading comments...</p>
+        <p className="py-4 text-center text-sm text-muted-foreground">Loading messages...</p>
       ) : threads.length === 0 ? (
-        <Empty className="flex-1">
+        <Empty className={cn("flex-1", compact && "border-0 p-4")}>
           <EmptyHeader>
-            <EmptyMedia>
-              <ChatIllustration />
-            </EmptyMedia>
-            <EmptyTitle>No comments yet</EmptyTitle>
+            {/* The docked window is small — the words are enough there. */}
+            {!compact && (
+              <EmptyMedia>
+                <ChatIllustration />
+              </EmptyMedia>
+            )}
+            <EmptyTitle>No messages yet</EmptyTitle>
             <EmptyDescription>
-              Start the conversation on this task. Comments will appear here.
+              Start the conversation on this task. Messages will show up here.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+        <div ref={listRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           {threads.map(({ root, replies }) => (
             <div key={root.id} className="group/message flex flex-col gap-3">
               {renderRow(root)}
@@ -671,8 +688,8 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
                 submitComment()
               }
             }}
-            placeholder={replyTarget ? "Write a reply... (@ to mention)" : "Leave a comment... (@ to mention)"}
-            rows={2}
+            placeholder={replyTarget ? "Write a reply... (@ to mention)" : "Write a message... (@ to mention)"}
+            rows={compact ? 1 : 2}
             className="min-h-9 w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
           {mentionQuery !== null && mentionResults.length > 0 && (
@@ -695,9 +712,9 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
           <Select
             items={VISIBILITY_ITEMS}
             value={visibility}
-            onValueChange={(v) => setVisibility((v as CommentVisibility) ?? "")}
+            onValueChange={(v) => v && setVisibility(v as CommentVisibility)}
           >
-            <SelectTrigger className="!h-7 w-40 rounded-lg border-border px-2.5">
+            <SelectTrigger className={cn("!h-7 rounded-lg border-border px-2.5", compact ? "w-36 text-xs" : "w-40")}>
               <SelectValue placeholder="Visibility..." />
             </SelectTrigger>
             <SelectContent>
@@ -712,7 +729,7 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin }: Task
           <Button
             size="sm"
             onClick={submitComment}
-            disabled={submitting || !draft.trim() || !visibility}
+            disabled={submitting || !draft.trim()}
           >
             Send
           </Button>

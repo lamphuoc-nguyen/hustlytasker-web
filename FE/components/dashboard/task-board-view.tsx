@@ -55,7 +55,7 @@ import {
 } from "@/components/ui/context-menu"
 import { toast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal-lazy"
+import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import {
   NoProfile,
@@ -326,7 +326,7 @@ function TaskColumn({
         </CardHeader>
         <CardContent>
           {isGuestDropTarget && (
-            <div className="mb-2.5 flex h-16 items-center justify-center rounded-lg border border-dashed border-primary/50 bg-primary/5 text-xs font-medium text-primary duration-150 animate-in fade-in-0">
+            <div className="mb-2.5 flex h-16 items-center justify-center rounded-lg border border-dashed border-primary/50 bg-primary/5 text-xs font-medium text-primary-ink duration-150 animate-in fade-in-0">
               New task lands here
             </div>
           )}
@@ -364,11 +364,17 @@ export default function TaskBoardView({ clientId }: { clientId?: number } = {}) 
   } = useActiveWorkspace()
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const openTaskView = useOpenTask()
 
   const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
   const taskIds = useMemo(() => tasks.map((t) => t.id), [tasks])
   const { counts: unreadComments, clearTask: clearUnreadComments } = useCommentUnreadCounts(workspaceId, taskIds)
+
+  // A card opens the full task view over the board, which re-reads when it closes (TASKS_CHANGED_EVENT below).
+  const openTask = (taskId: string) => {
+    clearUnreadComments(taskId)
+    openTaskView(taskId)
+  }
 
   const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
 
@@ -563,7 +569,7 @@ export default function TaskBoardView({ clientId }: { clientId?: number } = {}) 
         {guestDropActive && (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
             <div className="flex items-center gap-2 rounded-full border border-primary/30 bg-background/95 px-3.5 py-1.5 text-xs font-medium text-foreground shadow-lg backdrop-blur duration-150 animate-in fade-in-0 slide-in-from-bottom-2">
-              <InboxIcon className="size-3.5 text-primary" />
+              <InboxIcon className="size-3.5 text-primary-ink" />
               Drop anywhere to accept — it lands in Assigned, on you
             </div>
           </div>
@@ -587,7 +593,7 @@ export default function TaskBoardView({ clientId }: { clientId?: number } = {}) 
               value={columnValue}
               tasks={columnTasks}
               canCancel={isWorkspaceAdmin}
-              onOpen={setSelectedTaskId}
+              onOpen={openTask}
               onCancel={handleCancel}
               onDropExternalTask={handleDropExternalTask}
               isGuestDropTarget={guestDropActive && columnValue === "todo"}
@@ -612,19 +618,6 @@ export default function TaskBoardView({ clientId }: { clientId?: number } = {}) 
           return <TaskCard task={task} isOverlay />
         }}
       </KanbanOverlay>
-
-      <TaskDetailModal
-        taskId={selectedTaskId}
-        onOpenChange={(open) => {
-          if (open) return
-          // Opening the task marked its comments read server-side.
-          if (selectedTaskId) clearUnreadComments(selectedTaskId)
-          setSelectedTaskId(null)
-        }}
-        members={members}
-        isWorkspaceAdmin={isWorkspaceAdmin}
-        onUpdated={loadTasks}
-      />
     </Kanban>
   )
 }

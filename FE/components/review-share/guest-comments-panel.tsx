@@ -605,7 +605,7 @@ function GuestCommentBubble({
     <Message align={comment.mine ? "end" : "start"}>
       <MessageAvatar>
         <Avatar size="sm">
-          <AvatarFallback className={cn(fromTeam && "bg-primary/10 text-primary")}>{getInitials(name)}</AvatarFallback>
+          <AvatarFallback className={cn(fromTeam && "bg-primary/10 text-primary-ink")}>{getInitials(name)}</AvatarFallback>
         </Avatar>
       </MessageAvatar>
       <MessageContent>
@@ -622,7 +622,7 @@ function GuestCommentBubble({
               <MarkerContent
                 asChild
                 onClick={onSeek ? () => onSeek(comment.timecodeMs as number) : undefined}
-                className={cn("bg-primary/10 text-primary", onSeek && "cursor-pointer hover:bg-primary/15")}
+                className={cn("bg-primary/10 text-primary-ink", onSeek && "cursor-pointer hover:bg-primary/15")}
               >
                 {comment.durationMs
                   ? `${formatClockMs(comment.timecodeMs)} – ${formatClockMs(comment.timecodeMs + comment.durationMs)}`

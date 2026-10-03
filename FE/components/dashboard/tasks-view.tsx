@@ -106,6 +106,7 @@ import TaskFilterPopover, {
   type TaskFilters,
 } from "@/components/dashboard/project/task-filter-popover"
 import { TASK_PARAM, useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
+import { useTaskChat } from "@/components/dashboard/chat/chat-dock"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 
 // Fetched in one page — there's no pagination UI yet, so this is the practical
@@ -130,7 +131,8 @@ type View = (typeof VIEWS)[number]
 /** Views that show the workspace's own pages in place, as the reference does, rather than the task list. */
 const PAGE_VIEWS = new Set<View>(["workload", "calendar", "analytics"])
 /** Workspace admins only — the pages behind them are guarded the same way. */
-const ADMIN_VIEWS = new Set<View>(["workload", "analytics", "folders"])
+// "folders" (the project folders) is open to editors too: the server lists only the folders holding their tasks.
+const ADMIN_VIEWS = new Set<View>(["workload", "analytics"])
 
 // Loaded only when their view is picked: each is a whole page of its own.
 const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"))
@@ -376,6 +378,13 @@ export default function TasksView({
     openTaskView(taskId)
   }
 
+  // The list's Chat button: the task's chat docks in the corner, Messenger-style; the list stays usable.
+  const openChat = useTaskChat()
+  const openTaskChat = (taskId: string) => {
+    clearUnreadComments(taskId)
+    openChat(taskId)
+  }
+
   async function setStatus(task: TaskListItemResponse, status: TaskStatusValue) {
     try {
       await updateTaskStatus(task.id, { status, version: task.version })
@@ -437,6 +446,21 @@ export default function TasksView({
         return "Changed by someone else — reloaded. Save again to keep your prices."
       }
       return err instanceof ApiError ? err.message : "Couldn't save the prices."
+    }
+  }
+
+  /** Deadline from the list's calendar: an ISO date-time, or null to clear it. */
+  async function setDeadline(task: TaskListItemResponse, deadline: string | null) {
+    try {
+      await updateTask(task.id, deadline ? { deadline, version: task.version } : { clearDeadline: true, version: task.version })
+      await loadTasks()
+      return null
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 1128) {
+        await loadTasks()
+        return "Changed by someone else — reloaded. Pick the date again."
+      }
+      return err instanceof ApiError ? err.message : "Please try again."
     }
   }
 
@@ -594,7 +618,8 @@ export default function TasksView({
           workspaceId={workspaceId}
           tasks={tasks}
           members={members}
-          canEdit={profile.role === "OWNER" || profile.role === "ADMIN"}
+          // Stage moves are admin work: both the agency role and the workspace role.
+          canEdit={isWorkspaceAdmin && (profile.role === "OWNER" || profile.role === "ADMIN")}
         />
       ) : (
       <>
@@ -608,6 +633,7 @@ export default function TasksView({
           onApply={setFilters}
           people={members.map((m) => ({ id: m.userId, name: memberDisplayName(m) }))}
           formats={taskTypes}
+          showPeople={isWorkspaceAdmin}
         />
         <SortPopover value={sort} onChange={setSort} />
         {view === "list" && !showCancelled && (
@@ -769,11 +795,13 @@ export default function TasksView({
             selected={selected}
             onSelectedChange={setSelected}
             onOpen={openTask}
+            onOpenChat={openTaskChat}
             onRename={renameTask}
             onSetStatus={setStatus}
             onSetAssignee={setAssignee}
             onCancel={(task) => void setStatus(task, "Đã huỷ")}
             onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
+            onSetDeadline={setDeadline}
             workspaceId={workspaceId}
             layoutKey={GLOBAL_LAYOUT_KEY}
             placeOf={placeOf}

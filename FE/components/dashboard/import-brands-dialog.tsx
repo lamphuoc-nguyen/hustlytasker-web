@@ -237,7 +237,7 @@ export default function ImportBrandsDialog({
                   ) : row.state === "exists" ? (
                     <Check className="size-4 shrink-0 text-muted-foreground" />
                   ) : (
-                    <Check className="size-4 shrink-0 text-primary" />
+                    <Check className="size-4 shrink-0 text-primary-ink" />
                   )}
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-sm font-medium">{row.project || row.brand || "(empty row)"}</span>
