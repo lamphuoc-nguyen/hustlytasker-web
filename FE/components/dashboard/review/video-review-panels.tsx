@@ -20,17 +20,19 @@ import {
 import { cn } from "@/lib/utils"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { formatBytes } from "@/lib/format-bytes"
-import { ApiError, setReviewSharePassword } from "@/lib/api"
+import { setReviewSharePassword } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import type {
   ClientDownloadPolicy,
   ReviewAssetVersionItem,
-  ReviewCommentResponse,
   ReviewShareLinkResponse,
   TaskResponse,
   TaskReviewAssetResponse,
 } from "@/lib/api"
 import type { UploadProgress } from "@/lib/review-upload"
 import { CLIENT_FEEDBACK_REOPEN_DELAY_MINUTES } from "@/lib/api/types"
+import { formatAgencyTime, isReopenPending } from "@/lib/client-review-time"
+import { useNowAt } from "@/lib/hooks/use-now-at"
 import { versionLabel } from "@/components/dashboard/review/version-select"
 import { Button } from "@/components/ui/button"
 import {
@@ -237,14 +239,19 @@ export function ProcessingPanel({
 }
 
 /**
- * VX-E06 "reopen after client feedback": the client has commented on the cut they were sent (without asking for changes
- * outright). Says when the task will reopen for changes if they add nothing more — the automation should never be a
- * surprise.
+ * VX-E06 / spec v2 §7.2 T2 "Reopen after new feedback": the client has commented on the cut they were sent without asking
+ * for changes outright. Says when the task will reopen for changes if they add nothing more — the automation should never
+ * be a surprise.
+ *
+ * `reopensAt`: the server's own time (TaskReviewAssetResponse.reopensAt) — the one its job fires on and the client's page
+ * shows, so the two sides never disagree. Shown in Vietnam time, like every staff message. Hides itself once that time has
+ * passed (the reopen has run).
  */
-export function PendingReopenNotice({ comments }: { comments: ReviewCommentResponse[] }) {
-  const latest = Math.max(...comments.map((c) => new Date(c.createdAt).getTime()))
-  const at = new Date(latest + CLIENT_FEEDBACK_REOPEN_DELAY_MINUTES * 60_000)
-  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+export function PendingReopenNotice({ reopensAt }: { reopensAt: string | null }) {
+  const now = useNowAt(reopensAt)
+  if (!isReopenPending(reopensAt, now) || !reopensAt) return null
+  const time = formatAgencyTime(reopensAt, now)
+  if (!time) return null
   return (
     <div
       role="status"
@@ -252,9 +259,9 @@ export function PendingReopenNotice({ comments }: { comments: ReviewCommentRespo
     >
       <MessageSquareWarning className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
       <span>
-        Your client left {comments.length} {comments.length === 1 ? "comment" : "comments"}. Unless they add more, this
-        task reopens for changes at <strong>{time}</strong> — {CLIENT_FEEDBACK_REOPEN_DELAY_MINUTES} minutes after their
-        last one (agency setting).
+        Your client left comments without pressing Request changes. Unless they add more, this task reopens for changes
+        at <strong>{time}</strong> (Vietnam time) — {CLIENT_FEEDBACK_REOPEN_DELAY_MINUTES} minutes after their last one
+        (agency setting).
       </span>
     </div>
   )
@@ -510,7 +517,7 @@ export function ClientLinkDialog({
       toast.add({
         type: "error",
         title: "Couldn't change the password",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setSavingPassword(false)
@@ -535,7 +542,7 @@ export function ClientLinkDialog({
           <DialogTitle>{link?.justSent ? "Sent to the client" : "Client review link"}</DialogTitle>
           <DialogDescription>
             {link?.justSent
-              ? "Nobody is emailed automatically on a first send. Share this link with your client so they can watch, comment and approve."
+              ? "Client contacts invited to this task get a message with their own link. Share this one with anyone else who reviews."
               : "The link your client uses to watch, comment on and approve this delivery."}
           </DialogDescription>
         </DialogHeader>

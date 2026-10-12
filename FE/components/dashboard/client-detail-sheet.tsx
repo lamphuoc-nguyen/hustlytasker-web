@@ -17,7 +17,6 @@ import { looksLikeVideoLink } from "@/lib/video-preview"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
 import {
-  ApiError,
   generateInvoicePdf,
   getClientInvoices,
   getTask,
@@ -25,6 +24,7 @@ import {
   renameClient,
   voidInvoice,
 } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import type {
   ClientResponse,
   InvoiceResponse,
@@ -39,6 +39,7 @@ import {
   type InvoicePdfSource,
 } from "@/components/dashboard/client/create-invoice-dialog"
 import { ShareClientLinkDialog } from "@/components/dashboard/client/share-client-link-dialog"
+import { ClientContactsSection } from "@/components/dashboard/client-contacts/client-contacts-section"
 import { EmptyInvoicesIllustration } from "@/components/dashboard/empty-invoices-illustration"
 import { EmptyRecentTasksIllustration } from "@/components/dashboard/empty-recent-tasks-illustration"
 import { Rating } from "@/components/reui/rating"
@@ -177,11 +178,11 @@ export default function ClientDetailSheet({
     // today's task volumes; a real filter param would make this exact.
     getTasks(workspaceId, { size: TASKS_PAGE_SIZE })
       .then((res) => setTasks(res.data.content))
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load tasks."))
+      .catch((err) => setError(apiErrorMessage(err, "Failed to load tasks.")))
       .finally(() => setLoading(false))
     getClientInvoices(workspaceId, client.id)
       .then((res) => setInvoices(res.data))
-      .catch((err) => setInvoicesError(err instanceof ApiError ? err.message : "Failed to load invoices."))
+      .catch((err) => setInvoicesError(apiErrorMessage(err, "Failed to load invoices.")))
   }
 
   const clientTasks = useMemo(
@@ -207,6 +208,29 @@ export default function ClientDetailSheet({
     [invoices]
   )
 
+  // The client the sheet shows now, for reads that finish after it moved on (effects and handlers only).
+  const shownClientId = useRef<number | null>(null)
+  useEffect(() => {
+    shownClientId.current = client?.id ?? null
+  }, [client?.id])
+
+  /**
+   * QA VQ-02 — an invoice's status follows its payments on the server: PAID only once they add up to its total due,
+   * back to SENT when one is deleted. So after a payment changes, the list is read again rather than patched here.
+   */
+  async function reloadInvoices(): Promise<InvoiceResponse[] | null> {
+    if (!client) return null
+    const clientId = client.id
+    try {
+      const { data } = await getClientInvoices(workspaceId, clientId)
+      if (shownClientId.current !== clientId) return null
+      setInvoices(data)
+      return data
+    } catch {
+      return null
+    }
+  }
+
   async function handleVoidInvoice(invoice: InvoiceResponse) {
     setVoidingId(invoice.id)
     try {
@@ -221,7 +245,7 @@ export default function ClientDetailSheet({
       toast.add({
         type: "error",
         title: "Couldn't void the invoice",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setVoidingId(null)
@@ -269,7 +293,7 @@ export default function ClientDetailSheet({
       toast.add({
         type: "error",
         title: "Couldn't create the PDF",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setDownloadingPdfId(null)
@@ -320,7 +344,7 @@ export default function ClientDetailSheet({
       toast.add({
         type: "error",
         title: "Couldn't rename brand",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setSavingName(false)
@@ -474,6 +498,24 @@ export default function ClientDetailSheet({
                 </div>
               </Panel>
 
+              {/*
+                Status automation v2 (W5-C) — who at the client hears about their tasks. Admins only; it hides itself
+                otherwise. The per-client keys here and on ClientPaymentsPanel must differ: siblings sharing a key make
+                React mount a new copy on every re-render and leave the old ones in the DOM.
+              */}
+              <ClientContactsSection
+                key={`contacts-${client.id}`}
+                workspaceId={workspaceId}
+                clientId={client.id}
+                brandName={client.name}
+                projects={
+                  client.parentId == null
+                    ? (client.subsidiaries ?? []).map((p) => ({ id: p.id, name: p.name }))
+                    : [{ id: client.id, name: client.name }]
+                }
+                defaultProjectId={client.parentId == null ? null : client.id}
+              />
+
               <Panel title="Billing history">
                 {invoicesError && !sortedInvoices ? (
                   <p className="py-4 text-center text-sm text-destructive">{invoicesError}</p>
@@ -580,13 +622,11 @@ export default function ClientDetailSheet({
               </Panel>
 
               <ClientPaymentsPanel
-                key={client.id}
+                key={`payments-${client.id}`}
                 workspaceId={workspaceId}
                 client={client}
                 invoices={invoices}
-                onInvoicePaid={(invoiceId) =>
-                  setInvoices((prev) => prev?.map((i) => (i.id === invoiceId ? { ...i, status: "PAID" } : i)) ?? prev)
-                }
+                reloadInvoices={reloadInvoices}
               />
 
               <Panel title="Recent tasks & videos">

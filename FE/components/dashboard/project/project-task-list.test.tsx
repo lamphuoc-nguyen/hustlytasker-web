@@ -209,3 +209,95 @@ describe("ProjectTaskList", () => {
     expect(screen.queryByLabelText(/^(Collapse|Expand) Approved$/)).not.toBeInTheDocument()
   })
 })
+
+describe("ProjectTaskList — status automation v2 (spec §10)", () => {
+  const ASSIGNED = "Nhận task"
+  const OVERDUE = "Quá hạn"
+  const SENT = "Đã gửi video (khách)"
+  const mine = (id: string, status: string, extra: Partial<TaskListItemResponse> = {}) => ({
+    ...task(id, status),
+    assigneeId: "ed-1",
+    ...extra,
+  })
+  const editor = { isAdmin: false, userId: "ed-1", editorsLocked: false }
+  const statusCell = (title: string) => {
+    const header = gridOf(screen.getByLabelText("Resize Task"))
+    const statusAt = [...header.children].findIndex((c) => c.textContent?.trim() === "Status")
+    return gridOf(screen.getByText(title)).children[statusAt] as HTMLElement
+  }
+
+  it("gives an editor a status menu on their own task only", () => {
+    render(
+      <ProjectTaskList
+        {...props({
+          canManage: false,
+          moveActor: editor,
+          tasks: [mine("mine", IN_PROGRESS), { ...task("theirs", IN_PROGRESS), assigneeId: "ed-2" }],
+        })}
+      />
+    )
+    expect(within(statusCell("mine")).getByRole("combobox")).toBeInTheDocument()
+    expect(within(statusCell("theirs")).queryByRole("combobox")).not.toBeInTheDocument()
+  })
+
+  it("locks an editor's status menu while T4 is on, and says why", () => {
+    render(
+      <ProjectTaskList
+        {...props({ canManage: false, moveActor: { ...editor, editorsLocked: true }, tasks: [mine("mine", IN_PROGRESS)] })}
+      />
+    )
+    expect(within(statusCell("mine")).queryByRole("combobox")).not.toBeInTheDocument()
+    expect(within(statusCell("mine")).getByText("In progress")).toHaveAttribute(
+      "title",
+      "Your agency locked status changes for editors. Use Start, Submit for review or Confirm fix done."
+    )
+  })
+
+  it("leaves an editor's Overdue and with-the-client tasks to a manager", () => {
+    render(
+      <ProjectTaskList
+        {...props({ canManage: false, moveActor: editor, tasks: [mine("late", OVERDUE), mine("sent", SENT)] })}
+      />
+    )
+    expect(within(statusCell("late")).queryByRole("combobox")).not.toBeInTheDocument()
+    expect(within(statusCell("sent")).queryByRole("combobox")).not.toBeInTheDocument()
+    expect(within(statusCell("sent")).getByText("Sent to client")).toHaveAttribute(
+      "title",
+      "This task is with the client. A manager moves it from here."
+    )
+  })
+
+  it("shows the server's overdue flag, not one worked out from the deadline", () => {
+    render(
+      <ProjectTaskList
+        {...props({
+          tasks: [
+            mine("flagged", "Đã nộp video (nội bộ)", { overdue: true }),
+            mine("past-due", ASSIGNED, { deadline: "2020-01-01T00:00:00", overdue: false }),
+          ],
+        })}
+      />
+    )
+    expect(within(gridOf(screen.getByText("flagged"))).getByText("Overdue")).toBeInTheDocument()
+    expect(within(gridOf(screen.getByText("past-due"))).queryByText("Overdue")).not.toBeInTheDocument()
+  })
+
+  it("never offers to create tasks with the client, and offers empty tasks only in To Do", () => {
+    const onAddToGroup = vi.fn()
+    const onDropFiles = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: [task("t2", IN_PROGRESS)], onAddToGroup, onDropFiles })} />)
+    expect(screen.getByLabelText("Add a task to To Do")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Add a task to In Progress")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Add a task to Client Approval")).not.toBeInTheDocument()
+
+    const video = new File(["x"], "Cut.mp4", { type: "video/mp4" })
+    fireEvent.drop(screen.getByRole("region", { name: "Client Approval" }), {
+      dataTransfer: { files: [video], types: ["Files"] },
+    })
+    expect(onDropFiles).not.toHaveBeenCalled()
+    fireEvent.drop(screen.getByRole("region", { name: "In Progress" }), {
+      dataTransfer: { files: [video], types: ["Files"] },
+    })
+    expect(onDropFiles).toHaveBeenCalledWith("inProgress", [video])
+  })
+})

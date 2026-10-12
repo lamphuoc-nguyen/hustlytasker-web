@@ -22,7 +22,9 @@ import {
   Loader2,
   MessageSquare,
   Pencil,
+  Play,
   Plus,
+  Send,
   Trash2,
   Upload,
 } from "lucide-react"
@@ -34,11 +36,10 @@ import type {
   TaskListItemResponse,
   TaskMediaOutput,
   TaskMediaSummaryResponse,
+  TaskStatusChangeVia,
   TaskStatusValue,
 } from "@/lib/api"
 import {
-  EDITABLE_STATUS_ITEMS,
-  MEMBER_STATUS_ITEMS,
   REVIEW_PIPELINE_STATUSES,
   TASK_STATUS_LABELS,
   TASK_STATUS_STYLES,
@@ -46,16 +47,18 @@ import {
 } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import type { TaskPlace } from "@/lib/hooks/use-client-tree"
+import { COLUMN_ACCENTS, COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColumn } from "@/lib/task-status"
 import {
-  COLUMN_ACCENTS,
-  COLUMN_TITLES,
-  CREATE_COLUMN_TO_STATUS,
-  DROP_COLUMN_TO_STATUS,
-  LIST_GROUPS,
-  READONLY_COLUMNS,
-  taskColumnOf,
-  type TaskColumn,
-} from "@/lib/task-status"
+  canCreateEmptyIn,
+  canCreateFromFilesIn,
+  canDragOnBoard,
+  canDragTask,
+  checkColumnDrop,
+  guidedActions,
+  statusMenuLockedReason,
+  statusMenuTargets,
+  type TransitionActor,
+} from "@/lib/task-transition-rules"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -75,6 +78,7 @@ import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
 import FootageCell, { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
 import PricingCell, { type TaskPricing } from "@/components/dashboard/project/pricing-cell"
 import { DeadlineCell } from "@/components/dashboard/project/deadline-cell"
+import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 import { toast } from "@/components/ui/toast"
 import {
   Kanban,
@@ -158,12 +162,6 @@ const COLUMN_WIDTHS: Record<ListColumn, number> = {
 /** A custom column's starting width — the same for all of them, until someone drags one. */
 const CUSTOM_COLUMN_WIDTH = 140
 
-/** Stages whose "+" can make a task there: To Do is where tasks start, the rest have a status to move it into. */
-const CAN_ADD_TO: Partial<Record<TaskColumn, boolean>> = {
-  todo: true,
-  ...Object.fromEntries(Object.keys(CREATE_COLUMN_TO_STATUS).map((c) => [c, true])),
-}
-
 /** "09/17" — the day a task was created, first on its subtitle line. */
 function shortDate(iso: string): string {
   const d = new Date(iso)
@@ -178,8 +176,14 @@ export interface ProjectTaskListProps {
   /** Review-side facts per task (outputs, latest version, poster); a task with no outputs has no entry. */
   media: Record<string, TaskMediaSummaryResponse>
   columns: ListColumn[]
-  /** Workspace ADMIN+: selection, inline status/assignee, rename and cancel. Everyone else reads. */
+  /** Workspace ADMIN+: selection, inline assignee, rename and cancel. Everyone else reads. */
   canManage: boolean
+  /**
+   * Who moves tasks (lib/task-transition-rules.ts) — the status menus and row drags offer only what this person may
+   * do: admins anything, editors their own tasks within Production and Internal review, nothing while T4 is on.
+   * Without it, `canManage` and `currentUserId` stand in.
+   */
+  moveActor?: TransitionActor
   selected: Set<string>
   onSelectedChange: (next: Set<string>) => void
   onOpen: (taskId: string) => void
@@ -187,7 +191,12 @@ export interface ProjectTaskListProps {
   onOpenChat?: (taskId: string) => void
   /** Resolves to an error message, or null once saved. */
   onRename: (task: TaskListItemResponse, title: string) => Promise<string | null>
-  onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue) => void
+  /** `via`: MENU from a row's status menu, DRAG from a row dropped on another stage (spec v2 §14). */
+  onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue, via?: TaskStatusChangeVia) => void
+  /** The task's editor: guided Start (Assigned → In progress) in the row's menu. */
+  onStart?: (task: TaskListItemResponse) => void
+  /** The task's editor: guided Submit for review with the uploaded cut. */
+  onSubmit?: (task: TaskListItemResponse) => void
   onSetAssignee: (task: TaskListItemResponse, assigneeId: string | null) => void
   onCancel: (task: TaskListItemResponse) => void
   /** Pricing: what the client pays and what the editor earns. Resolves to an error message, or null once saved. */
@@ -227,9 +236,9 @@ export interface ProjectTaskListProps {
   onReloadTasks: () => void
   onRenameColumn?: (column: TaskColumnView) => void
   onDeleteColumn?: (column: TaskColumnView) => void
-  /** A stage heading's "+": an Untitled task created straight into that stage. */
+  /** A stage heading's "+": an Untitled task, unassigned — so To Do only (spec v2 R4). */
   onAddToGroup?: (column: TaskColumn) => void
-  /** Files dropped on a stage: one task per file, named after it, in that stage. */
+  /** Files dropped on a stage: one task per file, named after it, in that stage (never Client Approval). */
   onDropFiles?: (column: TaskColumn, files: File[]) => void
 }
 
@@ -260,11 +269,13 @@ function groupOf(groups: Groups, id: string): TaskColumn | null {
   return (Object.keys(groups).find((key) => groups[key].some((t) => t.id === id)) as TaskColumn | undefined) ?? null
 }
 
-/** Not drop targets: the approval stages move only through the review screen, and Posted has no status yet. */
-const canDropInto = (column: TaskColumn) => !READONLY_COLUMNS.has(column) && !!DROP_COLUMN_TO_STATUS[column]
-
 export default function ProjectTaskList(props: ProjectTaskListProps) {
   const { tasks, members, columns, canManage, selected, onSelectedChange } = props
+  const actor: TransitionActor = props.moveActor ?? {
+    isAdmin: canManage,
+    userId: props.currentUserId,
+    editorsLocked: false,
+  }
   const customColumns = props.customColumns ?? NO_CUSTOM_COLUMNS
   // What the viewer opened or closed by hand; anything untouched follows the default — a stage with work is open, and
   // so is an empty one you can add to (it shows where to drop files); one you can't add to sits closed as a heading.
@@ -306,35 +317,35 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
     setDragFrom(null)
     setDragOver(null)
     const task = tasks.find((t) => t.id === taskId)
-    const status = to ? DROP_COLUMN_TO_STATUS[to] : undefined
     if (!from || !to || from === to || !task) {
       // A reorder inside a stage: the page's sort decides the order, so the row goes back.
       setStageRows(sourceGroups)
       return
     }
-    if (READONLY_COLUMNS.has(from) || READONLY_COLUMNS.has(to) || !status) {
+    const drop = checkColumnDrop(task, to, actor)
+    if (!drop.ok) {
       setStageRows(sourceGroups)
-      toast.add({
-        type: "error",
-        title: "Can't move this task here",
-        description:
-          from === "posted" || to === "posted"
-            ? "Posting isn't tracked as a status yet."
-            : "Approval stages change from the task's review screen.",
-      })
+      toast.add({ type: "error", title: "Can't move this task here", description: drop.reason })
       return
     }
-    // The row stays in its new stage until the page reloads tasks — success or not, that resyncs the list.
-    props.onSetStatus(task, status)
+    // The row stays in its new stage until the page reloads tasks — success, failure or a cancelled send, that
+    // resyncs the list. A drop on Client Approval is a real send: the page asks first.
+    props.onSetStatus(task, drop.status, "DRAG")
   }
+
+  const draggedTask = draggingId ? tasks.find((t) => t.id === draggingId) : undefined
+  const canDropInto = (column: TaskColumn) => !!draggedTask && checkColumnDrop(draggedTask, column, actor).ok
 
   function handleDragCancel() {
     setDraggingId(null)
     setDragFrom(null)
     setDragOver(null)
   }
-  const canCreateIn = (column: TaskColumn) =>
-    canManage && !!CAN_ADD_TO[column] && (!!props.onAddToGroup || !!props.onDropFiles)
+  // "+" / "Create empty task" makes an unassigned task (To Do only); dropped files are assigned to whoever drops them,
+  // so they can start further along — but never with the client.
+  const canCreateEmpty = (column: TaskColumn) => canManage && !!props.onAddToGroup && canCreateEmptyIn(column)
+  const canCreateFromFiles = (column: TaskColumn) => canManage && !!props.onDropFiles && canCreateFromFilesIn(column)
+  const canCreateIn = (column: TaskColumn) => canCreateEmpty(column) || canCreateFromFiles(column)
   // One lookup table for every row, instead of each row scanning the roster.
   const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
   // VX-TASK-COLUMN-RESIZE-001 — the same resizable, reorderable header the global task list uses.
@@ -396,7 +407,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         onValueChange={setStageRows}
         getItemValue={(task) => task.id}
         orientation="vertical"
-        disabled={!canManage}
+        disabled={!canDragOnBoard(actor)}
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
@@ -462,7 +473,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
             const groupAllSelected = groupIds.length > 0 && groupIds.every((id) => selected.has(id))
             const title = COLUMN_TITLES[column]
             const toggle = () => setToggled(new Map(toggled).set(column, isCollapsed))
-            const acceptsFiles = creatable && !!props.onDropFiles
+            const acceptsFiles = canCreateFromFiles(column)
             return (
               // Each stage is a block with its colour down the left edge: the heading, then its rows.
               <KanbanColumn key={column} value={column} locked>
@@ -534,7 +545,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                     <span className="truncate">{title}</span>
                     <span className="text-xs font-medium text-muted-foreground tabular-nums">{groupTasks.length}</span>
                   </button>
-                  {canManage && props.onAddToGroup && CAN_ADD_TO[column] && (
+                  {canCreateEmpty(column) && (
                     <button
                       type="button"
                       onClick={() => props.onAddToGroup?.(column)}
@@ -549,8 +560,13 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                 <KanbanColumnContent value={column} className="min-h-0 gap-1">
                   {!isCollapsed &&
                     groupTasks.map((task) => (
-                      <KanbanItem key={task.id} value={task.id} className="rounded-lg outline-none">
-                        <TaskRow {...props} membersById={membersById} task={task} layout={layout} />
+                      <KanbanItem
+                        key={task.id}
+                        value={task.id}
+                        disabled={!canDragTask(task, actor)}
+                        className="rounded-lg outline-none"
+                      >
+                        <TaskRow {...props} actor={actor} membersById={membersById} task={task} layout={layout} />
                       </KanbanItem>
                     ))}
                 </KanbanColumnContent>
@@ -559,7 +575,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                     title={title}
                     acceptsFiles={acceptsFiles}
                     onFiles={(files) => props.onDropFiles?.(column, files)}
-                    onCreate={props.onAddToGroup ? () => props.onAddToGroup?.(column) : undefined}
+                    onCreate={canCreateEmpty(column) ? () => props.onAddToGroup?.(column) : undefined}
                   />
                 )}
               </section>
@@ -571,7 +587,9 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       <KanbanOverlay className="rotate-[0.6deg] scale-[1.01] rounded-lg shadow-2xl">
         {({ value }) => {
           const task = tasks.find((t) => t.id === value)
-          return task ? <TaskRow {...props} membersById={membersById} task={task} layout={layout} /> : null
+          return task ? (
+            <TaskRow {...props} actor={actor} membersById={membersById} task={task} layout={layout} />
+          ) : null
         }}
       </KanbanOverlay>
       </Kanban>
@@ -714,6 +732,8 @@ function TaskRow({
   onOpenChat,
   onRename,
   onSetStatus,
+  onStart,
+  onSubmit,
   onSetAssignee,
   onCancel,
   onSetPricing,
@@ -727,10 +747,12 @@ function TaskRow({
   onReloadTasks,
   placeOf,
   membersById,
+  actor,
 }: ProjectTaskListProps & {
   task: TaskListItemResponse
   layout: ColumnLayout
   membersById: Map<string, WorkspaceMemberRow>
+  actor: TransitionActor
 }) {
   const [editing, setEditing] = useState(false)
   // VX-TASK-FOOTAGE-URL-001: the cell owns the address form; the row only says when to open it.
@@ -743,11 +765,14 @@ function TaskRow({
 
   const status = isKnownTaskStatus(task.status) ? task.status : null
   const inReviewPipeline = status !== null && REVIEW_PIPELINE_STATUSES.includes(status)
-  // Review-pipeline stages move only through the review page's guarded actions (see EDITABLE_STATUS_ITEMS). A member
-  // moves their own task along, never into a terminal status (the server's rule).
-  const ownTask = !canManage && !!currentUserId && task.assigneeId === currentUserId
-  const statusEditable = (canManage || ownTask) && status !== null && !inReviewPipeline
-  const statusItems = canManage ? EDITABLE_STATUS_ITEMS : MEMBER_STATUS_ITEMS
+  // Spec v2 §10: the menu offers only what this person may do from here — the current status first, then the targets.
+  const statusTargets = status !== null ? statusMenuTargets(task, actor) : []
+  const statusEditable = status !== null && statusTargets.length > 0
+  const statusItems = status
+    ? [status, ...statusTargets].map((value) => ({ value, label: TASK_STATUS_LABELS[value] }))
+    : []
+  const statusLockedReason = statusEditable ? null : statusMenuLockedReason(task, actor)
+  const guided = guidedActions(task, actor.userId)
   const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
   const assigneeName = assignee ? memberDisplayName(assignee) : null
   const isSelected = selected.has(task.id)
@@ -962,7 +987,7 @@ function TaskRow({
           <Select
             items={statusItems}
             value={status}
-            onValueChange={(value) => value && onSetStatus(task, value as TaskStatusValue)}
+            onValueChange={(value) => value && value !== status && onSetStatus(task, value as TaskStatusValue, "MENU")}
           >
             <SelectTrigger className={cn("h-7 w-full truncate border-0 text-xs", TASK_STATUS_STYLES[status])}>
               <SelectValue />
@@ -980,7 +1005,7 @@ function TaskRow({
     }
     return (
       <span
-        title={inReviewPipeline ? "Changes from the Video Review page" : undefined}
+        title={statusLockedReason ?? (inReviewPipeline ? "Changes from the Video Review page" : undefined)}
         className={cn(
           "truncate rounded-md px-2 py-1 text-xs font-medium",
           status ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
@@ -1087,6 +1112,8 @@ function TaskRow({
           ) : (
             <span className="truncate text-sm font-semibold">{task.title}</span>
           )}
+          {/* The server's flag (status Overdue, or past due while C3 is on) — never worked out from the date here. */}
+          <TaskOverdueBadge overdue={task.overdue} status={task.status} size="sm" />
         </span>
       )}
       <p
@@ -1164,6 +1191,22 @@ function TaskRow({
           <ExternalLink />
           Open
         </ContextMenuItem>
+        {guided.start && onStart && (
+          <ContextMenuItem onClick={() => onStart(task)}>
+            <Play aria-hidden="true" />
+            Start
+          </ContextMenuItem>
+        )}
+        {guided.submit && onSubmit && (
+          // Nothing uploaded yet: the task view has the form to submit a link instead. A Document task submits from its
+          // own review screen, which saves the draft as a version first.
+          <ContextMenuItem
+            onClick={() => (summary?.latestVersion && task.kind !== "DOCUMENT" ? onSubmit(task) : onOpen(task.id))}
+          >
+            <Send aria-hidden="true" />
+            Submit for review
+          </ContextMenuItem>
+        )}
         {canManage && (
           <>
             <ContextMenuItem onClick={startRename}>

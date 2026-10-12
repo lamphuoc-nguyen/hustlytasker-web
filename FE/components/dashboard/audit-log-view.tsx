@@ -24,6 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { NoProfile, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import { DateField } from "@/components/ui/date-field"
+import { describeSettingChange } from "@/components/dashboard/settings/automation-settings"
 
 const PAGE_SIZE = 25
 /** Select needs a real value for "no filter". */
@@ -42,6 +43,11 @@ const ACTION_LABELS: Record<string, string> = {
   "billing.pool_member_added": "Added a team to the shared plan",
   "billing.pool_member_removed": "Removed a team from the shared plan",
   "billing.trial_started": "Started a trial",
+  "crm.client_contact_archived": "Archived a client contact",
+  "crm.client_contact_created": "Added a client contact",
+  "crm.client_contact_updated": "Edited a client contact",
+  "crm.client_invite_created": "Invited a client contact",
+  "crm.client_invite_revoked": "Revoked a client invite",
   "crm.client_moved": "Moved a client",
   "crm.client_permanently_deleted": "Permanently deleted a client",
   "crm.client_renamed": "Renamed a client",
@@ -73,6 +79,7 @@ const ACTION_LABELS: Record<string, string> = {
   "task.assigned": "Assigned a task",
   "task.client_approved": "Client approved a task",
   "workspace.hard_deleted": "Workspace permanently deleted",
+  "workspace.setting_changed": "Changed a workspace setting",
 }
 
 function actionLabel(action: string): string {
@@ -87,6 +94,8 @@ const TARGET_LABELS: Record<string, string> = {
   BillingProfile: "Billing profile",
   BonusConfig: "Bonus settings",
   Client: "Client",
+  ClientContact: "Client contact",
+  ClientInvite: "Client invite",
   ClientShareLink: "Share link",
   ErrorLog: "Error log",
   Payment: "Payment",
@@ -96,6 +105,7 @@ const TARGET_LABELS: Record<string, string> = {
   Profile: "Team",
   Task: "Task",
   Workspace: "Workspace",
+  WorkspaceSettings: "Workspace settings",
 }
 
 const AUDIT_ERROR_MESSAGES: Record<number, string> = {
@@ -120,6 +130,12 @@ const timestampFormatter = new Intl.DateTimeFormat("en-US", {
 
 function actorName(actor: AuditLogActorResponse | null): string {
   return actor ? actor.nickname || actor.username : "System"
+}
+
+/** What a row changed, in words, for actions that record it (today: one row per changed workspace setting). */
+function entryDetail(entry: AuditLogResponse): { setting: string; from: string; to: string } | null {
+  if (entry.action !== "workspace.setting_changed") return null
+  return describeSettingChange(entry.beforeData, entry.afterData)
 }
 
 /** Support staff acting as the user leave their id in `afterData`. */
@@ -392,6 +408,7 @@ function AuditLog({
           {shown.content.map((entry) => {
             const workspaceName =
               scope === "team" && entry.workspaceId ? workspaceNames.get(entry.workspaceId) : undefined
+            const detail = entryDetail(entry)
             return (
               <li key={entry.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 px-5 py-3">
                 <div className="min-w-0 flex-1">
@@ -400,6 +417,14 @@ function AuditLog({
                     <span className="text-muted-foreground"> · </span>
                     {actionLabel(entry.action)}
                   </p>
+                  {detail && (
+                    <p className="mt-0.5 text-xs text-foreground">
+                      <span className="font-medium">{detail.setting}</span>
+                      <span className="text-muted-foreground">: </span>
+                      {detail.from} <span aria-hidden="true">→</span>
+                      <span className="sr-only">to</span> {detail.to}
+                    </p>
+                  )}
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                     <Badge variant="outline">{TARGET_LABELS[entry.targetType] ?? entry.targetType}</Badge>
                     {workspaceName && <span>in {workspaceName}</span>}

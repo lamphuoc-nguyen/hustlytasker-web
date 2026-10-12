@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   ArrowUpDown,
@@ -14,6 +14,7 @@ import {
   Globe,
   GripVertical,
   History,
+  Info,
   Link2,
   ListFilter,
   Loader2,
@@ -33,12 +34,28 @@ import {
 
 import { cn } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
-import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
+import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
 import { canManageWorkspace } from "@/lib/access"
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
+import {
+  REVIEW_CLIENT_LINK_GONE,
+  approveSendFailure,
+  approveSendTarget,
+  clientLinkFailure,
+  guidedReviewAction,
+  selfApprovalBlocked,
+} from "@/lib/review-send"
+import { isReopenPending } from "@/lib/client-review-time"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useNowAt } from "@/lib/hooks/use-now-at"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
-import ReviewHistory, { standingApprovalAt, useReviewHistory } from "@/components/dashboard/review/review-history"
+import ReviewHistory, {
+  standingApprovalAt,
+  taskStatusRows,
+  useReviewHistory,
+} from "@/components/dashboard/review/review-history"
+import { StatusHistorySection, TaskStatusHistorySection } from "@/components/dashboard/task-view/task-status-history"
 import {
   COMMENT_BODY_MAX,
   CommentBubble,
@@ -78,7 +95,6 @@ import {
   uploadCommentAttachment,
 } from "@/lib/review-comment-attachments"
 import {
-  ApiError,
   abortReviewUpload,
   addReviewReaction,
   approveAndSendToClient,
@@ -101,7 +117,6 @@ import {
   removeReviewReaction,
   reopenReviewComment,
   resolveReviewComment,
-  updateTaskStatus,
 } from "@/lib/api"
 import type {
   ReviewAssetVersionItem,
@@ -128,11 +143,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { InviteClientDialog, InviteClientMenuItem } from "@/components/dashboard/client-invite/invite-client-dialog"
 import { toast } from "@/components/ui/toast"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import ReviewAssetStatus from "@/components/dashboard/review-asset-status"
 import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
+import { managedByLabel } from "@/components/dashboard/task/task-manager-field"
 import { versionLabel } from "@/components/dashboard/review/version-select"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
 import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
@@ -142,6 +159,9 @@ import PdfPageView from "@/components/dashboard/review/pdf-page-view"
 import VersionCompare from "@/components/dashboard/review/version-compare"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
+import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
+import { showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 
 /* ─────────────────────────────────────────────
    Review-pipeline status constants
@@ -245,6 +265,12 @@ export default function VideoReviewView({
   const [confirmDecision, setConfirmDecision] = useState<"request-changes" | "approve-send" | null>(null)
   const [clientLink, setClientLink] = useState<{ share: ReviewShareLinkResponse; justSent: boolean } | null>(null)
   const [clientLinkLoading, setClientLinkLoading] = useState(false)
+  // 1564 — the client link of the task (at Sent to client) expired or was revoked: holds the task snapshot it was seen on.
+  const [goneLinkKey, setGoneLinkKey] = useState<string | null>(null)
+  // 1565 — a newer cut became the head while this page showed the old one; the message, with a Reload next to it.
+  const [staleHead, setStaleHead] = useState<string | null>(null)
+  // Status automation v2 (W5-C) — Share -> Invite client: personal links for the client's contacts.
+  const [inviteClientOpen, setInviteClientOpen] = useState(false)
 
   const [comments, setComments] = useState<ReviewCommentResponse[]>([])
   const [commentError, setCommentError] = useState<string | null>(null)
@@ -347,7 +373,7 @@ export default function VideoReviewView({
       setTask(res.data)
       setTaskError(null)
     } catch (err) {
-      setTaskError(err instanceof ApiError ? err.message : "Failed to load the task.")
+      setTaskError(apiErrorMessage(err, "Failed to load the task."))
     }
   }, [taskId])
 
@@ -359,7 +385,7 @@ export default function VideoReviewView({
       setAssetError(null)
       if (res.data && isInFlight(res.data.pipelineStatus)) setSyncVersionId(res.data.versionId)
     } catch (err) {
-      setAssetError(err instanceof ApiError ? err.message : "Failed to load the review video.")
+      setAssetError(apiErrorMessage(err, "Failed to load the review video."))
     }
   }, [taskId, assetId])
 
@@ -379,7 +405,7 @@ export default function VideoReviewView({
       })
       .catch((err) => {
         if (cancelled) return
-        setTaskError(err instanceof ApiError ? err.message : "Failed to load the task.")
+        setTaskError(apiErrorMessage(err, "Failed to load the task."))
       })
     getReviewAssetForTask(taskId, assetId)
       .then((res) => {
@@ -390,7 +416,7 @@ export default function VideoReviewView({
       })
       .catch((err) => {
         if (cancelled) return
-        setAssetError(err instanceof ApiError ? err.message : "Failed to load the review video.")
+        setAssetError(apiErrorMessage(err, "Failed to load the review video."))
       })
     return () => {
       cancelled = true
@@ -495,7 +521,7 @@ export default function VideoReviewView({
         if (cancelled) return
         // Never leave the previous version's thread on screen under a new cut.
         setComments([])
-        setCommentError(err instanceof ApiError ? err.message : "Failed to load comments.")
+        setCommentError(apiErrorMessage(err, "Failed to load comments."))
       })
     return () => {
       cancelled = true
@@ -516,7 +542,7 @@ export default function VideoReviewView({
       .catch((err) => {
         if (cancelled) return
         setClientComments([])
-        setClientCommentsError(err instanceof ApiError ? err.message : "Failed to load client comments.")
+        setClientCommentsError(apiErrorMessage(err, "Failed to load client comments."))
       })
     return () => {
       cancelled = true
@@ -530,7 +556,7 @@ export default function VideoReviewView({
     try {
       return (await getReviewPlaybackTicket(activeVersionId)).data
     } catch (err) {
-      throw new Error(err instanceof ApiError ? err.message : "Failed to load the video.")
+      throw new Error(apiErrorMessage(err, "Failed to load the video."))
     }
   }, [activeVersionId])
   // The <video> unmounts while a new file uploads; detach then, and re-attach to the fresh element afterwards.
@@ -637,24 +663,22 @@ export default function VideoReviewView({
 
   const status = task?.status ?? null
   const isReady = reviewAsset?.pipelineStatus === "READY"
-  const isReviewPipelineStatus =
-    status !== null && (REVIEW_PIPELINE_STATUSES as string[]).includes(status)
 
   const clientWantsChanges = task?.clientReview === "CHANGES"
-  const canSubmitForReview =
-    isReady &&
-    canManage &&
-    status !== null &&
-    !isReviewPipelineStatus &&
-    !(TERMINAL_STATUSES as string[]).includes(status) &&
-    // Client asked for changes (portal → Revision): the fix is a new upload first — its arrival clears the request, and
-    // then (VX-E08) the editor submits it like any other version.
-    !clientWantsChanges
+  // Spec v2 §10: Start and Submit for review are the task header's guided buttons (TaskGuidedActions, shown on this page
+  // too); here they only explain an empty decision area. Client asked for changes (portal → Revision): the fix is a new
+  // upload first — its arrival clears the request, and then (VX-E08) the editor submits it like any other version.
+  const guidedAction = guidedReviewAction({ status, isAssignee, canManage, ready: isReady, clientWantsChanges })
   // feedback-done: A2 → A3, or A4 → A3 to open another internal round.
   const canRequestChanges = isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4)
+  // R5 / 1564: at Sent to client with its client link gone (expired, or revoked by hand), Approve & send re-sends — it
+  // replaces the dead link. Known from Copy client link's answer; keyed to the task's version, so any change asks again.
+  const linkProbeKey = task && reviewAsset ? `${task.id}:${task.version}:${reviewAsset.assetId}` : null
+  const clientLinkGone = status === REVIEW_A5 && linkProbeKey !== null && goneLinkKey === linkProbeKey
   // Admins, or the assignee when the workspace allows it — the backend's own answer (ReviewSendPolicy), not a guess.
   const canApproveAndSend =
-    !!reviewAsset?.callerCanSendToClient && (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7)
+    !!reviewAsset?.callerCanSendToClient &&
+    (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7 || clientLinkGone)
   const canConfirmFix = canManage && (status === REVIEW_A3 || status === REVIEW_A6)
   // Backend confirm-complete: the task is at A2 or A5 and this cut's status is Completed. A client approval on the
   // review link sets that status itself (task waits at A5); otherwise someone sets it from the cut status menu.
@@ -666,27 +690,45 @@ export default function VideoReviewView({
   const clientLinkLive = task?.clientReview === "AWAITING" || clientWantsChanges
   const canShowClientLink =
     !!reviewAsset && (status === REVIEW_A5 || status === REVIEW_A6 || status === REVIEW_A7 || clientLinkLive)
+  // R5: Approve & send vouches for the cut on screen (expectedVersionId); the server sends its head and answers 1565 when
+  // that isn't it. With an older cut on screen the page doesn't send at all — it points to the latest version first.
+  const sendTarget = approveSendTarget({
+    viewVersionId,
+    readyVersionId,
+    headVersionId: reviewAsset?.headVersionId,
+  })
+  const sendVersionId = reviewAsset ? sendTarget.versionId : null
+  const sendingOlderCut = !!reviewAsset && sendTarget.olderOnScreen
+  // The head's number — what the client receives.
+  const sendVersionNumber = reviewAsset ? (reviewAsset.headVersionNumber ?? reviewAsset.versionNumber) : null
+
+  // At Sent to client, someone who may send asks once whether the client's link still works: copying only SHOWS a live
+  // link (it never mints one), so a 1564 here just means "offer Approve & send again".
+  const probeLink = status === REVIEW_A5 && !!reviewAsset?.callerCanSendToClient ? linkProbeKey : null
+  const probeAssetId = reviewAsset?.assetId ?? null
+  useEffect(() => {
+    if (!probeLink || !probeAssetId) return
+    let cancelled = false
+    getReviewClientLink(probeAssetId).catch((err) => {
+      if (!cancelled && apiErrorCode(err) === REVIEW_CLIENT_LINK_GONE) setGoneLinkKey(probeLink)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [probeLink, probeAssetId])
 
   async function runAction(key: string, run: () => Promise<unknown>, failureMessage: string) {
     setActionLoading(key)
     setActionError(null)
+    setStaleHead(null)
     try {
       await run()
       await loadTask()
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : failureMessage)
+      setActionError(apiErrorMessage(err, failureMessage))
     } finally {
       setActionLoading(null)
     }
-  }
-
-  function submitForReview() {
-    if (!task) return
-    runAction(
-      "submit",
-      () => updateTaskStatus(taskId, { status: REVIEW_A2, version: task.version }),
-      "Failed to submit for review."
-    )
   }
 
   function requestChanges() {
@@ -698,24 +740,40 @@ export default function VideoReviewView({
     )
   }
 
-  function approveAndSend() {
-    if (!reviewAsset) return
+  async function approveAndSend() {
+    // An older cut on screen: the confirmation offers the latest version instead (the server would answer 1565).
+    if (!reviewAsset || sendingOlderCut) return
     const assetId = reviewAsset.assetId
-    runAction(
-      "approve-send",
-      async () => {
-        await approveAndSendToClient(assetId)
-        // Nobody is emailed on a first send, so hand the sender the link. The task's productLink is written by an
-        // after-commit step and may not be there yet — ask for the same client link directly instead.
-        try {
-          const { data } = await getReviewClientLink(assetId)
-          setClientLink({ share: data, justSent: true })
-        } catch {
-          // The send itself succeeded; the link stays one click away behind "Client link".
-        }
-      },
-      "Failed to send this video to the client."
-    )
+    setActionLoading("approve-send")
+    setActionError(null)
+    setStaleHead(null)
+    try {
+      await approveAndSendToClient(assetId, sendVersionId)
+      await loadTask()
+      // Hand the sender the link (invited contacts get their own personal links by message). The task's productLink is
+      // written by an after-commit step and may not be there yet — ask for the same client link directly instead.
+      try {
+        const { data } = await getReviewClientLink(assetId)
+        setClientLink({ share: data, justSent: true })
+      } catch {
+        // The send itself succeeded; the link stays one click away behind "Client review link".
+      }
+    } catch (err) {
+      const failure = approveSendFailure(err)
+      if (failure.offerReload) setStaleHead(failure.message)
+      else setActionError(failure.message)
+      if (failure.reloadTask) void loadTask()
+    } finally {
+      setActionLoading(null)
+    }
+  }
+
+  /** 1565 — show the new head (and the task as it is now) before anyone sends again. */
+  function reloadAfterNewHead() {
+    setStaleHead(null)
+    setViewVersionId(null)
+    void loadReviewAsset()
+    void loadTask()
   }
 
   function confirmComplete() {
@@ -729,7 +787,9 @@ export default function VideoReviewView({
       const { data } = await getReviewClientLink(reviewAsset.assetId)
       setClientLink({ share: data, justSent: false })
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Failed to get the client link.")
+      const failure = clientLinkFailure(err)
+      if (failure.linkGone && linkProbeKey) setGoneLinkKey(linkProbeKey)
+      setActionError(failure.message)
     } finally {
       setClientLinkLoading(false)
     }
@@ -840,7 +900,7 @@ export default function VideoReviewView({
       toast.add({
         type: "error",
         title: "Couldn't download this version",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setDownloading(false)
@@ -1039,7 +1099,13 @@ export default function VideoReviewView({
 
   // VX-R12: the cut's workflow — uploads, the send, the client's decisions, status changes. Kept out of the comment
   // list on purpose: a saved comment is not a workflow event, and the page should never let the two read alike.
-  const history = useReviewHistory(reviewAsset?.assetId ?? null)
+  // Spec v2 §14: the same read carries the task's status-history rows of this cut (v2 fields), re-read when the task moves.
+  const taskHistoryKey = task ? `${task.version}#${task.status}` : null
+  const history = useReviewHistory(reviewAsset?.assetId ?? null, taskHistoryKey)
+  const historyTaskRows = useMemo(() => taskStatusRows(history.entries), [history.entries])
+  // T2: the server's reopen time for the task (TaskReviewAssetResponse.reopensAt); re-read the clock once it passes.
+  const reopensAt = reviewAsset?.reopensAt ?? null
+  const reopenNow = useNowAt(reopensAt)
   const historyNameOf = useCallback(
     (userId: string | null) => {
       if (!userId) return null
@@ -1306,22 +1372,27 @@ export default function VideoReviewView({
           }
         })
 
-  const hasDecision = canSubmitForReview || canRequestChanges || canConfirmFix || canApproveAndSend || canConfirmComplete
+  const hasDecision = canRequestChanges || canConfirmFix || canApproveAndSend || canConfirmComplete
   // VX-R12: what you may do here is role AND status together, never one admin flag. When that combination leaves
   // nothing to press, say which half of it is the reason instead of showing an empty space.
-  const decisionNote: string | null = hasDecision
-    ? null
-    : !reviewAsset
-      ? "Upload a version — there's nothing to decide on yet."
-      : !isReady
-        ? "This version is still processing. The decision opens once it's ready to watch."
-        : !canManage
-          ? "Decisions on this cut belong to the task's editor and the workspace's admins."
-          : status === REVIEW_A5
-            ? "It's with the client now. It comes back when they approve or ask for changes — or when a new version is uploaded."
-            : status === TASK_COMPLETED
-              ? "This task is complete. Comments don't reopen it — upload a new version to start another round."
-              : `Nothing to decide while the task is "${status ?? "unknown"}".`
+  function emptyDecisionNote(): string | null {
+    if (hasDecision) return null
+    if (!reviewAsset) return "Upload a version — there's nothing to decide on yet."
+    if (!isReady) return "This version is still processing. The decision opens once it's ready to watch."
+    if (!canManage) return "Decisions on this cut belong to the task's editor and the workspace's admins."
+    // Start and Submit for review are the header's guided buttons.
+    if (guidedAction === "start") return "Press Start first — then submit this cut for review."
+    if (guidedAction === "submit") return "Submit for review when this cut is ready for a reviewer."
+    if (status === REVIEW_A5) {
+      return "It's with the client now. It comes back when they approve or ask for changes — or when a new version is uploaded."
+    }
+    if (status === TASK_COMPLETED) {
+      return "This task is complete. New comments and versions don't reopen it — an admin can, from the status menu."
+    }
+    const label = status && isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : (status ?? "unknown")
+    return `Nothing to decide while the task is "${label}".`
+  }
+  const decisionNote = emptyDecisionNote()
   // The assignee sees the round's own buttons but not the send, because the workspace keeps that with an admin.
   const sendIsWithAnAdmin =
     !canApproveAndSend &&
@@ -1357,6 +1428,7 @@ export default function VideoReviewView({
         onSaved={(next) => setReviewAsset((prev) => (prev ? { ...prev, ...next } : prev))}
         onConflict={() => void loadReviewAsset()}
         onParentAdvanced={() => void loadTask()}
+        selfApprovalBlocked={selfApprovalBlocked(isAssignee, reviewAsset.callerCanSendToClient)}
       />
     ) : null
   // Timeliner's "V1" badge: the versions, newest first — and Velox's per-cut tools under them.
@@ -1427,9 +1499,11 @@ export default function VideoReviewView({
       title={
         sendIsWithAnAdmin
           ? "Approve & send isn't yours here — the workspace keeps sending to the client with an admin."
-          : viewingOlder && reviewAsset
-            ? `Applies to the latest cut (Version ${reviewAsset.versionNumber}), not the one on screen.`
-            : "Resolving comments doesn't approve the cut."
+          : clientLinkGone
+            ? "The client link expired or was revoked. Approve & send gives the client a new one."
+            : sendingOlderCut && reviewAsset
+              ? `Applies to the latest cut (Version ${sendVersionNumber ?? reviewAsset.versionNumber}), not the one on screen. Switch to it to approve & send.`
+              : "Resolving comments doesn't approve the cut."
       }
     >
       {canRequestChanges && (
@@ -1442,12 +1516,6 @@ export default function VideoReviewView({
         <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={confirmFix}>
           {actionLoading === "confirm-fix" && <Loader2 className="size-3.5 animate-spin" />}
           Confirm fix done
-        </Button>
-      )}
-      {canSubmitForReview && (
-        <Button size="sm" disabled={actionLoading !== null} onClick={submitForReview}>
-          {actionLoading === "submit" && <Loader2 className="size-3.5 animate-spin" />}
-          Submit for review
         </Button>
       )}
       {canApproveAndSend && (
@@ -1499,7 +1567,12 @@ export default function VideoReviewView({
             <span className="text-xs text-muted-foreground">For your team — it opens this view.</span>
           </span>
         </button>
-        {canShowClientLink ? (
+        {clientLinkGone ? (
+          <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            The client link expired or was revoked.{" "}
+            {canApproveAndSend ? "Send it again with Approve & send." : "Someone who can send to the client needs to send it again."}
+          </p>
+        ) : canShowClientLink ? (
           <button
             type="button"
             disabled={clientLinkLoading}
@@ -1518,9 +1591,11 @@ export default function VideoReviewView({
           </button>
         ) : (
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-            The client link opens once this cut is approved and sent (Approve &amp; send).
+            This version hasn&apos;t been sent to the client yet. The client link opens once it&apos;s approved and sent
+            (Approve &amp; send).
           </p>
         )}
+        {task && <InviteClientMenuItem clientId={task.clientId} onSelect={() => setInviteClientOpen(true)} />}
         {/* VX-R02 — what the client may take home, and the per-task switch the Manual policy needs. */}
         {task && reviewRules && (
           <ClientDownloadRow
@@ -1535,7 +1610,7 @@ export default function VideoReviewView({
                 toast.add({
                   type: "error",
                   title: "Couldn't change client downloads",
-                  description: err instanceof ApiError ? err.message : undefined,
+                  description: apiErrorMessage(err, "Please try again."),
                 })
               }
             }}
@@ -1646,18 +1721,27 @@ export default function VideoReviewView({
     />
   )
 
+  // T2 (spec v2 §7.2): the server's own reopen time for the task — the reading its job fires on and the client's page
+  // shows (null while T2 isn't in effect or nothing waits). The task checks guard a copy made stale by a move on this page;
+  // the notice hides itself once the time has passed.
+  const showPendingReopen =
+    !!task && task.status === REVIEW_A5 && task.clientReview === "AWAITING" && isReopenPending(reopensAt, reopenNow)
   const notices = (
     <>
       {taskError && <FormAlert variant="error">{taskError}</FormAlert>}
       {assetError && <FormAlert variant="error">{assetError}</FormAlert>}
       {uploadError && <FormAlert variant="error">{uploadError}</FormAlert>}
       {actionError && <FormAlert variant="error">{actionError}</FormAlert>}
+      {staleHead && (
+        <FormAlert variant="error">
+          {staleHead}{" "}
+          <button type="button" onClick={reloadAfterNewHead} className="font-semibold underline underline-offset-2">
+            Reload
+          </button>
+        </FormAlert>
+      )}
       {task && <ClientReviewBanner task={task} canUpload={isAssignee} compact />}
-      {task &&
-        reviewRules?.reopenAfterClientFeedback &&
-        task.status === REVIEW_A5 &&
-        task.clientReview === "AWAITING" &&
-        clientComments.length > 0 && <PendingReopenNotice comments={clientComments} />}
+      {showPendingReopen && <PendingReopenNotice reopensAt={reopensAt} />}
       {receipt && !uploadingFileName && (
         <UploadReceipt
           fileName={receipt.fileName}
@@ -1674,9 +1758,10 @@ export default function VideoReviewView({
     !!assetError ||
     !!uploadError ||
     !!actionError ||
+    !!staleHead ||
     (!!task && task.clientReview != null && ["CHANGES", "APPROVED", "AWAITING"].includes(task.clientReview)) ||
     (!!receipt && !uploadingFileName) ||
-    (!!task && !!reviewRules?.reopenAfterClientFeedback && task.status === REVIEW_A5 && task.clientReview === "AWAITING" && clientComments.length > 0)
+    showPendingReopen
 
   const showPlayer =
     !taskLoading &&
@@ -1793,10 +1878,29 @@ export default function VideoReviewView({
 
       {sidebarTab === "instructions" ? (
         <div className="flex-1 overflow-y-auto">
-          <ReviewInstructions task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
+          <ReviewInstructions
+            task={task}
+            canEdit={isWorkspaceAdmin}
+            onTaskSaved={setTask}
+            members={members}
+            currentUserId={currentUser?.id}
+          />
         </div>
       ) : sidebarTab === "history" ? (
         <div className="flex-1 overflow-y-auto">
+          {/* Spec §14 — the task's status history (changes and skipped automations) of this cut, then its uploads and
+              decisions; one read. With no cut yet, the task's own history. */}
+          {reviewAsset ? (
+            <StatusHistorySection
+              rows={historyTaskRows}
+              loading={history.loading}
+              error={history.error}
+              onRetry={history.reload}
+            />
+          ) : (
+            <TaskStatusHistorySection taskId={taskId} refreshKey={taskHistoryKey} />
+          )}
+          <h3 className="px-4 pt-4 text-sm font-semibold">Versions and review</h3>
           <ReviewHistory
             entries={history.entries}
             versions={versions}
@@ -2309,6 +2413,7 @@ export default function VideoReviewView({
                       {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
                     </span>
                   )}
+                  {task && <TaskOverdueBadge overdue={task.overdue} status={task.status} focusable />}
                   <span>
                     {[
                       clientName,
@@ -2317,6 +2422,7 @@ export default function VideoReviewView({
                         : task && !task.assigneeId
                           ? "Unassigned"
                           : null,
+                      managedByLabel(task, members),
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -2326,12 +2432,25 @@ export default function VideoReviewView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Spec v2 §10: Start / Submit for review — the overlay has them in TaskViewHeader. */}
+              <TaskGuidedActions
+                task={task}
+                viewer={{ userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin }}
+                onChanged={setTask}
+              />
               {decisionButtons}
               {uploadButton}
               {reviewAsset && downloadButton}
               {shareButton}
             </div>
           </div>
+
+          {showsPendingPayNote(task, { userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin }) && (
+            <p role="note" className="flex items-start gap-2 text-xs text-muted-foreground">
+              <Info className="mt-px size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+              Overdue tasks aren&apos;t counted in pending pay until a manager moves them back into the flow.
+            </p>
+          )}
         </div>
       )}
 
@@ -2392,6 +2511,15 @@ export default function VideoReviewView({
         onShareChange={(share) => setClientLink((prev) => (prev ? { ...prev, share } : prev))}
       />
 
+      {task && (
+        <InviteClientDialog
+          open={inviteClientOpen}
+          onOpenChange={setInviteClientOpen}
+          taskId={task.id}
+          clientId={task.clientId}
+        />
+      )}
+
       {/* VX-REVIEW-REVISION-001 — sending the cut back is a round of work for someone; it names what it is about
           and says what survives it, since the wording people fear here is "does my feedback disappear". */}
       <Dialog
@@ -2438,32 +2566,65 @@ export default function VideoReviewView({
       <Dialog open={confirmDecision === "approve-send"} onOpenChange={(open) => !open && setConfirmDecision(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Approve and send to client?</DialogTitle>
+            <DialogTitle>
+              {sendingOlderCut
+                ? "Review the latest version first"
+                : clientLinkGone
+                  ? "Send to the client again?"
+                  : "Approve and send to client?"}
+            </DialogTitle>
             <DialogDescription>
               {task?.title ?? "This task"}
-              {reviewAsset ? ` · Version ${reviewAsset.versionNumber}` : ""}
+              {sendVersionNumber != null ? ` · Version ${sendVersionNumber}` : ""}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-2 text-sm">
-            <p>The client will receive access to this version.</p>
-            {/* True by construction: a staff comment is stored internal and the client's review link never returns
-                one — only replies to their own comments reach them. */}
-            <p className="text-muted-foreground">Internal comments remain private.</p>
-          </div>
+          {sendingOlderCut ? (
+            // R5: never send a cut the reviewer isn't looking at — the latest goes, so they look at it first.
+            <p className="text-sm">
+              You&apos;re looking at an older version. Approve &amp; send gives the client the latest one
+              {sendVersionNumber != null ? ` (Version ${sendVersionNumber})` : ""}, so open it and check it before
+              sending.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2 text-sm">
+              <p>
+                {clientLinkGone
+                  ? "The client's link expired or was revoked. This sends the version again on a new link."
+                  : "The client will receive access to this version."}
+              </p>
+              <p className="text-muted-foreground">Client contacts invited to this task get a message with their link.</p>
+              {/* True by construction: a staff comment is stored internal and the client's review link never returns
+                  one — only replies to their own comments reach them. */}
+              <p className="text-muted-foreground">Internal comments remain private.</p>
+            </div>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirmDecision(null)}>
               Cancel
             </Button>
-            <Button
-              className="gap-1.5"
-              onClick={() => {
-                setConfirmDecision(null)
-                approveAndSend()
-              }}
-            >
-              <Check className="size-3.5" />
-              Approve &amp; send
-            </Button>
+            {sendingOlderCut ? (
+              <Button
+                onClick={() => {
+                  setConfirmDecision(null)
+                  // The head itself — while a newer upload still processes, "latest" alone would show that instead.
+                  const head = reviewAsset?.headVersionId ?? null
+                  setViewVersionId(head && head !== readyVersionId ? head : null)
+                }}
+              >
+                Show the latest version
+              </Button>
+            ) : (
+              <Button
+                className="gap-1.5"
+                onClick={() => {
+                  setConfirmDecision(null)
+                  void approveAndSend()
+                }}
+              >
+                <Check className="size-3.5" />
+                Approve &amp; send
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

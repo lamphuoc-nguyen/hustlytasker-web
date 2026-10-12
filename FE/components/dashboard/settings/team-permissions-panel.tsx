@@ -1,10 +1,11 @@
 "use client"
 
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useState, type ReactNode } from "react"
 import { Lock } from "lucide-react"
 
-import { ApiError, getWorkspaceSettings, updateWorkspaceSettings } from "@/lib/api"
-import type { WorkspaceSettingsResponse } from "@/lib/api"
+import { getWorkspaceSettings, updateWorkspaceSettings } from "@/lib/api"
+import type { UpdateWorkspaceSettingsRequest, WorkspaceSettingsResponse } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -12,15 +13,24 @@ import { FormAlert } from "@/components/ui/form-alert"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 
-type Policies = Pick<WorkspaceSettingsResponse, "extendedEditorPermissions" | "supervisorReviewEveryRound">
+type Policies = Pick<
+  WorkspaceSettingsResponse,
+  "extendedEditorPermissions" | "supervisorReviewEveryRound" | "lockStatusForEditors"
+>
+
+const POLICY_KEYS: (keyof Policies)[] = ["extendedEditorPermissions", "supervisorReviewEveryRound", "lockStatusForEditors"]
 
 /**
- * Agency settings → Team permissions (VX-R01): who may put work in front of the client, and whether revisions go back
- * through a supervisor. Each toggle says what it changes, not just its name. Edited as a draft and saved together
- * (Cancel / Save changes), since the two interact. Workspace admins edit; everyone else sees the rules they work under.
+ * Agency settings → Team permissions (VX-R01): who may put work in front of the client, whether revisions go back
+ * through a supervisor, and whether editors may move task statuses by hand. Each toggle says what it changes, not just
+ * its name. Edited as a draft and saved together (Cancel / Save changes), since they interact. Workspace admins edit;
+ * everyone else sees the rules they work under.
  *
  * <p>"Direct to client after first review" is the stored `supervisorReviewEveryRound` turned around: the setting is
  * named after what it allows, not what it blocks.
+ *
+ * <p>Status automation v2 (spec 7.3) — T4 "Lock task status for editors" lives here, next to the other rules about what
+ * editors may do. Off until an admin turns it on.
  */
 export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspaceId: string; canEdit: boolean }) {
   const [saved, setSaved] = useState<WorkspaceSettingsResponse | null>(null)
@@ -37,7 +47,7 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
         setDraft(data)
       })
       .catch((err) => {
-        if (!cancelled) setLoadError(err instanceof ApiError ? err.message : "Couldn't load the team permissions.")
+        if (!cancelled) setLoadError(apiErrorMessage(err, "Couldn't load the team permissions."))
       })
     return () => {
       cancelled = true
@@ -47,20 +57,17 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
   if (loadError) return <FormAlert variant="error">{loadError}</FormAlert>
   if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading...</p>
 
-  const dirty =
-    draft.extendedEditorPermissions !== saved.extendedEditorPermissions ||
-    draft.supervisorReviewEveryRound !== saved.supervisorReviewEveryRound
+  const dirty = POLICY_KEYS.some((k) => draft[k] !== saved[k])
 
   async function save() {
-    if (!draft) return
+    if (!draft || !saved) return
     setSaving(true)
     try {
-      // Only this panel's policies — the loaded settings also carry the Media & workflow rules, and sending a stale
-      // copy of those would undo a change saved there meanwhile.
-      const { data } = await updateWorkspaceSettings(workspaceId, {
-        extendedEditorPermissions: draft.extendedEditorPermissions,
-        supervisorReviewEveryRound: draft.supervisorReviewEveryRound,
-      })
+      // Only the policies changed here — the loaded settings also carry the Media & workflow rules, and sending a
+      // stale copy of those (or of a policy another admin saved meanwhile) would undo that change.
+      const changes: UpdateWorkspaceSettingsRequest = {}
+      for (const k of POLICY_KEYS) if (draft[k] !== saved[k]) changes[k] = draft[k]
+      const { data } = await updateWorkspaceSettings(workspaceId, changes)
       setSaved(data)
       setDraft(data)
       toast.add({ type: "success", title: "Team permissions saved" })
@@ -68,7 +75,7 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
       toast.add({
         type: "error",
         title: "Couldn't save the team permissions",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Nothing was changed. Try again."),
       })
     } finally {
       setSaving(false)
@@ -103,6 +110,13 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
         onChange={(on) => setDraft({ ...draft, supervisorReviewEveryRound: !on })}
       />
       <PolicyRow
+        title="Lock task status for editors"
+        description="When on, editors can't drag tasks between statuses or use the status menu. They can still use the guided buttons (Start, Submit for review, Confirm fix done) and upload videos. Automatic moves keep running. Off: editors can move their own tasks within production and internal review."
+        checked={draft.lockStatusForEditors}
+        disabled={!canEdit || saving}
+        onChange={(on) => setDraft({ ...draft, lockStatusForEditors: on })}
+      />
+      <PolicyRow
         title="Require two-factor authentication"
         description="Agency enforcement is separate from personal security — this would require it of everyone in the workspace."
         checked={false}
@@ -123,7 +137,12 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
       </div>
 
       {canEdit && (
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {dirty && (
+            <span className="mr-auto text-xs text-muted-foreground" role="status">
+              Unsaved changes
+            </span>
+          )}
           <Button variant="outline" disabled={!dirty || saving} onClick={() => setDraft(saved)}>
             Cancel
           </Button>
@@ -142,6 +161,9 @@ export function PolicyRow({
   checked,
   disabled,
   locked = false,
+  dimmed = false,
+  note,
+  children,
   onChange,
 }: {
   title: string
@@ -150,27 +172,44 @@ export function PolicyRow({
   disabled: boolean
   /** Not offered at all (plan or product) — shown, with a lock, so people know it exists. */
   locked?: boolean
+  /** Can't be switched until another setting is on: the title and description fade, and `note` says why. */
+  dimmed?: boolean
+  /** A line under the description that never fades — e.g. why the switch can't be used right now. */
+  note?: ReactNode
+  /** Further controls under the row (a switch's sub-settings), full width inside the card. */
+  children?: ReactNode
   onChange: (on: boolean) => void
 }) {
   const id = useId()
   return (
-    <Card className={cn("flex flex-row items-start justify-between gap-4 p-4", locked && "opacity-70")}>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={id} className="flex items-center gap-1.5 text-sm font-semibold">
-          {title}
-          {locked && <Lock className="size-3.5 text-muted-foreground" aria-label="Not available" />}
-        </label>
-        <p className="text-xs text-muted-foreground" id={`${id}-description`}>
-          {description}
-        </p>
+    <Card className={cn("flex flex-col gap-3 p-4", locked && "opacity-70")}>
+      <div className="flex flex-row items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <label
+            htmlFor={id}
+            className={cn("flex items-center gap-1.5 text-sm font-semibold", dimmed && "text-muted-foreground")}
+          >
+            {title}
+            {locked && <Lock className="size-3.5 text-muted-foreground" aria-label="Not available" />}
+          </label>
+          <p className={cn("text-xs text-muted-foreground", dimmed && "opacity-70")} id={`${id}-description`}>
+            {description}
+          </p>
+          {note && (
+            <p className="text-xs font-medium text-foreground" id={`${id}-note`}>
+              {note}
+            </p>
+          )}
+        </div>
+        <Switch
+          id={id}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onChange}
+          aria-describedby={note ? `${id}-description ${id}-note` : `${id}-description`}
+        />
       </div>
-      <Switch
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-        aria-describedby={`${id}-description`}
-      />
+      {children}
     </Card>
   )
 }

@@ -9,6 +9,7 @@ import {
   CornerDownRight,
   FileText,
   History,
+  Info,
   Loader2,
   Lock,
   MessageCircle,
@@ -26,6 +27,7 @@ import {
 import {
   ApiError,
   addDocumentComment,
+  confirmDocumentFixDone,
   createDocumentVersion,
   deleteDocumentComment,
   getDocumentComments,
@@ -33,6 +35,7 @@ import {
   getDocumentVersions,
   getTask,
   setDocumentCommentStatus,
+  submitTask,
   updateTaskStatus,
 } from "@/lib/api"
 import type {
@@ -42,10 +45,13 @@ import type {
   TaskResponse,
 } from "@/lib/api"
 import { cn, getInitials } from "@/lib/utils"
-import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
+import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
+import { apiErrorMessage } from "@/lib/api-error-messages"
+import { guidedReviewAction } from "@/lib/review-send"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePolling } from "@/lib/hooks/use-polling"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { sanitizeDocumentHtml } from "@/lib/sanitize-html"
@@ -58,8 +64,13 @@ import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspa
 import TaskDocumentEditor from "@/components/dashboard/task-document-editor"
 import type { DocumentEditorHandle } from "@/components/dashboard/task-document-editor"
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
+import { managedByLabel } from "@/components/dashboard/task/task-manager-field"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
+import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
+import { TaskStatusHistorySection } from "@/components/dashboard/task-view/task-status-history"
+import { showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 
 const REVIEW_A2 = "Đã nộp video (nội bộ)" // submitted for internal review
 const REVIEW_A3 = "Đang sửa feedback (nội bộ)" // reviewer asked for changes
@@ -86,8 +97,9 @@ function when(iso: string) {
   return new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 }
 
+/** Backend messages are Vietnamese; the page shows the English text for the code, or `fallback`. */
 function errorMessage(err: unknown, fallback: string) {
-  return err instanceof ApiError ? err.message : fallback
+  return apiErrorMessage(err, fallback)
 }
 
 /**
@@ -113,6 +125,7 @@ export default function DocumentReviewView({
   const { profile, workspaceId, workspaceRole, loading: workspaceLoading, error: workspaceError, reload: reloadWorkspace } =
     useActiveWorkspace()
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
+  const { user: currentUser } = useCurrentUser()
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const { byId: clientsById } = useClientTree()
 
@@ -461,7 +474,14 @@ export default function DocumentReviewView({
     try {
       await run()
     } catch (err) {
-      setActionError(err instanceof ApiError || err instanceof Error ? err.message : "Something went wrong.")
+      // The page's own checks (e.g. "save the document first") throw English Errors; backend errors map by code.
+      setActionError(
+        err instanceof ApiError
+          ? apiErrorMessage(err, "Something went wrong.")
+          : err instanceof Error
+            ? err.message
+            : "Something went wrong."
+      )
     } finally {
       setActionLoading(null)
     }
@@ -478,7 +498,11 @@ export default function DocumentReviewView({
     })
   }
 
-  function moveTo(key: string, status: string, freezeFirst: boolean) {
+  /**
+   * One review move. Spec v2 §10: the writer's own moves are the guided endpoints (Submit for review, Confirm fix done),
+   * which work even when T4 locks the status menu; an admin's decisions stay plain status changes.
+   */
+  function moveTo(key: string, freezeFirst: boolean, move: (version: number) => Promise<unknown>) {
     void runAction(key, async () => {
       let shown: number | null = null
       if (freezeFirst) {
@@ -486,7 +510,7 @@ export default function DocumentReviewView({
         shown = created?.number ?? versions[0]?.number ?? null
       }
       const fresh = await getTask(taskId)
-      await updateTaskStatus(taskId, { status, version: fresh.data.version })
+      await move(fresh.data.version)
       await loadTask()
       if (shown != null) {
         setViewing(shown)
@@ -501,9 +525,10 @@ export default function DocumentReviewView({
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
 
   const status = task.status
-  const inPipeline = (REVIEW_PIPELINE_STATUSES as string[]).includes(status)
-  const terminal = (TERMINAL_STATUSES as string[]).includes(status)
-  const canSubmit = canEdit && !inPipeline && !terminal
+  // The page variant has no TaskViewHeader, so it shows Start, the overdue flag and the pending-pay note itself.
+  const viewer = { userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin }
+  // Submit for review from In progress / Revision (never Assigned — the header's Start comes first — nor Overdue).
+  const canSubmit = guidedReviewAction({ status, isAssignee: false, canManage: canEdit, ready: true }) === "submit"
   const canRequestChanges = isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4)
   const canMarkFixed = canEdit && status === REVIEW_A3
   const canApprove = isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4)
@@ -571,25 +596,25 @@ export default function DocumentReviewView({
         }
       >
         {canRequestChanges && (
-          <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("changes", REVIEW_A3, false)}>
+          <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("changes", false, (version) => updateTaskStatus(taskId, { status: REVIEW_A3, version }))}>
             {actionLoading === "changes" && <Loader2 className="size-3.5 animate-spin" />}
             Request changes
           </Button>
         )}
         {canMarkFixed && (
-          <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("fixed", REVIEW_A4, true)}>
+          <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("fixed", true, (version) => confirmDocumentFixDone(taskId, version))}>
             {actionLoading === "fixed" && <Loader2 className="size-3.5 animate-spin" />}
             Changes made — review again
           </Button>
         )}
         {canSubmit && (
-          <Button size="sm" disabled={actionLoading !== null} onClick={() => moveTo("submit", REVIEW_A2, true)}>
+          <Button size="sm" disabled={actionLoading !== null} onClick={() => moveTo("submit", true, (version) => submitTask(taskId, { version }))}>
             {actionLoading === "submit" && <Loader2 className="size-3.5 animate-spin" />}
             Submit for review
           </Button>
         )}
         {canApprove && (
-          <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => moveTo("approve", COMPLETED, false)}>
+          <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => moveTo("approve", false, (version) => updateTaskStatus(taskId, { status: COMPLETED, version }))}>
             {actionLoading === "approve" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
             Approve
           </Button>
@@ -645,63 +670,77 @@ export default function DocumentReviewView({
 
       {sidebarTab === "instructions" ? (
         <div className="flex-1 overflow-y-auto">
-          <ReviewInstructions task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
+          <ReviewInstructions
+            task={task}
+            canEdit={isWorkspaceAdmin}
+            onTaskSaved={setTask}
+            members={members}
+            currentUserId={currentUser?.id}
+          />
         </div>
       ) : sidebarTab === "versions" ? (
-        <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-3">
-          {canEdit && (
-            <Button variant="outline" size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={newVersion}>
-              {actionLoading === "version" ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-              Save the draft as a new version
-            </Button>
-          )}
-          <ul className="flex flex-col gap-1">
-            {[{ number: 0, createdAt: null as string | null }, ...versions].map((v) => {
-              const key: Viewing = v.number === 0 ? "draft" : v.number
-              const selected = viewing === key
-              return (
-                <li key={v.number}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setViewing(key)
-                      setViewChosen(true)
-                      setPendingQuote(null)
-                    }}
-                    className={cn(
-                      "flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
-                      selected ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/60"
-                    )}
-                  >
-                    <span
+        <div className="flex flex-1 flex-col overflow-y-auto">
+          <div className="flex flex-col gap-2 p-3">
+            {canEdit && (
+              <Button variant="outline" size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={newVersion}>
+                {actionLoading === "version" ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                Save the draft as a new version
+              </Button>
+            )}
+            <ul className="flex flex-col gap-1">
+              {[{ number: 0, createdAt: null as string | null }, ...versions].map((v) => {
+                const key: Viewing = v.number === 0 ? "draft" : v.number
+                const selected = viewing === key
+                return (
+                  <li key={v.number}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewing(key)
+                        setViewChosen(true)
+                        setPendingQuote(null)
+                      }}
                       className={cn(
-                        "mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold",
-                        v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary-ink"
+                        "flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                        selected ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/60"
                       )}
                     >
-                      {v.number === 0 ? "Draft" : `V${v.number}`}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="text-sm font-medium">
-                        {v.number === 0 ? (canEdit ? "Current draft (editing)" : "Current draft") : `Version ${v.number}`}
-                        {v.number !== 0 && v.number === versions[0]?.number && (
-                          <span className="font-normal text-muted-foreground"> · Latest</span>
+                      <span
+                        className={cn(
+                          "mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold",
+                          v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary-ink"
                         )}
+                      >
+                        {v.number === 0 ? "Draft" : `V${v.number}`}
                       </span>
-                      <span className="text-xs text-muted-foreground">
-                        {v.createdAt ? `Frozen ${when(v.createdAt)}` : "The live text — saved as you type"}
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-sm font-medium">
+                          {v.number === 0 ? (canEdit ? "Current draft (editing)" : "Current draft") : `Version ${v.number}`}
+                          {v.number !== 0 && v.number === versions[0]?.number && (
+                            <span className="font-normal text-muted-foreground"> · Latest</span>
+                          )}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {v.createdAt ? `Frozen ${when(v.createdAt)}` : "The live text — saved as you type"}
+                        </span>
                       </span>
-                    </span>
-                    {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-          {versions.length === 0 && (
-            <p className="px-1 text-xs text-muted-foreground">
-              No versions yet. Submitting for review freezes the draft as Version 1.
-            </p>
+                      {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            {versions.length === 0 && (
+              <p className="px-1 text-xs text-muted-foreground">
+                No versions yet. Submitting for review freezes the draft as Version 1.
+              </p>
+            )}
+          </div>
+          {/* Spec §14 — the task's status history. The overlay has it behind the header's "Status history" instead. */}
+          {!overlay && (
+            <div className="border-t border-border">
+              <TaskStatusHistorySection taskId={taskId} refreshKey={`${task.version}#${task.status}`} />
+            </div>
           )}
         </div>
       ) : (
@@ -1055,8 +1094,13 @@ export default function DocumentReviewView({
                 >
                   {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
                 </span>
+                <TaskOverdueBadge overdue={task.overdue} status={status} focusable />
                 <span>
-                  {[clientName, assignee ? `Assigned to ${memberDisplayName(assignee)}` : task.assigneeId ? null : "Unassigned"]
+                  {[
+                    clientName,
+                    assignee ? `Assigned to ${memberDisplayName(assignee)}` : task.assigneeId ? null : "Unassigned",
+                    managedByLabel(task, members),
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -1064,10 +1108,19 @@ export default function DocumentReviewView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Spec v2 §10: Start — the overlay has it in TaskViewHeader. Documents submit with the button below. */}
+              <TaskGuidedActions task={task} viewer={viewer} onChanged={setTask} />
               {decisionButtons}
               {shareButton}
             </div>
           </div>
+
+          {showsPendingPayNote(task, viewer) && (
+            <p role="note" className="flex items-start gap-2 text-xs text-muted-foreground">
+              <Info className="mt-px size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+              Overdue tasks aren&apos;t counted in pending pay until a manager moves them back into the flow.
+            </p>
+          )}
         </div>
       )}
 

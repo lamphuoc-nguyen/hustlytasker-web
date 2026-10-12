@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { Receipt } from "lucide-react"
 
@@ -8,6 +8,7 @@ import { formatUsd } from "@/lib/format-money"
 import {
   ApiError,
   BILLING_FEATURE_NOT_IN_PLAN,
+  FINANCE_TASK_NOT_BILLABLE,
   createBillingProfile,
   createInvoice,
   getBillingProfiles,
@@ -22,6 +23,7 @@ import type {
   InvoiceResponse,
   UnbilledTaskResponse,
 } from "@/lib/api"
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import BillingProfilesManager from "@/components/dashboard/billing-profiles-manager"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -40,9 +42,34 @@ import { DateField } from "@/components/ui/date-field"
 const invoiceInputClass =
   "h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 
+/** The selection no longer matches the server's unbilled tasks: the list is read again (QA VQ-06). */
+const STALE_LIST_CODES: ReadonlySet<number> = new Set([1204, 1205, FINANCE_TASK_NOT_BILLABLE])
+
+// Backend messages are Vietnamese. These are the codes the invoice and bank-details routes answer with that the shared
+// map (lib/api-error-messages.ts) doesn't word for this dialog.
+const INVOICE_ERROR_MESSAGES: Record<number, string> = {
+  1204: "Some of these tasks were already invoiced, so they were taken off the list. Check the total and try again.",
+  1205: "Some of these tasks were just invoiced elsewhere, so they were taken off the list. Check the total and try again.",
+  1207: "This client isn't active in this workspace anymore.",
+  1209: "Those bank details were deleted. Pick other bank details.",
+  1212: "Some of these tasks don't belong to this client or its sub-clients.",
+  1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
+  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1275: "You've reached your plan's invoice limit for this month.",
+  [FINANCE_TASK_NOT_BILLABLE]:
+    "A task was cancelled or archived since this list loaded, so it was taken off. Check the total and try again.",
+}
+
+/** English only: the codes above, then the shared map, then `fallback` — never the backend's `err.message`. */
+export function invoiceErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.status === 429) return "Too many changes in a short time. Try again in a minute."
+  const code = apiErrorCode(err)
+  return (code !== undefined && INVOICE_ERROR_MESSAGES[code]) || apiErrorMessage(err, fallback)
+}
+
 function describeFinanceError(err: unknown, fallback: string) {
   return {
-    message: err instanceof ApiError ? err.message : fallback,
+    message: invoiceErrorMessage(err, fallback),
     notInPlan: err instanceof ApiError && err.code === BILLING_FEATURE_NOT_IN_PLAN,
   }
 }
@@ -59,6 +86,18 @@ export interface InvoicePdfSource {
 
 export function formatInvoiceStatus(status: string): string {
   return status.charAt(0) + status.slice(1).toLowerCase()
+}
+
+/**
+ * Why less deposit is used than was entered, or null when all of it is (QA VQ-01): the server never takes more than
+ * the client's balance or the invoice's subtotal. Reads the preview's own figures — nothing is worked out here.
+ */
+export function depositCapNote(preview: InvoicePreviewResponse): string | null {
+  const { requestedDepositDeduction: requested, expectedDepositDeduction: used, subtotalAmount: subtotal } = preview
+  if (!(requested > used)) return null
+  if (subtotal <= 0) return "There's nothing to pay on this invoice, so no deposit is used."
+  if (used >= subtotal) return `The deposit covers the whole invoice, so only ${formatUsd(used)} of it is used.`
+  return `Only ${formatUsd(used)} is left in the deposit balance, so that's what will be used.`
 }
 
 const EMPTY_PROFILE_DRAFT = {
@@ -101,7 +140,7 @@ function BillingProfileForm({
       })
       onCreated(data)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't save the bank details.")
+      setError(invoiceErrorMessage(err, "Couldn't save the bank details."))
     } finally {
       setSaving(false)
     }
@@ -175,6 +214,8 @@ export function CreateInvoiceDialog({
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<{ message: string; notInPlan: boolean } | null>(null)
+  // Why tasks just left the list: the server refused part of the selection as not billable any more (QA VQ-06).
+  const [listNotice, setListNotice] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -207,6 +248,26 @@ export function CreateInvoiceDialog({
   const deductionAmount = Math.max(0, Number(deduction) || 0)
   const maxDeduction = Math.max(0, client.depositBalance)
 
+  /**
+   * A task in the selection was cancelled or archived (1602), or invoiced elsewhere (1204/1205), since the list loaded:
+   * say so, read the unbilled tasks again and keep only the picks still on it. The totals follow the new selection.
+   */
+  const handleStaleList = useCallback(
+    (err: unknown): boolean => {
+      const code = apiErrorCode(err)
+      if (code === undefined || !STALE_LIST_CODES.has(code)) return false
+      setListNotice(invoiceErrorMessage(err, "Some tasks can't be billed any more."))
+      getUnbilledTasks(workspaceId, client.id)
+        .then(({ data }) => {
+          setTasks(data)
+          setSelected((prev) => new Set([...prev].filter((id) => data.some((task) => task.id === id))))
+        })
+        .catch(() => undefined)
+      return true
+    },
+    [workspaceId, client.id]
+  )
+
   // Debounced so typing a deposit amount doesn't fire a request per keystroke.
   useEffect(() => {
     if (!open || selectedIds.length === 0 || !billingProfileId) return
@@ -223,14 +284,20 @@ export function CreateInvoiceDialog({
         setPreview(data)
         setPreviewError(null)
       } catch (err) {
-        if (!cancelled) setPreviewError(err instanceof ApiError ? err.message : "Couldn't calculate the total.")
+        if (cancelled) return
+        if (handleStaleList(err)) {
+          setPreview(null)
+          setPreviewError(null)
+          return
+        }
+        setPreviewError(invoiceErrorMessage(err, "Couldn't calculate the total."))
       }
     }, 300)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [open, workspaceId, client.id, selectedIds, billingProfileId, deductionAmount])
+  }, [open, workspaceId, client.id, selectedIds, billingProfileId, deductionAmount, handleStaleList])
 
   function toggle(id: string, checked: boolean) {
     setSelected((prev) => {
@@ -254,6 +321,7 @@ export function CreateInvoiceDialog({
       setPreview(null)
       setPreviewError(null)
       setCreateError(null)
+      setListNotice(null)
       setManagingProfiles(false)
     }
     onOpenChange(next)
@@ -263,6 +331,7 @@ export function CreateInvoiceDialog({
     if (selectedIds.length === 0 || !billingProfileId) return
     setCreating(true)
     setCreateError(null)
+    setListNotice(null)
     try {
       const { data } = await createInvoice(workspaceId, {
         clientId: client.id,
@@ -286,7 +355,7 @@ export function CreateInvoiceDialog({
       )
       handleOpenChange(false)
     } catch (err) {
-      setCreateError(describeFinanceError(err, "Couldn't create the invoice."))
+      if (!handleStaleList(err)) setCreateError(describeFinanceError(err, "Couldn't create the invoice."))
     } finally {
       setCreating(false)
     }
@@ -299,6 +368,8 @@ export function CreateInvoiceDialog({
     selectedIds.length > 0 &&
     Boolean(billingProfileId) &&
     deductionAmount <= maxDeduction
+  // Over the balance already shows its own error under the deposit field.
+  const depositNote = preview && deductionAmount <= maxDeduction ? depositCapNote(preview) : null
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -310,6 +381,12 @@ export function CreateInvoiceDialog({
             Bill {client.name} and its sub-clients for tasks that haven&apos;t been invoiced yet.
           </DialogDescription>
         </DialogHeader>
+
+        {listNotice && !notInPlan && !loadError && (
+          <p role="status" className="text-sm text-destructive">
+            {listNotice}
+          </p>
+        )}
 
         {notInPlan ? (
           <p className="py-4 text-sm text-muted-foreground">
@@ -452,12 +529,15 @@ export function CreateInvoiceDialog({
                         <span>Subtotal</span>
                         <span className="tabular-nums">{formatUsd(preview.subtotalAmount)}</span>
                       </div>
-                      {preview.requestedDepositDeduction > 0 && (
+                      {/* QA VQ-01: the deposit the server will actually use, not the amount typed in — and the
+                          total is the server's, already net of it. Nothing here subtracts the deposit again. */}
+                      {preview.expectedDepositDeduction > 0 && (
                         <div className="flex justify-between text-muted-foreground">
                           <span>Deposit used</span>
-                          <span className="tabular-nums">−{formatUsd(preview.requestedDepositDeduction)}</span>
+                          <span className="tabular-nums">−{formatUsd(preview.expectedDepositDeduction)}</span>
                         </div>
                       )}
+                      {depositNote && <p className="text-xs text-muted-foreground">{depositNote}</p>}
                       <div className="flex items-center justify-between">
                         <span className="font-medium text-muted-foreground">Total due</span>
                         <span className="text-lg font-bold text-foreground tabular-nums">

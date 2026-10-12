@@ -35,6 +35,8 @@ import type {
   UpdateTaskRequest,
   UpdateTaskStatusRequest,
   TaskBulkResultResponse,
+  SubmitTaskRequest,
+  TaskStatusHistoryResponse,
 } from "./types";
 
 function queryString(params: object): string {
@@ -466,4 +468,37 @@ export async function getProjectProgress(
   return apiFetch<ProjectProgressResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${clientId}/progress`,
   );
+}
+
+// ─── Status automation v2 (spec §10 guided buttons, §14 status history) ─────
+
+/**
+ * Spec v2 §10 "Start" — Assigned → In progress. The assignee only; works while switch T4 locks drag and the status menu.
+ * The body is just the version (CAS): the button IS the move, so it can't be used to go anywhere else.
+ */
+export async function startTask(taskId: string, version: number): Promise<ApiResponse<TaskResponse>> {
+  return apiFetch<TaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/start`, {
+    method: "POST",
+    body: JSON.stringify({ version }),
+  });
+}
+
+/**
+ * Spec v2 §10 "Submit for review" — In progress / Revision / Internal feedback fixed → Submitted for review. The assignee
+ * or an admin; never from Assigned or Overdue. `productLink` is optional (a cut uploaded on the review page needs none);
+ * leaving it out keeps the link the task already has.
+ */
+export async function submitTask(
+  taskId: string,
+  payload: SubmitTaskRequest,
+): Promise<ApiResponse<TaskResponse>> {
+  return apiFetch<TaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/submit`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Spec v2 §14 — every status change and every skipped automation of a task, oldest first. Staff only (MEMBER+). */
+export async function getTaskStatusHistory(taskId: string): Promise<ApiResponse<TaskStatusHistoryResponse[]>> {
+  return apiFetch<TaskStatusHistoryResponse[]>(`/api/v1/tasks/${encodeURIComponent(taskId)}/status-history`);
 }

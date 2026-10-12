@@ -97,7 +97,8 @@ export default function StepGeneral({
           value={form.managerId || null}
           onValueChange={(userId) => onChange({ managerId: userId ?? "" })}
           currentUserId={currentUser?.id}
-          placeholder="No manager assigned"
+          // Nothing picked = the creator manages the task (the server's default, [ADD-11] a).
+          placeholder="You (default)"
           triggerClassName="w-full"
         />
       </Field>

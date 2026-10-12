@@ -3,7 +3,26 @@
 import { useState } from "react";
 import Link from "next/link";
 import { signup, getGoogleOAuthUrl, ApiError } from "@/lib/api";
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages";
 import { FormAlert } from "@/components/ui/form-alert";
+
+/** The backend's PASSWORD_POLICY_VIOLATION: its own strength rule, which wants a symbol from `@$!%*?&`. */
+const PASSWORD_POLICY_VIOLATION = 1008;
+
+/**
+ * English text for a failed signup. The backend writes Vietnamese, so `err.message` is never shown: an email or
+ * username already taken (1002, the email matched whatever its case — QA VQ-35) comes from the shared map, and anything
+ * unlisted gets a plain fallback.
+ */
+export function signupErrorMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 429) {
+    return "Too many sign-up attempts. Wait a few minutes and try again.";
+  }
+  if (apiErrorCode(err) === PASSWORD_POLICY_VIOLATION) {
+    return "That password isn't strong enough. Use at least 8 characters with upper and lower case letters, a number and one of @ $ ! % * ? &.";
+  }
+  return apiErrorMessage(err, "Couldn't create your account. Please try again.");
+}
 
 /* ─────────────────────────────────────────────
    Social SVG icon
@@ -137,19 +156,16 @@ export default function SignupPageClient() {
     setIsLoading(true);
     try {
       const username = deriveUsername(formData.name);
-      const res = await signup({
+      await signup({
         username,
         email: formData.email,
         password: formData.password,
         displayName: formData.name.trim(),
       });
-      setSuccessMessage(res.message);
+      // The response's own message is the backend's Vietnamese one.
+      setSuccessMessage("Account created. Check your email for a link to verify your address.");
     } catch (err) {
-      if (err instanceof ApiError) {
-        setApiError(err.message);
-      } else {
-        setApiError("An unexpected error occurred. Please try again.");
-      }
+      setApiError(signupErrorMessage(err));
     } finally {
       setIsLoading(false);
     }

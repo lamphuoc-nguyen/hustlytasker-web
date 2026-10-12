@@ -3,12 +3,18 @@
 import { useState } from "react"
 import { Download, Receipt } from "lucide-react"
 
-import { ApiError, downloadPortalFile, portalInvoicePdfUrl } from "@/lib/api"
+import { downloadPortalFile, portalInvoicePdfUrl } from "@/lib/api"
+import { portalErrorMessage } from "@/lib/portal-errors"
 import type { PortalInvoice } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
 import { humanizeInvoiceStatus, invoiceStatusStyle } from "@/lib/constants/portal"
-import { formatPortalDate, formatPortalMoney } from "@/lib/portal-format"
+import {
+  formatPortalDate,
+  formatPortalMoney,
+  invoiceDepositApplied,
+  isOutstandingInvoice,
+} from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -20,12 +26,14 @@ import { toast } from "@/components/ui/toast"
  * issue time — and nothing on this page derives a total from anything else.
  * There is deliberately no tax line: the business doesn't charge tax, the real
  * invoices go straight from Subtotal to Total Due, and rendering "Tax: 0.00"
- * would put something on a client's bill that isn't on their bill.
+ * would put something on a client's bill that isn't on their bill. A deposit is
+ * on their bill, though: when the total due is below the subtotal, a "Less
+ * deposit" line explains the gap, as the PDF and the original invoices do.
  */
 export default function PortalBillingView() {
   const { invoices } = usePortal()
 
-  const outstanding = invoices.filter((invoice) => invoice.status !== "PAID" && invoice.status !== "VOID")
+  const outstanding = invoices.filter(isOutstandingInvoice)
 
   return (
     <div className="flex flex-col gap-6">
@@ -67,6 +75,7 @@ function InvoiceCard({ invoice }: { invoice: PortalInvoice }) {
 
   const issued = formatPortalDate(invoice.issueDate)
   const due = formatPortalDate(invoice.dueDate)
+  const deposit = invoiceDepositApplied(invoice)
 
   async function handleDownload() {
     setDownloading(true)
@@ -80,7 +89,7 @@ function InvoiceCard({ invoice }: { invoice: PortalInvoice }) {
       toast.add({
         type: "error",
         title: "Couldn't download that invoice",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: portalErrorMessage(err, "Please try again."),
       })
     } finally {
       setDownloading(false)
@@ -163,6 +172,16 @@ function InvoiceCard({ invoice }: { invoice: PortalInvoice }) {
                   {formatPortalMoney(invoice.subtotal, invoice.currency)}
                 </td>
               </tr>
+              {deposit > 0 && (
+                <tr>
+                  <td colSpan={3} className="px-4 py-2 text-right text-muted-foreground">
+                    Less deposit
+                  </td>
+                  <td className="px-4 py-2 text-right text-foreground">
+                    -{formatPortalMoney(deposit, invoice.currency)}
+                  </td>
+                </tr>
+              )}
               <tr>
                 <td colSpan={3} className="px-4 py-2 text-right font-semibold text-foreground">
                   Total due

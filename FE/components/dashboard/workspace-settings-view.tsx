@@ -425,7 +425,12 @@ export default function WorkspaceSettingsView({
 
       {tab === "media" && (
         <div className="flex flex-col gap-6">
-          <MediaWorkflowPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
+          <MediaWorkflowPanel
+            key={workspaceId}
+            workspaceId={workspaceId}
+            canEdit={isWorkspaceAdmin}
+            onOpenTeamPermissions={() => openTab("team")}
+          />
           <section className="flex flex-col gap-3">
             <div>
               <h2 className="font-heading text-lg font-semibold">Review</h2>

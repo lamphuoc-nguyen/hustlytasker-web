@@ -494,7 +494,14 @@ export interface TaskResponse {
   claimSource: ClaimSource;
   claimedAt: string | null;
   duration: string | null;
+  /** Who assigned the task (rewritten by claim, return and unassign) — not the Manager. */
   assignedById: string | null;
+  /**
+   * QA VQ-16 — the task's Manager: picked on create (the creator when none is picked) or on the task. The server counts
+   * them only while they are an active OWNER/ADMIN; null = none, and then (as for a Manager it no longer counts) the
+   * manager notices go to whoever assigned the task, else to every owner and admin. Absent from servers older than V76.
+   */
+  managerId?: string | null;
   clientFeedback: string | null;
   clientReview: string | null;
   clientReviewedAt: string | null;
@@ -502,6 +509,15 @@ export interface TaskResponse {
   clientDownloadGranted: boolean;
   createdAt: string;
   updatedAt: string;
+  // Status automation v2 (spec §4, §9.6, §10): `overdue` is the server's answer (status Overdue, or — while switch C3
+  // is on — a production/review task past its due time); never recompute it from the date. Review-group tasks keep
+  // their status and only carry the flag. `deadlinePassed`: the due time is past, whatever the status or switch (AC26).
+  /** TaskStatusCatalog group name of `status` (null for an unknown status). */
+  statusGroup?: string | null;
+  /** Whether `status` counts toward the editor's pending pay — false for Overdue on purpose. */
+  pendingPay?: boolean | null;
+  overdue?: boolean;
+  deadlinePassed?: boolean;
 }
 
 /** Trimmed Task shape used by list endpoints. */
@@ -514,6 +530,8 @@ export interface TaskListItemResponse {
   kind: TaskKind;
   deadline: string | null;
   assigneeId: string | null;
+  /** QA VQ-16 — the task's Manager (see TaskResponse.managerId). */
+  managerId?: string | null;
   clientId: number | null;
   /** The project subfolder this task is filed in (Velox Folders view); null = the project's top level. */
   projectFolderId: string | null;
@@ -536,12 +554,37 @@ export interface TaskListItemResponse {
   rawFootageUrl: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * The client's request for changes is still open (TaskResponse.clientReview = CHANGES) — holds guided Submit back.
+   * Only this flag: the raw client mark never comes with a list item.
+   */
+  clientChangesOpen?: boolean;
+  // Status automation v2 — same meaning as on TaskResponse; `overdue` is the server's answer, never the date here.
+  statusGroup?: string | null;
+  pendingPay?: boolean | null;
+  overdue?: boolean;
+  deadlinePassed?: boolean;
+}
+
+/**
+ * The task's resource links by subfield — packed by the server into `resources` (RAW | BROLL | SUBMISSION) and
+ * `references` (REF | SCRIPT). A missing subfield is left alone; a string sets it. Shared by create, the batch rows and
+ * POST /tasks/bulk/update.
+ */
+export interface BulkTaskLinks {
+  linkRaw?: string;
+  linkBroll?: string;
+  submissionFolder?: string;
+  referenceLink?: string;
+  scriptLink?: string;
 }
 
 export interface CreateTaskRequest {
   title: string;
   clientId?: number;
   assigneeId?: string;
+  /** QA VQ-16 — an active OWNER/ADMIN of the workspace (else 1595); absent or blank = the creator ([ADD-11] a). */
+  managerId?: string;
   deadline?: string;
   type?: string;
   kind?: TaskKind;
@@ -553,8 +596,11 @@ export interface CreateTaskRequest {
   resources?: string;
   notesVi?: string;
   notesEn?: string;
-  fileLink?: string;
+  // No fileLink: the Delivery folder is empty at creation ([ADD-02] b) and the server ignores one sent here. A form's
+  // "Submission" goes in `links.submissionFolder`.
   collectFilesLink?: string;
+  /** QA VQ-16 — written inside the create transaction, so a task never exists without the links it was sent with. */
+  links?: BulkTaskLinks;
 }
 
 /** `PATCH /api/v1/tasks/{taskId}/pricing` — the server converts `clientPrice` at its own rate. */
@@ -573,21 +619,8 @@ export interface ExchangeRates {
   live: boolean;
 }
 
-export interface CreateTaskBatchRow {
-  title: string;
-  clientId?: number;
-  assigneeId?: string;
-  deadline?: string;
-  type?: string;
-  kind?: TaskKind;
-  value?: number;
-  jobPriceUSD?: number;
-  wageVND?: number;
-  exchangeRate?: number;
-  notesVi?: string;
-  notesEn?: string;
-  collectFilesLink?: string;
-}
+/** QA VQ-16 — a batch row takes exactly the single request's fields (one server mapper, TaskCreateMapper, for both). */
+export type CreateTaskBatchRow = CreateTaskRequest;
 
 export interface CreateTaskBatchRequest {
   rows: CreateTaskBatchRow[];
@@ -616,6 +649,11 @@ export interface UpdateTaskRequest {
   notesEn?: string;
   fileLink?: string;
   collectFilesLink?: string;
+  /**
+   * QA VQ-16 — absent or null keeps the Manager, "" clears it, an id sets it (an active OWNER/ADMIN, else 1595; only
+   * checked when it changes).
+   */
+  managerId?: string | null;
   version: number;
 }
 
@@ -624,6 +662,8 @@ export interface UpdateTaskStatusRequest {
   notes?: string;
   productLink?: string;
   version: number;
+  /** Spec v2 §14: which control made the change (only the history row differs). Omitted = MENU. */
+  via?: TaskStatusChangeVia;
 }
 
 export interface AssignTaskRequest {
@@ -677,13 +717,7 @@ export interface BulkTaskUpdateRequest {
   items: BulkTaskItem[];
   /** One deadline for every selected task, as `yyyy-MM-ddTHH:mm:ss`. Omitted, each task keeps its own. */
   deadline?: string;
-  links?: {
-    linkRaw?: string;
-    linkBroll?: string;
-    submissionFolder?: string;
-    referenceLink?: string;
-    scriptLink?: string;
-  };
+  links?: BulkTaskLinks;
 }
 
 /** Velox task row — outputs/version/poster from the review side. Tasks with no outputs are absent. */
@@ -955,6 +989,18 @@ export interface TaskReviewAssetResponse {
   rowVersion: number;
   /** Whether you may Approve & send this cut to the client — admins, or the assignee when the workspace allows it. */
   callerCanSendToClient: boolean;
+  /**
+   * The head Approve & send sends — send it back as `expectedVersionId`. The asset's newest READY version; null before
+   * any version is ready.
+   */
+  headVersionId?: string | null;
+  headVersionNumber?: number | null;
+  /**
+   * T2 "Reopen after new feedback" — when the task reopens for changes by itself if the client adds nothing more: the
+   * server's own time (with its zone), the same one the client's page shows and the job acts on. Null when T2 isn't in
+   * effect or nothing is waiting. Task-level: the same on every output of the task.
+   */
+  reopensAt?: string | null;
 }
 
 export interface InitiateUploadRequest {
@@ -1404,16 +1450,40 @@ export interface ReviewAssetStatusResponse {
    * client; output decisions were cleared), NEEDS_SENDER (every output approved, but the caller may not send),
    * OUTPUTS_PENDING (other outputs still need approval).
    */
-  parentAdvance?: "SENT" | "NEEDS_SENDER" | "OUTPUTS_PENDING" | null;
+  parentAdvance?: "SENT" | "NEEDS_SENDER" | "OUTPUTS_PENDING" | "SKIPPED" | null;
 }
 
-/** A line of a cut's status history, oldest first. Neither actor set means the system did it. */
+/** `type` of a {@link ReviewStatusHistoryEntry} that is a row of the task's status history (spec §14). */
+export const REVIEW_HISTORY_TASK_STATUS = "TASK_STATUS";
+
+/**
+ * `GET /api/v1/review/assets/{assetId}/status-history` — a line of a cut's history in the player, oldest first. Two kinds:
+ * - `type === "TASK_STATUS"`: a row of the TASK's status history for this cut (or task-level, tied to no cut), with every
+ *   field of {@link TaskStatusHistoryResponse} — format it with `formatStatusHistoryRow`.
+ * - any other `type` (TASK_SENT_TO_CLIENT, GUEST_DECISION_APPROVED, GUEST_DECISION_CHANGES_REQUESTED,
+ *   ASSET_STATUS_CHANGED, TASK_COMPLETED_FROM_ASSET): the cut's own activity. Actor and version fields are set; the
+ *   automation fields (`outcome`, `skipReason`, `trigger`, `switchCode`, `reason`) are null. `fromStatus`/`toStatus` are
+ *   the cut's status when the activity has one.
+ * Staff only. `actorEmail` (a client's) reaches admins only.
+ */
 export interface ReviewStatusHistoryEntry {
   id: string;
-  /** GUEST_DECISION_APPROVED | GUEST_DECISION_CHANGES_REQUESTED | ASSET_STATUS_CHANGED | TASK_COMPLETED_FROM_ASSET */
   type: string;
+  taskId?: string | null;
+  assetId?: string | null;
   versionId: string | null;
+  versionNumber?: number | null;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  outcome?: TaskStatusHistoryOutcome | string | null;
+  skipReason?: TaskStatusHistorySkipReason | string | null;
+  trigger?: TaskStatusHistoryTrigger | string | null;
+  switchCode?: TaskStatusHistorySwitchCode | string | null;
+  actorType?: TaskStatusHistoryActorType | string | null;
   actorUserId: string | null;
+  actorName?: string | null;
+  actorEmail?: string | null;
+  reason?: string | null;
   guestName: string | null;
   meta: { fromStatus?: string | null; toStatus?: string | null } | null;
   createdAt: string;
@@ -1442,6 +1512,8 @@ export interface ReviewCommentResponse {
   reactions: ReviewCommentReaction[];
   /** Written by the viewer — the staff member's own comment, or (on a review link) this guest session's. */
   mine?: boolean;
+  /** Only on the response to a client's new comment on /r/: the T2 time this comment restarted. */
+  reopensAt?: string | null;
 }
 
 // ─── Guest review link (/api/v1/review/share/{slug}) — the public /r/[slug] page ───
@@ -1485,6 +1557,8 @@ export interface ShareContentAsset {
   /** The task's title and its project's (client/campaign) name — null when the item isn't attached to a task. */
   taskTitle?: string | null;
   projectName?: string | null;
+  /** T2 for this asset's task (UTC ISO), or null. */
+  reopensAt?: string | null;
 }
 
 export interface ShareContentResponse {
@@ -1500,6 +1574,11 @@ export interface ShareContentResponse {
   assets: ShareContentAsset[];
   /** VX-R03 — the agency that owns this link: its mark, colour and white-label state. */
   brand: ShareContentBrand;
+  /**
+   * T2: when the client's notes reach the team by themselves (UTC ISO) — the earliest of the board's assets; null when
+   * T2 is off, nothing is waiting, or they already decided.
+   */
+  reopensAt?: string | null;
 }
 
 /** VX-R03 — what the review link may show of the agency (and of us). */
@@ -1673,6 +1752,11 @@ export const NOTIFICATION_TYPES = [
   "HQ_ITEM_UPDATED",
   // VX-D29 — an @mention in a project's discussion; `link` opens the project with the dock open.
   "DISCUSSION_MENTION",
+  // Status automation v2 (W5) — both carry `taskId`. A cut failed to process; a task has sat in one status too long (T5).
+  "VIDEO_VERSION_FAILED",
+  "TASK_IDLE_REMINDER",
+  // V68 — the 1-hour deadline reminder (the 24-hour one is TASK_DEADLINE_APPROACHING). Carries `taskId`.
+  "TASK_DEADLINE_IMMINENT",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -1801,6 +1885,10 @@ export interface PayrollEditorRow {
   paidPayoutCurrency: string | null;
   paidPayoutAmount: number | null;
   paidPayoutRate: number | null;
+  /** Spec v2 §4/Q4 — this member's tasks in Overdue, left out of the pending figures above. */
+  overdueExcludedCount?: number | null;
+  overdueExcludedRevenue?: number | null;
+  overdueExcludedPayout?: number | null;
 }
 
 /** One combined read replacing four separate round-trips — see `PayrollDataResponse` javadoc. */
@@ -1835,6 +1923,8 @@ export interface PayrollResponse {
  * `wageVND` server-side yet. `bonus` must equal the editor's calculated bonus
  * for the (locked) cycle, or 0 if none (`PAYROLL_BONUS_MISMATCH`). `totalAmount`
  * must equal `baseSalary + bonus` or the server rejects it (`PAYROLL_AMOUNT_INVALID`).
+ * A PAID row is never overwritten (QA VQ-04): other figures are refused with
+ * `PAYROLL_ALREADY_PAID` (1594, revert first); the same figures return the stored row.
  */
 export interface ConfirmPaymentRequest {
   userId: string;
@@ -2078,11 +2168,19 @@ export interface InvoicePreviewItem {
   amount: number;
 }
 
+/**
+ * The same maths `createInvoice` commits (QA VQ-01), at the deposit balance of the moment: if the balance changes
+ * before the invoice is created, the server works it out again and may use less.
+ */
 export interface InvoicePreviewResponse {
   items: InvoicePreviewItem[];
   subtotalAmount: number;
+  /** What was asked for, echoed back — not what will be used. Show `expectedDepositDeduction` instead. */
   requestedDepositDeduction: number;
   currentDepositBalance: number;
+  /** The deposit this invoice will use: the request, capped at `currentDepositBalance` and at `subtotalAmount`. */
+  expectedDepositDeduction: number;
+  /** `subtotalAmount − expectedDepositDeduction`, never below 0. Already net of the deposit — don't subtract it again. */
   totalDue: number;
 }
 
@@ -2096,9 +2194,16 @@ export interface InvoiceResponse {
   issueDate: string;
   dueDate: string | null;
   subtotalAmount: number;
+  /** The deposit that was asked for. */
   depositDeducted: number;
+  /** The deposit actually taken from the client's balance (refunded if the invoice is voided). */
   clientDepositDeducted: number;
+  /**
+   * What the client owes: `subtotalAmount − clientDepositDeducted` (QA VQ-01) — already net, never subtract the
+   * deposit from it. Invoices issued before that fix kept `totalDue = subtotalAmount`.
+   */
   totalDue: number;
+  /** SENT until the payments recorded against it add up to `totalDue`, then PAID; VOID once voided. */
   status: string;
 }
 
@@ -2120,7 +2225,10 @@ export interface RecordPaymentRequest {
   clientId: number;
   /** > 0. */
   amount: number;
-  /** Marks that invoice PAID when it belongs to this client. */
+  /**
+   * One of this client's invoices (1362 otherwise). It becomes PAID once its payments add up to its `totalDue`; a
+   * voided invoice is refused (1593, nothing recorded).
+   */
   invoiceId?: string;
   method?: string;
   note?: string;
@@ -2243,6 +2351,31 @@ export interface WorkspaceSettingsResponse {
   clientDownloadPolicy: ClientDownloadPolicy;
   updatedById: string | null;
   updatedAt: string | null;
+  // Status automation v2 (spec 7.1-7.4) — every switch is off until an admin turns it on.
+  /** T2 actually acts: it is on AND C2 (`moveOnClientChanges`) is on. The screen greys T2 out while C2 is off. */
+  reopenAfterClientFeedbackEffective: boolean;
+  /** When T2 last started counting client comments (zone-less). Null while T2 is off. */
+  reopenAfterClientFeedbackSince: string | null;
+  /** C1 — a finished cut moves the task into review. */
+  moveToReviewWhenReady: boolean;
+  /** C2 — the client's "Request changes" moves the task. T2 needs it. */
+  moveOnClientChanges: boolean;
+  /** C3 — tasks past their deadline turn Overdue, and the 24h / 1h deadline reminders go out. */
+  markOverdueAndRemind: boolean;
+  /** T4 — editors can't drag or use the status menu; the guided buttons still work. */
+  lockStatusForEditors: boolean;
+  /** T5 — master switch for the three idle reminders below. */
+  remindWhenIdle: boolean;
+  /** T5 · waiting for manager review (Submitted for review, Internal feedback fixed, Client feedback fixed). */
+  idleManagerReviewEnabled: boolean;
+  /** Whole days, 1-30. */
+  idleManagerReviewDays: number;
+  /** T5 · waiting for the editor's fix (Fixing internal feedback, Client requested changes). */
+  idleEditorFixEnabled: boolean;
+  idleEditorFixDays: number;
+  /** T5 · waiting for the client (Sent to client) — the manager is reminded. */
+  idleClientEnabled: boolean;
+  idleClientDays: number;
 }
 
 /**
@@ -2275,6 +2408,18 @@ export interface UpdateWorkspaceSettingsRequest {
   reopenAfterClientFeedback?: boolean;
   autoSubmitRevisedVersions?: boolean;
   clientDownloadPolicy?: ClientDownloadPolicy;
+  // Status automation v2 — C1-C3, T4, T5. Days are whole numbers 1-30 (else error 1520, nothing is saved).
+  moveToReviewWhenReady?: boolean;
+  moveOnClientChanges?: boolean;
+  markOverdueAndRemind?: boolean;
+  lockStatusForEditors?: boolean;
+  remindWhenIdle?: boolean;
+  idleManagerReviewEnabled?: boolean;
+  idleManagerReviewDays?: number;
+  idleEditorFixEnabled?: boolean;
+  idleEditorFixDays?: number;
+  idleClientEnabled?: boolean;
+  idleClientDays?: number;
 }
 
 /** VX-E06 — how long a client's comments must go quiet before "reopen after client feedback" acts. */
@@ -3384,7 +3529,16 @@ export type AgencyNotificationEvent =
   | "INTERNAL_CHANGES_REQUESTED"
   | "CLIENT_APPROVAL_REQUESTED"
   | "CLIENT_FEEDBACK_RECEIVED"
-  | "TASK_COMPLETED";
+  | "TASK_COMPLETED"
+  // Status automation v2 (W5-A): two switchable rows, then the always-on (locked) rows.
+  | "TASK_STARTED"
+  | "VERSION_READY"
+  | "VERSION_FAILED"
+  | "CLIENT_LINK_REVOKED"
+  | "SUBMITTED_WITHOUT_START"
+  | "TASK_OVERDUE"
+  | "DEADLINE_REMINDER"
+  | "TASK_IDLE_REMINDER";
 
 export type AgencyNotificationChannel = "EMAIL" | "IN_APP" | "SLACK" | "WHATSAPP";
 
@@ -3394,4 +3548,205 @@ export interface AgencyNotificationCell {
   channel: AgencyNotificationChannel;
   available: boolean;
   enabled: boolean;
+  /** The row always sends (required by the workflow): shown on, never switched — a PUT for it is refused (400). */
+  locked: boolean;
+}
+
+// ─── Status automation v2 — task detail (spec §4, §9.6, §10, §14) ───────────
+
+/** `POST /api/v1/tasks/{taskId}/submit` — the guided "Submit for review". `productLink` null keeps the current link. */
+export interface SubmitTaskRequest {
+  version: number;
+  productLink?: string;
+  notes?: string;
+}
+
+export type TaskStatusHistoryOutcome = "CHANGED" | "SKIPPED";
+export type TaskStatusHistorySkipReason =
+  | "TASK_CLOSED"
+  | "NOT_A_VALID_PREDECESSOR"
+  | "LOST_OPTIMISTIC_LOCK"
+  | "VERSION_TRASHED"
+  | "SWITCH_OFF"
+  | "NOT_PERMITTED"
+  | "ALREADY_IN_STATE"
+  | "OTHER";
+export type TaskStatusHistoryTrigger =
+  | "VIDEO_READY"
+  | "CLIENT_REQUEST_CHANGES"
+  | "CLIENT_APPROVE"
+  | "CLIENT_SILENCE"
+  | "CRON_DEADLINE"
+  | "CRON_IDLE"
+  | "TIMER"
+  | "MANUAL"
+  | "DRAG"
+  | "BULK"
+  | "AI"
+  | "PORTAL"
+  | "ROLLOVER"
+  | "ASSIGNMENT"
+  | "MARKETPLACE"
+  | "GUIDED_BUTTON"
+  | "OTHER";
+export type TaskStatusHistorySwitchCode = "C1" | "C2" | "C3" | "T1" | "T2" | "T3" | "T4" | "T5" | "ALWAYS_ON";
+export type TaskStatusHistoryActorType = "USER" | "CLIENT" | "SYSTEM" | "AI";
+
+/**
+ * `GET /api/v1/tasks/{taskId}/status-history` — one line of a task's status history (spec §14), oldest first. Staff only:
+ * never render it on a client page. Codes are machine values (new ones may appear — treat unknown codes gracefully).
+ * On a SKIPPED row `toStatus` is where the automation WOULD have moved the task. `actorEmail` reaches admins only.
+ */
+export interface TaskStatusHistoryResponse {
+  id: string;
+  taskId: string;
+  /** Null on the task's first row (creation). */
+  fromStatus: string | null;
+  toStatus: string;
+  outcome: TaskStatusHistoryOutcome | string;
+  skipReason: TaskStatusHistorySkipReason | string | null;
+  trigger: TaskStatusHistoryTrigger | string | null;
+  /** Null for a manual move. */
+  switchCode: TaskStatusHistorySwitchCode | string | null;
+  actorType: TaskStatusHistoryActorType | string | null;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  assetId: string | null;
+  versionId: string | null;
+  versionNumber: number | null;
+  reason: string | null;
+  /** Server clock (UTC) without a zone; the API client adds the `Z` (it ends in `At`). Show it in Vietnam time. */
+  createdAt: string;
+}
+
+/**
+ * `GET /api/v1/workspaces/{workspaceId}/payroll/me/pending` — the CALLER's own pending pay in one workspace. Tasks in
+ * Overdue are left out of the pending figures on purpose (spec §4/Q4); `overdueExcluded*` say how many and what they'd add.
+ * Every `*Payout` figure is in `payoutCurrency`.
+ */
+export interface MyPendingPayResponse {
+  workspaceId: string;
+  userId: string;
+  month: number | null;
+  year: number | null;
+  payoutCurrency: string;
+  payoutRate: number;
+  pendingTaskCount: number;
+  pendingRevenue: number;
+  pendingPayout: number;
+  overdueExcludedCount: number;
+  overdueExcludedRevenue: number;
+  overdueExcludedPayout: number;
+  ratesAsOf: string | null;
+  ratesLive: boolean | null;
+}
+
+// ─── Status automation v2 — board and list (spec §9.6, §10, §13, §14) ───────
+
+/** Spec v2 §14 — which control made a manual status change; only the history row differs. Omitted = MENU. */
+export type TaskStatusChangeVia = "DRAG" | "MENU";
+
+// ─── Client contacts & personal invites (status automation v2, W5-C) ───
+
+/** A channel a client contact can hear from the agency on. WhatsApp is simulated until the agency connects it. */
+export type ClientContactChannel = "EMAIL" | "WHATSAPP" | "SLACK";
+
+/**
+ * GET/POST/PUT /api/v1/workspaces/{workspaceId}/crm/clients/{clientId}/contacts — OWNER/ADMIN only (PII). The Slack
+ * webhook is a secret: only whether it is set and its last 4 characters ever come back.
+ */
+export interface ClientContactResponse {
+  id: string;
+  /** The brand (root client). */
+  clientId: number;
+  /** A project (sub-client) of the brand; null = the whole brand. */
+  projectId: number | null;
+  name: string;
+  email: string | null;
+  /** E.164, e.g. "+84901234567". */
+  phoneE164: string | null;
+  slackWebhookConfigured: boolean;
+  slackWebhookLast4: string | null;
+  emailEnabled: boolean;
+  whatsappEnabled: boolean;
+  slackEnabled: boolean;
+  /** The person used the unsubscribe link of a client email: nothing is emailed to that address. */
+  emailUnsubscribed: boolean;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+/**
+ * Create (POST) or replace (PUT) a contact. Every field is written as sent, except `slackWebhookUrl`: on PUT `null`
+ * keeps the stored webhook, `""` removes it and a value replaces it. A toggle needs its address (else 1584).
+ */
+export interface ClientContactRequest {
+  name: string;
+  email?: string | null;
+  /** E.164 after removing spaces, dots, dashes and brackets: "+84 90 123 4567" is fine. */
+  phone?: string | null;
+  /** https://hooks.slack.com/services/... only. */
+  slackWebhookUrl?: string | null;
+  projectId?: number | null;
+  emailEnabled?: boolean;
+  whatsappEnabled?: boolean;
+  slackEnabled?: boolean;
+  note?: string | null;
+}
+
+/** ACTIVE = never opened. */
+export type ClientInviteStatus = "ACTIVE" | "OPENED" | "REVOKED" | "CONTACT_ARCHIVED";
+
+/** GET/POST /api/v1/tasks/{taskId}/client-invites — never the token or the personal link. */
+export interface ClientInviteResponse {
+  id: string;
+  taskId: string;
+  contactId: string;
+  contactName: string;
+  contactProjectId: number | null;
+  /** Enabled, with an address, email not unsubscribed. */
+  channels: ClientContactChannel[];
+  status: ClientInviteStatus;
+  /** POST only: the contact already had a live invite on this task (no second link was made). */
+  reused: boolean | null;
+  createdById: string | null;
+  createdAt: string;
+  lastOpenedAt: string | null;
+  revokedAt: string | null;
+}
+
+/** POST /api/v1/tasks/{taskId}/client-invites — 1 to 20 contacts. */
+export interface CreateClientInvitesRequest {
+  contactIds: string[];
+}
+
+// ─── Status automation v2 — the sending flow and the client pages (FE-C) ───
+
+/** POST /api/v1/client-invites/open — what a personal link (`/r/i/{token}`) opens. */
+export type ClientInviteLandingStatus = "READY" | "NOTHING_TO_REVIEW";
+
+export interface ClientInviteLandingResponse {
+  status: ClientInviteLandingStatus;
+  /** READY only: the client link to land on. */
+  slug: string | null;
+  /** READY only: the new guest session (`X-Guest-Token`), shown this once. */
+  guestToken: string | null;
+  /** READY on a password link only (`X-Share-Unlock-Token`). */
+  unlockToken: string | null;
+  /** The contact's own name, both states. */
+  name: string | null;
+  /** READY only; null when the contact has no email. */
+  email: string | null;
+  agencyName: string | null;
+  agencyLogoUrl: string | null;
+}
+
+/** GET (preview) / POST (opt out) /api/v1/client-contacts/unsubscribe. */
+export interface ClientContactUnsubscribeResponse {
+  /** Partly masked on purpose. */
+  maskedEmail: string | null;
+  unsubscribed: boolean;
 }

@@ -16,6 +16,8 @@
 import { apiFetch, BASE_URL } from "./client";
 import type {
   ApiResponse,
+  ClientContactUnsubscribeResponse,
+  ClientInviteLandingResponse,
   CreateGuestCommentRequest,
   GuestDecisionResponse,
   GuestIdentityResponse,
@@ -40,11 +42,21 @@ export const SHARE_EXPIRED = 1160;
 export const SHARE_PASSWORD_REQUIRED = 1161;
 export const SHARE_PASSWORD_INCORRECT = 1162;
 export const GUEST_IDENTITY_REQUIRED = 1163;
+/** A personal link (`/r/i/{token}`) that was revoked, or whose contact was archived — no detail on purpose. */
+export const CLIENT_INVITE_UNAVAILABLE = 1591;
+/** A contact unsubscribe link that doesn't exist. */
+export const CLIENT_CONTACT_UNSUBSCRIBE_INVALID = 1592;
 
 export interface StoredGuestIdentity {
   token: string;
   name: string;
+  /** Empty for a session opened from a personal link whose contact has no email. */
   email: string;
+  /**
+   * Opened from a personal link: the agency's contact directory already decides how this person hears about the work,
+   * so the page doesn't offer the typed-name email-code subscription.
+   */
+  invited?: boolean;
 }
 
 const unlockKey = (slug: string) => `hustlytasker.reviewUnlock.${slug}`;
@@ -75,9 +87,14 @@ export function readGuestIdentity(slug: string): StoredGuestIdentity | null {
     const raw = window.localStorage.getItem(guestKey(slug));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredGuestIdentity>;
-    return parsed.token && parsed.name && parsed.email
-      ? { token: parsed.token, name: parsed.name, email: parsed.email }
-      : null;
+    // A typed-name session always has an email; a personal link's may not (the contact has none).
+    if (!parsed.token || !parsed.name || (!parsed.email && !parsed.invited)) return null;
+    return {
+      token: parsed.token,
+      name: parsed.name,
+      email: parsed.email ?? "",
+      ...(parsed.invited ? { invited: true } : {}),
+    };
   } catch {
     return null;
   }
@@ -311,4 +328,43 @@ export async function getGuestNotificationStatus(
     slug,
     `/notifications?${new URLSearchParams({ assetId }).toString()}`,
   );
+}
+
+// ─── Personal links and the contact opt-out (status automation v2, W5-C) ───
+
+/**
+ * Open a personal link (`/r/i/{token}`). On READY this browser holds the new guest session (and, for a password link,
+ * the unlock) for the client link exactly as after the typed-name step, so `/r/{slug}` opens as this person with nothing
+ * to type. Every call makes a new guest session — call it once per visit. A dead link is 404 · `CLIENT_INVITE_UNAVAILABLE`.
+ */
+export async function openClientInvite(token: string): Promise<ClientInviteLandingResponse> {
+  const { data } = await apiFetch<ClientInviteLandingResponse>("/api/v1/client-invites/open", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+  if (data.status === "READY" && data.slug && data.guestToken) {
+    storeShareUnlockToken(data.slug, data.unlockToken);
+    storeGuestIdentity(data.slug, {
+      token: data.guestToken,
+      name: data.name || "Client",
+      email: data.email ?? "",
+      invited: true,
+    });
+  }
+  return data;
+}
+
+/** Preview a contact's email opt-out link from a client message — no side effect. */
+export async function previewContactUnsubscribe(token: string): Promise<ApiResponse<ClientContactUnsubscribeResponse>> {
+  return apiFetch<ClientContactUnsubscribeResponse>(
+    `/api/v1/client-contacts/unsubscribe?token=${encodeURIComponent(token)}`,
+  );
+}
+
+/** Stop client emails to that contact (WhatsApp and Slack are unchanged). The token goes in the body; repeats are fine. */
+export async function confirmContactUnsubscribe(token: string): Promise<ApiResponse<ClientContactUnsubscribeResponse>> {
+  return apiFetch<ClientContactUnsubscribeResponse>("/api/v1/client-contacts/unsubscribe", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
 }

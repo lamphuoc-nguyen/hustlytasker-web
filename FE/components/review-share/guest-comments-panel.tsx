@@ -98,6 +98,7 @@ export function CommentsPanel({
   withIdentity,
   reidentify,
   onForgetIdentity,
+  onCommentPosted,
   onLinkLost,
 }: {
   slug: string
@@ -114,6 +115,8 @@ export function CommentsPanel({
   withIdentity: (reason: string, action: () => Promise<void>) => void
   reidentify: (reason: string, action: () => Promise<void>) => void
   onForgetIdentity: () => void
+  /** A comment of this guest's was saved — the board re-reads when their notes reach the team (T2 `reopensAt`). */
+  onCommentPosted?: (comment: ReviewCommentResponse) => void
   onLinkLost: (err: unknown) => boolean
 }) {
   const [comments, setComments] = useState<ReviewCommentResponse[] | null>(null)
@@ -202,6 +205,7 @@ export function CommentsPanel({
         setReplyTo(null)
         setPendingFiles([])
         if (usedExtras) onExtrasPosted()
+        onCommentPosted?.(data)
       } catch (err) {
         if (err instanceof ApiError && err.code === GUEST_IDENTITY_REQUIRED) {
           reidentify(reason, send)

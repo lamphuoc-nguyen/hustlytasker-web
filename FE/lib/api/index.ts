@@ -277,6 +277,7 @@ export {
 
 export {
   // Payroll (F13, /api/v1/workspaces/{id}/payroll)
+  PAYROLL_ALREADY_PAID,
   getPayrollData,
   getMyPayrollHistory,
   getPayrollLockStatus,
@@ -320,6 +321,9 @@ export {
 
 export {
   // Finance · invoicing (F12, /api/v1/workspaces/{id}/finance)
+  FINANCE_INVOICE_VOID_NO_PAYMENT,
+  FINANCE_PAYMENT_KEY_REUSED,
+  FINANCE_TASK_NOT_BILLABLE,
   getUnbilledTasks,
   previewInvoice,
   createInvoice,
@@ -567,6 +571,7 @@ export type {
   BulkTaskStatusRequest,
   BulkTaskAssignRequest,
   BulkTaskUpdateRequest,
+  BulkTaskLinks,
   TaskMediaSummaryResponse,
   TaskMediaOutput,
   BulkTaskFolderRequest,
@@ -932,4 +937,54 @@ export type {
   GuestDownloadRule,
   ProjectViewMode,
   UserPreferencesResponse,
+} from "./types";
+
+// Status automation v2 — guided buttons, status history, own pending pay (FE-B)
+export { startTask, submitTask, getTaskStatusHistory } from "./tasks";
+export { getMyPendingPay } from "./payroll";
+export type {
+  SubmitTaskRequest,
+  TaskStatusHistoryResponse,
+  TaskStatusHistoryOutcome,
+  TaskStatusHistorySkipReason,
+  TaskStatusHistoryTrigger,
+  TaskStatusHistorySwitchCode,
+  TaskStatusHistoryActorType,
+  MyPendingPayResponse,
+} from "./types";
+
+// Status automation v2 — board and list moves (FE-E)
+export type { TaskStatusChangeVia } from "./types";
+
+export {
+  archiveClientContact,
+  createClientContact,
+  createClientInvites,
+  getClientContacts,
+  getClientInvites,
+  revokeClientInvite,
+  updateClientContact,
+} from "./client-contacts";
+export type {
+  ClientContactChannel,
+  ClientContactRequest,
+  ClientContactResponse,
+  ClientInviteResponse,
+  ClientInviteStatus,
+  CreateClientInvitesRequest,
+} from "./types";
+
+// Status automation v2 — sending flow, personal links and the contact opt-out (FE-C)
+export { confirmDocumentFixDone } from "./review";
+export {
+  openClientInvite,
+  previewContactUnsubscribe,
+  confirmContactUnsubscribe,
+  CLIENT_INVITE_UNAVAILABLE,
+  CLIENT_CONTACT_UNSUBSCRIBE_INVALID,
+} from "./guest-review";
+export type {
+  ClientInviteLandingResponse,
+  ClientInviteLandingStatus,
+  ClientContactUnsubscribeResponse,
 } from "./types";

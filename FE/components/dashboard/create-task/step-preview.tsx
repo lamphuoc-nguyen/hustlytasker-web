@@ -63,8 +63,12 @@ export function Section({
   )
 }
 
+/** Nothing picked: the server makes the creator the Manager (QA VQ-16, catalogue [ADD-11] a). */
+const DEFAULT_MANAGER_LABEL = "You (default)"
+
 export default function StepPreview({ form, members }: StepPreviewProps) {
   const assignee = members.find((m) => m.userId === form.assigneeId)
+  const manager = form.managerId ? members.find((m) => m.userId === form.managerId) : undefined
   const videoNames = getVideoNames(form.videoNames, form.kind)
   const kind = taskKindOption(form.kind)
   const jobPriceUsd = Number(form.jobPriceUsd) || 0
@@ -85,6 +89,10 @@ export default function StepPreview({ form, members }: StepPreviewProps) {
           <PreviewRow label="Kind" value={kind.label} />
           <PreviewRow label="Task type" value={form.taskType} />
           <PreviewRow label="Deadline" value={form.deadline} />
+          <PreviewRow
+            label="Manager"
+            value={!form.managerId ? DEFAULT_MANAGER_LABEL : manager ? memberDisplayName(manager) : ""}
+          />
           <PreviewRow label="Editor" value={assignee ? memberDisplayName(assignee) : "Task queue"} />
         </Section>
 

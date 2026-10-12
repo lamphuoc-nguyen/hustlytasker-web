@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils"
 import { formatBytes } from "@/lib/format-bytes"
 import { formatUsd } from "@/lib/format-money"
 import { assigneeErrorMessage } from "@/lib/task-errors"
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
@@ -34,10 +35,9 @@ import { useMarketplaceStatus } from "@/lib/hooks/use-marketplace-status"
 import { useStoredPreference } from "@/lib/hooks/use-stored-preference"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
-import { taskColumnOf, type TaskColumn } from "@/lib/task-status"
+import type { TaskColumn } from "@/lib/task-status"
 import { NO_SORT, sortTasks, type TaskSort } from "@/lib/task-sort"
 import {
-  ApiError,
   assignTask,
   claimTask,
   getMarketplaceTasks,
@@ -48,9 +48,8 @@ import {
   unassignTask,
   updateTaskPricing,
   updateTask,
-  updateTaskStatus,
 } from "@/lib/api"
-import type { TaskListItemResponse, TaskMediaSummaryResponse, TaskStatusValue, UsageResponse } from "@/lib/api"
+import type { TaskListItemResponse, TaskMediaSummaryResponse, UsageResponse } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -86,6 +85,7 @@ import {
   UNTITLED_TASK,
 } from "@/components/dashboard/create-task/new-task-menu"
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
+import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
 import { ProgressRing } from "@/components/dashboard/project/project-progress"
 import ProjectKanban, {
@@ -141,13 +141,12 @@ const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports
 
 const dueDateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
-/** Late: flagged overdue by the server, or past its deadline and not yet approved. */
-function isOverdue(task: TaskListItemResponse, now: number) {
-  if (task.status === "Quá hạn") return true
-  if (!task.deadline) return false
-  const column = taskColumnOf(task.status)
-  return column !== "approved" && column !== "posted" && new Date(task.deadline).getTime() < now
-}
+/**
+ * Late, as the server says (spec v2 §9.6/§13): status Overdue, or past due while the agency's switch C3 is on — a
+ * review-stage task keeps its status and only carries the flag. Never worked out from the date here: the server knows
+ * C3, Vietnam time and the "date-only = end of day" rule.
+ */
+const isOverdue = (task: TaskListItemResponse) => task.overdue === true
 
 /**
  * Global View, laid out like the reference: a header card for the agency (Timeline, Discussion, overdue work,
@@ -230,7 +229,7 @@ export default function TasksView({
       })
       setTasks(res.data.content)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load tasks.")
+      setError(apiErrorMessage(err, "Failed to load tasks."))
     } finally {
       setTasksLoading(false)
     }
@@ -337,7 +336,7 @@ export default function TasksView({
               toast.add({
                 type: "error",
                 title: "Couldn't undo the claim",
-                description: err instanceof ApiError ? err.message : "Please try again.",
+                description: apiErrorMessage(err, "Please try again."),
               })
             }
           },
@@ -347,7 +346,7 @@ export default function TasksView({
       toast.add({
         type: "error",
         title: "Couldn't claim task",
-        description: err instanceof ApiError ? err.message : "Someone may have already claimed it.",
+        description: apiErrorMessage(err, "Someone may have already claimed it."),
       })
       loadPool()
     } finally {
@@ -355,9 +354,9 @@ export default function TasksView({
     }
   }
 
-  // Minute precision is plenty for "late"; read once per render of the list.
+  // The filter's "Created today / last 7 days" is measured from when the page opened — near enough, and stable.
   const [now] = useState(() => Date.now())
-  const overdueCount = useMemo(() => tasks.filter((t) => isOverdue(t, now)).length, [tasks, now])
+  const overdueCount = useMemo(() => tasks.filter(isOverdue).length, [tasks])
   const taskTypes = useMemo(() => [...new Set(tasks.map((t) => t.type).filter(Boolean))].sort(), [tasks])
 
   const visibleTasks = useMemo(() => {
@@ -365,7 +364,7 @@ export default function TasksView({
     const filtered = tasks.filter(
       (t) =>
         (!needle || t.title.toLowerCase().includes(needle)) &&
-        (!overdueOnly || isOverdue(t, now)) &&
+        (!overdueOnly || isOverdue(t)) &&
         matchesTaskFilters(t, media[t.id], filters, now)
     )
     return sortTasks(filtered, sort)
@@ -385,18 +384,15 @@ export default function TasksView({
     openChat(taskId)
   }
 
-  async function setStatus(task: TaskListItemResponse, status: TaskStatusValue) {
-    try {
-      await updateTaskStatus(task.id, { status, version: task.version })
-    } catch (err) {
-      toast.add({
-        type: "error",
-        title: status === "Đã huỷ" ? "Couldn't cancel the task" : "Couldn't change the status",
-        description: err instanceof ApiError ? err.message : undefined,
-      })
-    }
-    await loadTasks()
-  }
+  // Status moves from the board, the list's status menus and row drags (spec v2 §10): the rules, T4, the send
+  // confirmation and the error texts live in the hook.
+  const statusMove = useTaskStatusMove({
+    workspaceId,
+    isAdmin: isWorkspaceAdmin,
+    userId: currentUser?.id,
+    onChanged: loadTasks,
+  })
+  const setStatus = statusMove.setStatus
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
@@ -418,11 +414,11 @@ export default function TasksView({
       await loadTasks()
       return null
     } catch (err) {
-      if (err instanceof ApiError && err.code === 1128) {
+      if (apiErrorCode(err) === 1128) {
         await loadTasks()
         return "Changed by someone else — reloaded. Press Enter to save your name anyway."
       }
-      return err instanceof ApiError ? err.message : "Couldn't rename the task."
+      return apiErrorMessage(err, "Couldn't rename the task.")
     }
   }
 
@@ -441,11 +437,11 @@ export default function TasksView({
       await loadTasks()
       return null
     } catch (err) {
-      if (err instanceof ApiError && err.code === 1128) {
+      if (apiErrorCode(err) === 1128) {
         await loadTasks()
         return "Changed by someone else — reloaded. Save again to keep your prices."
       }
-      return err instanceof ApiError ? err.message : "Couldn't save the prices."
+      return apiErrorMessage(err, "Couldn't save the prices.")
     }
   }
 
@@ -456,11 +452,11 @@ export default function TasksView({
       await loadTasks()
       return null
     } catch (err) {
-      if (err instanceof ApiError && err.code === 1128) {
+      if (apiErrorCode(err) === 1128) {
         await loadTasks()
         return "Changed by someone else — reloaded. Pick the date again."
       }
-      return err instanceof ApiError ? err.message : "Please try again."
+      return apiErrorMessage(err, "Please try again.")
     }
   }
 
@@ -764,9 +760,12 @@ export default function TasksView({
           density={density}
           fields={cardFields}
           canManage={isWorkspaceAdmin}
+          moveActor={statusMove.actor}
           onOpen={openTask}
           onSetStatus={setStatus}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}
+          onStart={(task) => void statusMove.start(task)}
+          onSubmit={(task) => void statusMove.submit(task)}
           onAddTask={(column) => setAddToStage({ column })}
         />
       ) : (
@@ -792,12 +791,15 @@ export default function TasksView({
             media={media}
             columns={columns}
             canManage={isWorkspaceAdmin}
+            moveActor={statusMove.actor}
             selected={selected}
             onSelectedChange={setSelected}
             onOpen={openTask}
             onOpenChat={openTaskChat}
             onRename={renameTask}
             onSetStatus={setStatus}
+            onStart={(task) => void statusMove.start(task)}
+            onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}
             onCancel={(task) => void setStatus(task, "Đã huỷ")}
             onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
@@ -844,6 +846,9 @@ export default function TasksView({
       {isWorkspaceAdmin && clientTree.enabled && (
         <ProjectTimelineSheet open={timelineOpen} onOpenChange={setTimelineOpen} workspaceId={workspaceId} />
       )}
+
+      {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
+      {statusMove.dialog}
 
       {discussionOpen && (
         <DiscussionDock

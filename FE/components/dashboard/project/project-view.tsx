@@ -21,6 +21,7 @@ import {
   Plus,
   Share2,
   Users,
+  UsersRound,
 } from "lucide-react"
 
 import { canManageWorkspace } from "@/lib/access"
@@ -43,7 +44,6 @@ import {
   unassignTask,
   updateTaskPricing,
   updateTask,
-  updateTaskStatus,
   getProjectDiscussionUnread,
   getUserPreferences,
   getTaskColumns,
@@ -61,7 +61,6 @@ import type {
   ProjectFolderResponse,
   TaskListItemResponse,
   TaskMediaSummaryResponse,
-  TaskStatusValue,
 } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { projectFolderHref, projectTrail, taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
@@ -119,7 +118,9 @@ import ProjectBriefSheet from "@/components/dashboard/project/project-brief-shee
 import ProjectFoldersView from "@/components/dashboard/project/project-folders-view"
 import PortalPreviewDialog from "@/components/dashboard/project/portal-preview-dialog"
 import ProjectLinksSheet from "@/components/dashboard/project/project-links-sheet"
+import { ClientContactsSheet } from "@/components/dashboard/client-contacts/client-contacts-sheet"
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
+import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
 import RawFilesPicker from "@/components/dashboard/project/raw-files-picker"
 import ProjectsOverview from "@/components/dashboard/projects-overview"
 import TaskColumnDialog, {
@@ -278,6 +279,7 @@ export default function ProjectView({
   // The list's Chat button docks the task's chat in the corner, Messenger-style.
   const openChat = useTaskChat()
   const [linksOpen, setLinksOpen] = useState(false)
+  const [contactsOpen, setContactsOpen] = useState(false)
   const [briefOpen, setBriefOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [rawPicker, setRawPicker] = useState<
@@ -530,18 +532,15 @@ export default function ProjectView({
     await loadTasks()
   }
 
-  async function setStatus(task: TaskListItemResponse, status: TaskStatusValue) {
-    try {
-      await updateTaskStatus(task.id, { status, version: task.version })
-    } catch (err) {
-      toast.add({
-        type: "error",
-        title: status === "Đã huỷ" ? "Couldn't cancel the task" : "Couldn't change the status",
-        description: err instanceof ApiError ? err.message : undefined,
-      })
-    }
-    await loadTasks()
-  }
+  // Status moves from the board, the list's status menus and row drags (spec v2 §10): the rules, T4, the send
+  // confirmation and the error texts live in the hook.
+  const statusMove = useTaskStatusMove({
+    workspaceId,
+    isAdmin: isWorkspaceAdmin,
+    userId: currentUser?.id,
+    onChanged: loadTasks,
+  })
+  const setStatus = statusMove.setStatus
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
@@ -983,6 +982,15 @@ export default function ProjectView({
               }
               onClick={() => setLinksOpen(true)}
             />
+            {/* Status automation v2 (W5-C) — the client's contact directory; admins only (personal data). */}
+            {isWorkspaceAdmin && !isInternal && (
+              <ResourceCard
+                icon={UsersRound}
+                title="Client contacts"
+                description="Who at the client gets updates and their own review link, and on which channels."
+                onClick={() => setContactsOpen(true)}
+              />
+            )}
             {pages
               .filter((p) => p.section === "MANAGEMENT")
               .map((page) => (
@@ -1191,7 +1199,10 @@ export default function ProjectView({
           onRename={renameTask}
           onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
           onSetDeadline={setDeadline}
+          moveActor={statusMove.actor}
           onSetStatus={setStatus}
+          onStart={(task) => void statusMove.start(task)}
+          onSubmit={(task) => void statusMove.submit(task)}
           onSetAssignee={setAssignee}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}
           onSetRawFootage={setRawFootage}
@@ -1234,12 +1245,18 @@ export default function ProjectView({
           density={density}
           fields={cardFields}
           canManage={isWorkspaceAdmin}
+          moveActor={statusMove.actor}
           onOpen={openTask}
           onSetStatus={setStatus}
           onCancel={(task) => void setStatus(task, "Đã huỷ")}
+          onStart={(task) => void statusMove.start(task)}
+          onSubmit={(task) => void statusMove.submit(task)}
           onAddTask={(column) => void addTaskToColumn(column)}
         />
       )}
+
+      {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
+      {statusMove.dialog}
 
       {workspaceId && (
         <ProjectBriefSheet
@@ -1265,6 +1282,19 @@ export default function ProjectView({
           links={links}
           onLinksChange={setLinks}
           canEdit={canEditProject}
+        />
+      )}
+
+      {workspaceId && isWorkspaceAdmin && !isInternal && (
+        <ClientContactsSheet
+          open={contactsOpen}
+          onOpenChange={setContactsOpen}
+          workspaceId={workspaceId}
+          clientId={project.id}
+          pageName={project.name}
+          brandName={brandNode?.name ?? project.name}
+          projects={(brandNode?.children ?? []).map((c) => ({ id: c.id, name: c.name }))}
+          defaultProjectId={project.parentId != null ? project.id : null}
         />
       )}
 

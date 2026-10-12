@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react"
 import {
   Bookmark,
   Check,
@@ -28,8 +28,17 @@ import {
   getPriceTemplates,
 } from "@/lib/api"
 import type { PriceTemplateResponse, TagCategoryResponse, TaskKind } from "@/lib/api"
+import { canManageWorkspace } from "@/lib/access"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { useCreateTaskDraft, type CreateTaskDraftControls } from "@/lib/hooks/use-create-task-draft"
+import {
+  createTaskDraftContext,
+  createTaskDraftKey,
+  pruneExpiredCreateTaskDrafts,
+  readCreateTaskDraft,
+  systemClock,
+} from "@/lib/create-task-draft"
 import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
@@ -44,6 +53,12 @@ import {
   type TaskScope,
 } from "@/components/dashboard/create-task/new-task-menu"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
+import {
+  EMPTY_SEVERAL_TASKS_DRAFT,
+  parseSeveralTasksDraft,
+  type SeveralTasksDraft,
+} from "@/components/dashboard/create-task/draft-data"
+import { DraftRestoredNotice } from "@/components/dashboard/create-task/draft-restored-notice"
 import { TASK_KIND_OPTIONS, taskKindOption } from "@/components/dashboard/create-task/task-kinds"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -73,15 +88,51 @@ const usdFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 })
 const selectTriggerClassName =
   "h-10 w-full justify-between rounded-lg border-border px-3 text-sm font-normal text-foreground data-placeholder:text-muted-foreground"
 
+const EMPTY_DRAFT_JSON = JSON.stringify(EMPTY_SEVERAL_TASKS_DRAFT)
+
+interface BulkCreateFormProps extends BulkCreateProps {
+  /** VQ-20 — see createTaskDraftKey; null while the user isn't loaded (nothing saved then). */
+  draftKey: string | null
+  draftPreset: string
+  draftRef: React.Ref<CreateTaskDraftControls>
+  /** True while the create is in flight — the dialog refuses to close then ([ADD-08] d). */
+  busyRef: React.RefObject<boolean>
+}
+
 /**
  * "Several tasks" — HustlyTasker's bulk form (general info, finance, resources & notes, the task list), every field
- * shared by all the tasks it makes, in Velox's dialog. Closing unmounts the form, so every opening starts empty.
+ * shared by all the tasks it makes, in Velox's dialog. Closing unmounts the form, so every opening starts from the
+ * draft it was closed with (VQ-20: kept 3 minutes after the last edit) or empty — never from a previous create.
  */
 export function BulkCreateDialog({ open, ...props }: BulkCreateProps & { open: boolean }) {
+  const { user } = useCurrentUser()
+  const draftRef = useRef<CreateTaskDraftControls | null>(null)
+  // A create in flight can't be closed: closing and reopening mid-create would bring the same form back as a draft
+  // and invite a duplicate.
+  const busyRef = useRef(false)
+  // One draft per user, workspace and launch context: this project (and folder), or "global" on the Tasks page.
+  const context = createTaskDraftContext(props.scope)
+  const draftKey = createTaskDraftKey({ userId: user?.id, workspaceId: props.workspaceId, form: "several", context })
+  const { onOpenChange } = props
+  // X, Esc, a click outside and Cancel all close through here: save the very last keystroke before the form unmounts.
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      if (busyRef.current) return
+      draftRef.current?.flush()
+    }
+    onOpenChange(next)
+  }
   return (
-    <Dialog open={open} onOpenChange={props.onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent showClose={false} className="max-w-3xl gap-0 p-0">
-        <BulkCreateForm {...props} />
+        <BulkCreateForm
+          {...props}
+          onOpenChange={handleOpenChange}
+          draftKey={draftKey}
+          draftPreset={context}
+          draftRef={draftRef}
+          busyRef={busyRef}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -141,34 +192,134 @@ function plainText(html: string): string {
   return doc.body.textContent?.trim() ?? ""
 }
 
-function BulkCreateForm({ onOpenChange, workspaceId, scope, members, onCreated }: BulkCreateProps) {
+function BulkCreateForm({
+  onOpenChange,
+  workspaceId,
+  scope,
+  members,
+  onCreated,
+  draftKey,
+  draftPreset,
+  draftRef,
+  busyRef,
+}: BulkCreateFormProps) {
   const { user: currentUser } = useCurrentUser()
   const { byId } = useClientTree()
+  // Managers are the workspace's OWNERs and ADMINs, out of the same roster the Editor picker uses (as in the wizard).
+  const managers = members.filter((m) => canManageWorkspace(m.role))
+
+  // VQ-20: a live draft for this user/workspace/context fills the form as it opens.
+  const [initial] = useState(() => {
+    const now = systemClock()
+    pruneExpiredCreateTaskDrafts(now)
+    const draft = draftKey ? readCreateTaskDraft(draftKey, parseSeveralTasksDraft, now) : null
+    // A draft typed under another preset than the caller's stays where it is — the caller's preset wins.
+    return draft && draft.preset === draftPreset
+      ? { values: draft.data, restored: true }
+      : { values: EMPTY_SEVERAL_TASKS_DRAFT, restored: false }
+  })
+  const [restored, setRestored] = useState(initial.restored)
 
   // General
-  const [kind, setKind] = useState<TaskKind>("MEDIA")
-  const [type, setType] = useState<string>(taskKindOption("MEDIA").types[0])
-  const [brandId, setBrandId] = useState<number | null>(null)
-  const [projectId, setProjectId] = useState<number | null>(null)
-  const [deadlineDate, setDeadlineDate] = useState("")
-  const [deadlineTime, setDeadlineTime] = useState("")
-  const [assigneeId, setAssigneeId] = useState("")
+  const [kind, setKind] = useState<TaskKind>(initial.values.kind)
+  const [type, setType] = useState<string>(initial.values.type)
+  const [brandId, setBrandId] = useState<number | null>(initial.values.brandId)
+  const [projectId, setProjectId] = useState<number | null>(initial.values.projectId)
+  const [deadlineDate, setDeadlineDate] = useState(initial.values.deadlineDate)
+  const [deadlineTime, setDeadlineTime] = useState(initial.values.deadlineTime)
+  const [managerId, setManagerId] = useState(initial.values.managerId)
+  const [assigneeId, setAssigneeId] = useState(initial.values.assigneeId)
   // Finance
-  const [usdText, setUsdText] = useState("")
-  const [wage, setWage] = useState(0)
+  const [usdText, setUsdText] = useState(initial.values.usdText)
+  const [wage, setWage] = useState(initial.values.wage)
   // Resources & notes
-  const [linkRaw, setLinkRaw] = useState("")
-  const [linkBroll, setLinkBroll] = useState("")
-  const [collectFiles, setCollectFiles] = useState("")
-  const [submissionFolder, setSubmissionFolder] = useState("")
-  const [references, setReferences] = useState("")
-  const [notes, setNotes] = useState("")
-  const [tagIds, setTagIds] = useState<string[]>([])
+  const [linkRaw, setLinkRaw] = useState(initial.values.linkRaw)
+  const [linkBroll, setLinkBroll] = useState(initial.values.linkBroll)
+  const [collectFiles, setCollectFiles] = useState(initial.values.collectFiles)
+  const [submissionFolder, setSubmissionFolder] = useState(initial.values.submissionFolder)
+  const [references, setReferences] = useState(initial.values.references)
+  const [notes, setNotes] = useState(initial.values.notes)
+  const [tagIds, setTagIds] = useState<string[]>(initial.values.tagIds)
   // Task list
-  const [names, setNames] = useState("")
+  const [names, setNames] = useState(initial.values.names)
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const draftValue = useMemo<SeveralTasksDraft>(
+    () => ({
+      kind,
+      type,
+      brandId,
+      projectId,
+      deadlineDate,
+      deadlineTime,
+      managerId,
+      assigneeId,
+      usdText,
+      wage,
+      linkRaw,
+      linkBroll,
+      collectFiles,
+      submissionFolder,
+      references,
+      notes,
+      tagIds,
+      names,
+    }),
+    [
+      kind,
+      type,
+      brandId,
+      projectId,
+      deadlineDate,
+      deadlineTime,
+      managerId,
+      assigneeId,
+      usdText,
+      wage,
+      linkRaw,
+      linkBroll,
+      collectFiles,
+      submissionFolder,
+      references,
+      notes,
+      tagIds,
+      names,
+    ],
+  )
+  const draft = useCreateTaskDraft({
+    key: draftKey,
+    value: draftValue,
+    preset: draftPreset,
+    isPristine: (value) => JSON.stringify(value) === EMPTY_DRAFT_JSON,
+  })
+  useImperativeHandle(draftRef, () => draft, [draft])
+
+  function discardDraft() {
+    draft.discard()
+    const empty = EMPTY_SEVERAL_TASKS_DRAFT
+    setKind(empty.kind)
+    setType(empty.type)
+    setBrandId(empty.brandId)
+    setProjectId(empty.projectId)
+    setDeadlineDate(empty.deadlineDate)
+    setDeadlineTime(empty.deadlineTime)
+    setManagerId(empty.managerId)
+    setAssigneeId(empty.assigneeId)
+    setUsdText(empty.usdText)
+    setWage(empty.wage)
+    setLinkRaw(empty.linkRaw)
+    setLinkBroll(empty.linkBroll)
+    setCollectFiles(empty.collectFiles)
+    setSubmissionFolder(empty.submissionFolder)
+    setReferences(empty.references)
+    setNotes(empty.notes)
+    setTagIds(empty.tagIds)
+    setNames(empty.names)
+    setRestored(false)
+    setError(null)
+  }
 
   const titles = names
     .split("\n")
@@ -191,6 +342,7 @@ function BulkCreateForm({ onOpenChange, workspaceId, scope, members, onCreated }
 
   async function submit() {
     if (!workspaceId || !target || titles.length === 0) return
+    busyRef.current = true
     setSubmitting(true)
     setError(null)
     const links: NonNullable<TaskExtras["links"]> = {
@@ -200,26 +352,36 @@ function BulkCreateForm({ onOpenChange, workspaceId, scope, members, onCreated }
       ...(references.trim() ? { referenceLink: references.trim() } : {}),
     }
     const note = plainText(notes) ? sanitizeNotesHtml(notes) : undefined
-    const result = await createTasksInScope(workspaceId, target, {
-      kind,
-      titles,
-      type,
-      deadline: deadlineDate ? `${deadlineDate}T${deadlineTime || "00:00"}:00` : undefined,
-      assigneeId: assigneeId || undefined,
-      extras: {
-        jobPriceUSD: usd > 0 ? usd : undefined,
-        wageVND: wage > 0 ? wage : undefined,
-        notesEn: note,
-        collectFilesLink: collectFiles.trim() || undefined,
-        links,
-        tagIds,
-      },
-    })
+    let result: Awaited<ReturnType<typeof createTasksInScope>>
+    try {
+      result = await createTasksInScope(workspaceId, target, {
+        kind,
+        titles,
+        type,
+        deadline: deadlineDate ? `${deadlineDate}T${deadlineTime || "00:00"}:00` : undefined,
+        managerId: managerId || undefined,
+        assigneeId: assigneeId || undefined,
+        extras: {
+          jobPriceUSD: usd > 0 ? usd : undefined,
+          wageVND: wage > 0 ? wage : undefined,
+          notesEn: note,
+          collectFilesLink: collectFiles.trim() || undefined,
+          links,
+          tagIds,
+        },
+      })
+    } finally {
+      busyRef.current = false
+    }
     setSubmitting(false)
     if ("error" in result) {
+      // Nothing was created: the draft stays for a retry or a reopen within 3 minutes.
       setError(result.error)
       return
     }
+    // [ADD-22]: the tasks exist — the draft goes BEFORE the dialog closes, and this form can't write it again (not the
+    // close flush, the unmount, nor a pending timer), so reopening starts empty instead of offering a duplicate.
+    draft.clear()
     onOpenChange(false)
     toast.add({
       type: result.warning ? "error" : "success",
@@ -238,12 +400,16 @@ function BulkCreateForm({ onOpenChange, workspaceId, scope, members, onCreated }
             Everything below is shared by every task — one task per name in the list.
           </DialogDescription>
         </div>
-        <DialogClose className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+        <DialogClose
+          aria-label="Close"
+          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
           <X className="size-4" />
         </DialogClose>
       </div>
 
       <div className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto border-t border-border px-5 py-4 [&>*]:shrink-0">
+        {restored && <DraftRestoredNotice onDiscard={discardDraft} />}
         <SegmentedToggle
           value={kind}
           onChange={(next) => {
@@ -302,6 +468,17 @@ function BulkCreateForm({ onOpenChange, workspaceId, scope, members, onCreated }
                   className={cn(inputClassName, "px-2 disabled:opacity-50")}
                 />
               </div>
+            </Field>
+            <Field label="Manager">
+              <AssigneePicker
+                members={managers}
+                value={managerId || null}
+                onValueChange={(userId) => setManagerId(userId ?? "")}
+                currentUserId={currentUser?.id}
+                // Nothing picked = the creator manages the tasks (the server's default, [ADD-11] a).
+                placeholder="You (default)"
+                triggerClassName="w-full"
+              />
             </Field>
             <Field label="Editor">
               <AssigneePicker
@@ -461,7 +638,7 @@ function BulkCreateForm({ onOpenChange, workspaceId, scope, members, onCreated }
               : `${titles.length} task${titles.length === 1 ? "" : "s"} will be created.`}
         </p>
         <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button

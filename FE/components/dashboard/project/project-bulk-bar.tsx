@@ -4,9 +4,11 @@ import { useState } from "react"
 import { Trash2, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { ApiError, bulkAssignTasks, bulkSetTaskFolder, bulkUpdateTaskStatus, bulkUpdateTasks } from "@/lib/api"
+import { bulkAssignTasks, bulkSetTaskFolder, bulkUpdateTaskStatus, bulkUpdateTasks } from "@/lib/api"
 import type { ProjectFolderResponse, TaskBulkResultResponse, TaskListItemResponse, TaskStatusValue } from "@/lib/api"
-import { EDITABLE_STATUS_ITEMS } from "@/lib/constants/task"
+import { apiCodeMessage, apiErrorMessage } from "@/lib/api-error-messages"
+import { STATUS_ITEMS } from "@/lib/constants/task"
+import { CLIENT_REVIEW_STATUSES, isClosedTask, returnsToQueue } from "@/lib/task-transition-rules"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,11 +24,19 @@ import { toast } from "@/components/ui/toast"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import { DateField } from "@/components/ui/date-field"
 
-// Cancelling has its own confirmed button below — not a quiet option in the status list.
-const BULK_STATUS_ITEMS = EDITABLE_STATUS_ITEMS.filter((item) => item.value !== "Đã huỷ")
+// Cancelling has its own confirmed button below — not a quiet option in the status list. The client's statuses aren't
+// here either: Sent to client is a real send (one task at a time, after a confirmation), and the client's rounds need a
+// live client link. Each task still goes through the single-task rules — a closed one, for instance, is reopened only
+// on its own (spec v2 R1), so it comes back as failed with the reason.
+const BULK_STATUS_ITEMS = STATUS_ITEMS.filter(
+  (item) => item.value !== "Đã huỷ" && !CLIENT_REVIEW_STATUSES.has(item.value)
+)
 
 /** Select value for "no folder" — can't collide with a folder id (those are UUIDs). */
 const TOP_LEVEL = "__top__"
+
+/** The bulk routes are workspace ADMIN only, so whoever holds this bar moves as an admin. */
+const BULK_ACTOR = { isAdmin: true }
 
 /**
  * Actions for the selected rows, through the backend's bulk routes: each task still goes through the
@@ -59,7 +69,17 @@ export default function ProjectBulkBar({
   const [busy, setBusy] = useState(false)
   const [deadline, setDeadline] = useState("")
   const [confirmCancel, setConfirmCancel] = useState(false)
+  // The status picked, waiting for "Return to queue"; null = no confirmation open.
+  const [confirmQueue, setConfirmQueue] = useState<TaskStatusValue | null>(null)
   const items = tasks.map((t) => ({ taskId: t.id, version: t.version }))
+  // QA VQ-32: bulk Waiting to assign returns each of these to the queue — editor off, deadline cleared. A closed task
+  // isn't one of them: it comes back as failed (reopened only on its own, R1). r3-final: so does Assigned on a working
+  // task with nobody on it (its editor's account was deleted) — the server derives Waiting to assign there.
+  const returningFor = (status: TaskStatusValue) =>
+    tasks.filter((t) => returnsToQueue(t, status, BULK_ACTOR) && !isClosedTask(t))
+  const returningTasks = confirmQueue ? returningFor(confirmQueue) : []
+  const returning = returningTasks.length
+  const returningHaveEditors = returningTasks.some((t) => t.assigneeId)
 
   async function run(action: string, call: () => Promise<{ data: TaskBulkResultResponse }>) {
     setBusy(true)
@@ -72,18 +92,23 @@ export default function ProjectBulkBar({
           data.failed === 0
             ? `${action}: ${data.succeeded} task${data.succeeded === 1 ? "" : "s"}`
             : `${action}: ${data.succeeded} done, ${data.failed} failed`,
-        description: firstFailure?.message ?? undefined,
+        // Row messages are the backend's (Vietnamese) — show the English text for the row's code.
+        description: firstFailure ? apiCodeMessage(firstFailure.code, "Some tasks couldn't be changed.") : undefined,
       })
     } catch (err) {
       toast.add({
         type: "error",
         title: `${action} failed`,
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setBusy(false)
       onDone()
     }
+  }
+
+  function setBulkStatus(status: TaskStatusValue) {
+    void run("Status changed", () => bulkUpdateTaskStatus(workspaceId, { items, status }))
   }
 
   return (
@@ -107,12 +132,12 @@ export default function ProjectBulkBar({
       <Select
         items={BULK_STATUS_ITEMS}
         value={null}
-        onValueChange={(status) =>
-          status &&
-          void run("Status changed", () =>
-            bulkUpdateTaskStatus(workspaceId, { items, status: status as TaskStatusValue })
-          )
-        }
+        onValueChange={(status) => {
+          if (!status) return
+          const picked = status as TaskStatusValue
+          if (returningFor(picked).length > 0) setConfirmQueue(picked)
+          else setBulkStatus(picked)
+        }}
       >
         <SelectTrigger className="h-8 w-44 text-xs" disabled={busy}>
           <SelectValue placeholder="Set status..." />
@@ -208,6 +233,40 @@ export default function ProjectBulkBar({
               }}
             >
               Cancel tasks
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmQueue !== null} onOpenChange={(open) => !open && setConfirmQueue(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Return {returning} task{returning === 1 ? "" : "s"} to the queue?
+            </DialogTitle>
+            <DialogDescription>
+              {returningHaveEditors
+                ? returning === 1
+                  ? "Its editor is taken off and its deadline is cleared."
+                  : "Their editors are taken off and their deadlines are cleared."
+                : returning === 1
+                  ? "Its deadline is cleared."
+                  : "Their deadlines are cleared."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmQueue(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                const status = confirmQueue
+                setConfirmQueue(null)
+                if (status) setBulkStatus(status)
+              }}
+            >
+              Return to queue
             </Button>
           </DialogFooter>
         </DialogContent>

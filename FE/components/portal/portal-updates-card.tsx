@@ -3,7 +3,8 @@
 import { useState } from "react"
 import { CheckCircle2 } from "lucide-react"
 
-import { ApiError, requestNotifyPin, verifyNotifyPin } from "@/lib/api"
+import { requestNotifyPin, verifyNotifyPin } from "@/lib/api"
+import { portalErrorMessage } from "@/lib/portal-errors"
 import { usePortal } from "@/lib/hooks/use-portal"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -35,7 +36,7 @@ export default function PortalUpdatesCard() {
       await requestNotifyPin(token, email.trim())
       setStep("code")
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't send the code. Please try again.")
+      setError(portalErrorMessage(err, "Couldn't send the code. Please try again."))
     } finally {
       setBusy(false)
     }
@@ -49,7 +50,7 @@ export default function PortalUpdatesCard() {
       setConfirmation(data.message)
       setStep("done")
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "That code didn't work. Please try again.")
+      setError(portalErrorMessage(err, "That code didn't work. Please try again."))
     } finally {
       setBusy(false)
     }

@@ -48,6 +48,25 @@ export function formatPortalMoney(amount: number, currency: string | null | unde
   }
 }
 
+/**
+ * The deposit an invoice used, read from its own two figures: since the deposit
+ * fix the saved total due is the subtotal minus the deposit actually taken (there
+ * is never tax), so the gap is the deposit. Rounded to cents; 0 when there was
+ * none, including invoices issued before the fix (their total equals the subtotal).
+ */
+export function invoiceDepositApplied(invoice: { subtotal: number; totalDue: number }): number {
+  const deposit = Math.round((invoice.subtotal - invoice.totalDue) * 100) / 100
+  return deposit > 0 ? deposit : 0
+}
+
+/**
+ * An invoice the client still has to pay: not paid, not void, and with
+ * something to pay. An invoice the deposit fully covered ($0 due) owes nothing.
+ */
+export function isOutstandingInvoice(invoice: { status: string; totalDue: number }): boolean {
+  return invoice.status !== "PAID" && invoice.status !== "VOID" && invoice.totalDue > 0
+}
+
 /** 1536 → "1.5 KB". Sizes can be absent on older versions. */
 export function formatFileSize(bytes: number | null | undefined): string | null {
   if (bytes == null || bytes < 0) return null

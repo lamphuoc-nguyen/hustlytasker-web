@@ -3,20 +3,12 @@
 import { useMemo, useState } from "react"
 import { ListPlus, Plus } from "lucide-react"
 
-import {
-  ApiError,
-  bulkSetTaskFolder,
-  bulkUpdateTasks,
-  bulkUpdateTaskStatus,
-  createClient,
-  createTask,
-  createTaskBatch,
-  getTask,
-  setTaskTags,
-} from "@/lib/api"
-import type { BulkTaskUpdateRequest, TaskKind } from "@/lib/api"
+import { bulkSetTaskFolder, bulkUpdateTaskStatus, createClient, getTask, setTaskTags } from "@/lib/api"
+import type { BulkTaskLinks, TaskKind } from "@/lib/api"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
-import { COLUMN_TITLES, CREATE_COLUMN_TO_STATUS, type TaskColumn } from "@/lib/task-status"
+import { COLUMN_TITLES, type TaskColumn } from "@/lib/task-status"
+import { createdTaskStatus } from "@/lib/task-transition-rules"
+import { apiCodeMessage, apiErrorMessage } from "@/lib/api-error-messages"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { cn } from "@/lib/utils"
@@ -34,6 +26,7 @@ import { toast } from "@/components/ui/toast"
 import { SearchPicker } from "@/components/dashboard/create-task/search-picker"
 import { TASK_KIND_OPTIONS, taskKindOption } from "@/components/dashboard/create-task/task-kinds"
 import { BulkCreateDialog } from "@/components/dashboard/create-task/bulk-create-dialog"
+import { createTasks } from "@/components/dashboard/create-task/create-task-request"
 
 /** Where a new task lands: a project (a sub-client, or a brand with no projects) and optionally one of its sub-folders. */
 export interface TaskScope {
@@ -49,15 +42,16 @@ export interface TaskExtras {
   wageVND?: number
   notesEn?: string
   collectFilesLink?: string
-  /** Packed resource links — written through the bulk links route, which owns their format. */
-  links?: NonNullable<BulkTaskUpdateRequest["links"]>
+  /** The resource links by subfield — sent inside the create call; the server packs them (QA VQ-16). */
+  links?: BulkTaskLinks
   tagIds?: string[]
 }
 
 /**
- * Creates tasks of one kind in a scope — one call for a single task, the batch route for several — then files them
- * into the scope's sub-folder. Returns the new ids (with a `warning` when the tasks exist but a follow-up write —
- * links, tags, filing — failed), or an error message.
+ * Creates tasks of one kind in a scope — one call for a single task, the batch route for several, every field and link
+ * inside that call (the shared mapper `createTasks`) — then tags them and files them into the scope's sub-folder.
+ * Returns the new ids (with a `warning` when the tasks exist but a follow-up write — tags, filing — failed), or an
+ * error message.
  */
 export async function createTasksInScope(
   workspaceId: string,
@@ -68,6 +62,8 @@ export async function createTasksInScope(
     type?: string
     /** "yyyy-MM-dd" (midnight) or a full "yyyy-MM-ddTHH:mm:ss". */
     deadline?: string
+    /** The picked Manager; absent = the creator (the server default). */
+    managerId?: string
     assigneeId?: string
     extras?: TaskExtras
   },
@@ -79,47 +75,27 @@ export async function createTasksInScope(
       : `${input.deadline}T00:00:00`
     : undefined
   const extras = input.extras ?? {}
-  const shared = {
-    clientId: scope.clientId,
-    kind: input.kind,
-    type,
-    deadline,
-    assigneeId: input.assigneeId,
-    jobPriceUSD: extras.jobPriceUSD,
-    wageVND: extras.wageVND,
-    notesEn: extras.notesEn,
-    collectFilesLink: extras.collectFilesLink,
-  }
   let ids: string[]
   try {
-    if (input.titles.length === 1) {
-      const res = await createTask(workspaceId, { title: input.titles[0], ...shared })
-      ids = [res.data.id]
-    } else {
-      const res = await createTaskBatch(workspaceId, {
-        rows: input.titles.map((title) => ({ title, ...shared })),
-        skipInvalid: false,
-      })
-      ids = res.data.taskIds
-    }
+    ids = await createTasks(workspaceId, input.titles, {
+      clientId: scope.clientId,
+      kind: input.kind,
+      type,
+      deadline,
+      managerId: input.managerId,
+      assigneeId: input.assigneeId,
+      jobPriceUSD: extras.jobPriceUSD,
+      wageVND: extras.wageVND,
+      notesEn: extras.notesEn,
+      collectFilesLink: extras.collectFilesLink,
+      links: extras.links,
+    })
   } catch (err) {
     return { error: assigneeErrorMessage(err, "Couldn't create the task.") }
   }
 
-  // From here the tasks exist: a failed follow-up is a warning, never "couldn't create".
+  // From here the tasks exist, with their links: a failed follow-up is a warning, never "couldn't create".
   const problems: string[] = []
-  if (extras.links && Object.keys(extras.links).length > 0 && ids.length > 0) {
-    try {
-      // Fresh tasks are version 0 — someone editing one in between gets a per-row failure, not an overwrite.
-      const res = await bulkUpdateTasks(workspaceId, {
-        items: ids.map((taskId) => ({ taskId, version: 0 })),
-        links: extras.links,
-      })
-      if (res.data.results.some((row) => !row.ok)) problems.push("resource links")
-    } catch {
-      problems.push("resource links")
-    }
-  }
   if (extras.tagIds && extras.tagIds.length > 0) {
     const tagIds = extras.tagIds
     const results = await Promise.allSettled(ids.map((id) => setTaskTags(id, tagIds)))
@@ -153,28 +129,40 @@ export async function createTasksInScope(
  * the tasks exist either way, so that's a toast, not a form error.
  */
 export async function moveTasksToStage(workspaceId: string, taskIds: string[], column: TaskColumn) {
-  const status = CREATE_COLUMN_TO_STATUS[column]
-  // To Do is where a new task starts anyway (and Posted has no status yet) — nothing to move.
+  const status = createdTaskStatus(column, true)
+  // To Do is where a new task starts anyway, Posted has no status yet, and a new task never starts with the client
+  // (Sent to client is a real send, and a new task has nothing finished to send) — nothing to move.
   if (taskIds.length === 0 || !status) return
   try {
     // Each new task read directly (fresh version — assigning at creation bumps it), not looked up in a list page
     // that may not include it in a big project.
     const created = (await Promise.all(taskIds.map((id) => getTask(id)))).map((res) => res.data)
-    const items = created.filter((t) => t.status !== status).map((t) => ({ taskId: t.id, version: t.version }))
+    // Spec v2 R4: a task with nobody on it can only wait in To Do — leave it there and say so.
+    const unassigned = created.filter((t) => !t.assigneeId).length
+    if (unassigned > 0) {
+      toast.add({
+        type: "info",
+        title: `Created in To Do`,
+        description: `Assign someone, then move ${unassigned === 1 ? "it" : "them"} to ${COLUMN_TITLES[column]}.`,
+      })
+    }
+    const items = created
+      .filter((t) => t.assigneeId && t.status !== status)
+      .map((t) => ({ taskId: t.id, version: t.version }))
     if (items.length === 0) return
     const { data } = await bulkUpdateTaskStatus(workspaceId, { items, status })
     if (data.failed > 0) {
       toast.add({
         type: "error",
         title: `Created, but ${data.failed} couldn't move to ${COLUMN_TITLES[column]}`,
-        description: data.results.find((r) => !r.ok)?.message ?? undefined,
+        description: apiCodeMessage(data.results.find((r) => !r.ok)?.code, "They stay where they were created."),
       })
     }
   } catch (err) {
     toast.add({
       type: "error",
       title: `Created, but couldn't move to ${COLUMN_TITLES[column]}`,
-      description: err instanceof ApiError ? err.message : undefined,
+      description: apiErrorMessage(err, "It stays where it was created."),
     })
   }
 }
@@ -380,7 +368,7 @@ export function ProjectFields({
       setNewName(null)
       close()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't create the project.")
+      setError(apiErrorMessage(err, "Couldn't create the project."))
     } finally {
       setCreating(false)
     }

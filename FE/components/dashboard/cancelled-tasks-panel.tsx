@@ -7,14 +7,17 @@ import { formatUsd } from "@/lib/format-money"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, isKnownTaskStatus } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
-import { ApiError, getCancelledTasks, restoreCancelledTask } from "@/lib/api"
+import { getCancelledTasks, restoreCancelledTask } from "@/lib/api"
 import type { TaskListItemResponse } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
+import NewDeadlineDialog, { type DeadlineTask } from "@/components/dashboard/task-view/new-deadline-dialog"
+import { needsNewDeadline } from "@/components/dashboard/task-view/task-flow-rules"
 
 const PAGE_SIZE = 20
 /** The backend's page size cap. */
@@ -44,6 +47,8 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [restoringId, setRestoringId] = useState<string | null>(null)
+  // AC26 — a restored task whose deadline has passed: offer to set a new one before the hourly check marks it Overdue.
+  const [deadlinePrompt, setDeadlinePrompt] = useState<DeadlineTask | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -56,7 +61,7 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
         setError(null)
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : "Couldn't load cancelled tasks.")
+        if (!cancelled) setError(apiErrorMessage(err, "Couldn't load cancelled tasks."))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -85,7 +90,7 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
       toast.add({
         type: "error",
         title: "Couldn't load more",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setLoadingMore(false)
@@ -105,11 +110,14 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
         description: `"${task.title}" is back as ${statusLabel}.`,
       })
       onRestored()
+      if (needsNewDeadline(data.deadlinePassed, data.status)) {
+        setDeadlinePrompt({ id: data.id, title: data.title, deadline: data.deadline, version: data.version })
+      }
     } catch (err) {
       toast.add({
         type: "error",
         title: "Couldn't restore task",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
       // Usually a stale version or a task restored elsewhere — resync.
       reload()
@@ -129,73 +137,87 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
     )
   }
 
-  return (
-    <Card className="overflow-hidden p-0">
-      <div className="flex items-center justify-between border-b border-border px-5 py-3">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">Cancelled tasks</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Restoring puts a task back with its assignee, or on the marketplace if it had none.
-          </p>
-        </div>
-        {!loading && <Badge variant="secondary">{total}</Badge>}
-      </div>
+  const deadlineDialog = (
+    <NewDeadlineDialog
+      key={deadlinePrompt ? `${deadlinePrompt.id}#${deadlinePrompt.version}` : "closed"}
+      task={deadlinePrompt}
+      onClose={(saved) => {
+        setDeadlinePrompt(null)
+        if (saved) onRestored()
+      }}
+    />
+  )
 
-      {loading ? (
-        <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading cancelled tasks...</p>
-      ) : tasks.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
-          <Ban className="size-6 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">No cancelled tasks.</p>
-        </div>
-      ) : (
-        <>
-          <div className="flex flex-col divide-y divide-border">
-            {tasks.map((task) => {
-              const assignee = members.find((m) => m.userId === task.assigneeId)
-              const restoring = restoringId === task.id
-              return (
-                <div key={task.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
-                  <div className="min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={() => onOpenTask(task.id)}
-                      className="block max-w-full truncate text-left text-sm font-medium text-foreground hover:underline"
-                    >
-                      {task.title}
-                    </button>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {assignee ? memberDisplayName(assignee) : "Unassigned"} · {task.type} · Cancelled{" "}
-                      {formatDateLabel(task.updatedAt)}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-xs font-medium text-foreground tabular-nums">
-                    {task.jobPriceUSD != null && task.jobPriceUSD > 0 ? formatUsd(task.jobPriceUSD) : "—"}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0 gap-1.5"
-                    disabled={restoring}
-                    onClick={() => restore(task)}
-                  >
-                    {restoring ? <Spinner className="size-3.5" /> : <RotateCcw className="size-3.5" />}
-                    Restore
-                  </Button>
-                </div>
-              )
-            })}
+  return (
+    <>
+      {deadlineDialog}
+      <Card className="overflow-hidden p-0">
+        <div className="flex items-center justify-between border-b border-border px-5 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Cancelled tasks</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Restoring puts a task back with its assignee, or on the marketplace if it had none.
+            </p>
           </div>
-          {hasMore && (
-            <div className="flex justify-center border-t border-border px-5 py-3">
-              <Button variant="ghost" size="sm" disabled={loadingMore} onClick={loadMore}>
-                {loadingMore && <Spinner className="size-3.5" />}
-                Load more
-              </Button>
+          {!loading && <Badge variant="secondary">{total}</Badge>}
+        </div>
+
+        {loading ? (
+          <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading cancelled tasks...</p>
+        ) : tasks.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
+            <Ban className="size-6 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">No cancelled tasks.</p>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-col divide-y divide-border">
+              {tasks.map((task) => {
+                const assignee = members.find((m) => m.userId === task.assigneeId)
+                const restoring = restoringId === task.id
+                return (
+                  <div key={task.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTask(task.id)}
+                        className="block max-w-full truncate text-left text-sm font-medium text-foreground hover:underline"
+                      >
+                        {task.title}
+                      </button>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {assignee ? memberDisplayName(assignee) : "Unassigned"} · {task.type} · Cancelled{" "}
+                        {formatDateLabel(task.updatedAt)}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-xs font-medium text-foreground tabular-nums">
+                      {task.jobPriceUSD != null && task.jobPriceUSD > 0 ? formatUsd(task.jobPriceUSD) : "—"}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0 gap-1.5"
+                      disabled={restoring}
+                      onClick={() => restore(task)}
+                    >
+                      {restoring ? <Spinner className="size-3.5" /> : <RotateCcw className="size-3.5" />}
+                      Restore
+                    </Button>
+                  </div>
+                )
+              })}
             </div>
-          )}
-        </>
-      )}
-    </Card>
+            {hasMore && (
+              <div className="flex justify-center border-t border-border px-5 py-3">
+                <Button variant="ghost" size="sm" disabled={loadingMore} onClick={loadMore}>
+                  {loadingMore && <Spinner className="size-3.5" />}
+                  Load more
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </Card>
+    </>
   )
 }

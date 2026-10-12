@@ -23,6 +23,7 @@ import ImpersonateDialog from "@/components/dashboard/impersonate-dialog"
 import ImpersonationBanner from "@/components/dashboard/impersonation-banner"
 import { IDENTITY_CHANGED_KEY } from "@/lib/identity-events"
 import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
+import { clearCreateTaskDrafts, pruneExpiredCreateTaskDrafts } from "@/lib/create-task-draft"
 import TaskViewOverlay from "@/components/dashboard/task-view/task-view-overlay"
 import { ChatDock, ChatDockProvider } from "@/components/dashboard/chat/chat-dock"
 
@@ -72,11 +73,18 @@ function DashboardShellContent({
     }
   }, [loading, unauthorized, router])
 
+  // VQ-20: expired create-task drafts (client prices, wages, links) don't wait for the next create form to be dropped.
+  useEffect(() => {
+    pruneExpiredCreateTaskDrafts(Date.now())
+  }, [])
+
   // A request anywhere in the dashboard hit a 401 that refreshing couldn't fix —
   // the session is gone (refresh token expired, revoked, or logged out elsewhere).
   useEffect(() => {
     function handleSessionExpired() {
       disconnectSocket()
+      // Live drafts stay for a quick sign-in again; expired ones go now.
+      pruneExpiredCreateTaskDrafts(Date.now())
       router.replace("/login")
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
@@ -114,6 +122,8 @@ function DashboardShellContent({
     } finally {
       disconnectSocket()
       clearDiscussionDrafts()
+      // VQ-20: this user's unsent create-task forms go too (without a loaded user, every one of them).
+      clearCreateTaskDrafts(user?.id)
       router.push("/login")
     }
   }

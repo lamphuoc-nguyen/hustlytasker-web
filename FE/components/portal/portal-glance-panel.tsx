@@ -1,7 +1,7 @@
 "use client"
 
 import { usePortal } from "@/lib/hooks/use-portal"
-import { formatPortalMoney } from "@/lib/portal-format"
+import { formatPortalMoney, isOutstandingInvoice } from "@/lib/portal-format"
 
 /**
  * The at-a-glance column: three task counts and two money totals, all derived
@@ -25,9 +25,7 @@ export default function PortalGlancePanel() {
   ).length
 
   const paid = sumByCurrency(invoices.filter((invoice) => invoice.status === "PAID"))
-  const outstanding = sumByCurrency(
-    invoices.filter((invoice) => invoice.status !== "PAID" && invoice.status !== "VOID")
-  )
+  const outstanding = sumByCurrency(invoices.filter(isOutstandingInvoice))
 
   return (
     <section className="flex flex-col">

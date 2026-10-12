@@ -3,7 +3,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { Send } from "lucide-react"
 
-import { ApiError, getPortalConversation, postPortalConversation } from "@/lib/api"
+import { getPortalConversation, postPortalConversation } from "@/lib/api"
+import { portalErrorMessage } from "@/lib/portal-errors"
 import type { PortalConversationMessage } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
@@ -45,7 +46,7 @@ export default function PortalConversation() {
       setHasMore((h) => (messages === null ? data.hasMore : h))
       setError(null)
     } catch (err) {
-      if (messages === null) setError(err instanceof ApiError ? err.message : "Couldn't load the conversation.")
+      if (messages === null) setError(portalErrorMessage(err, "Couldn't load the conversation."))
     }
   })
 
@@ -94,7 +95,7 @@ export default function PortalConversation() {
       setMessages((prev) => [...(prev ?? []), data])
       setDraft("")
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't send — your message is still here.")
+      setError(portalErrorMessage(err, "Couldn't send — your message is still here."))
     } finally {
       setSending(false)
     }

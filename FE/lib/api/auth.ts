@@ -83,17 +83,24 @@ export function getGoogleOAuthUrl(): string {
 /**
  * Log out the current session and clear auth cookies.
  * Requires a valid session cookie.
+ *
+ * Runs under the cross-tab auth lock, like impersonate and revert: a refresh
+ * racing it either rotates the sign-in while logout ends it, or presents the
+ * refresh token logout just revoked — which the backend treats as theft and
+ * answers by signing the user out on every device.
  */
 export async function logout(): Promise<ApiResponse<null>> {
-  return apiFetch<null>("/api/auth/logout", { method: "POST" });
+  return runWithAuthLock(() => apiFetch<null>("/api/auth/logout", { method: "POST" }));
 }
 
 /**
  * Log out from all active sessions across all devices.
- * Requires a valid session cookie.
+ * Requires a valid session cookie. Under the auth lock, like `logout`.
+ * Refused while impersonating (1252): it would sign the other user out of
+ * every device.
  */
 export async function logoutAllDevices(): Promise<ApiResponse<null>> {
-  return apiFetch<null>("/api/auth/logout-all-devices", { method: "POST" });
+  return runWithAuthLock(() => apiFetch<null>("/api/auth/logout-all-devices", { method: "POST" }));
 }
 
 /**

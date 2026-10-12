@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState } from "react"
 import { MessageSquare, Send, SmilePlus } from "lucide-react"
 
 import {
-  ApiError,
   getPortalComments,
   postPortalComment,
   togglePortalReaction,
 } from "@/lib/api"
+import { portalErrorMessage } from "@/lib/portal-errors"
 import type { PortalCommentResponse, PortalTask } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
@@ -117,7 +117,7 @@ function Thread({ task }: { task: PortalTask }) {
         setError(null)
       } catch (err) {
         if (cancelled) return
-        setError(err instanceof ApiError ? err.message : "Couldn't load this conversation.")
+        setError(portalErrorMessage(err, "Couldn't load this conversation."))
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -139,7 +139,7 @@ function Thread({ task }: { task: PortalTask }) {
       toast.add({
         type: "error",
         title: "Couldn't send that message",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: portalErrorMessage(err, "Please try again."),
       })
     } finally {
       setSending(false)

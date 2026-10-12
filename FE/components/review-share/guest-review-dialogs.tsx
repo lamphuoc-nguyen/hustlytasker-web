@@ -230,6 +230,7 @@ export function DecisionDialog({
   slug,
   version,
   decision,
+  notesPending = false,
   withIdentity,
   reidentify,
   onClose,
@@ -239,6 +240,8 @@ export function DecisionDialog({
   slug: string
   version: ShareContentVersion
   decision: GuestDecision
+  /** T2: the client's comments on this cut are waiting to go to the team — Request changes sends them, note or not. */
+  notesPending?: boolean
   withIdentity: (reason: string, action: () => Promise<void>) => void
   reidentify: (reason: string, action: () => Promise<void>) => void
   onClose: () => void
@@ -249,8 +252,8 @@ export function DecisionDialog({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const approving = decision === "APPROVE"
-  // The note is the only place the team learns what to change, so it's required there.
-  const canSubmit = approving || note.trim().length > 0
+  // Without comments waiting, the note is the only place the team learns what to change, so it's required there.
+  const canSubmit = approving || notesPending || note.trim().length > 0
 
   function submit() {
     if (!canSubmit || submitting) return
@@ -262,11 +265,16 @@ export function DecisionDialog({
       setSubmitting(true)
       setError(null)
       try {
-        await submitGuestDecision(slug, payload)
+        const { data } = await submitGuestDecision(slug, payload)
         toast.add({
           type: "success",
           title: approving ? "Approved — thanks!" : "Change request sent",
-          description: approving ? "The team has been notified." : "The team will get back to you with a new version.",
+          // Approving doesn't close the work: the team confirms it on their side (spec v2 §9.5).
+          description: !data.head
+            ? "This is an older version. The team works from the newest one."
+            : approving
+              ? "Thanks — the team will finalise it."
+              : "The team will get back to you with a new version.",
         })
         onDone()
       } catch (err) {
@@ -291,7 +299,9 @@ export function DecisionDialog({
           <DialogDescription>
             {approving
               ? "Let the team know this version is good to go. You can add an optional note."
-              : "Describe the changes you need. Timecoded comments on the video help too."}
+              : notesPending
+                ? "Your comments on the video go to the team now. Add anything else below."
+                : "Describe the changes you need. Timecoded comments on the video help too."}
           </DialogDescription>
         </DialogHeader>
         <textarea

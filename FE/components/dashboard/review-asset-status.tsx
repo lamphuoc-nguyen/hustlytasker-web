@@ -7,7 +7,12 @@ import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, isKnownTaskStatus } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { ApiError, getReviewAssetStatusHistory, getReviewStatusOptions, setReviewAssetStatus } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
+import { parentAdvanceNotice } from "@/lib/review-send"
 import type { ReviewStatusHistoryEntry } from "@/lib/api"
+import { REVIEW_HISTORY_TASK_STATUS } from "@/lib/api/types"
+import { formatStatusHistoryRow } from "@/components/dashboard/task-view/status-history-format"
+import { taskStatusRows } from "@/components/dashboard/review/review-history"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -15,6 +20,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
 const NO_STATUS = "__none__"
+/** The cut status that is the team's approval of the output (R6: not the task's own editor's to give — 1566). */
+const APPROVED_STATUS = "Hoàn tất"
 /** REVIEW_ASSET_ROW_VERSION_MISMATCH — someone changed the status since this page loaded it. */
 const ROW_VERSION_MISMATCH = 1292
 
@@ -35,6 +42,7 @@ export default function ReviewAssetStatus({
   onSaved,
   onConflict,
   onParentAdvanced,
+  selfApprovalBlocked = false,
 }: {
   assetId: string
   statusId: string | null
@@ -45,6 +53,11 @@ export default function ReviewAssetStatus({
   onConflict: () => void
   /** VX-E06 — this approval carried a parent deliverable to the client; the task's status changed. */
   onParentAdvanced?: () => void
+  /**
+   * R6 / 1566 — the viewer is the task's own editor without Extended editor permissions: they can't mark their own cut
+   * Completed (approve it), or take that approval back.
+   */
+  selfApprovalBlocked?: boolean
 }) {
   const [options, setOptions] = useState<string[] | null>(null)
   const [saving, setSaving] = useState(false)
@@ -74,21 +87,11 @@ export default function ReviewAssetStatus({
     try {
       const { data } = await setReviewAssetStatus(assetId, next, rowVersion)
       onSaved({ statusId: data.statusId, rowVersion: data.rowVersion })
-      // VX-E06: the workspace's "advance parent after all outputs approved" rule.
-      if (data.parentAdvance === "SENT") {
-        toast.add({
-          type: "success",
-          title: "Every output approved — sent to the client",
-          description: "The output decisions were cleared for the client's round.",
-        })
-        onParentAdvanced?.()
-      } else if (data.parentAdvance === "NEEDS_SENDER") {
-        toast.add({
-          type: "info",
-          title: "Every output is approved",
-          description: "Someone who may send to the client needs to Approve & send it.",
-        })
-      }
+      // VX-E06 / T1: the workspace's "advance parent after all outputs approved" rule — sent, waiting for someone who
+      // may send, or skipped (the approval stands; the task's status history says why).
+      const notice = parentAdvanceNotice(data.parentAdvance)
+      if (notice) toast.add(notice)
+      if (data.parentAdvance === "SENT") onParentAdvanced?.()
     } catch (err) {
       if (err instanceof ApiError && err.code === ROW_VERSION_MISMATCH) {
         toast.add({
@@ -101,7 +104,7 @@ export default function ReviewAssetStatus({
         toast.add({
           type: "error",
           title: "Couldn't change the status",
-          description: err instanceof ApiError ? err.message : "Please try again.",
+          description: apiErrorMessage(err, "Please try again."),
         })
       }
     } finally {
@@ -109,21 +112,28 @@ export default function ReviewAssetStatus({
     }
   }
 
+  // The editor's own approval can be neither given nor taken back here (1566) — say so instead of letting it fail.
+  const lockedApproval = selfApprovalBlocked && statusId === APPROVED_STATUS
+  const approvalHint = selfApprovalBlocked
+    ? "You can't approve your own video. Someone who can send to the client will review it."
+    : undefined
+
   return (
     <div className="flex items-center gap-1">
       <Select
         value={statusId ?? NO_STATUS}
         onValueChange={(value) => void change(value == null || value === NO_STATUS ? null : String(value))}
-        disabled={saving}
+        disabled={saving || lockedApproval}
       >
-        <SelectTrigger size="sm" className="min-w-44" aria-label="Cut status">
+        <SelectTrigger size="sm" className="min-w-44" aria-label="Cut status" title={approvalHint}>
           <SelectValue>{saving ? "Saving…" : `Cut: ${statusLabel(statusId)}`}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={NO_STATUS}>No status</SelectItem>
           {choices.map((status) => (
-            <SelectItem key={status} value={status}>
+            <SelectItem key={status} value={status} disabled={selfApprovalBlocked && status === APPROVED_STATUS}>
               {statusLabel(status)}
+              {selfApprovalBlocked && status === APPROVED_STATUS ? " (a reviewer approves)" : ""}
             </SelectItem>
           ))}
         </SelectContent>
@@ -142,7 +152,10 @@ export default function ReviewAssetStatus({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Status history</DialogTitle>
-            <DialogDescription>Client decisions, status changes and completion for this video, oldest first.</DialogDescription>
+            <DialogDescription>
+              Task status moves (and skipped automations), client decisions, status changes and completion for this video,
+              oldest first.
+            </DialogDescription>
           </DialogHeader>
           {/* Mounted only while open, so it reloads each time. */}
           {historyOpen && <StatusHistoryList assetId={assetId} members={members} />}
@@ -163,7 +176,7 @@ function StatusHistoryList({ assetId, members }: { assetId: string; members: Wor
         if (!cancelled) setEntries(data)
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : "Couldn't load the history.")
+        if (!cancelled) setError(apiErrorMessage(err, "Couldn't load the history."))
       })
     return () => {
       cancelled = true
@@ -186,12 +199,24 @@ function StatusHistoryList({ assetId, members }: { assetId: string; members: Wor
     if (entry.guestName) return entry.guestName
     if (!entry.actorUserId) return "The system"
     const member = members.find((m) => m.userId === entry.actorUserId)
-    return member ? memberDisplayName(member) : "A former team member"
+    return member ? memberDisplayName(member) : entry.actorName?.trim() || "A former team member"
   }
 
   function describe(entry: ReviewStatusHistoryEntry): string {
-    const from = entry.meta?.fromStatus ?? null
-    const to = entry.meta?.toStatus ?? null
+    if (entry.type === REVIEW_HISTORY_TASK_STATUS) {
+      // Spec §14 — a row of the task's status history: from → to, changed or skipped (why), who, source, switch, version.
+      const row = formatStatusHistoryRow(taskStatusRows([entry])[0])
+      const move = row.from ? `${row.from} → ${row.to}` : `Created as ${row.to}`
+      const details = [row.source, row.switchName, row.version].filter(Boolean).join(" · ")
+      return [
+        `Task ${row.changed ? "moved" : "not moved (skipped)"}: ${move}`,
+        row.skipReason ? ` — ${row.skipReason}` : "",
+        ` · ${row.who}`,
+        details ? ` · ${details}` : "",
+      ].join("")
+    }
+    const from = entry.fromStatus ?? entry.meta?.fromStatus ?? null
+    const to = entry.toStatus ?? entry.meta?.toStatus ?? null
     switch (entry.type) {
       case "GUEST_DECISION_APPROVED":
         return `${entry.guestName ?? "The client"} approved this video`
@@ -199,12 +224,15 @@ function StatusHistoryList({ assetId, members }: { assetId: string; members: Wor
         return `${entry.guestName ?? "The client"} asked for changes`
       case "TASK_COMPLETED_FROM_ASSET":
         return `${actorName(entry)} marked the task complete`
+      case "TASK_SENT_TO_CLIENT":
+        return `${actorName(entry)} sent this video to the client`
       case "ASSET_STATUS_CHANGED":
         if (!to) return `${actorName(entry)} cleared the status (was ${statusLabel(from)})`
         if (!from) return `${actorName(entry)} set the status to ${statusLabel(to)}`
         return `${actorName(entry)} changed the status from ${statusLabel(from)} to ${statusLabel(to)}`
       default:
-        return entry.type
+        // A row type newer than this list: still a readable line, never the raw code.
+        return `${actorName(entry)} updated this video`
     }
   }
 

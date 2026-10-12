@@ -5,9 +5,11 @@ import { Loader2 } from "lucide-react"
 
 import { ApiError, getTask, updateTask } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
+import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { Button } from "@/components/ui/button"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
+import TaskManagerField from "@/components/dashboard/task/task-manager-field"
 
 const URL_PATTERN = /(https?:\/\/[^\s|]+)/g
 /** Pause after the last keystroke before saving. */
@@ -74,16 +76,22 @@ type SaveState =
  * This video's own instructions — the task's notes, not the shared project brief — beside the player, so the editor
  * checks the cut against them without leaving the review. Workspace admins edit in place: formatting toolbar and
  * templates, sanitized on every change, saved on their own a moment after typing stops. Everyone else reads.
+ * QA VQ-16: the task's Manager sits above them — admins change it here too.
  */
 export default function ReviewInstructions({
   task,
   canEdit,
   onTaskSaved,
+  members,
+  currentUserId,
 }: {
   task: TaskResponse | null
   canEdit: boolean
   /** The task as the save returned it — the page keeps its copy (and version) current. */
   onTaskSaved: (task: TaskResponse) => void
+  /** The workspace roster — names the Manager and lists who can be picked. */
+  members: WorkspaceMemberRow[]
+  currentUserId?: string | null
 }) {
   const serverNotes = task ? notesOf(task) : ""
   // `base` is the server copy the draft started from; draft !== base means unsaved edits.
@@ -174,6 +182,14 @@ export default function ReviewInstructions({
         <h3 className="font-heading text-base font-semibold">Task instructions</h3>
         <p className="text-xs text-muted-foreground">For this video only — the project brief is on the project page.</p>
       </div>
+
+      <TaskManagerField
+        task={task}
+        members={members}
+        canEdit={canEdit}
+        currentUserId={currentUserId}
+        onTaskSaved={onTaskSaved}
+      />
 
       {canEdit ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2">

@@ -35,6 +35,9 @@ const NO_REFRESH_PREFIXES = [
   "/api/v1/review/share/",
   "/api/v1/portal/share/",
   "/api/v1/notifications/unsubscribe",
+  // A client's personal link (/r/i/{token}) and a contact's email opt-out — public, like the two share trees.
+  "/api/v1/client-invites/open",
+  "/api/v1/client-contacts/unsubscribe",
 ];
 
 const REFRESH_LOCK_NAME = "ht:auth-refresh";
@@ -101,9 +104,12 @@ async function withRefreshLock(fn: () => Promise<boolean>): Promise<boolean> {
 
 /**
  * Runs `fn` while holding the same cross-tab lock as a session refresh.
- * Impersonate and revert revoke the current refresh token; a refresh racing
- * them would present that token again, which the backend treats as theft and
- * answers by revoking every session of the user.
+ * Impersonate, revert, logout and "sign out everywhere" revoke the current
+ * refresh token; a refresh racing them would present that token again, which
+ * the backend treats as theft and answers by revoking every session of the
+ * user (or, landing first, would rotate the sign-in logout is ending). `fn`
+ * must call only /api/auth/ routes — they never refresh, and a refresh inside
+ * would wait on this same lock forever.
  */
 export async function runWithAuthLock<T>(fn: () => Promise<T>): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.locks?.request) {

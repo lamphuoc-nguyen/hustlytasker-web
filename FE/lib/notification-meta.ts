@@ -4,9 +4,11 @@ import {
   Building,
   CheckCircle2,
   Clock,
+  ClockAlert,
   Film,
   MessageSquare,
   Store,
+  TriangleAlert,
   UserPlus,
   type LucideIcon,
 } from "lucide-react"
@@ -31,6 +33,10 @@ const VIDEO: NotificationMeta = { icon: Film, className: "bg-violet-500/10 text-
 const WORKSPACE: NotificationMeta = { icon: UserPlus, className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" }
 const HQ: NotificationMeta = { icon: Building, className: "bg-slate-500/10 text-slate-600 dark:text-slate-300" }
 const MARKETPLACE: NotificationMeta = { icon: Store, className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" }
+/** A cut failed to process — the uploader has to act, so it reads as an error. */
+const VIDEO_FAILED: NotificationMeta = { icon: TriangleAlert, className: "bg-destructive/10 text-destructive" }
+/** T5 — a task has sat in one status for days (waiting for a review, a fix or the client). */
+const IDLE: NotificationMeta = { icon: ClockAlert, className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" }
 
 /**
  * Icon + accent per `NotificationType` — cosmetic only, safe to fall back on
@@ -44,6 +50,7 @@ export const NOTIFICATION_TYPE_META: Partial<Record<NotificationType, Notificati
   TASK_DELIVERED: TASK,
   TASK_CLIENT_SUBMITTED: TASK,
   TASK_DEADLINE_APPROACHING: DEADLINE,
+  TASK_DEADLINE_IMMINENT: DEADLINE,
   TASK_OVERDUE: DEADLINE,
   TASK_COMMENT: COMMENT,
   COMMENT_ASSIGNED: COMMENT,
@@ -59,6 +66,8 @@ export const NOTIFICATION_TYPE_META: Partial<Record<NotificationType, Notificati
   TASK_RETURNED: MARKETPLACE,
   HQ_ITEM_UPDATED: HQ,
   DISCUSSION_MENTION: COMMENT,
+  VIDEO_VERSION_FAILED: VIDEO_FAILED,
+  TASK_IDLE_REMINDER: IDLE,
 }
 
 /**

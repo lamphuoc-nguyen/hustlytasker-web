@@ -3,9 +3,12 @@
 import { useEffect, useMemo, useState } from "react"
 import { ArrowRight, Check, MessageSquareWarning, Send, Tag, Upload } from "lucide-react"
 
-import { ApiError, getReviewAssetStatusHistory } from "@/lib/api"
-import type { ReviewAssetVersionItem, ReviewStatusHistoryEntry } from "@/lib/api"
+import { getReviewAssetStatusHistory } from "@/lib/api"
+import type { ReviewAssetVersionItem, ReviewStatusHistoryEntry, TaskStatusHistoryResponse } from "@/lib/api"
+import { REVIEW_HISTORY_TASK_STATUS } from "@/lib/api/types"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Spinner } from "@/components/ui/spinner"
+import { statusLabel } from "@/components/dashboard/task-view/status-history-format"
 
 /** The workflow of one cut, oldest first: uploads from the version list, everything else from the server's history. */
 export interface HistoryEvent {
@@ -19,12 +22,13 @@ export interface HistoryEvent {
 }
 
 /**
- * VX-R12 — the cut's status history. The endpoint has existed since RV C7 and nothing ever showed it; this is that
- * list, plus the version uploads the page already has, so the two halves of a round read in one place.
+ * VX-R12 — the cut's status history (`GET /review/assets/{id}/status-history`): the cut's own activity and — spec v2 §14
+ * — the task's status-history rows for this cut, every line with the v2 fields. `refreshKey` re-reads it (pass something
+ * that changes when the task does, e.g. its version and status).
  */
-export function useReviewHistory(assetId: string | null) {
+export function useReviewHistory(assetId: string | null, refreshKey: unknown = null) {
   const [reloadKey, setReloadKey] = useState(0)
-  const requestKey = assetId ? `${assetId}#${reloadKey}` : null
+  const requestKey = assetId ? `${assetId}#${String(refreshKey)}#${reloadKey}` : null
   const [result, setResult] = useState<{
     key: string
     entries: ReviewStatusHistoryEntry[]
@@ -41,8 +45,7 @@ export function useReviewHistory(assetId: string | null) {
       })
       .catch((err) => {
         if (!cancelled) {
-          const message = err instanceof ApiError ? err.message : "Couldn't load the history."
-          setResult({ key: requestKey, entries: [], error: message })
+          setResult({ key: requestKey, entries: [], error: apiErrorMessage(err, "Couldn't load the history.") })
         }
       })
     return () => {
@@ -50,20 +53,68 @@ export function useReviewHistory(assetId: string | null) {
     }
   }, [requestKey, assetId])
 
+  // While a refresh of the same cut is in flight, keep showing its last lines instead of flashing the spinner.
+  const [shown, setShown] = useState<{
+    assetId: string
+    entries: ReviewStatusHistoryEntry[]
+    error: string | null
+  } | null>(null)
+  if (current && assetId && (shown?.entries !== current.entries || shown?.error !== current.error)) {
+    setShown({ assetId, entries: current.entries, error: current.error })
+  }
+  const visible = shown && shown.assetId === assetId ? shown : null
+
   return {
-    entries: current?.entries ?? [],
-    error: current?.error ?? null,
-    loading: requestKey !== null && current === null,
+    entries: visible?.entries ?? [],
+    error: visible?.error ?? null,
+    loading: requestKey !== null && visible === null,
     reload: () => setReloadKey((k) => k + 1),
   }
+}
+
+/** A row of the task's status history (spec §14), as opposed to the cut's own activity. */
+export function isTaskStatusLine(entry: ReviewStatusHistoryEntry): boolean {
+  return entry.type === REVIEW_HISTORY_TASK_STATUS
+}
+
+/** The cut's own activity: sent, the client's decisions, the cut's status, completion. */
+export function activityLines(entries: ReviewStatusHistoryEntry[]): ReviewStatusHistoryEntry[] {
+  return entries.filter((entry) => !isTaskStatusLine(entry))
+}
+
+/**
+ * The task's status-history rows of this cut, in the task endpoint's shape — what `formatStatusHistoryRow` and the
+ * status history list read. Oldest first, like the endpoint.
+ */
+export function taskStatusRows(entries: ReviewStatusHistoryEntry[]): TaskStatusHistoryResponse[] {
+  return entries.filter(isTaskStatusLine).map((entry) => ({
+    id: entry.id,
+    taskId: entry.taskId ?? "",
+    fromStatus: entry.fromStatus ?? null,
+    toStatus: entry.toStatus ?? "",
+    outcome: entry.outcome ?? "CHANGED",
+    skipReason: entry.skipReason ?? null,
+    trigger: entry.trigger ?? null,
+    switchCode: entry.switchCode ?? null,
+    actorType: entry.actorType ?? null,
+    actorUserId: entry.actorUserId,
+    actorName: entry.actorName ?? null,
+    actorEmail: entry.actorEmail ?? null,
+    assetId: entry.assetId ?? null,
+    versionId: entry.versionId,
+    versionNumber: entry.versionNumber ?? null,
+    reason: entry.reason ?? null,
+    createdAt: entry.createdAt,
+  }))
 }
 
 /**
  * The moment this cut was last approved — and only when nothing has happened to it since. A later "changes requested"
  * or status change means it is no longer sitting approved, so the answer is null rather than a stale reassurance.
+ * Reads the cut's own activity only: the task's status rows (completion, for one) are not about this cut's approval.
  */
 export function standingApprovalAt(entries: ReviewStatusHistoryEntry[]): string | null {
-  const last = entries.at(-1)
+  const last = activityLines(entries).at(-1)
   if (!last) return null
   return last.type === "GUEST_DECISION_APPROVED" || last.type === "TASK_COMPLETED_FROM_ASSET" ? last.createdAt : null
 }
@@ -86,13 +137,16 @@ const ICONS: Record<string, typeof Upload> = {
 
 function statusDetail(entry: ReviewStatusHistoryEntry): string | null {
   if (entry.type !== "ASSET_STATUS_CHANGED") return null
-  const to = entry.meta?.toStatus ?? null
-  const from = entry.meta?.fromStatus ?? null
-  if (!to) return from ? `Cleared (was ${from})` : "Cleared"
-  return from ? `${from} → ${to}` : to
+  const to = entry.toStatus ?? entry.meta?.toStatus ?? null
+  const from = entry.fromStatus ?? entry.meta?.fromStatus ?? null
+  if (!to) return from ? `Cleared (was ${statusLabel(from)})` : "Cleared"
+  return from ? `${statusLabel(from)} → ${statusLabel(to)}` : statusLabel(to)
 }
 
-/** One list from the two sources, oldest first — the order the round actually happened in. */
+/**
+ * One list from the two sources, oldest first — the order the round actually happened in. Only the cut's own activity:
+ * the task's status rows have their own list (the status history above it).
+ */
 export function buildHistory(
   entries: ReviewStatusHistoryEntry[],
   versions: ReviewAssetVersionItem[],
@@ -106,13 +160,14 @@ export function buildHistory(
     detail: v.fileName,
     who: nameOf(v.uploaderId),
   }))
-  const workflow: HistoryEvent[] = entries.map((entry) => ({
+  const workflow: HistoryEvent[] = activityLines(entries).map((entry) => ({
     id: entry.id,
     at: entry.createdAt,
     icon: ICONS[entry.type] ?? ArrowRight,
     title: TITLES[entry.type] ?? entry.type,
-    detail: statusDetail(entry),
-    who: entry.guestName ?? nameOf(entry.actorUserId),
+    detail: statusDetail(entry) ?? (entry.versionNumber != null ? `Version ${entry.versionNumber}` : null),
+    // The page's own member names first; the server's name covers someone no longer in the member list.
+    who: entry.guestName ?? nameOf(entry.actorUserId) ?? entry.actorName ?? null,
   }))
   return [...uploads, ...workflow].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
 }

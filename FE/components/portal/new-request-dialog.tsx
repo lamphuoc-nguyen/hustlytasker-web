@@ -5,6 +5,7 @@ import { format, parse } from "date-fns"
 import { ChevronLeft, ChevronRight, Send, X } from "lucide-react"
 
 import { ApiError, PORTAL_REQUESTS_DISABLED, submitClientRequest } from "@/lib/api"
+import { portalErrorMessage } from "@/lib/portal-errors"
 import type { PortalBrand } from "@/lib/api"
 import { TASK_TYPES } from "@/lib/constants/task"
 import { usePortal } from "@/lib/hooks/use-portal"
@@ -166,7 +167,7 @@ export default function NewRequestDialog({
         // Switched off after the snapshot loaded — re-read it so "New request" disables behind the dialog.
         refresh()
       } else {
-        setError(err instanceof ApiError ? err.message : "Couldn't send your request. Please try again.")
+        setError(portalErrorMessage(err, "Couldn't send your request. Please try again."))
       }
     } finally {
       setSubmitting(false)

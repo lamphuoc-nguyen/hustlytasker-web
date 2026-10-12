@@ -6,6 +6,8 @@ import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { canManageWorkspace } from "@/lib/access"
+import { apiErrorMessage } from "@/lib/api-error-messages"
+import { dateKey, dayEnd, dayStart } from "@/lib/availability-range"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import {
@@ -73,12 +75,10 @@ const AVAILABILITY_ERROR_MESSAGES: Record<number, string> = {
 function availabilityErrorMessage(err: unknown, fallback: string): string {
   if (!(err instanceof ApiError)) return fallback
   if (err.status === 429) return "You've made a lot of schedule changes in the last hour. Try again later."
-  return (err.code !== undefined && AVAILABILITY_ERROR_MESSAGES[err.code]) || err.message
+  // Never `err.message`: the backend writes it in Vietnamese.
+  return (err.code !== undefined && AVAILABILITY_ERROR_MESSAGES[err.code]) || apiErrorMessage(err, fallback)
 }
 
-const dateKey = (date: Date) => format(date, "yyyy-MM-dd")
-const dayStart = (key: string) => `${key}T00:00:00`
-const dayEnd = (key: string) => `${key}T23:59:59`
 /** Backend dates are local `YYYY-MM-DDT00:00:00`; the first ten characters are the day. */
 const keyOf = (localDateTime: string) => localDateTime.slice(0, 10)
 const hhmm = (time: string) => time.slice(0, 5)

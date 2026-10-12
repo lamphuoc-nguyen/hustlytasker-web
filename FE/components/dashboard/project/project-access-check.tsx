@@ -21,7 +21,10 @@ const CAPABILITY_LABELS: Record<ProjectAccessCapability, string> = {
   CLIENT_LINK: "See or create the client link",
 }
 
-/** Every branch the server can answer with, in its own words. Unknown keys fall back to the raw key, never to a guess. */
+/**
+ * Every branch the server can answer with, in its own words (ProjectAccessServiceImpl). A key this map doesn't know yet
+ * shows a neutral sentence ({@link reasonText}) rather than the raw code.
+ */
 const REASONS: Record<string, string> = {
   WORKSPACE_ADMIN: "Workspace admins and owners may.",
   WORKSPACE_ADMIN_REQUIRED: "Only workspace admins and owners may.",
@@ -36,6 +39,20 @@ const REASONS: Record<string, string> = {
   SUPERVISOR_EVERY_ROUND: "This task has been with the client before, and every later round goes back through an admin.",
   ALREADY_SENT: "The link is already out there — this task has been with the client.",
   NEEDS_TASK: "Pick a task above to answer this one.",
+  // MOVE_TASK, from the guard every manual move runs (status menu, drag, bulk, AI).
+  LOCKED_FOR_EDITORS:
+    "Status changes are locked for editors (Team permissions). They can still use Start, Submit for review and Confirm fix done.",
+  OVERDUE_MANAGER_DECIDES: "The task is overdue. A manager decides the next step.",
+  ADMIN_ONLY_FROM_HERE: "The task is closed or with the client. Only a manager moves it from here.",
+  CLIENT_STATUSES_VIA_SEND: "Any status, but the client's statuses only through Approve & send.",
+}
+
+/** The sentence under a verdict: the server's reason in words, never a raw code. */
+function reasonText(reason: string, verdict: string): string {
+  return (
+    REASONS[reason] ??
+    (verdict === "ALLOWED" ? "Allowed for this person." : "Not allowed for this person on this task.")
+  )
 }
 
 /**
@@ -185,7 +202,7 @@ export default function ProjectAccessCheck({
                         {CAPABILITY_LABELS[answer.capability]}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {REASONS[answer.reason] ?? answer.reason}
+                        {reasonText(answer.reason, answer.verdict)}
                       </span>
                     </div>
                   </li>

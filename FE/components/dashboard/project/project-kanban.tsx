@@ -3,21 +3,20 @@
 import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core"
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react"
+import { ChevronDown, ChevronRight, Play, Plus, Send, Trash2 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
-import type { TaskListItemResponse, TaskMediaSummaryResponse, TaskStatusValue } from "@/lib/api"
+import type { TaskListItemResponse, TaskMediaSummaryResponse, TaskStatusChangeVia, TaskStatusValue } from "@/lib/api"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { COLUMN_ACCENTS, COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColumn } from "@/lib/task-status"
 import {
-  COLUMN_ACCENTS,
-  COLUMN_TITLES,
-  CREATE_COLUMN_TO_STATUS,
-  DROP_COLUMN_TO_STATUS,
-  LIST_GROUPS,
-  READONLY_COLUMNS,
-  taskColumnOf,
-  type TaskColumn,
-} from "@/lib/task-status"
+  canCreateEmptyIn,
+  canDragOnBoard,
+  canDragTask,
+  checkColumnDrop,
+  guidedActions,
+  type TransitionActor,
+} from "@/lib/task-transition-rules"
 import {
   Kanban,
   KanbanBoard,
@@ -28,11 +27,18 @@ import {
   KanbanOverlay,
 } from "@/components/reui/kanban"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
 import { toast } from "@/components/ui/toast"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
+import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 
 export type BoardDensity = "comfortable" | "compact"
 export const BOARD_DENSITIES: readonly BoardDensity[] = ["comfortable", "compact"]
@@ -50,11 +56,8 @@ export const CARD_FIELD_LABELS: Record<CardField, string> = {
 
 export const ALL_CARD_FIELDS: CardField[] = ["type", "due", "version", "assignee", "feedback"]
 
-/** A column's "+" makes a task there: To Do is where tasks start, the rest need a status to move it into. */
-const canAddTo = (column: TaskColumn) => column === "todo" || CREATE_COLUMN_TO_STATUS[column] !== undefined
-
-/** Not drop targets: the approval stages move only through the review screen, and Posted has no status yet. */
-const LOCKED_COLUMNS = READONLY_COLUMNS
+/** A column's "+" makes an Untitled task with nobody on it — and such a task can only wait in To Do (spec v2 R4). */
+const canAddTo = canCreateEmptyIn
 
 const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
@@ -87,11 +90,21 @@ interface CardContext {
 export interface ProjectKanbanProps extends CardContext {
   /** Already searched, filtered and sorted by the page — each column keeps that order. */
   tasks: TaskListItemResponse[]
-  /** Workspace ADMIN+: drag between stages, add and cancel. Everyone else reads and opens. */
+  /** Workspace ADMIN+: add and cancel. Everyone else reads and opens. */
   canManage: boolean
+  /**
+   * Who is dragging (lib/task-transition-rules.ts): admins move any card; editors their own, within Production and
+   * Internal review, and not at all while T4 is on. Without it only `canManage` drags, as before.
+   */
+  moveActor?: TransitionActor
   onOpen: (taskId: string) => void
-  onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue) => Promise<void>
+  /** A drop sends `via: "DRAG"`; the page handles the send confirmation and errors. */
+  onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue, via?: TaskStatusChangeVia) => void | Promise<void>
   onCancel: (task: TaskListItemResponse) => void
+  /** The task's editor: guided Start (Assigned → In progress) in the card's menu. */
+  onStart?: (task: TaskListItemResponse) => void
+  /** The task's editor: guided Submit for review with the uploaded cut. */
+  onSubmit?: (task: TaskListItemResponse) => void
   /** "Add task" in a column — the page creates the task, then moves it into that column. */
   onAddTask: (column: TaskColumn) => void
 }
@@ -112,11 +125,15 @@ export default function ProjectKanban({
   density,
   fields,
   canManage,
+  moveActor,
   onOpen,
   onSetStatus,
   onCancel,
+  onStart,
+  onSubmit,
   onAddTask,
 }: ProjectKanbanProps) {
+  const actor: TransitionActor = moveActor ?? { isAdmin: canManage, userId: null, editorsLocked: !canManage }
   const sourceColumns = useMemo(() => bucket(tasks), [tasks])
   // Board-local copy for the drag's own mid-move visuals; reset whenever the page's tasks change
   // (adjusted during render, not in an effect).
@@ -128,37 +145,42 @@ export default function ProjectKanban({
   }
 
   const dragStartColumn = useRef<string | null>(null)
+  // The card being dragged — columns that won't take it dim while it's in the air.
+  const [dragging, setDragging] = useState<{ task: TaskListItemResponse; from: string } | null>(null)
 
   function handleDragStart(event: DragStartEvent) {
-    dragStartColumn.current = columnOf(columns, String(event.active.id))
+    const from = columnOf(columns, String(event.active.id))
+    dragStartColumn.current = from
+    const task = tasks.find((t) => t.id === String(event.active.id))
+    setDragging(task && from ? { task, from } : null)
   }
 
   function handleDragEnd(event: DragEndEvent) {
     const taskId = String(event.active.id)
     const from = dragStartColumn.current
     dragStartColumn.current = null
-    const to = columnOf(columns, taskId)
+    setDragging(null)
+    const to = columnOf(columns, taskId) as TaskColumn | null
     const task = tasks.find((t) => t.id === taskId)
-    const status = to ? DROP_COLUMN_TO_STATUS[to] : undefined
     if (!from || !to || from === to || !task) {
       // A reorder inside a column: the page's sort decides order, so put the card back.
       setColumns(sourceColumns)
       return
     }
-    if (LOCKED_COLUMNS.has(from) || LOCKED_COLUMNS.has(to) || !status) {
+    const drop = checkColumnDrop(task, to, actor)
+    if (!drop.ok) {
       setColumns(sourceColumns)
-      toast.add({
-        type: "error",
-        title: "Can't move this task here",
-        description:
-          from === "posted" || to === "posted"
-            ? "Posting isn't tracked as a status yet."
-            : "Approval stages change from the task's review screen.",
-      })
+      toast.add({ type: "error", title: "Can't move this task here", description: drop.reason })
       return
     }
-    // The card stays in its new column until the page reloads tasks — success or not, that resyncs the board.
-    void onSetStatus(task, status)
+    // The card stays in its new column until the page reloads tasks — success, failure or a cancelled send, that
+    // resyncs the board. A drop on Client Approval is a real send: the page asks first.
+    void onSetStatus(task, drop.status, "DRAG")
+  }
+
+  function handleDragCancel() {
+    dragStartColumn.current = null
+    setDragging(null)
   }
 
   const cardProps: CardContext = { media, unreadComments, membersById, projectNameOf, density, fields }
@@ -170,7 +192,8 @@ export default function ProjectKanban({
       getItemValue={(task) => task.id}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
-      disabled={!canManage}
+      onDragCancel={handleDragCancel}
+      disabled={!canDragOnBoard(actor)}
     >
       <KanbanBoard className="flex items-start gap-3 overflow-x-auto pb-3">
         {LIST_GROUPS.map((column) => (
@@ -179,7 +202,10 @@ export default function ProjectKanban({
             value={column}
             // Columns stay in pipeline order; only cards move.
             locked
-            className="flex max-h-[calc(100dvh-16rem)] min-h-40 w-[264px] shrink-0 flex-col rounded-xl bg-muted/60 p-2.5"
+            data-refuses-drop={
+              dragging && column !== dragging.from && !checkColumnDrop(dragging.task, column, actor).ok ? "" : undefined
+            }
+            className="flex max-h-[calc(100dvh-16rem)] min-h-40 w-[264px] shrink-0 flex-col rounded-xl bg-muted/60 p-2.5 transition-opacity data-[refuses-drop]:opacity-50"
           >
             {/* As on the reference: "+", the stage's dot and name, its count — and its colour as a line underneath. */}
             <div className={cn("mb-2.5 flex items-center gap-2 border-b-2 px-1 pb-2", COLUMN_ACCENTS[column].underline)}>
@@ -198,13 +224,24 @@ export default function ProjectKanban({
               <span className="text-xs text-muted-foreground tabular-nums">{columns[column]?.length ?? 0}</span>
             </div>
             <KanbanColumnContent value={column} className="min-h-0 flex-1 gap-2.5 overflow-y-auto p-0.5">
-              {(columns[column] ?? []).map((task) => (
-                <KanbanItem key={task.id} value={task.id}>
-                  <KanbanItemHandle>
-                    <BoardCard task={task} {...cardProps} canManage={canManage} onOpen={onOpen} onCancel={onCancel} />
-                  </KanbanItemHandle>
-                </KanbanItem>
-              ))}
+              {(columns[column] ?? []).map((task) => {
+                const guided = guidedActions(task, actor.userId)
+                return (
+                  <KanbanItem key={task.id} value={task.id} disabled={!canDragTask(task, actor)}>
+                    <KanbanItemHandle>
+                      <BoardCard
+                        task={task}
+                        {...cardProps}
+                        canManage={canManage}
+                        onOpen={onOpen}
+                        onCancel={onCancel}
+                        onStart={guided.start ? onStart : undefined}
+                        onSubmit={guided.submit ? onSubmit : undefined}
+                      />
+                    </KanbanItemHandle>
+                  </KanbanItem>
+                )
+              })}
             </KanbanColumnContent>
             {canManage && canAddTo(column) && (
               <button
@@ -242,12 +279,16 @@ function BoardCard({
   overlay = false,
   onOpen,
   onCancel,
+  onStart,
+  onSubmit,
 }: CardContext & {
   task: TaskListItemResponse
   canManage: boolean
   overlay?: boolean
   onOpen?: (taskId: string) => void
   onCancel?: (task: TaskListItemResponse) => void
+  onStart?: (task: TaskListItemResponse) => void
+  onSubmit?: (task: TaskListItemResponse) => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const summary = media[task.id]
@@ -338,8 +379,10 @@ function BoardCard({
         </div>
       )}
 
-      {(meta || avatar || (!comfortable && projectName)) && (
+      {(meta || avatar || task.overdue || (!comfortable && projectName)) && (
         <div className={cn("flex items-center gap-2", comfortable && "px-0.5")}>
+          {/* The server's flag (status Overdue, or past due while C3 is on) — never worked out from the date here. */}
+          <TaskOverdueBadge overdue={task.overdue} status={task.status} size="sm" />
           <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">{meta}</span>
           {!comfortable && projectName && (
             <span className="max-w-24 shrink-0 truncate rounded-full bg-secondary px-1.5 py-px text-[10px] text-secondary-foreground">
@@ -396,15 +439,37 @@ function BoardCard({
     </div>
   )
 
-  if (overlay || !canManage || !onCancel) return card
+  const canCancel = canManage && !!onCancel
+  if (overlay || (!canCancel && !onStart && !onSubmit)) return card
   return (
     <ContextMenu>
       <ContextMenuTrigger>{card}</ContextMenuTrigger>
       <ContextMenuContent className="w-48">
-        <ContextMenuItem variant="destructive" onClick={() => onCancel(task)}>
-          <Trash2 />
-          Cancel task
-        </ContextMenuItem>
+        {onStart && (
+          <ContextMenuItem onClick={() => onStart(task)}>
+            <Play aria-hidden="true" />
+            Start
+          </ContextMenuItem>
+        )}
+        {onSubmit && (
+          // Nothing uploaded yet: the task view has the form to submit a link instead. A Document task submits from its
+          // own review screen, which saves the draft as a version first.
+          <ContextMenuItem
+            onClick={() =>
+              summary?.latestVersion && task.kind !== "DOCUMENT" ? onSubmit(task) : onOpen?.(task.id)
+            }
+          >
+            <Send aria-hidden="true" />
+            Submit for review
+          </ContextMenuItem>
+        )}
+        {canCancel && (onStart || onSubmit) && <ContextMenuSeparator />}
+        {canCancel && (
+          <ContextMenuItem variant="destructive" onClick={() => onCancel?.(task)}>
+            <Trash2 />
+            Cancel task
+          </ContextMenuItem>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   )

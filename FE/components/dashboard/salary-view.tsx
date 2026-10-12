@@ -26,7 +26,7 @@ import { formatVnd } from "@/lib/format-money"
 import { billingCurrency, formatMoney, groupAmount, parseAmount } from "@/lib/currency"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import {
-  ApiError,
+  PAYROLL_ALREADY_PAID,
   calculateMonthlyBonus,
   confirmPayrollPayment,
   getBonusConfig,
@@ -38,6 +38,7 @@ import {
   updateBonusConfig,
 } from "@/lib/api"
 import type { BonusConfigResponse, PayrollDataResponse, PayrollEditorRow } from "@/lib/api"
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import { toast } from "@/components/ui/toast"
 import {
   DataGrid,
@@ -86,6 +87,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { CurrencySelect } from "@/components/dashboard/currency-select"
+import { OVERDUE_PAY_NOTE, overdueNotCountedText } from "@/components/dashboard/pending-pay-format"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import { PageError } from "@/components/errors/page-error"
 import { toCsv } from "@/lib/csv"
@@ -152,6 +154,7 @@ function downloadCsv(rows: PayrollEditorRow[], month: number | undefined, year: 
   const header = [
     "Editor", "Rank", "Currency", "Base salary", "Bonus", "Total",
     "Base salary (VND)", "Bonus (VND)", "Penalty", "Status",
+    "Pending", "Overdue tasks (not in pending)", "Overdue pay (not in pending)",
   ]
   const lines = rows.map((r) => {
     const payout = payoutOf(r)
@@ -166,6 +169,9 @@ function downloadCsv(rows: PayrollEditorRow[], month: number | undefined, year: 
       String(r.bonus?.bonusAmount ?? 0),
       String(r.totalPenalty),
       r.paidTotalAmount != null ? "Paid" : "Unpaid",
+      String(r.pendingPayout),
+      String(r.overdueExcludedCount ?? 0),
+      String(r.overdueExcludedPayout ?? 0),
     ]
   })
   // toCsv neutralises formula-looking cells — editorName is a nickname any editor sets on their own profile.
@@ -313,7 +319,7 @@ export default function SalaryView() {
       const { data } = await getPayrollData(workspaceId)
       setPayroll(data)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load payroll.")
+      setError(apiErrorMessage(err, "Failed to load payroll."))
     } finally {
       setLoading(false)
     }
@@ -505,7 +511,7 @@ export default function SalaryView() {
       title: succeeded > 0
         ? `Recorded ${succeeded} of ${results.length} payments`
         : "Couldn't record payments",
-      description: reason instanceof ApiError ? reason.message : "Please try again.",
+      description: apiErrorMessage(reason, "Please try again."),
     })
   }
 
@@ -524,7 +530,7 @@ export default function SalaryView() {
       toast.add({
         type: "error",
         title: "Couldn't calculate bonuses",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setCalculating(false)
@@ -543,7 +549,7 @@ export default function SalaryView() {
       toast.add({
         type: "error",
         title: "Couldn't revert bonuses",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setRevertingBonus(false)
@@ -584,7 +590,7 @@ export default function SalaryView() {
       toast.add({
         type: "error",
         title: "Couldn't start the next period",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setRollingOver(false)
@@ -606,7 +612,7 @@ export default function SalaryView() {
       toast.add({
         type: "error",
         title: "Couldn't change the payout currency",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }
@@ -642,10 +648,17 @@ export default function SalaryView() {
       await loadPayroll()
       toast.add({ type: "success", title: `Payment recorded for ${editorName(paymentTarget)}` })
     } catch (err) {
+      // QA VQ-04: this editor's payment was recorded meanwhile (another tab, a bulk run) with other figures, and a
+      // recorded payment only changes through Revert. The form is stale: close it and show the stored payment.
+      const alreadyPaid = apiErrorCode(err) === PAYROLL_ALREADY_PAID
+      if (alreadyPaid) {
+        setPaymentTarget(null)
+        void loadPayroll()
+      }
       toast.add({
         type: "error",
-        title: "Couldn't record payment",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        title: alreadyPaid ? `${editorName(paymentTarget)} is already paid` : "Couldn't record payment",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setSubmittingPayment(false)
@@ -664,7 +677,7 @@ export default function SalaryView() {
       toast.add({
         type: "error",
         title: "Couldn't revert payment",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setRevertingPayment(false)
@@ -689,7 +702,7 @@ export default function SalaryView() {
       toast.add({
         type: "error",
         title: "Couldn't save bonus tiers",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setSavingConfig(false)
@@ -858,6 +871,34 @@ export default function SalaryView() {
           )
         },
         size: 150,
+        meta: { skeleton: <Skeleton className="ml-auto h-4 w-20" /> },
+      },
+      {
+        // Spec v2 §4/Q4 — this cycle's work still in flight, in the member's payout currency. Tasks in Overdue are left
+        // out until a manager moves them back into the flow; they're counted under it so the gap is seen, not found.
+        accessorFn: (row) => row.pendingRevenue,
+        id: "pending",
+        header: ({ column }) => <DataGridColumnHeader title="Pending" visibility column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollEditorRow> }) => {
+          const r = row.original
+          const overdue = overdueNotCountedText(
+            r.overdueExcludedCount,
+            formatMoney(r.overdueExcludedPayout ?? 0, r.payoutCurrency)
+          )
+          return (
+            <div className="flex flex-col items-end">
+              <span className="tabular-nums text-foreground" title="Value of this editor's tasks still in progress or in review">
+                {formatMoney(r.pendingPayout, r.payoutCurrency)}
+              </span>
+              {overdue && (
+                <span className="text-right text-[11px] text-destructive tabular-nums" title={OVERDUE_PAY_NOTE}>
+                  {overdue}
+                </span>
+              )}
+            </div>
+          )
+        },
+        size: 190,
         meta: { skeleton: <Skeleton className="ml-auto h-4 w-20" /> },
       },
       {

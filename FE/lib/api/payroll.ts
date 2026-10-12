@@ -18,7 +18,11 @@ import type {
   PayrollLockStatusResponse,
   PayoutCurrencyResponse,
   PayrollResponse,
+  MyPendingPayResponse,
 } from "./types";
+
+/** `confirmPayrollPayment` on a row already PAID with other figures (QA VQ-04): revert the payment first. */
+export const PAYROLL_ALREADY_PAID = 1594;
 
 /** One combined read: every editor's revenue, penalty, bonus, and payment status for the current cycle. Guarded Profile-ADMIN+. */
 export async function getPayrollData(workspaceId: string): Promise<ApiResponse<PayrollDataResponse>> {
@@ -70,7 +74,10 @@ export async function revertMonthlyBonus(workspaceId: string): Promise<ApiRespon
  * the cycle is locked (`PAYROLL_CYCLE_NOT_LOCKED`). `bonus` must equal the
  * editor's calculated bonus, or 0 if they have none (`PAYROLL_BONUS_MISMATCH`);
  * `baseSalary` is caller-supplied and `totalAmount` must equal
- * `baseSalary + bonus`. Requires workspace ADMIN+.
+ * `baseSalary + bonus`. A payment already recorded can't be changed here
+ * (QA VQ-04): sending other figures for a PAID row is refused with
+ * `PAYROLL_ALREADY_PAID` (revert it first), and resending the same figures
+ * returns the stored row unchanged. Requires workspace ADMIN+.
  */
 export async function confirmPayrollPayment(
   workspaceId: string,
@@ -105,5 +112,15 @@ export async function revertPayrollPayment(
   return apiFetch<null>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/payments/${encodeURIComponent(targetUserId)}`,
     { method: "DELETE" },
+  );
+}
+
+/**
+ * Spec v2 §4/Q4 — the signed-in member's OWN pending pay in this workspace, with the tasks in Overdue left out and
+ * counted separately (`overdueExcluded*`). Any member; there is no parameter for whose figures.
+ */
+export async function getMyPendingPay(workspaceId: string): Promise<ApiResponse<MyPendingPayResponse>> {
+  return apiFetch<MyPendingPayResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/payroll/me/pending`,
   );
 }

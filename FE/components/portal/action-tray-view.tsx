@@ -23,6 +23,7 @@ import {
   requestChanges,
   submitPortalRating,
 } from "@/lib/api"
+import { portalErrorMessage } from "@/lib/portal-errors"
 import type { PortalTask } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
@@ -390,13 +391,15 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
     setApproving(true)
     try {
       await approveDeliverable(token, task.id)
-      toast.add({ type: "success", title: `Approved "${task.title}"` })
+      // Approving records the client's OK; the team still confirms the work on their side (spec v2 §9.5), so nothing
+      // here may read as "finished".
+      toast.add({ type: "success", title: `Approved "${task.title}"`, description: "Thanks — the team will finalise it." })
       onDone()
     } catch (err) {
       toast.add({
         type: "error",
         title: "Couldn't approve this",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: portalErrorMessage(err, "Please try again."),
       })
     } finally {
       setApproving(false)
@@ -478,7 +481,7 @@ function RequestChangesDialog({
       toast.add({
         type: "error",
         title: "Couldn't send your notes",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: portalErrorMessage(err, "Please try again."),
       })
     } finally {
       setSubmitting(false)

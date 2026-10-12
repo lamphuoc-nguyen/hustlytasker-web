@@ -31,6 +31,7 @@ import {
   getPortalRequests,
   portalZipUrl,
 } from "@/lib/api"
+import { portalErrorMessage } from "@/lib/portal-errors"
 import type {
   PortalDocumentResponse,
   PortalRequestSummary,
@@ -378,7 +379,7 @@ export default function PortalFilesView() {
       toast.add({
         type: "error",
         title: "Couldn't start that download",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: portalErrorMessage(err, "Please try again."),
       })
     } finally {
       setBusyVersionId(null)
@@ -402,7 +403,7 @@ export default function PortalFilesView() {
       toast.add({
         type: "error",
         title: "Couldn't build that zip",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: portalErrorMessage(err, "Please try again."),
       })
     } finally {
       setZipping(false)

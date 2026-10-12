@@ -3,9 +3,11 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 
-import { ApiError, getCurrentUser, logoutAllDevices } from "@/lib/api"
+import { getCurrentUser, logoutAllDevices } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { disconnectSocket } from "@/lib/socket"
 import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
+import { clearCreateTaskDrafts } from "@/lib/create-task-draft"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -30,13 +32,16 @@ export default function SignOutEverywhereCard() {
       // The endpoint only revokes sessions when the access token is still valid —
       // with an expired one it just clears this browser's cookies and answers 200
       // anyway. Any authenticated call renews the token first.
-      await getCurrentUser()
+      const me = await getCurrentUser()
       await logoutAllDevices()
       disconnectSocket()
       clearDiscussionDrafts()
+      // VQ-20: this user's unsent create-task forms go with the session.
+      clearCreateTaskDrafts(me.data.id)
       router.replace("/login")
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't sign you out. Please try again.")
+      // The backend's message is Vietnamese.
+      setError(apiErrorMessage(err, "Couldn't sign you out. Please try again."))
       setSubmitting(false)
       setConfirming(false)
     }

@@ -3,8 +3,10 @@
 import { useEffect, useId, useState } from "react"
 import { Lock } from "lucide-react"
 
-import { ApiError, getTeamAvailability } from "@/lib/api"
+import { getTeamAvailability } from "@/lib/api"
 import type { ScheduleRuleResponse } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
+import { availabilityRange } from "@/lib/availability-range"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -26,10 +28,6 @@ function daysLabel(days: number[]) {
   return run && sorted.length > 2
     ? `${DAY_NAMES[sorted[0]]} – ${DAY_NAMES[sorted.at(-1)!]}`
     : sorted.map((d) => DAY_NAMES[d]).join(", ")
-}
-
-function isoDate(d: Date) {
-  return d.toISOString().slice(0, 10)
 }
 
 /**
@@ -57,14 +55,14 @@ export default function WorkloadCapacityPanel({
   useEffect(() => {
     if (!canReadTeam) return
     let cancelled = false
-    const start = new Date()
-    const end = new Date(start.getTime() + 6 * 86_400_000)
-    getTeamAvailability(workspaceId, isoDate(start), isoDate(end))
+    // This week from today. The range only windows exceptions and hour grids; rules always come back whole.
+    const { start, end } = availabilityRange(new Date(), 7)
+    getTeamAvailability(workspaceId, start, end)
       .then(({ data }) => {
         if (!cancelled) setRules(data.rules.filter((r) => r.isActive))
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : "Couldn't read the team's working hours.")
+        if (!cancelled) setError(apiErrorMessage(err, "Couldn't read the team's working hours."))
       })
     return () => {
       cancelled = true

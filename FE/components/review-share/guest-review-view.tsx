@@ -17,6 +17,8 @@ import {
 
 import { cn } from "@/lib/utils"
 import { formatClockMs } from "@/lib/format-timecode"
+import { reopenNoticeText } from "@/lib/client-review-time"
+import { useNowAt } from "@/lib/hooks/use-now-at"
 import {
   COMPOSER_ID,
   describeGuestError,
@@ -48,6 +50,7 @@ import {
 } from "@/lib/api"
 import type {
   GuestDecision,
+  ReviewCommentResponse,
   ReviewState,
   ShareContentBrand,
   ShareContentResponse,
@@ -77,7 +80,8 @@ const LINK_LOST_CODES = new Set([SHARE_UNAVAILABLE, SHARE_EXPIRED, SHARE_PASSWOR
 
 const REVIEW_STATE_COPY: Record<ReviewState, { label: string; className: string }> = {
   DRAFT: { label: "Not ready for review", className: "bg-muted text-muted-foreground" },
-  AWAITING_REVIEW: { label: "Your approval", className: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
+  // Spec v2 §4/§12 — the client's own words for "waiting on you": "Ready for your review".
+  AWAITING_REVIEW: { label: "Ready for your review", className: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
   CHANGES_REQUESTED: {
     label: "Changes requested",
     className: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
@@ -224,6 +228,12 @@ function ReviewBoard({
   const [decisionOpen, setDecisionOpen] = useState<GuestDecision | null>(null)
   // A decision can start an email-update subscription, so the email strip re-reads after one.
   const [notificationsToken, setNotificationsToken] = useState(0)
+  // T2 (spec v2 §7.2) — when the client's comments reach the team by themselves: the board's value on load, then the
+  // time each new comment restarted. Null when T2 is off, nothing is waiting, or they already decided.
+  const [reopensAt, setReopensAt] = useState<string | null>(null)
+  // Read again when that time passes: the notice goes away, and Request changes needs a note again (the notes went).
+  const reopenNow = useNowAt(reopensAt)
+  const reopenText = reopenNoticeText(reopensAt, reopenNow)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const [currentTimeMs, setCurrentTimeMs] = useState(0)
@@ -254,6 +264,7 @@ function ReviewBoard({
         if (cancelled) return
         setContent(data)
         onBrand(data.brand ?? null)
+        setReopensAt(data.reopensAt ?? null)
         setContentError(null)
       })
       .catch((err) => {
@@ -449,7 +460,10 @@ function ReviewBoard({
         </div>
       </div>
 
-      {identity && (
+      {reopenText && <ReopenNotice text={reopenText} />}
+
+      {/* A personal link's contact hears through the channels the agency set up for them, not this email-code strip. */}
+      {identity && !identity.invited && identity.email && (
         <EmailUpdatesStrip
           key={`${asset.id}:${identity.token}:${notificationsToken}`}
           slug={slug}
@@ -633,6 +647,10 @@ function ReviewBoard({
             storeGuestIdentity(slug, null)
             setIdentity(null)
           }}
+          onCommentPosted={(comment: ReviewCommentResponse) => {
+            // A client's comment on the cut they were sent restarts the T2 wait; other comments leave it as it was.
+            if (comment.reopensAt) setReopensAt(comment.reopensAt)
+          }}
           onLinkLost={handleLinkLost}
         />
       </div>
@@ -657,6 +675,7 @@ function ReviewBoard({
           slug={slug}
           version={version}
           decision={decisionOpen}
+          notesPending={reopenText !== null}
           withIdentity={withIdentity}
           reidentify={reidentify}
           onClose={() => setDecisionOpen(null)}
@@ -671,6 +690,23 @@ function ReviewBoard({
         />
       )}
     </div>
+  )
+}
+
+/**
+ * T2 — "Your notes will be sent to the team at 08:35 (your time). Press Request changes to send now.", in the viewer's
+ * own time zone. The board renders it only while that time is ahead (reopenNoticeText), and drops it once the notes went
+ * to the team on their own.
+ */
+function ReopenNotice({ text }: { text: string }) {
+  return (
+    <p
+      role="status"
+      className="flex items-start gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
+    >
+      <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span>{text}</span>
+    </p>
   )
 }
 

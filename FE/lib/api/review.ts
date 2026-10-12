@@ -59,6 +59,7 @@ import type {
   UngroupReviewFolderResponse,
   UploadStatusResponse,
   ClientDownloadGrantResponse,
+  TaskResponse,
 } from "./types";
 
 /** The asset currently attached to a task, or `null` if nothing's been submitted yet. Requires MEMBER+. */
@@ -290,10 +291,19 @@ export async function createReviewComment(
   );
 }
 
-/** Admin-only: approve the current cut and send it to the client (creates/reuses the /r/ share link). */
-export async function approveAndSendToClient(assetId: string): Promise<ApiResponse<TaskStatusFlipResponse>> {
+/**
+ * Approve the current cut and send it to the client (creates/reuses the /r/ share link) — admins, or the editor under
+ * Extended editor permissions. `expectedVersionId` is the head the reviewer had on screen: if a newer cut became the
+ * head meanwhile the send is refused (1565) rather than putting an unreviewed cut in front of the client. At Sent to
+ * client with the client link gone (1564 on Copy client link) this re-sends; with it live it is 1560.
+ */
+export async function approveAndSendToClient(
+  assetId: string,
+  expectedVersionId?: string | null,
+): Promise<ApiResponse<TaskStatusFlipResponse>> {
+  const query = expectedVersionId ? `?${new URLSearchParams({ expectedVersionId }).toString()}` : "";
   return apiFetch<TaskStatusFlipResponse>(
-    `/api/v1/review/assets/${encodeURIComponent(assetId)}/approve-send`,
+    `/api/v1/review/assets/${encodeURIComponent(assetId)}/approve-send${query}`,
     { method: "POST" },
   );
 }
@@ -576,4 +586,16 @@ export async function getReviewFolderManifest(
   return apiFetch<ReviewFolderManifestResponse>(
     `/api/v1/review/folders/${encodeURIComponent(folderKey)}/manifest${query}`,
   );
+}
+
+/**
+ * Spec v2 §10 guided "Confirm fix done" for a DOCUMENT task (a video task confirms on its review page): Fixing internal
+ * feedback → Internal feedback fixed, Client requested changes → Client feedback fixed, closing the open notes and
+ * telling the managers. The editor or an admin; works while T4 locks the status menu.
+ */
+export async function confirmDocumentFixDone(taskId: string, version: number): Promise<ApiResponse<TaskResponse>> {
+  return apiFetch<TaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/confirm-fix`, {
+    method: "POST",
+    body: JSON.stringify({ version }),
+  });
 }
