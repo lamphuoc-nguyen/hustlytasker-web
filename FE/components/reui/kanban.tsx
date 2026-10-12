@@ -445,11 +445,14 @@ function KanbanBoard({
 interface KanbanColumnProps extends React.ComponentProps<"div"> {
   value: string
   disabled?: boolean
+  /** Fixed in place — the column can't be dragged, but cards still drop into it (unlike `disabled`). */
+  locked?: boolean
 }
 
 function KanbanColumn({
   value,
   disabled,
+  locked,
   className,
   children,
   ...props
@@ -475,6 +478,7 @@ function KanbanColumn({
     <SortableKanbanColumn
       value={value}
       disabled={disabled}
+      locked={locked}
       className={className}
       {...props}
     >
@@ -486,6 +490,7 @@ function KanbanColumn({
 function SortableKanbanColumn({
   value,
   disabled,
+  locked,
   className,
   style,
   children,
@@ -505,7 +510,7 @@ function SortableKanbanColumn({
   } = useSortable({
     id: value,
     data: { type: "column" satisfies DragVariant, value },
-    disabled: disabled || rootDisabled,
+    disabled: { draggable: !!(disabled || rootDisabled || locked), droppable: !!(disabled || rootDisabled) },
   })
 
   const activator: ActivatorContextValue = {
@@ -514,7 +519,7 @@ function SortableKanbanColumn({
     setActivatorNodeRef,
     setHasHandle,
     isDragging,
-    disabled: !!(disabled || rootDisabled),
+    disabled: !!(disabled || rootDisabled || locked),
   }
 
   return (
@@ -530,7 +535,7 @@ function SortableKanbanColumn({
           ...style,
         }}
         className={cn("min-w-0", isDragging && "opacity-40", className)}
-        {...(hasHandle ? {} : { ...attributes, ...listeners })}
+        {...(hasHandle || locked ? {} : { ...attributes, ...listeners })}
         {...props}
       >
         {children}

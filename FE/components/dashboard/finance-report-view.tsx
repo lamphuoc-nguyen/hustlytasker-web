@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   ArrowDown,
   ArrowUp,
@@ -9,41 +9,22 @@ import {
   ChevronRight,
   ChevronsUpDown,
   Clock3,
-  CreditCard,
   DollarSign,
   LayoutGrid,
-  MoreVertical,
-  PlayCircle,
   Search,
   User,
   Users,
-  Wallet,
 } from "lucide-react"
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts"
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts"
 
 import { cn } from "@/lib/utils"
-import { formatUsd, VND_FORMATTER } from "@/lib/format-money"
-import {
-  CURRENT_USER_LABEL,
-  financeTransactions,
-  VND_PER_USD,
-  weeklyIncome,
-  type FinanceTransaction,
-  type TaskFinanceStatus,
-} from "@/lib/mock/finance-report"
+import { formatUsd } from "@/lib/format-money"
+import { formatDateLabel } from "@/lib/format-invitation"
+import { TASK_STATUS_LABELS, isKnownTaskStatus } from "@/lib/constants/task"
+import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { ApiError, getProfileMembers, getTasks } from "@/lib/api"
+import type { TaskListItemResponse } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -55,211 +36,63 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
 import {
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart"
+  NoProfile,
+  NoWorkspace,
+  WorkspaceError,
+  WorkspaceLoading,
+} from "@/components/dashboard/workspace-gate"
 
-type Currency = "VND" | "USD"
 type Scope = "team" | "individual"
-type SortField = "name" | "revenue" | "wage" | "profit"
+type SortField = "name" | "deadline" | "revenue"
 type SortDir = "asc" | "desc"
+type StatusGroup = "completed" | "in_progress" | "waiting" | "cancelled"
+
 const ROWS_PER_PAGE_OPTIONS = ["10", "25", "50"] as const
+const TASK_PAGE_SIZE = 200
+/** Hard stop so a huge workspace can't page forever — 5,000 tasks. */
+const MAX_TASK_PAGES = 25
 
-function formatMoney(amountVnd: number, currency: Currency) {
-  if (currency === "USD") {
-    return { main: formatUsd(amountVnd / VND_PER_USD), unit: "" }
+const STATUS_GROUP_META: Record<StatusGroup, { label: string; color: string }> = {
+  completed: { label: "Completed", color: "#10b981" },
+  in_progress: { label: "In progress", color: "#3b82f6" },
+  waiting: { label: "Waiting to assign", color: "#f59e0b" },
+  cancelled: { label: "Cancelled", color: "#94a3b8" },
+}
+
+function statusGroup(status: string): StatusGroup {
+  if (status === "Hoàn tất") return "completed"
+  if (status === "Đã huỷ") return "cancelled"
+  if (status === "Đang đợi giao") return "waiting"
+  return "in_progress"
+}
+
+async function fetchAllTasks(workspaceId: string) {
+  const tasks: TaskListItemResponse[] = []
+  for (let page = 0; page < MAX_TASK_PAGES; page++) {
+    const { data } = await getTasks(workspaceId, { page, size: TASK_PAGE_SIZE })
+    tasks.push(...data.content)
+    if (data.last) return { tasks, truncated: false }
   }
-  return { main: VND_FORMATTER.format(Math.round(amountVnd)), unit: "đ" }
+  return { tasks, truncated: true }
 }
 
-// Shared palette so "Revenue"/"Cost"/"Profit" render in the same color
-// everywhere on the page — the big chart, the mini sparklines, and the
-// Report panel icons all key off these same three concepts.
-const CHART_COLORS = {
-  revenue: { light: "#059669", dark: "#34d399" },
-  cost: { light: "#ea580c", dark: "#fb923c" },
-  profit: { light: "#d97706", dark: "#fbbf24" },
-}
-
-const weeklyChartConfig = {
-  revenue: { label: "Revenue", theme: CHART_COLORS.revenue },
-  cost: { label: "Cost", theme: CHART_COLORS.cost },
-  profit: { label: "Profit", theme: CHART_COLORS.profit },
-} satisfies ChartConfig
-
-const revenueSparkConfig = {
-  income: { label: "Revenue", theme: CHART_COLORS.revenue },
-} satisfies ChartConfig
-
-const profitSparkConfig = {
-  profit: { label: "Profit", theme: CHART_COLORS.profit },
-  cost: { label: "Cost", theme: CHART_COLORS.cost },
-} satisfies ChartConfig
-
-const statusMeta: Record<
-  TaskFinanceStatus,
-  { label: string; icon: typeof CheckCircle2; iconBg: string; iconColor: string }
-> = {
-  completed: {
-    label: "Completed",
-    icon: CheckCircle2,
-    iconBg: "bg-emerald-500/10",
-    iconColor: "text-emerald-600 dark:text-emerald-400",
-  },
-  in_progress: {
-    label: "In progress",
-    icon: PlayCircle,
-    iconBg: "bg-blue-500/10",
-    iconColor: "text-blue-600 dark:text-blue-400",
-  },
-  pending: {
-    label: "Pending",
-    icon: Clock3,
-    iconBg: "bg-muted",
-    iconColor: "text-muted-foreground",
-  },
-}
-
-function pctChange(from: number, to: number) {
-  if (from === 0) return to === 0 ? 0 : 100
-  return ((to - from) / from) * 100
-}
-
-function MiniStatCard({
+function StatCard({
   value,
-  delta,
   label,
   children,
 }: {
   value: string
-  delta?: { pct: number }
   label: string
-  children: React.ReactNode
+  children?: React.ReactNode
 }) {
   return (
     <Card className="flex flex-col gap-1 p-4">
-      <div className="flex items-baseline gap-2">
-        <span className="text-xl font-bold text-foreground">{value}</span>
-        {delta && (
-          <span
-            className={cn(
-              "text-xs font-semibold",
-              delta.pct >= 0
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-rose-600 dark:text-rose-400"
-            )}
-          >
-            {delta.pct >= 0 ? "+" : ""}
-            {delta.pct.toFixed(0)}%
-          </span>
-        )}
-      </div>
+      <span className="text-xl font-bold text-foreground tabular-nums">{value}</span>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <div className="mt-2 h-24">{children}</div>
+      {children && <div className="mt-2 h-24">{children}</div>}
     </Card>
-  )
-}
-
-function RevenueSparkline({
-  data,
-  valueFormatter,
-}: {
-  data: { day: string; income: number }[]
-  valueFormatter: (value: number) => string
-}) {
-  const sorted = [...data.map((d) => d.income)].sort((a, b) => a - b)
-  const median = sorted[Math.floor(sorted.length / 2)]
-  return (
-    <ChartContainer config={revenueSparkConfig} className="aspect-auto h-full w-full">
-      <BarChart data={data} barCategoryGap="30%" margin={{ top: 4 }}>
-        <XAxis
-          dataKey="day"
-          tickLine={false}
-          axisLine={false}
-          tickMargin={4}
-          fontSize={9}
-          interval={0}
-        />
-        <ChartTooltip
-          cursor={{ fill: "var(--muted)" }}
-          content={
-            <ChartTooltipContent
-              formatter={(value) => (
-                <span className="font-mono font-medium text-foreground">
-                  {valueFormatter(Number(value))}
-                </span>
-              )}
-            />
-          }
-        />
-        <Bar dataKey="income" radius={[3, 3, 0, 0]}>
-          {data.map((d, i) => (
-            <Cell
-              key={i}
-              fill={
-                d.income >= median
-                  ? "var(--color-income)"
-                  : "color-mix(in oklch, var(--color-income) 40%, transparent)"
-              }
-            />
-          ))}
-        </Bar>
-      </BarChart>
-    </ChartContainer>
-  )
-}
-
-function ProfitSparkline({
-  data,
-  valueFormatter,
-}: {
-  data: { day: string; profit: number; cost: number }[]
-  valueFormatter: (value: number) => string
-}) {
-  return (
-    <ChartContainer config={profitSparkConfig} className="aspect-auto h-full w-full">
-      <BarChart data={data} barCategoryGap="35%" margin={{ top: 4 }}>
-        <XAxis
-          dataKey="day"
-          tickLine={false}
-          axisLine={false}
-          tickMargin={4}
-          fontSize={9}
-          interval={0}
-        />
-        <ChartTooltip
-          cursor={{ fill: "var(--muted)" }}
-          content={
-            <ChartTooltipContent
-              formatter={(value, name) => {
-                const isCost = name === "cost"
-                return (
-                  <div className="flex w-full items-center justify-between gap-3">
-                    <span className="flex items-center gap-1.5 text-muted-foreground">
-                      <span
-                        className="size-2 rounded-[2px]"
-                        style={{ background: `var(--color-${name})` }}
-                      />
-                      {isCost ? "Cost" : "Profit"}
-                    </span>
-                    <span className="font-mono font-medium text-foreground">
-                      {valueFormatter(Number(value))}
-                    </span>
-                  </div>
-                )
-              }}
-            />
-          }
-        />
-        <Bar dataKey="profit" stackId="a" fill="var(--color-profit)" radius={[0, 0, 4, 4]} />
-        <Bar dataKey="cost" stackId="a" fill="var(--color-cost)" radius={[4, 4, 0, 0]} />
-      </BarChart>
-    </ChartContainer>
   )
 }
 
@@ -302,7 +135,7 @@ function StatusDonut({
   centerValue: string
 }) {
   const total = segments.reduce((sum, seg) => sum + seg.value, 0)
-  const data = total > 0 ? segments : [{ name: "No data", value: 1, color: "var(--muted)" }]
+  const data = total > 0 ? segments.filter((seg) => seg.value > 0) : [{ name: "No data", value: 1, color: "var(--muted)" }]
   return (
     <div className="relative h-full w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -318,8 +151,8 @@ function StatusDonut({
             stroke="none"
             paddingAngle={total > 0 ? 2 : 0}
           >
-            {data.map((seg, i) => (
-              <Cell key={i} fill={seg.color} />
+            {data.map((seg) => (
+              <Cell key={seg.name} fill={seg.color} />
             ))}
           </Pie>
           {total > 0 && (
@@ -346,35 +179,6 @@ function StatusDonut({
       </ResponsiveContainer>
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <span className="text-xs font-bold text-foreground">{centerValue}</span>
-      </div>
-    </div>
-  )
-}
-
-function ReportRow({
-  icon: Icon,
-  iconClassName,
-  label,
-  value,
-}: {
-  icon: typeof Wallet
-  iconClassName: string
-  label: string
-  value: string
-}) {
-  return (
-    <div className="flex items-center gap-3 rounded-xl bg-muted/60 px-4 py-3.5">
-      <span
-        className={cn(
-          "flex size-10 shrink-0 items-center justify-center rounded-lg",
-          iconClassName
-        )}
-      >
-        <Icon className="size-4.5" />
-      </span>
-      <div className="min-w-0">
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="truncate text-base font-bold text-foreground">{value}</p>
       </div>
     </div>
   )
@@ -414,8 +218,40 @@ function SortableHeader({
   )
 }
 
-export default function FinanceReportView() {
-  const [currency, setCurrency] = useState<Currency>("VND")
+/** Page numbers to show: the current page and up to two either side. */
+function visiblePages(current: number, count: number): number[] {
+  const start = Math.max(1, Math.min(current - 2, count - 4))
+  const end = Math.min(count, start + 4)
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i)
+}
+
+/**
+ * Financial report built from the workspace's real task list. Revenue is each
+ * task's job price in USD (masked for non-admins server-side). The backend has
+ * no wage on list rows, no profit figure and no time series, so the report
+ * shows totals, status and the task table — not trends or profit.
+ */
+/** `headerAction` sits at the far right of the title row — the Production/Finance switch, placed where the
+ *  Production tab has it so switching tabs doesn't move it. */
+export default function FinanceReportView({ headerAction }: { headerAction?: React.ReactNode } = {}) {
+  const {
+    profile,
+    workspaceId,
+    loading: workspaceLoading,
+    error: workspaceError,
+    reload: reloadWorkspace,
+  } = useActiveWorkspace()
+  const { user } = useCurrentUser()
+
+  const [data, setData] = useState<{
+    workspaceId: string
+    tasks: TaskListItemResponse[]
+    truncated: boolean
+    names: Record<string, string>
+  } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
+
   const [scope, setScope] = useState<Scope>("team")
   const [query, setQuery] = useState("")
   const [sortField, setSortField] = useState<SortField | null>(null)
@@ -423,111 +259,99 @@ export default function FinanceReportView() {
   const [rowsPerPage, setRowsPerPage] = useState<(typeof ROWS_PER_PAGE_OPTIONS)[number]>("10")
   const [page, setPage] = useState(1)
 
-  const filtered = useMemo(() => {
-    if (scope === "team") return financeTransactions
-    return financeTransactions.filter(
-      (t: FinanceTransaction) => t.assignee === CURRENT_USER_LABEL
-    )
-  }, [scope])
+  const profileId = profile?.id ?? null
 
-  const completed = filtered.filter((t) => t.status === "completed")
-  const completedCount = completed.length
-  const totalCount = filtered.length
-  const pendingCount = filtered.filter((t) => t.status === "pending").length
+  useEffect(() => {
+    if (!workspaceId || !profileId) return
+    const id = workspaceId
+    const pid = profileId
+    let cancelled = false
 
-  const inProgressCount = filtered.filter((t) => t.status === "in_progress").length
-
-  const actualRevenue = completed.reduce((sum, t) => sum + t.revenue, 0)
-  const actualCost = completed.reduce((sum, t) => sum + t.wage, 0)
-  const actualProfit = actualRevenue - actualCost
-  const completionRate = totalCount > 0 ? (completedCount / totalCount) * 100 : 0
-
-  // marginRatio approximates a per-day cost/profit split from the aggregate
-  // completed-task margin, since the weekly mock series only tracks total
-  // revenue per day (no real per-day cost breakdown exists yet).
-  const marginRatio = actualRevenue > 0 ? Math.max(0, Math.min(1, actualProfit / actualRevenue)) : 0.5
-
-  // The weekly series is workspace-wide mock data with no per-assignee
-  // breakdown. Scale it by the scoped share of team-wide completed revenue
-  // so the weekly charts stay consistent with the stat cards above them
-  // instead of always showing full-team numbers regardless of scope.
-  const teamCompletedRevenue = financeTransactions
-    .filter((t) => t.status === "completed")
-    .reduce((sum, t) => sum + t.revenue, 0)
-  const scopeRatio = teamCompletedRevenue > 0 ? actualRevenue / teamCompletedRevenue : 0
-  const scopedWeeklyIncome = weeklyIncome.map((point) => ({
-    day: point.day,
-    income: point.income * scopeRatio,
-  }))
-
-  const profitBarsData = scopedWeeklyIncome.map((point) => ({
-    day: point.day,
-    profit: point.income * marginRatio,
-    cost: point.income * (1 - marginRatio),
-  }))
-
-  const firstHalf = scopedWeeklyIncome.slice(0, 3).reduce((sum, d) => sum + d.income, 0)
-  const secondHalf = scopedWeeklyIncome.slice(-3).reduce((sum, d) => sum + d.income, 0)
-  const revenueTrendPct = pctChange(firstHalf, secondHalf)
-
-  const profitFirstHalf = profitBarsData.slice(0, 3).reduce((sum, d) => sum + d.profit, 0)
-  const profitSecondHalf = profitBarsData.slice(-3).reduce((sum, d) => sum + d.profit, 0)
-  const profitTrendPct = pctChange(profitFirstHalf, profitSecondHalf)
-
-  function fmt(amount: number) {
-    const { main, unit } = formatMoney(amount, currency)
-    return unit ? `${main} ${unit}` : main
-  }
-
-  const weeklyChartData = scopedWeeklyIncome.map((point) => ({
-    day: point.day,
-    income: currency === "USD" ? point.income / VND_PER_USD : point.income,
-  }))
-
-  const weeklyCombinedData = scopedWeeklyIncome.map((point) => {
-    const revenue = currency === "USD" ? point.income / VND_PER_USD : point.income
-    return {
-      day: point.day,
-      revenue,
-      cost: revenue * (1 - marginRatio),
-      profit: revenue * marginRatio,
+    async function load() {
+      try {
+        const [taskResult, membersResult] = await Promise.all([
+          fetchAllTasks(id),
+          // Names are a nicety — a member-list failure shouldn't sink the report.
+          getProfileMembers(pid).catch(() => null),
+        ])
+        if (cancelled) return
+        const names: Record<string, string> = {}
+        for (const member of membersResult?.data ?? []) {
+          names[member.userId] = member.displayName || member.username
+        }
+        setData({ workspaceId: id, tasks: taskResult.tasks, truncated: taskResult.truncated, names })
+        setError(null)
+      } catch (err) {
+        if (!cancelled) setError(err instanceof ApiError ? err.message : "Couldn't load the report.")
+      }
     }
-  })
 
-  function yTick(value: number) {
-    if (currency === "USD") return `$${Math.round(value)}`
-    return `${Math.round(value / 1_000_000)}M`
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [workspaceId, profileId, reloadToken])
+
+  const current = data?.workspaceId === workspaceId ? data : null
+
+  const scoped = useMemo(() => {
+    if (!current) return []
+    if (scope === "team") return current.tasks
+    return current.tasks.filter((t) => t.assigneeId !== null && t.assigneeId === user?.id)
+  }, [current, scope, user?.id])
+
+  const assigneeName = (task: TaskListItemResponse) =>
+    task.assigneeId ? (current?.names[task.assigneeId] ?? "Unknown member") : "Unassigned"
+
+  const counts = { completed: 0, in_progress: 0, waiting: 0, cancelled: 0 }
+  let earnedRevenue = 0
+  let openRevenue = 0
+  let unpriced = 0
+  for (const task of scoped) {
+    const group = statusGroup(task.status)
+    counts[group]++
+    if (task.jobPriceUSD == null) {
+      unpriced++
+    } else if (group === "completed") {
+      earnedRevenue += task.jobPriceUSD
+    } else if (group !== "cancelled") {
+      openRevenue += task.jobPriceUSD
+    }
   }
+  const activeTotal = scoped.length - counts.cancelled
+  const completionRate = activeTotal > 0 ? (counts.completed / activeTotal) * 100 : 0
 
   const tableRows = useMemo(() => {
     const q = query.trim().toLowerCase()
-    let result = filtered.filter(
-      (t) => !q || t.taskName.toLowerCase().includes(q) || (t.assignee ?? "").toLowerCase().includes(q)
-    )
-
+    let result = scoped.filter((t) => {
+      if (!q) return true
+      const name = t.assigneeId ? (current?.names[t.assigneeId] ?? "") : ""
+      return t.title.toLowerCase().includes(q) || name.toLowerCase().includes(q)
+    })
     if (sortField) {
       result = [...result].sort((a, b) => {
         let cmp = 0
         switch (sortField) {
           case "name":
-            cmp = a.taskName.localeCompare(b.taskName)
+            cmp = a.title.localeCompare(b.title)
             break
           case "revenue":
-            cmp = a.revenue - b.revenue
+            cmp = (a.jobPriceUSD ?? -1) - (b.jobPriceUSD ?? -1)
             break
-          case "wage":
-            cmp = a.wage - b.wage
-            break
-          case "profit":
-            cmp = a.revenue - a.wage - (b.revenue - b.wage)
+          case "deadline":
+            cmp = (a.deadline ?? "").localeCompare(b.deadline ?? "")
             break
         }
         return sortDir === "asc" ? cmp : -cmp
       })
     }
-
     return result
-  }, [filtered, query, sortField, sortDir])
+  }, [scoped, query, sortField, sortDir, current])
+
+  if (workspaceLoading) return <WorkspaceLoading />
+  if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
+  if (!profile) return <NoProfile />
+  if (!workspaceId) return <NoWorkspace profileName={profile.name} />
 
   const perPage = Number(rowsPerPage)
   const pageCount = Math.max(1, Math.ceil(tableRows.length / perPage))
@@ -557,368 +381,221 @@ export default function FinanceReportView() {
             <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
               <DollarSign className="size-5" />
             </span>
-            <h1 className="font-heading text-2xl font-bold text-foreground sm:text-3xl">
-              Financial Report
-            </h1>
+            <h1 className="font-heading text-2xl font-semibold text-foreground">Financial Report</h1>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground">
-              <CheckCircle2 className="size-3.5 text-emerald-500" />
-              {completedCount} completed
-            </span>
-            <span className="size-1 rounded-full bg-muted-foreground/40" />
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-1 text-xs font-medium text-violet-600 dark:text-violet-400">
-              <Clock3 className="size-3.5" />
-              {totalCount} total ({pendingCount} pending)
-            </span>
-          </div>
+          {current && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                <CheckCircle2 className="size-3.5 text-emerald-500" />
+                {counts.completed} completed
+              </span>
+              <span className="size-1 rounded-full bg-muted-foreground/40" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-1 text-xs font-medium text-violet-600 dark:text-violet-400">
+                <Clock3 className="size-3.5" />
+                {scoped.length} total ({counts.waiting} waiting)
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedToggle
-            value={currency}
-            onChange={setCurrency}
-            options={[
-              { value: "VND", label: "VND" },
-              { value: "USD", label: "USD" },
-            ]}
-          />
-          <SegmentedToggle
             value={scope}
-            onChange={setScope}
+            onChange={(next) => {
+              setScope(next)
+              setPage(1)
+            }}
             options={[
               { value: "team", label: "Team", icon: Users },
-              { value: "individual", label: "Individual", icon: User },
+              { value: "individual", label: "Just me", icon: User },
             ]}
           />
+          {headerAction}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <MiniStatCard
-          value={fmt(actualRevenue)}
-          delta={{ pct: revenueTrendPct }}
-          label="Total revenue"
-        >
-          <RevenueSparkline data={weeklyChartData} valueFormatter={fmt} />
-        </MiniStatCard>
-        <MiniStatCard
-          value={fmt(actualProfit)}
-          delta={{ pct: profitTrendPct }}
-          label="Total profit"
-        >
-          <ProfitSparkline data={profitBarsData} valueFormatter={fmt} />
-        </MiniStatCard>
-        <MiniStatCard value={`${completionRate.toFixed(0)}%`} label="Completion rate">
-          <ProgressRing percent={completionRate} />
-        </MiniStatCard>
-        <MiniStatCard value={`${totalCount} task`} label="By status">
-          <StatusDonut
-            segments={[
-              { name: "Completed", value: completedCount, color: "#10b981" },
-              { name: "In progress", value: inProgressCount, color: "#3b82f6" },
-              { name: "Pending", value: pendingCount, color: "#f59e0b" },
-            ]}
-            centerValue={String(totalCount)}
-          />
-        </MiniStatCard>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-        <Card className="flex flex-col p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-base font-bold text-foreground">Total revenue</h2>
-              <p className="text-xs text-muted-foreground">Weekly overview report</p>
-            </div>
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Options">
-              <MoreVertical className="size-4" />
-            </Button>
-          </div>
-
-          <ChartContainer config={weeklyChartConfig} className="mt-4 aspect-auto h-[280px] w-full">
-            <LineChart data={weeklyCombinedData} margin={{ left: 0, right: 8, top: 8 }}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" />
-              <XAxis
-                dataKey="day"
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                fontSize={11}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                fontSize={11}
-                width={40}
-                tickFormatter={yTick}
-              />
-              <ChartTooltip
-                cursor={{ stroke: "var(--border)", strokeWidth: 1 }}
-                content={
-                  <ChartTooltipContent
-                    formatter={(value, name) => {
-                      const meta = weeklyChartConfig[name as keyof typeof weeklyChartConfig]
-                      return (
-                        <div className="flex w-full items-center justify-between gap-3">
-                          <span className="flex items-center gap-1.5 text-muted-foreground">
-                            <span
-                              className="size-2 rounded-[2px]"
-                              style={{ background: `var(--color-${name})` }}
-                            />
-                            {meta?.label ?? name}
-                          </span>
-                          <span className="font-mono font-medium text-foreground">
-                            {fmt(Number(value))}
-                          </span>
-                        </div>
-                      )
-                    }}
-                  />
-                }
-              />
-              <ChartLegend content={<ChartLegendContent />} />
-              <Line
-                dataKey="revenue"
-                type="linear"
-                stroke="var(--color-revenue)"
-                strokeWidth={2}
-                dot={false}
-                activeDot={{ r: 4 }}
-              />
-              <Line
-                dataKey="cost"
-                type="linear"
-                stroke="var(--color-cost)"
-                strokeWidth={2}
-                dot={false}
-                activeDot={{ r: 4 }}
-              />
-              <Line
-                dataKey="profit"
-                type="linear"
-                stroke="var(--color-profit)"
-                strokeWidth={2}
-                dot={false}
-                activeDot={{ r: 4 }}
-              />
-            </LineChart>
-          </ChartContainer>
-        </Card>
-
-        <Card className="flex flex-col p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-base font-bold text-foreground">Report</h2>
-              <p className="text-xs text-muted-foreground">Weekly activity</p>
-            </div>
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Options">
-              <MoreVertical className="size-4" />
-            </Button>
-          </div>
-
-          <div className="mt-4 flex flex-1 flex-col justify-between gap-3">
-            <ReportRow
-              icon={Wallet}
-              iconClassName="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-              label="Revenue"
-              value={fmt(actualRevenue)}
-            />
-            <ReportRow
-              icon={CreditCard}
-              iconClassName="bg-orange-500/10 text-orange-600 dark:text-orange-400"
-              label="Cost"
-              value={fmt(actualCost)}
-            />
-            <ReportRow
-              icon={DollarSign}
-              iconClassName="bg-amber-500/10 text-amber-600 dark:text-amber-400"
-              label="Profit"
-              value={fmt(actualProfit)}
-            />
-          </div>
-        </Card>
-      </div>
-
-      <Card className="overflow-hidden p-0">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-          <div className="flex items-center gap-2">
-            <LayoutGrid className="size-4 text-muted-foreground" />
-            <h2 className="text-sm font-bold text-foreground">Transaction log</h2>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setCurrency((c) => (c === "VND" ? "USD" : "VND"))}
-          >
-            Show in {currency === "VND" ? "USD" : "VND"}
+      {error && !current ? (
+        <Card className="flex flex-col items-start gap-3 p-5">
+          <p className="text-sm text-destructive">{error}</p>
+          <Button variant="outline" size="sm" onClick={() => setReloadToken((t) => t + 1)}>
+            Try again
           </Button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3">
-          <div className="relative min-w-0 flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value)
-                setPage(1)
-              }}
-              placeholder="Search transactions..."
-              className="h-9 w-full rounded-lg border border-border bg-background pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            />
+        </Card>
+      ) : !current ? (
+        <Card className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
+          <Spinner className="size-4" />
+          Loading the report...
+        </Card>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <StatCard value={formatUsd(earnedRevenue)} label="Revenue from completed tasks" />
+            <StatCard value={formatUsd(openRevenue)} label="Revenue still in progress" />
+            <StatCard value={`${completionRate.toFixed(0)}%`} label="Completion rate">
+              <ProgressRing percent={completionRate} />
+            </StatCard>
+            <StatCard value={`${scoped.length} ${scoped.length === 1 ? "task" : "tasks"}`} label="By status">
+              <StatusDonut
+                segments={(Object.keys(STATUS_GROUP_META) as StatusGroup[]).map((group) => ({
+                  name: STATUS_GROUP_META[group].label,
+                  value: counts[group],
+                  color: STATUS_GROUP_META[group].color,
+                }))}
+                centerValue={String(scoped.length)}
+              />
+            </StatCard>
           </div>
-        </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                <th className="px-5 py-3">
-                  <SortableHeader label="Task & Status" field="name" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
-                </th>
-                <th className="px-5 py-3 font-medium">Assignee</th>
-                <th className="px-5 py-3">
-                  <SortableHeader label="Revenue" field="revenue" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
-                </th>
-                <th className="px-5 py-3">
-                  <SortableHeader label="Wage" field="wage" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
-                </th>
-                <th className="px-5 py-3">
-                  <SortableHeader label="Net profit" field="profit" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {pageRows.map((t, i) => {
-                const profit = t.revenue - t.wage
-                const status = statusMeta[t.status]
-                const StatusIcon = status.icon
-                return (
-                  <tr
-                    key={t.id}
-                    className={cn(
-                      "border-b border-border last:border-0",
-                      i % 2 === 1 && "bg-muted/30"
-                    )}
-                  >
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={cn(
-                            "flex size-8 shrink-0 items-center justify-center rounded-full",
-                            status.iconBg
-                          )}
-                        >
-                          <StatusIcon className={cn("size-4", status.iconColor)} />
-                        </span>
-                        <div>
-                          <p className="font-medium text-foreground">{t.taskName}</p>
+          <p className="text-xs text-muted-foreground">
+            Revenue is each task&apos;s job price in USD
+            {unpriced > 0 ? ` — ${unpriced} ${unpriced === 1 ? "task has" : "tasks have"} no price yet` : ""}. Wages,
+            profit and trends over time aren&apos;t available in reports yet.
+            {current.truncated ? " Only the first 5,000 tasks are included." : ""}
+          </p>
+
+          <Card className="overflow-hidden p-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <div className="flex items-center gap-2">
+                <LayoutGrid className="size-4 text-muted-foreground" />
+                <h2 className="text-sm font-bold text-foreground">Tasks</h2>
+              </div>
+              <div className="relative min-w-0 flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value)
+                    setPage(1)
+                  }}
+                  placeholder="Search tasks or assignees..."
+                  className="h-9 w-full rounded-lg border border-border bg-background pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <th className="px-5 py-3">
+                      <SortableHeader label="Task & status" field="name" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                    </th>
+                    <th className="px-5 py-3 font-medium">Assignee</th>
+                    <th className="px-5 py-3">
+                      <SortableHeader label="Deadline" field="deadline" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                    </th>
+                    <th className="px-5 py-3">
+                      <SortableHeader label="Revenue" field="revenue" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.map((task, i) => {
+                    const group = statusGroup(task.status)
+                    return (
+                      <tr
+                        key={task.id}
+                        className={cn("border-b border-border last:border-0", i % 2 === 1 && "bg-muted/30")}
+                      >
+                        <td className="px-5 py-3">
+                          <p className="font-medium text-foreground">{task.title}</p>
                           <div className="mt-0.5 flex items-center gap-1.5">
+                            <span
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ background: STATUS_GROUP_META[group].color }}
+                            />
                             <Badge variant="secondary" size="sm">
-                              {status.label}
+                              {isKnownTaskStatus(task.status) ? TASK_STATUS_LABELS[task.status] : task.status}
                             </Badge>
-                            {t.statusNote && (
-                              <span className="text-xs text-muted-foreground">
-                                {t.statusNote}
-                              </span>
-                            )}
                           </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3 text-muted-foreground">{t.assignee ?? "—"}</td>
-                    <td className="px-5 py-3 text-foreground">{fmt(t.revenue)}</td>
-                    <td className="px-5 py-3 text-muted-foreground">{fmt(t.wage)}</td>
-                    <td
+                        </td>
+                        <td className="px-5 py-3 text-muted-foreground">{assigneeName(task)}</td>
+                        <td className="px-5 py-3 text-muted-foreground">
+                          {task.deadline ? formatDateLabel(task.deadline) : "—"}
+                        </td>
+                        <td className="px-5 py-3 text-foreground tabular-nums">
+                          {task.jobPriceUSD != null ? formatUsd(task.jobPriceUSD) : "—"}
+                        </td>
+                      </tr>
+                    )
+                  })}
+
+                  {pageRows.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="px-5 py-10 text-center text-sm text-muted-foreground">
+                        {scoped.length === 0 ? "No tasks yet." : "No matching tasks."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3">
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                Rows per page
+                <Select
+                  value={rowsPerPage}
+                  onValueChange={(value) => {
+                    setRowsPerPage(value as (typeof ROWS_PER_PAGE_OPTIONS)[number])
+                    setPage(1)
+                  }}
+                >
+                  <SelectTrigger className="h-8 w-[68px] justify-between rounded-lg border-border px-2.5 text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    {ROWS_PER_PAGE_OPTIONS.map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {option}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="text-sm text-muted-foreground">
+                  {tableRows.length === 0 ? "0 of 0" : `${startIndex} - ${endIndex} of ${tableRows.length}`}
+                </span>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    onClick={() => goToPage(currentPage - 1)}
+                    disabled={currentPage === 1}
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft className="size-4" />
+                  </Button>
+                  {visiblePages(currentPage, pageCount).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => goToPage(p)}
                       className={cn(
-                        "px-5 py-3 font-medium",
-                        profit >= 0
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-rose-600 dark:text-rose-400"
+                        "flex size-8 items-center justify-center rounded-lg text-sm font-medium transition-colors",
+                        p === currentPage ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"
                       )}
                     >
-                      {fmt(profit)}
-                    </td>
-                  </tr>
-                )
-              })}
-
-              {pageRows.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-5 py-10 text-center text-sm text-muted-foreground">
-                    No matching transactions.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            Rows per page
-            <Select
-              value={rowsPerPage}
-              onValueChange={(value) => {
-                setRowsPerPage(value as (typeof ROWS_PER_PAGE_OPTIONS)[number])
-                setPage(1)
-              }}
-            >
-              <SelectTrigger className="h-8 w-[68px] justify-between rounded-lg border-border px-2.5 text-sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start">
-                {ROWS_PER_PAGE_OPTIONS.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-muted-foreground">
-              {tableRows.length === 0 ? "0 of 0" : `${startIndex} - ${endIndex} of ${tableRows.length}`}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="outline"
-                size="icon-sm"
-                onClick={() => goToPage(currentPage - 1)}
-                disabled={currentPage === 1}
-                aria-label="Previous page"
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => goToPage(p)}
-                  className={cn(
-                    "flex size-8 items-center justify-center rounded-lg text-sm font-medium transition-colors",
-                    p === currentPage ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"
-                  )}
-                >
-                  {p}
-                </button>
-              ))}
-              <Button
-                variant="outline"
-                size="icon-sm"
-                onClick={() => goToPage(currentPage + 1)}
-                disabled={currentPage === pageCount}
-                aria-label="Next page"
-              >
-                <ChevronRight className="size-4" />
-              </Button>
+                      {p}
+                    </button>
+                  ))}
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    onClick={() => goToPage(currentPage + 1)}
+                    disabled={currentPage === pageCount}
+                    aria-label="Next page"
+                  >
+                    <ChevronRight className="size-4" />
+                  </Button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      </Card>
+          </Card>
+        </>
+      )}
     </div>
   )
 }

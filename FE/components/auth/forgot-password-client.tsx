@@ -52,8 +52,10 @@ function getPasswordScore(password: string) {
 // Black/white-only strength bar — no colored stages, just filled vs. unfilled.
 const RESEND_COOLDOWN_SECONDS = 60
 
-const btnDark = "bg-gray-900 text-white hover:bg-gray-800"
-const inputCls = "border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 focus-visible:border-gray-900 focus-visible:ring-gray-900/10"
+// Design system: the one main action is lime with InkMain on it; fields are Surface with a Border hairline and focus
+// in `ring` (PrimaryDeep).
+const btnPrimary = "bg-primary text-primary-foreground hover:bg-primary/80"
+const inputCls = "border-border bg-card text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50"
 
 export default function ForgotPasswordClient() {
   const [step, setStep] = useState<Step>("email")
@@ -168,14 +170,14 @@ export default function ForgotPasswordClient() {
   }
 
   return (
-    <div className="flex w-full flex-1 items-center justify-center self-stretch bg-white">
+    <div className="flex w-full flex-1 items-center justify-center self-stretch bg-background">
       <div className="flex w-full max-w-5xl flex-col items-center gap-10 lg:flex-row lg:items-center lg:gap-16">
         {/* Left side: step overview */}
         <div className="flex flex-col justify-center lg:w-1/2">
-          <h2 className="mb-2 text-3xl font-bold tracking-tight text-gray-900 font-heading">
+          <h2 className="mb-2 text-3xl font-bold tracking-tight text-foreground font-heading">
             Account Recovery
           </h2>
-          <p className="mb-6 text-gray-500">
+          <p className="mb-6 text-muted-foreground">
             Securely reset your password in three simple steps. We&apos;ll send you a one-time code to
             verify your email, then you can set a new password for your account.
           </p>
@@ -185,14 +187,14 @@ export default function ForgotPasswordClient() {
                 <div
                   className={cn(
                     "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-medium",
-                    n <= activeStepNumber ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-400"
+                    n <= activeStepNumber ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
                   )}
                 >
                   {n < activeStepNumber ? <CheckIcon className="size-3.5" /> : n}
                 </div>
                 <div>
-                  <h3 className="font-medium text-gray-900">{title}</h3>
-                  <p className="text-sm text-gray-500">{description}</p>
+                  <h3 className="font-medium text-foreground">{title}</h3>
+                  <p className="text-sm text-muted-foreground">{description}</p>
                 </div>
               </div>
             ))}
@@ -201,26 +203,26 @@ export default function ForgotPasswordClient() {
 
         {/* Right side: form */}
         <div className="w-full lg:w-1/2">
-          <Card className="border-2 border-gray-200 bg-white">
-            <CardHeader className="border-gray-100">
+          <Card className="border border-border bg-card">
+            <CardHeader className="border-border">
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-gray-900">Reset Password</CardTitle>
-                  <CardDescription className="text-gray-500">
+                  <CardTitle className="text-2xl text-foreground">Reset Password</CardTitle>
+                  <CardDescription className="text-muted-foreground">
                     Secure your account with a new password
                   </CardDescription>
                 </div>
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100">
-                  <LockIcon className="h-5 w-5 text-gray-900" />
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted">
+                  <LockIcon className="h-5 w-5 text-foreground" />
                 </div>
               </div>
-              <Separator className="mt-6 bg-gray-100" />
+              <Separator className="mt-6 bg-muted" />
             </CardHeader>
 
             <CardContent>
               {step === "email" && (
                 <form onSubmit={onSubmitEmail} noValidate className="space-y-4">
-                  <Alert className="border-gray-200 bg-gray-50 text-gray-700">
+                  <Alert className="border-border bg-muted/50 text-foreground">
                     <AlertDescription>
                       Enter the email address associated with your account. We&apos;ll send you a
                       verification code.
@@ -229,7 +231,7 @@ export default function ForgotPasswordClient() {
 
                   <FieldGroup>
                     <Field>
-                      <FieldLabel htmlFor="fp-email" className="text-gray-700">
+                      <FieldLabel htmlFor="fp-email" className="text-foreground">
                         Email Address
                       </FieldLabel>
                       <div className="relative">
@@ -248,7 +250,7 @@ export default function ForgotPasswordClient() {
                           disabled={isLoading}
                           aria-invalid={!!fieldErrors.email}
                         />
-                        <MailIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                        <MailIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                       </div>
                       {fieldErrors.email && <FieldError>{fieldErrors.email}</FieldError>}
                     </Field>
@@ -260,7 +262,7 @@ export default function ForgotPasswordClient() {
                     </Alert>
                   )}
 
-                  <Button type="submit" className={cn("w-full", btnDark)} disabled={isLoading}>
+                  <Button type="submit" className={cn("w-full", btnPrimary)} disabled={isLoading}>
                     {isLoading ? "Sending…" : "Send Verification Code"}
                     {!isLoading && <ArrowRightIcon className="ml-2 h-4 w-4" />}
                   </Button>
@@ -269,17 +271,17 @@ export default function ForgotPasswordClient() {
 
               {step === "otp" && (
                 <form onSubmit={onSubmitOtp} noValidate className="space-y-4">
-                  <Alert className="border-gray-200 bg-gray-50 text-gray-700">
+                  <Alert className="border-border bg-muted/50 text-foreground">
                     <AlertDescription>
                       We&apos;ve sent a 6-digit verification code to{" "}
-                      <span className="font-medium text-gray-900">{email}</span>. Please check your
+                      <span className="font-medium text-foreground">{email}</span>. Please check your
                       inbox and spam folder.
                     </AlertDescription>
                   </Alert>
 
                   <FieldGroup>
                     <Field>
-                      <FieldLabel htmlFor="fp-otp" className="text-gray-700">
+                      <FieldLabel htmlFor="fp-otp" className="text-foreground">
                         Verification Code
                       </FieldLabel>
                       <Input
@@ -301,7 +303,7 @@ export default function ForgotPasswordClient() {
                       {fieldErrors.otp ? (
                         <FieldError>{fieldErrors.otp}</FieldError>
                       ) : (
-                        <FieldDescription className="text-gray-500">
+                        <FieldDescription className="text-muted-foreground">
                           Enter the 6-digit code we sent to your email
                         </FieldDescription>
                       )}
@@ -314,12 +316,12 @@ export default function ForgotPasswordClient() {
                     </Alert>
                   )}
 
-                  <Button type="submit" className={cn("w-full", btnDark)} disabled={isLoading}>
+                  <Button type="submit" className={cn("w-full", btnPrimary)} disabled={isLoading}>
                     {isLoading ? "Verifying…" : "Verify Code"}
                   </Button>
 
                   <div className="text-center">
-                    <p className="text-sm text-gray-500">
+                    <p className="text-sm text-muted-foreground">
                       Didn&apos;t receive the code?{" "}
                       {countdown > 0 ? (
                         <span>Resend in {countdown}s</span>
@@ -327,7 +329,7 @@ export default function ForgotPasswordClient() {
                         <Button
                           type="button"
                           variant="link"
-                          className="h-auto p-0 text-sm text-gray-900"
+                          className="h-auto p-0 text-sm text-foreground"
                           onClick={resendOtp}
                           disabled={isLoading}
                         >
@@ -345,7 +347,7 @@ export default function ForgotPasswordClient() {
                       setApiError(null)
                       setFieldErrors({})
                     }}
-                    className="w-full text-center text-sm font-medium text-gray-500 hover:text-gray-900"
+                    className="w-full text-center text-sm font-medium text-muted-foreground hover:text-foreground"
                   >
                     Use a different email
                   </button>
@@ -354,13 +356,13 @@ export default function ForgotPasswordClient() {
 
               {step === "password" && (
                 <form onSubmit={onSubmitPassword} noValidate className="space-y-4">
-                  <div className="mb-4 text-sm text-gray-500">
+                  <div className="mb-4 text-sm text-muted-foreground">
                     Create a strong password with a mix of letters, numbers, and symbols.
                   </div>
 
                   <FieldGroup>
                     <Field>
-                      <FieldLabel htmlFor="fp-password" className="text-gray-700">
+                      <FieldLabel htmlFor="fp-password" className="text-foreground">
                         New Password
                       </FieldLabel>
                       <div className="relative">
@@ -383,7 +385,7 @@ export default function ForgotPasswordClient() {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="absolute top-0 right-0 h-full px-3 py-2 text-gray-400 hover:bg-transparent hover:text-gray-700"
+                          className="absolute top-0 right-0 h-full px-3 py-2 text-muted-foreground hover:bg-transparent hover:text-foreground"
                           onClick={() => setIsPasswordVisible((v) => !v)}
                         >
                           {isPasswordVisible ? <EyeOffIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
@@ -397,7 +399,7 @@ export default function ForgotPasswordClient() {
                             key={i}
                             className={cn(
                               "h-1.5 flex-1 rounded-full transition-colors duration-300",
-                              i < pwScore ? "bg-gray-900" : "bg-gray-200"
+                              i < pwScore ? "bg-foreground" : "bg-muted"
                             )}
                           />
                         ))}
@@ -406,14 +408,14 @@ export default function ForgotPasswordClient() {
                       {fieldErrors.password ? (
                         <FieldError>{fieldErrors.password}</FieldError>
                       ) : (
-                        <FieldDescription className="text-gray-500">
+                        <FieldDescription className="text-muted-foreground">
                           Must have at least 8 characters with uppercase, lowercase, and a number
                         </FieldDescription>
                       )}
                     </Field>
 
                     <Field>
-                      <FieldLabel htmlFor="fp-confirm-password" className="text-gray-700">
+                      <FieldLabel htmlFor="fp-confirm-password" className="text-foreground">
                         Confirm Password
                       </FieldLabel>
                       <div className="relative">
@@ -436,7 +438,7 @@ export default function ForgotPasswordClient() {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="absolute top-0 right-0 h-full px-3 py-2 text-gray-400 hover:bg-transparent hover:text-gray-700"
+                          className="absolute top-0 right-0 h-full px-3 py-2 text-muted-foreground hover:bg-transparent hover:text-foreground"
                           onClick={() => setIsConfirmPasswordVisible((v) => !v)}
                         >
                           {isConfirmPasswordVisible ? (
@@ -457,7 +459,7 @@ export default function ForgotPasswordClient() {
                     </Alert>
                   )}
 
-                  <Button type="submit" className={cn("w-full", btnDark)} disabled={isLoading}>
+                  <Button type="submit" className={cn("w-full", btnPrimary)} disabled={isLoading}>
                     {isLoading ? "Saving…" : "Reset Password"}
                   </Button>
                 </form>
@@ -465,28 +467,28 @@ export default function ForgotPasswordClient() {
 
               {step === "success" && (
                 <div className="space-y-6 py-4 text-center">
-                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gray-900">
-                    <CheckIcon className="h-8 w-8 text-white" strokeWidth={2.5} />
+                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary">
+                    <CheckIcon className="h-8 w-8 text-primary-foreground" strokeWidth={2.5} />
                   </div>
                   <div>
-                    <h3 className="text-xl font-medium text-gray-900">Password Reset Successful</h3>
-                    <p className="mt-2 text-gray-500">
+                    <h3 className="text-xl font-medium text-foreground">Password Reset Successful</h3>
+                    <p className="mt-2 text-muted-foreground">
                       Your password has been updated. All other sessions have been signed out — you can
                       now sign in with your new password.
                     </p>
                   </div>
-                  <Link href="/login" className={cn("flex w-full items-center justify-center rounded-lg py-2 text-sm font-medium", btnDark)}>
+                  <Link href="/login" className={cn("flex w-full items-center justify-center rounded-lg py-2 text-sm font-medium", btnPrimary)}>
                     Sign in
                   </Link>
                 </div>
               )}
             </CardContent>
 
-            <CardFooter className="flex justify-center border-gray-100 p-6">
+            <CardFooter className="flex justify-center border-border p-6">
               {step !== "success" && (
-                <p className="text-sm text-gray-500">
+                <p className="text-sm text-muted-foreground">
                   Remember your password?{" "}
-                  <Link href="/login" className="font-medium text-gray-900 hover:underline">
+                  <Link href="/login" className="font-medium text-foreground hover:underline">
                     Sign in
                   </Link>
                 </p>

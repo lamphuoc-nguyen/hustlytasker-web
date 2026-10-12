@@ -102,7 +102,6 @@ export interface MemberJoinedPayload extends BaseEventPayload {
   memberName: string;
 }
 
-/** Clients still run on mock data (`lib/mock/clients.ts`) — no backend endpoint yet, so this is not wired up until one exists. */
 export interface ClientChangedPayload extends BaseEventPayload {
   clientId: string;
   name: string;

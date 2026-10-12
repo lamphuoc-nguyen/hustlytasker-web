@@ -12,14 +12,16 @@ import {
   StepperTrigger,
 } from "@/components/reui/stepper"
 
-const STEPS = ["General Info", "Video", "Finance", "Assets", "Preview"] as const
+const DEFAULT_STEPS = ["General Info", "Video", "Finance", "Assets", "Preview"] as const
 
 interface TaskStepperProps {
   step: number
   onStepClick?: (step: number) => void
+  /** Step labels — defaults to the create-task wizard's five; the portal's request wizard passes its own. */
+  steps?: readonly string[]
 }
 
-export default function TaskStepper({ step, onStepClick }: TaskStepperProps) {
+export default function TaskStepper({ step, onStepClick, steps = DEFAULT_STEPS }: TaskStepperProps) {
   return (
     <Stepper
       value={step}
@@ -29,7 +31,7 @@ export default function TaskStepper({ step, onStepClick }: TaskStepperProps) {
       }}
     >
       <StepperNav>
-        {STEPS.map((label, index) => {
+        {steps.map((label, index) => {
           const stepNumber = index + 1
           const clickable = stepNumber < step && !!onStepClick
 
@@ -47,7 +49,7 @@ export default function TaskStepper({ step, onStepClick }: TaskStepperProps) {
                 </StepperTitle>
               </StepperTrigger>
 
-              {stepNumber < STEPS.length && (
+              {stepNumber < steps.length && (
                 <StepperSeparator className="absolute inset-x-0 top-3 left-[calc(50%+0.875rem)] m-0 group-data-[orientation=horizontal]/stepper-nav:w-[calc(100%-2rem+0.225rem)] group-data-[orientation=horizontal]/stepper-nav:flex-none" />
               )}
             </StepperItem>

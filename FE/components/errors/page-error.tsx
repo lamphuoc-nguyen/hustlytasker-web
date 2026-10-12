@@ -1,6 +1,6 @@
-import Link from "next/link"
 import { AlertTriangle, RotateCw } from "lucide-react"
 
+import { SUPPORT_MAILTO } from "@/lib/support"
 import { cn } from "@/lib/utils"
 
 interface PageErrorProps {
@@ -25,17 +25,17 @@ export function PageError({
     <div
       role="alert"
       className={cn(
-        "flex flex-col items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-6 py-12 text-center",
+        "flex flex-col items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-6 py-12 text-center dark:border-red-500/30 dark:bg-red-500/10",
         className,
       )}
     >
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-red-100 text-red-600">
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-400">
         <AlertTriangle className="h-5 w-5" strokeWidth={2.5} />
       </span>
 
       <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold text-red-900">{title}</h2>
-        <p className="max-w-sm text-sm leading-relaxed text-red-700">{message}</p>
+        <h2 className="text-base font-semibold text-red-900 dark:text-red-200">{title}</h2>
+        <p className="max-w-sm text-sm leading-relaxed text-red-700 dark:text-red-300">{message}</p>
       </div>
 
       <div className="mt-2 flex items-center gap-3">
@@ -49,12 +49,12 @@ export function PageError({
             Try again
           </button>
         )}
-        <Link
-          href="/contact"
-          className="text-sm font-semibold text-red-800 underline underline-offset-2 hover:text-red-900"
+        <a
+          href={SUPPORT_MAILTO}
+          className="text-sm font-semibold text-red-800 underline underline-offset-2 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200"
         >
           Contact support
-        </Link>
+        </a>
       </div>
     </div>
   )

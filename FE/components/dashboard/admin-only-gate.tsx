@@ -24,14 +24,17 @@ import { PageError } from "@/components/errors/page-error"
 export default function AdminOnlyGate({
   children,
   allowWorkspaceManager = false,
+  allowTeamAdmin = false,
 }: {
   children: React.ReactNode
   allowWorkspaceManager?: boolean
+  /** Also let through the OWNER/ADMIN of the active team (`ProfileRole`), for pages guarded at team level. */
+  allowTeamAdmin?: boolean
 }) {
   const { user, loading, error } = useCurrentUser()
-  const { workspaceRole, loading: workspaceLoading } = useActiveWorkspace()
+  const { profile, workspaceRole, loading: workspaceLoading } = useActiveWorkspace()
 
-  if (loading || (allowWorkspaceManager && workspaceLoading)) {
+  if (loading || ((allowWorkspaceManager || allowTeamAdmin) && workspaceLoading)) {
     return <p className="text-sm text-muted-foreground">Loading...</p>
   }
 
@@ -39,7 +42,10 @@ export default function AdminOnlyGate({
     return <PageError message={error ?? "Failed to load your account."} />
   }
 
-  const allowed = hasFullAccess(user.role) || (allowWorkspaceManager && canManageWorkspace(workspaceRole))
+  const allowed =
+    hasFullAccess(user.role) ||
+    (allowWorkspaceManager && canManageWorkspace(workspaceRole)) ||
+    (allowTeamAdmin && (profile?.role === "OWNER" || profile?.role === "ADMIN"))
 
   if (!allowed) {
     return (

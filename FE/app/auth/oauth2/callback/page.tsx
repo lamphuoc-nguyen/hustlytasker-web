@@ -5,6 +5,9 @@
 // set the accessToken/refreshToken HttpOnly cookies — there's nothing left
 // to do here but forward the user into the app. On failure it appends
 // `?error=oauth2`, which we forward to /login so it can show a message.
+//
+// Connecting Google Drive / Dropbox (Workspace settings → Integrations) comes back through this same page
+// with `?integration=google&status=connected|cancelled|error` — those go back to the Integrations tab.
 import { redirect } from "next/navigation";
 
 export default async function OAuth2CallbackPage({
@@ -12,7 +15,15 @@ export default async function OAuth2CallbackPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { error } = await searchParams;
+  const { error, integration, status } = await searchParams;
+  if (typeof integration === "string") {
+    const query = new URLSearchParams({
+      tab: "integrations",
+      integration,
+      status: typeof status === "string" ? status : "error",
+    });
+    redirect(`/dashboard/settings/workspace?${query.toString()}`);
+  }
   if (error) {
     redirect("/login?error=oauth2");
   }

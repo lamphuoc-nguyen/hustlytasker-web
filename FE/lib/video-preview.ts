@@ -39,3 +39,34 @@ export function getVideoPreviewInfo(rawUrl: string | null | undefined): VideoPre
     thumbnailUrl: youtubeId ? `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` : null,
   }
 }
+
+/**
+ * A YouTube watch/embed/shorts link inside a raw string, with or without a protocol.
+ *
+ * <p>This is the *classifying* matcher: it answers "does this row earn a video badge?"
+ * without needing a parseable URL, which is what someone pasting `youtu.be/abc` into a
+ * delivery-link field actually gives us. `getVideoPreviewInfo` above parses the URL
+ * properly instead, because it needs the hostname as well as the id.
+ */
+const YOUTUBE_LINK_PATTERN =
+  /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/
+
+export function getYouTubeVideoId(url: string): string | null {
+  return url.match(YOUTUBE_LINK_PATTERN)?.[1] ?? null
+}
+
+/** A link straight to a video file the browser can play itself. */
+export function looksLikeVideoFile(url: string): boolean {
+  return /\.(mp4|webm|ogv|mov|m4v)(?:[?#]|$)/i.test(url)
+}
+
+/** Either of the two shapes above — "is there a video behind this link at all?". */
+export function looksLikeVideoLink(url: string | null | undefined): boolean {
+  if (!url) return false
+  return YOUTUBE_LINK_PATTERN.test(url) || looksLikeVideoFile(url)
+}
+
+/** Signed Mux poster — `thumbnailToken` is only issued for READY videos (Files tiles, project task rows). */
+export function muxThumbnailUrl(playbackId: string, thumbnailToken: string): string {
+  return `https://image.mux.com/${encodeURIComponent(playbackId)}/thumbnail.jpg?token=${encodeURIComponent(thumbnailToken)}`
+}

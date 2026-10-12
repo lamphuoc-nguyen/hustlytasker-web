@@ -1,57 +1,167 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
-  AlertTriangle,
+  ArrowUpDown,
+  Captions,
   Check,
-  ChevronLeft,
+  Columns2,
+  Copy,
+  Download,
+  FileText,
+  FolderArchive,
+  Globe,
+  GripVertical,
+  History,
+  Info,
+  Link2,
+  ListFilter,
   Loader2,
-  Pause,
-  Play,
-  Reply,
-  RotateCcw,
-  RotateCw,
-  Send,
+  Lock,
+  MessageSquare,
+  Mic,
+  MoreHorizontal,
+  PenLine,
+  Plus,
+  Search,
+  Share2,
+  Undo2,
+  UnfoldHorizontal,
   Upload,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react"
 
-import { cn, getInitials } from "@/lib/utils"
-import { formatDateLabel } from "@/lib/format-invitation"
-import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
+import { cn } from "@/lib/utils"
+import { formatClock } from "@/lib/format-timecode"
+import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
 import { canManageWorkspace } from "@/lib/access"
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
+import {
+  REVIEW_CLIENT_LINK_GONE,
+  approveSendFailure,
+  approveSendTarget,
+  clientLinkFailure,
+  guidedReviewAction,
+  selfApprovalBlocked,
+} from "@/lib/review-send"
+import { isReopenPending } from "@/lib/client-review-time"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useNowAt } from "@/lib/hooks/use-now-at"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
-import { uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
+import ReviewHistory, {
+  standingApprovalAt,
+  taskStatusRows,
+  useReviewHistory,
+} from "@/components/dashboard/review/review-history"
+import { StatusHistorySection, TaskStatusHistorySection } from "@/components/dashboard/task-view/task-status-history"
 import {
-  ApiError,
+  COMMENT_BODY_MAX,
+  CommentBubble,
+  buildThreads,
+  reviewCommentErrorMessage,
+  type CommentActions,
+} from "@/components/dashboard/review/review-comment-bubble"
+import {
+  ClientDownloadRow,
+  ClientLinkDialog,
+  ClientReviewBanner,
+  EmptyState,
+  FailedState,
+  PendingReopenNotice,
+  ProcessingPanel,
+  ProcessingState,
+  UploadReceipt,
+} from "@/components/dashboard/review/video-review-panels"
+import { uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
+import { startBrowserDownload } from "@/lib/review-folder-download"
+import { muxThumbnailUrl } from "@/lib/video-preview"
+import { qualityLevels, setQualityLevel, useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
+import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { useEntitlements } from "@/lib/hooks/use-entitlements"
+import {
+  DRAWING_COLORS,
+  DRAWING_STROKE_WIDTH,
+  drawingTooLarge,
+  parseDrawing,
+  toAnnotation,
+  type DrawingStroke,
+} from "@/lib/review-drawing"
+import {
+  COMMENT_ATTACHMENT_ACCEPT,
+  COMMENT_ATTACHMENT_MAX_COUNT,
+  commentAttachmentProblem,
+  uploadCommentAttachment,
+} from "@/lib/review-comment-attachments"
+import {
   abortReviewUpload,
+  addReviewReaction,
   approveAndSendToClient,
   confirmReviewFixDone,
+  confirmReviewTaskComplete,
   createReviewComment,
+  deleteReviewComment,
+  editReviewComment,
   getReviewAssetForTask,
+  getReviewAssetVersions,
+  getReviewClientComments,
+  getReviewClientLink,
+  setTaskClientDownload,
   getReviewComments,
   getReviewPlaybackTicket,
+  getReviewVersionDownloadUrl,
   getTask,
-  updateTaskStatus,
+  getWorkspaceSettings,
+  markReviewFeedbackDone,
+  removeReviewReaction,
+  reopenReviewComment,
+  resolveReviewComment,
 } from "@/lib/api"
 import type {
-  PlaybackTicketResponse,
+  ReviewAssetVersionItem,
   ReviewCommentResponse,
   TaskReviewAssetResponse,
   TaskResponse,
+  WorkspaceSettingsResponse,
+  ReviewShareLinkResponse,
 } from "@/lib/api"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
-import { Bubble, BubbleContent } from "@/components/ui/bubble"
-import { Message, MessageAvatar, MessageContent, MessageFooter } from "@/components/ui/message"
-import { Marker, MarkerContent } from "@/components/ui/marker"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { InviteClientDialog, InviteClientMenuItem } from "@/components/dashboard/client-invite/invite-client-dialog"
+import { toast } from "@/components/ui/toast"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
+import ReviewAssetStatus from "@/components/dashboard/review-asset-status"
+import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
+import ReviewInstructions from "@/components/dashboard/review/review-instructions"
+import { managedByLabel } from "@/components/dashboard/task/task-manager-field"
+import { versionLabel } from "@/components/dashboard/review/version-select"
+import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
+import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
+import ReviewComposer from "@/components/dashboard/review/review-composer"
+import ProjectFilePanel from "@/components/dashboard/review/project-file-panel"
+import PdfPageView from "@/components/dashboard/review/pdf-page-view"
+import VersionCompare from "@/components/dashboard/review/version-compare"
+import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
+import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
+import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
+import { showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 
 /* ─────────────────────────────────────────────
    Review-pipeline status constants
@@ -60,141 +170,66 @@ import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/comp
 const REVIEW_A2 = "Đã nộp video (nội bộ)" // submitted for internal review
 const REVIEW_A3 = "Đang sửa feedback (nội bộ)" // internal reviewer requested changes
 const REVIEW_A4 = "Đã sửa feedback (nội bộ)" // editor confirmed internal fix
+const REVIEW_A5 = "Đã gửi video (khách)" // sent to the client
 const REVIEW_A6 = "Đã nhận feedback (khách)" // client requested changes
 const REVIEW_A7 = "Đã sửa feedback (khách)" // editor confirmed client fix
+const TASK_COMPLETED = "Hoàn tất" // the task is done
 
 const POLL_INTERVAL_MS = 4000
+/** Re-reads of the task after a version turns READY, waiting for the backend's automatic move to A2. */
+const TASK_SYNC_ATTEMPTS = 5
+const TASK_SYNC_INTERVAL_MS = 2000
 
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) seconds = 0
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  return `${m}:${s.toString().padStart(2, "0")}`
+function isInFlight(status: TaskReviewAssetResponse["pipelineStatus"]): boolean {
+  return status === "UPLOADING" || status === "UPLOADED" || status === "PROCESSING"
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  const units = ["KB", "MB", "GB", "TB"]
-  let value = bytes / 1024
-  let i = 0
-  while (value >= 1024 && i < units.length - 1) {
-    value /= 1024
-    i++
+/** The review panel's width, dragged by its edge and remembered in this browser. */
+const PANEL_WIDTH_KEY = "velox-review-panel-width"
+const PANEL_WIDTH_DEFAULT = 380
+
+function clampPanelWidth(width: number) {
+  return Math.round(Math.min(Math.max(width, 300), 640))
+}
+
+function storedPanelWidth() {
+  try {
+    const stored = typeof window === "undefined" ? null : Number(window.localStorage.getItem(PANEL_WIDTH_KEY))
+    return stored ? clampPanelWidth(stored) : PANEL_WIDTH_DEFAULT
+  } catch {
+    return PANEL_WIDTH_DEFAULT
   }
-  return `${value.toFixed(1)} ${units[i]}`
 }
 
-function SkipButton({
-  direction,
-  seconds,
-  onClick,
+function rememberPanelWidth(width: number) {
+  try {
+    window.localStorage.setItem(PANEL_WIDTH_KEY, String(width))
+  } catch {
+    // Private mode or blocked storage: the panel just opens at its default width next time.
+  }
+}
+
+type PanelTab = "comments" | "instructions" | "history" | "transcript" | "projectFile"
+
+/** One frame at the 30 fps most review cuts are delivered at — what ← and → step by. */
+const FRAME_SECONDS = 1 / 30
+
+export default function VideoReviewView({
+  taskId,
+  assetId = null,
+  variant = "page",
+  onClose,
+  onOpenChat,
 }: {
-  direction: "back" | "forward"
-  seconds: number
-  onClick: () => void
+  taskId: string
+  /** VX-OUTPUTS-001 — which of the task's outputs to review; null opens its most recent upload. */
+  assetId?: string | null
+  /** "overlay" is the full-screen task view opened from a list (`?task=`): its own top bar, the body fills the screen. */
+  variant?: "page" | "overlay"
+  onClose?: () => void
+  onOpenChat?: () => void
 }) {
-  const Icon = direction === "back" ? RotateCcw : RotateCw
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`${direction === "back" ? "Rewind" : "Forward"} ${seconds} seconds`}
-      className="relative flex size-8 items-center justify-center text-white/90 transition-colors hover:text-white"
-    >
-      <Icon className="size-5" strokeWidth={1.75} />
-      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[9px] font-semibold">
-        {seconds}
-      </span>
-    </button>
-  )
-}
-
-interface CommentThread {
-  root: ReviewCommentResponse
-  replies: ReviewCommentResponse[]
-}
-
-function buildThreads(comments: ReviewCommentResponse[]): CommentThread[] {
-  const roots = comments.filter((c) => c.parentId === null)
-  return roots
-    .map((root) => ({
-      root,
-      replies: comments
-        .filter((c) => c.parentId === root.id)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    }))
-    .sort((a, b) => {
-      const ta = a.root.timecodeMs ?? Number.POSITIVE_INFINITY
-      const tb = b.root.timecodeMs ?? Number.POSITIVE_INFINITY
-      return ta - tb
-    })
-}
-
-function CommentBubble({
-  comment,
-  authorName,
-  authorAvatarUrl,
-  isOwn,
-  onSeek,
-  onReply,
-}: {
-  comment: ReviewCommentResponse
-  authorName: string
-  authorAvatarUrl?: string | null
-  isOwn: boolean
-  onSeek: (ms: number) => void
-  onReply?: () => void
-}) {
-  return (
-    <Message align={isOwn ? "end" : "start"}>
-      <MessageAvatar>
-        <Avatar size="sm">
-          <AvatarImage src={authorAvatarUrl || undefined} alt={authorName} />
-          <AvatarFallback>{getInitials(authorName)}</AvatarFallback>
-        </Avatar>
-      </MessageAvatar>
-      <MessageContent>
-        <div className="flex items-center gap-1.5 px-1">
-          <span className="text-xs font-medium text-foreground">{authorName}</span>
-          {comment.timecodeMs !== null && (
-            <Marker>
-              <MarkerContent
-                asChild
-                onClick={() => onSeek(comment.timecodeMs as number)}
-                className="cursor-pointer bg-primary/10 text-primary hover:bg-primary/15"
-              >
-                {formatTime(comment.timecodeMs / 1000)}
-              </MarkerContent>
-            </Marker>
-          )}
-        </div>
-
-        <Bubble variant={isOwn ? "default" : "muted"}>
-          <BubbleContent>{comment.body}</BubbleContent>
-        </Bubble>
-
-        <MessageFooter className="flex items-center gap-2">
-          <span>{formatDateLabel(comment.createdAt)}</span>
-          {onReply && (
-            <button
-              type="button"
-              onClick={onReply}
-              className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <Reply className="size-3" />
-              Reply
-            </button>
-          )}
-        </MessageFooter>
-      </MessageContent>
-    </Message>
-  )
-}
-
-/* ─────────────────────────────────────────────
-   Main component
-───────────────────────────────────────────── */
-export default function VideoReviewView({ taskId }: { taskId: string }) {
+  const overlay = variant === "overlay"
   const { user: currentUser } = useCurrentUser()
   const {
     profile,
@@ -206,6 +241,9 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
   } = useActiveWorkspace()
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
+  // Version compare is a plan feature (Agency and up).
+  const { hasFeature } = useEntitlements(profile?.id ?? null)
+  const canCompare = hasFeature("VERSION_COMPARE")
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -220,14 +258,65 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
   const [assetError, setAssetError] = useState<string | null>(null)
   const assetLoading = reviewAsset === undefined && assetError === null
 
-  const [playback, setPlayback] = useState<PlaybackTicketResponse | null>(null)
-  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  // A version this page saw in flight — once it's READY, keep re-reading the task until the backend's A2 flip lands.
+  const [syncVersionId, setSyncVersionId] = useState<string | null>(null)
+  const [confirmUploadOpen, setConfirmUploadOpen] = useState(false)
+  // VX-REVIEW-REVISION-001 / VX-REVIEW-APPROVE-001 — the two decisions that end an internal round, each asked once.
+  const [confirmDecision, setConfirmDecision] = useState<"request-changes" | "approve-send" | null>(null)
+  const [clientLink, setClientLink] = useState<{ share: ReviewShareLinkResponse; justSent: boolean } | null>(null)
+  const [clientLinkLoading, setClientLinkLoading] = useState(false)
+  // 1564 — the client link of the task (at Sent to client) expired or was revoked: holds the task snapshot it was seen on.
+  const [goneLinkKey, setGoneLinkKey] = useState<string | null>(null)
+  // 1565 — a newer cut became the head while this page showed the old one; the message, with a Reload next to it.
+  const [staleHead, setStaleHead] = useState<string | null>(null)
+  // Status automation v2 (W5-C) — Share -> Invite client: personal links for the client's contacts.
+  const [inviteClientOpen, setInviteClientOpen] = useState(false)
 
   const [comments, setComments] = useState<ReviewCommentResponse[]>([])
   const [commentError, setCommentError] = useState<string | null>(null)
+  // The client's review-link comments are a separate list from the team thread (backend keeps the two apart).
+  const [clientComments, setClientComments] = useState<ReviewCommentResponse[]>([])
+  // VX-E06 — the workspace's review automations, so the page can say what is about to happen on its own.
+  const [reviewRules, setReviewRules] = useState<WorkspaceSettingsResponse | null>(null)
+  useEffect(() => {
+    if (!workspaceId) return
+    let cancelled = false
+    getWorkspaceSettings(workspaceId)
+      .then(({ data }) => {
+        if (!cancelled) setReviewRules(data)
+      })
+      .catch(() => {
+        // Without the rules the page just doesn't announce them; nothing else depends on this.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [workspaceId])
+  const [clientCommentsError, setClientCommentsError] = useState<string | null>(null)
+  // Timeliner's one list, narrowed from its filter: everyone, the team's internal notes, or the client's.
+  const [audience, setAudience] = useState<"all" | "internal" | "client">("all")
+  const [commentSort, setCommentSort] = useState<"timecode" | "newest" | "oldest">("timecode")
+  const [commentSearch, setCommentSearch] = useState("")
+  const [searchOpen, setSearchOpen] = useState(false)
+  // The note being written floats over the player; a reply opens under its thread instead.
+  const [composerOpen, setComposerOpen] = useState(false)
+  // Bumped by the player's mic button: the composer opens and starts recording a voice note.
+  const [recordToken, setRecordToken] = useState(0)
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null)
+  const [speed, setSpeed] = useState(1)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [downloading, setDownloading] = useState(false)
+  const [panelWidth, setPanelWidth] = useState(storedPanelWidth)
+  const [resizing, setResizing] = useState(false)
+  const stageColumnRef = useRef<HTMLDivElement>(null)
+  const splitRef = useRef<HTMLDivElement>(null)
+  const threadListRef = useRef<HTMLDivElement>(null)
 
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null)
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null)
+  // VX-E05: what this browser just delivered — kept after the upload so "sent", "processing" and "ready for review"
+  // stay three separate, visible steps instead of one spinner.
+  const [receipt, setReceipt] = useState<{ fileName: string; totalBytes: number } | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploadSessionId, setUploadSessionId] = useState<string | null>(null)
   const [cancellingUpload, setCancellingUpload] = useState(false)
@@ -244,6 +333,37 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
   const [draft, setDraft] = useState("")
   const [attachTimestamp, setAttachTimestamp] = useState(true)
   const [replyTo, setReplyTo] = useState<string | null>(null)
+  const [posting, setPosting] = useState(false)
+  const [composerError, setComposerError] = useState<string | null>(null)
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const attachmentInputRef = useRef<HTMLInputElement>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState("")
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [commentBusyId, setCommentBusyId] = useState<string | null>(null)
+
+  // Versions: every cut of this output. `viewVersionId` null = the latest; an older cut keeps its own feedback.
+  const [versions, setVersions] = useState<ReviewAssetVersionItem[]>([])
+  const [viewVersionId, setViewVersionId] = useState<string | null>(null)
+  // VX-E09: Compare opens VersionCompare (its own two players and transport) in place of the review player.
+  const [compareOn, setCompareOn] = useState(false)
+
+  // The panel's tab: what was picked, else the brief while there's nothing uploaded yet (the editor reads what's wanted
+  // first), else the comments.
+  const [chosenTab, setSidebarTab] = useState<PanelTab | null>(null)
+  const [commentFilter, setCommentFilter] = useState<"all" | "open" | "resolved">("all")
+  // Section: a time range for the next comment — in-point first, then out-point.
+  const [section, setSection] = useState<{ startMs: number; endMs: number | null } | null>(null)
+  // Draw: the next comment's drawing — pinned to the frame it was drawn on (`atMs`), editable while `editing`.
+  // `shownDrawing` is a posted comment's drawing being looked at.
+  // VX-E07: on a PDF the drawing belongs to a page instead of a frame (`page`; `atMs` unused).
+  const [drawing, setDrawing] = useState<{ atMs: number; page?: number; strokes: DrawingStroke[]; editing: boolean } | null>(null)
+  // VX-E07 — the PDF page on screen, and the canvas the drawing layer sits on.
+  const [pdfPage, setPdfPage] = useState(1)
+  const pdfCanvasRef = useRef<HTMLCanvasElement>(null)
+  const [drawColor, setDrawColor] = useState<string>(DRAWING_COLORS[0])
+  const [shownDrawing, setShownDrawing] = useState<{ commentId: string; strokes: DrawingStroke[] } | null>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
 
   /* ---- load task + review asset ---- */
 
@@ -253,19 +373,21 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
       setTask(res.data)
       setTaskError(null)
     } catch (err) {
-      setTaskError(err instanceof ApiError ? err.message : "Failed to load the task.")
+      setTaskError(apiErrorMessage(err, "Failed to load the task."))
     }
   }, [taskId])
 
   const loadReviewAsset = useCallback(async () => {
     try {
-      const res = await getReviewAssetForTask(taskId)
-      setReviewAsset(res.data)
+      const res = await getReviewAssetForTask(taskId, assetId)
+      // A task with nothing uploaded answers without `data` at all — that's "no video", not "still loading".
+      setReviewAsset(res.data ?? null)
       setAssetError(null)
+      if (res.data && isInFlight(res.data.pipelineStatus)) setSyncVersionId(res.data.versionId)
     } catch (err) {
-      setAssetError(err instanceof ApiError ? err.message : "Failed to load the review video.")
+      setAssetError(apiErrorMessage(err, "Failed to load the review video."))
     }
-  }, [taskId])
+  }, [taskId, assetId])
 
   useEffect(() => {
     // Inlined rather than calling loadTask()/loadReviewAsset() (which stay
@@ -283,22 +405,23 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
       })
       .catch((err) => {
         if (cancelled) return
-        setTaskError(err instanceof ApiError ? err.message : "Failed to load the task.")
+        setTaskError(apiErrorMessage(err, "Failed to load the task."))
       })
-    getReviewAssetForTask(taskId)
+    getReviewAssetForTask(taskId, assetId)
       .then((res) => {
         if (cancelled) return
-        setReviewAsset(res.data)
+        setReviewAsset(res.data ?? null)
         setAssetError(null)
+        if (res.data && isInFlight(res.data.pipelineStatus)) setSyncVersionId(res.data.versionId)
       })
       .catch((err) => {
         if (cancelled) return
-        setAssetError(err instanceof ApiError ? err.message : "Failed to load the review video.")
+        setAssetError(apiErrorMessage(err, "Failed to load the review video."))
       })
     return () => {
       cancelled = true
     }
-  }, [taskId])
+  }, [taskId, assetId])
 
   /* ---- poll while the video is still uploading/encoding ---- */
 
@@ -309,73 +432,169 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
     return () => clearInterval(timer)
   }, [reviewAsset, loadReviewAsset])
 
-  /* ---- once ready, fetch a playback ticket + the comment thread ----
-   * Intentionally doesn't reset `playback`/`comments` when not READY — the
-   * render below only shows the player/sidebar in the READY branch, so stale
-   * state here is simply never displayed, and it gets overwritten with fresh
-   * data next time this effect's condition is met. */
+  /* ---- after processing finishes, pick up the task status the backend changes on its own ----
+   * A READY version moves the task to A2 (and revokes a live client link) in a listener that commits a moment
+   * after the version does — re-read the task a few times rather than leave stale status and buttons up. */
+
+  const syncTarget =
+    syncVersionId !== null && reviewAsset?.pipelineStatus === "READY" && reviewAsset.versionId === syncVersionId
+      ? syncVersionId
+      : null
 
   useEffect(() => {
-    if (!reviewAsset || reviewAsset.pipelineStatus !== "READY") return
+    if (!syncTarget) return
     let cancelled = false
-    Promise.all([
-      getReviewPlaybackTicket(reviewAsset.versionId),
-      getReviewComments(reviewAsset.versionId),
-    ])
-      .then(([ticketRes, commentsRes]) => {
+    let attempts = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      attempts++
+      try {
+        const res = await getTask(taskId)
         if (cancelled) return
-        setPlaybackError(null)
-        setPlayback(ticketRes.data)
-        setComments(commentsRes.data)
+        setTask(res.data)
+        if (res.data.status === REVIEW_A2) {
+          setSyncVersionId(null)
+          return
+        }
+      } catch {
+        if (cancelled) return
+      }
+      if (attempts >= TASK_SYNC_ATTEMPTS) setSyncVersionId(null)
+      else timer = setTimeout(tick, TASK_SYNC_INTERVAL_MS)
+    }
+    timer = setTimeout(tick, 500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [syncTarget, taskId])
+
+  /* ---- once ready, fetch the team thread ----
+   * Keyed by version id, not the polled asset object, so an identical re-poll doesn't refetch. */
+
+  const readyVersionId = reviewAsset?.pipelineStatus === "READY" ? reviewAsset.versionId : null
+  // The cut on screen: a picked older version, else the latest ready one. Comments, playback and new notes follow it.
+  const activeVersionId = viewVersionId ?? readyVersionId
+  const activeVersion = versions.find((v) => v.id === activeVersionId)
+  const viewingOlder = viewVersionId !== null && viewVersionId !== readyVersionId
+
+  // Switching cut: drop the previous cut's threads and any half-made section/drawing at once (adjusted during render).
+  const [shownVersionId, setShownVersionId] = useState(activeVersionId)
+  if (activeVersionId !== shownVersionId) {
+    setShownVersionId(activeVersionId)
+    setComments([])
+    setClientComments([])
+    setSection(null)
+    setDrawing(null)
+    setShownDrawing(null)
+    setReplyTo(null)
+  }
+
+  // The version list, refetched when a new cut lands or finishes encoding.
+  const versionsKey = reviewAsset ? `${reviewAsset.assetId}:${reviewAsset.versionId}:${reviewAsset.pipelineStatus}` : null
+  useEffect(() => {
+    if (!versionsKey || !reviewAsset) return
+    let cancelled = false
+    getReviewAssetVersions(reviewAsset.assetId)
+      .then((res) => {
+        if (!cancelled) setVersions(res.data.versions)
+      })
+      .catch(() => {
+        // The selector just offers the latest cut; review itself still works.
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the id/status string, not the polled object
+  }, [versionsKey])
+
+  useEffect(() => {
+    if (!activeVersionId) return
+    let cancelled = false
+    getReviewComments(activeVersionId)
+      .then((res) => {
+        if (cancelled) return
+        setComments(res.data)
+        setCommentError(null)
       })
       .catch((err) => {
         if (cancelled) return
-        setPlaybackError(err instanceof ApiError ? err.message : "Failed to load the video.")
+        // Never leave the previous version's thread on screen under a new cut.
+        setComments([])
+        setCommentError(apiErrorMessage(err, "Failed to load comments."))
       })
     return () => {
       cancelled = true
     }
-  }, [reviewAsset])
+  }, [activeVersionId])
+
+  /* ---- client comments: fetched on their own so a failure can't take the player down ---- */
+
+  useEffect(() => {
+    if (!activeVersionId) return
+    let cancelled = false
+    getReviewClientComments(activeVersionId)
+      .then((res) => {
+        if (cancelled) return
+        setClientComments(res.data)
+        setClientCommentsError(null)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setClientComments([])
+        setClientCommentsError(apiErrorMessage(err, "Failed to load client comments."))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeVersionId])
 
   /* ---- attach the Mux HLS stream once we have a ticket ---- */
 
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video || !playback) return
-
-    let cancelled = false
-    let hls: import("hls.js").default | null = null
-    const src = `https://stream.mux.com/${playback.playbackId}.m3u8?token=${playback.token}`
-
-    async function attach() {
-      if (video!.canPlayType("application/vnd.apple.mpegurl")) {
-        video!.src = src
-        return
-      }
-      const { default: Hls } = await import("hls.js")
-      if (cancelled) return
-      if (Hls.isSupported()) {
-        hls = new Hls()
-        hls.loadSource(src)
-        hls.attachMedia(video!)
-      } else {
-        setPlaybackError("This browser can't play back this video.")
-      }
+  const loadPlaybackTicket = useCallback(async () => {
+    if (!activeVersionId) throw new Error("This video isn't ready yet.")
+    try {
+      return (await getReviewPlaybackTicket(activeVersionId)).data
+    } catch (err) {
+      throw new Error(apiErrorMessage(err, "Failed to load the video."))
     }
-    attach()
+  }, [activeVersionId])
+  // The <video> unmounts while a new file uploads; detach then, and re-attach to the fresh element afterwards.
+  // A PDF (VX-E07) has no stream to play — its pages are drawn by PdfPageView.
+  const isPdf = reviewAsset?.mediaKind === "PDF"
+  // Only while the <video> is actually on screen: the hook attaches to the element it finds when the key changes, so a
+  // key set while the task was still loading (or Compare was open) found no element and never attached — a black
+  // player with no stream request at all.
+  // (The workspace gate below returns early too — on a fresh load the workspace is often the last thing to arrive.)
+  const playerMounted =
+    !workspaceLoading && !!profile && !!workspaceId && task !== null && reviewAsset !== undefined && !compareOn
+  const playerKey = activeVersionId && !uploadingFileName && !isPdf && playerMounted ? activeVersionId : null
+  // Re-mints the signed ticket if it expires mid-session (they last ~2h) and resumes where playback was.
+  const playbackError = useSignedHlsPlayback(videoRef, playerKey, loadPlaybackTicket)
 
-    return () => {
-      cancelled = true
-      hls?.destroy()
-    }
-  }, [playback])
+  // Compare: the cut on screen against the one before it (or any other ready cut).
+  const readyVersions = versions.filter((v) => v.pipelineStatus === "READY")
+  // VX-E13: a version still uploading/processing can be compared too — as a placeholder until it's ready. Right = the
+  // newest file; left = the cut being watched when that's another one, else the newest ready one before it.
+  const compareVersions = versions.filter((v) => v.pipelineStatus !== "FAILED")
+  const compareRightId = [...compareVersions].sort((a, b) => b.versionNumber - a.versionNumber)[0]?.id ?? null
+  const compareLeftId =
+    activeVersionId && activeVersionId !== compareRightId
+      ? activeVersionId
+      : ([...readyVersions]
+          .filter((v) => v.id !== compareRightId)
+          .sort((a, b) => b.versionNumber - a.versionNumber)[0]?.id ?? null)
+  const compareAvailable = canCompare && compareVersions.length >= 2 && readyVersions.length >= 1 && !!compareLeftId
 
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
     const onTimeUpdate = () => setCurrentTime(video.currentTime)
     const onLoadedMetadata = () => setDuration(video.duration || 0)
-    const onPlay = () => setPlaying(true)
+    const onPlay = () => {
+      setPlaying(true)
+      setShownDrawing(null)
+    }
     const onPause = () => setPlaying(false)
     video.addEventListener("timeupdate", onTimeUpdate)
     video.addEventListener("loadedmetadata", onLoadedMetadata)
@@ -387,7 +606,7 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
       video.removeEventListener("play", onPlay)
       video.removeEventListener("pause", onPause)
     }
-  }, [playback])
+  }, [playerKey])
 
   /* ---- upload ---- */
 
@@ -399,6 +618,7 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
   async function handleFileSelected(file: File | null) {
     if (!file || !workspaceId) return
     setUploadError(null)
+    setReceipt(null)
     setUploadingFileName(file.name)
     setUploadProgress({ loadedBytes: 0, totalBytes: file.size })
     const controller = new AbortController()
@@ -408,6 +628,7 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
         signal: controller.signal,
         onSessionReady: setUploadSessionId,
       })
+      setReceipt({ fileName: file.name, totalBytes: file.size })
       await loadReviewAsset()
     } catch (err) {
       // A deliberate cancel (handleCancelUpload) already reset the UI itself —
@@ -442,58 +663,141 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
 
   const status = task?.status ?? null
   const isReady = reviewAsset?.pipelineStatus === "READY"
-  const isReviewPipelineStatus =
-    status !== null && (REVIEW_PIPELINE_STATUSES as string[]).includes(status)
 
-  const canSubmitForReview =
-    isReady &&
-    canManage &&
-    status !== null &&
-    !isReviewPipelineStatus &&
-    !(TERMINAL_STATUSES as string[]).includes(status)
-  const canRequestChanges = isWorkspaceAdmin && status === REVIEW_A2
+  const clientWantsChanges = task?.clientReview === "CHANGES"
+  // Spec v2 §10: Start and Submit for review are the task header's guided buttons (TaskGuidedActions, shown on this page
+  // too); here they only explain an empty decision area. Client asked for changes (portal → Revision): the fix is a new
+  // upload first — its arrival clears the request, and then (VX-E08) the editor submits it like any other version.
+  const guidedAction = guidedReviewAction({ status, isAssignee, canManage, ready: isReady, clientWantsChanges })
+  // feedback-done: A2 → A3, or A4 → A3 to open another internal round.
+  const canRequestChanges = isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4)
+  // R5 / 1564: at Sent to client with its client link gone (expired, or revoked by hand), Approve & send re-sends — it
+  // replaces the dead link. Known from Copy client link's answer; keyed to the task's version, so any change asks again.
+  const linkProbeKey = task && reviewAsset ? `${task.id}:${task.version}:${reviewAsset.assetId}` : null
+  const clientLinkGone = status === REVIEW_A5 && linkProbeKey !== null && goneLinkKey === linkProbeKey
+  // Admins, or the assignee when the workspace allows it — the backend's own answer (ReviewSendPolicy), not a guess.
   const canApproveAndSend =
-    isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7)
+    !!reviewAsset?.callerCanSendToClient &&
+    (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7 || clientLinkGone)
   const canConfirmFix = canManage && (status === REVIEW_A3 || status === REVIEW_A6)
+  // Backend confirm-complete: the task is at A2 or A5 and this cut's status is Completed. A client approval on the
+  // review link sets that status itself (task waits at A5); otherwise someone sets it from the cut status menu.
+  const canConfirmComplete =
+    isWorkspaceAdmin &&
+    (status === REVIEW_A2 || status === REVIEW_A5) &&
+    (reviewAsset?.statusId === "Hoàn tất" || (status === REVIEW_A5 && task?.clientReview === "APPROVED"))
+  // While the client holds a live link, a new upload revokes it and pulls the task back to internal review.
+  const clientLinkLive = task?.clientReview === "AWAITING" || clientWantsChanges
+  const canShowClientLink =
+    !!reviewAsset && (status === REVIEW_A5 || status === REVIEW_A6 || status === REVIEW_A7 || clientLinkLive)
+  // R5: Approve & send vouches for the cut on screen (expectedVersionId); the server sends its head and answers 1565 when
+  // that isn't it. With an older cut on screen the page doesn't send at all — it points to the latest version first.
+  const sendTarget = approveSendTarget({
+    viewVersionId,
+    readyVersionId,
+    headVersionId: reviewAsset?.headVersionId,
+  })
+  const sendVersionId = reviewAsset ? sendTarget.versionId : null
+  const sendingOlderCut = !!reviewAsset && sendTarget.olderOnScreen
+  // The head's number — what the client receives.
+  const sendVersionNumber = reviewAsset ? (reviewAsset.headVersionNumber ?? reviewAsset.versionNumber) : null
+
+  // At Sent to client, someone who may send asks once whether the client's link still works: copying only SHOWS a live
+  // link (it never mints one), so a 1564 here just means "offer Approve & send again".
+  const probeLink = status === REVIEW_A5 && !!reviewAsset?.callerCanSendToClient ? linkProbeKey : null
+  const probeAssetId = reviewAsset?.assetId ?? null
+  useEffect(() => {
+    if (!probeLink || !probeAssetId) return
+    let cancelled = false
+    getReviewClientLink(probeAssetId).catch((err) => {
+      if (!cancelled && apiErrorCode(err) === REVIEW_CLIENT_LINK_GONE) setGoneLinkKey(probeLink)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [probeLink, probeAssetId])
 
   async function runAction(key: string, run: () => Promise<unknown>, failureMessage: string) {
     setActionLoading(key)
     setActionError(null)
+    setStaleHead(null)
     try {
       await run()
       await loadTask()
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : failureMessage)
+      setActionError(apiErrorMessage(err, failureMessage))
     } finally {
       setActionLoading(null)
     }
   }
 
-  function submitForReview() {
-    if (!task) return
-    runAction(
-      "submit",
-      () => updateTaskStatus(taskId, { status: REVIEW_A2, version: task.version }),
-      "Failed to submit for review."
-    )
-  }
-
   function requestChanges() {
-    if (!task) return
+    if (!reviewAsset) return
     runAction(
       "request-changes",
-      () => updateTaskStatus(taskId, { status: REVIEW_A3, version: task.version }),
+      () => markReviewFeedbackDone(reviewAsset.assetId),
       "Failed to request changes."
     )
   }
 
-  function approveAndSend() {
+  async function approveAndSend() {
+    // An older cut on screen: the confirmation offers the latest version instead (the server would answer 1565).
+    if (!reviewAsset || sendingOlderCut) return
+    const assetId = reviewAsset.assetId
+    setActionLoading("approve-send")
+    setActionError(null)
+    setStaleHead(null)
+    try {
+      await approveAndSendToClient(assetId, sendVersionId)
+      await loadTask()
+      // Hand the sender the link (invited contacts get their own personal links by message). The task's productLink is
+      // written by an after-commit step and may not be there yet — ask for the same client link directly instead.
+      try {
+        const { data } = await getReviewClientLink(assetId)
+        setClientLink({ share: data, justSent: true })
+      } catch {
+        // The send itself succeeded; the link stays one click away behind "Client review link".
+      }
+    } catch (err) {
+      const failure = approveSendFailure(err)
+      if (failure.offerReload) setStaleHead(failure.message)
+      else setActionError(failure.message)
+      if (failure.reloadTask) void loadTask()
+    } finally {
+      setActionLoading(null)
+    }
+  }
+
+  /** 1565 — show the new head (and the task as it is now) before anyone sends again. */
+  function reloadAfterNewHead() {
+    setStaleHead(null)
+    setViewVersionId(null)
+    void loadReviewAsset()
+    void loadTask()
+  }
+
+  function confirmComplete() {
+    runAction("confirm-complete", () => confirmReviewTaskComplete(taskId), "Failed to mark the task complete.")
+  }
+
+  async function showClientLink() {
     if (!reviewAsset) return
-    runAction(
-      "approve-send",
-      () => approveAndSendToClient(reviewAsset.assetId),
-      "Failed to send this video to the client."
-    )
+    setClientLinkLoading(true)
+    try {
+      const { data } = await getReviewClientLink(reviewAsset.assetId)
+      setClientLink({ share: data, justSent: false })
+    } catch (err) {
+      const failure = clientLinkFailure(err)
+      if (failure.linkGone && linkProbeKey) setGoneLinkKey(linkProbeKey)
+      setActionError(failure.message)
+    } finally {
+      setClientLinkLoading(false)
+    }
+  }
+
+  function pickUploadFile() {
+    if (clientLinkLive) setConfirmUploadOpen(true)
+    else fileInputRef.current?.click()
   }
 
   function confirmFix() {
@@ -510,14 +814,19 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
   function togglePlay() {
     const video = videoRef.current
     if (!video) return
-    if (video.paused) video.play()
-    else video.pause()
+    if (video.paused) {
+      // Playing puts the pen down — the strokes stay with their frame and still go out with the next comment.
+      if (drawing?.editing) setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+      void video.play()
+    } else {
+      video.pause()
+    }
   }
 
   function skip(deltaSeconds: number) {
     const video = videoRef.current
     if (!video) return
-    video.currentTime = Math.min(Math.max(video.currentTime + deltaSeconds, 0), duration || video.currentTime)
+    seekTo(Math.min(Math.max(video.currentTime + deltaSeconds, 0), duration || video.currentTime))
   }
 
   function seekTo(seconds: number) {
@@ -525,6 +834,175 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
     if (!video) return
     video.currentTime = seconds
     setCurrentTime(seconds)
+  }
+
+  function pause() {
+    videoRef.current?.pause()
+  }
+
+  /* ---- review tools ---- */
+
+  function startComment() {
+    pause()
+    setSidebarTab("comments")
+    setCommentFilter((f) => (f === "resolved" ? "all" : f))
+    setReplyTo(null)
+    setComposerOpen(true)
+    requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
+  function startReply(commentId: string) {
+    setComposerOpen(false)
+    setReplyTo(commentId)
+    requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
+  // Closing keeps what was typed (it comes back with the next Comment) but lets go of the range and the drawing it
+  // was about — they only exist for the note being written.
+  function closeComposer() {
+    setComposerOpen(false)
+    setRecordToken(0)
+    setReplyTo(null)
+    setComposerError(null)
+    setSection(null)
+    setDrawing(null)
+  }
+
+  /** A note's avatar on the timeline: go to its moment, show its drawing, and bring its card into view. */
+  function pickMarker(marker: TimelineMarker) {
+    pause()
+    seekTo(marker.atMs / 1000)
+    setActiveCommentId(marker.id)
+    setSidebarTab("comments")
+    const root = [...comments, ...clientComments].find((c) => c.id === marker.id)
+    const strokes = root ? parseDrawing(root.annotation)?.strokes : undefined
+    setShownDrawing(strokes && root ? { commentId: root.id, strokes } : null)
+    if (root?.resolvedAt && commentFilter === "open") setCommentFilter("all")
+    requestAnimationFrame(() =>
+      threadListRef.current
+        ?.querySelector(`[data-thread-id="${marker.id}"]`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    )
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void stageColumnRef.current?.requestFullscreen?.()
+  }
+
+  async function downloadVersion() {
+    if (!activeVersionId) return
+    setDownloading(true)
+    try {
+      const { data } = await getReviewVersionDownloadUrl(activeVersionId)
+      startBrowserDownload(data.url)
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't download this version",
+        description: apiErrorMessage(err, "Please try again."),
+      })
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  async function copyTaskLink() {
+    const url = new URL(window.location.href)
+    url.searchParams.set("task", taskId)
+    try {
+      await navigator.clipboard.writeText(url.toString())
+      toast.add({ type: "success", title: "Link copied", description: "Anyone on your team can open this task with it." })
+    } catch {
+      toast.add({ type: "error", title: "Couldn't copy the link" })
+    }
+  }
+
+  /** Every note on this version, oldest moment first — for pasting into a brief or a chat. */
+  function commentRows() {
+    return [...threads.map((t) => ({ ...t, client: false })), ...clientThreads.map((t) => ({ ...t, client: true }))]
+      .flatMap(({ root, replies, client }) => [root, ...replies].map((c) => ({ comment: c, client, reply: c !== root })))
+      .map(({ comment, client, reply }) => ({
+        at: comment.timecodeMs !== null ? formatClock(comment.timecodeMs / 1000) : comment.pageNumber != null ? `Page ${comment.pageNumber}` : "",
+        author: commentAuthor(comment).name,
+        audience: client ? "Client" : "Internal",
+        status: comment.resolvedAt ? "Resolved" : "Open",
+        reply,
+        body: comment.body ?? (comment.attachments.length > 0 ? "[image]" : "[drawing]"),
+        createdAt: comment.createdAt,
+      }))
+  }
+
+  async function copyCommentsAsText() {
+    const text = commentRows()
+      .map((row) => `${row.reply ? "    ↳ " : ""}${row.at ? `[${row.at}] ` : ""}${row.author}: ${row.body}`)
+      .join("\n")
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.add({ type: "success", title: "Comments copied" })
+    } catch {
+      toast.add({ type: "error", title: "Couldn't copy the comments" })
+    }
+  }
+
+  function downloadCommentsCsv() {
+    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`
+    const lines = [
+      ["Timecode", "Author", "Visibility", "Status", "Reply", "Comment", "Created"].join(","),
+      ...commentRows().map((row) =>
+        [row.at, row.author, row.audience, row.status, row.reply ? "yes" : "", row.body, row.createdAt].map(quote).join(",")
+      ),
+    ]
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `${(task?.title ?? "comments").replace(/[\\/:*?"<>|]+/g, " ").trim()} - comments.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  // First press marks one end of a range at the playhead, the second the other end (either order); a third clears it.
+  function toggleSection() {
+    const nowMs = Math.round(currentTime * 1000)
+    if (!section) {
+      setSection({ startMs: nowMs, endMs: null })
+      return
+    }
+    if (section.endMs === null) {
+      if (nowMs === section.startMs) return
+      pause()
+      setSection({ startMs: Math.min(nowMs, section.startMs), endMs: Math.max(nowMs, section.startMs) })
+      startComment()
+      return
+    }
+    setSection(null)
+  }
+
+  // Draw → pen down on the paused frame; press again when done. A kept drawing reopens on its own frame.
+  function toggleDraw() {
+    if (drawing?.editing) {
+      setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+      return
+    }
+    pause()
+    setShownDrawing(null)
+    if (isPdf) {
+      // VX-E07: the drawing is pinned to the page it was started on.
+      if (drawing?.page) setPdfPage(drawing.page)
+      setDrawing(drawing ? { ...drawing, editing: true } : { atMs: 0, page: pdfPage, strokes: [], editing: true })
+      startComment()
+      return
+    }
+    if (drawing) {
+      seekTo(drawing.atMs / 1000)
+      setDrawing({ ...drawing, editing: true })
+    } else {
+      setDrawing({ atMs: Math.round(currentTime * 1000), strokes: [], editing: true })
+    }
+    startComment()
   }
 
   function handleVolumeChange(next: number) {
@@ -544,7 +1022,61 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
     if (video) video.muted = next
   }
 
-  const threads = useMemo(() => buildThreads(comments), [comments])
+  // The chosen speed survives a new stream being attached (a newer cut, a re-minted ticket).
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    video.defaultPlaybackRate = speed
+    video.playbackRate = speed
+  }, [speed, playerKey])
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(!!document.fullscreenElement)
+    document.addEventListener("fullscreenchange", onChange)
+    return () => document.removeEventListener("fullscreenchange", onChange)
+  }, [])
+
+  // Timeliner's keys. The handler is re-read on each press, so it always sees this render's state.
+  const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  useEffect(() => {
+    shortcutRef.current = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return
+      if (document.querySelector("[role=dialog]:not([data-task-view]), [role=menu], [role=listbox]")) return
+      if (!playerKey && !isPdf) return
+      const key = event.key.toLowerCase()
+      const video = videoRef.current
+      if (isPdf) {
+        if (key === "c") startComment()
+        else if (key === "d") toggleDraw()
+        else return
+      } else if (key === " " || key === "k") togglePlay()
+      else if (key === "j") skip(-5)
+      else if (key === "l") skip(5)
+      else if (key === "arrowleft") {
+        pause()
+        skip(-FRAME_SECONDS)
+      } else if (key === "arrowright") {
+        pause()
+        skip(FRAME_SECONDS)
+      } else if (key === "c") startComment()
+      else if (key === "d") toggleDraw()
+      else if (key === "s") toggleSection()
+      else if (key === "m") toggleMute()
+      else if (key === "f") toggleFullscreen()
+      else if (key === "0" && video) seekTo(0)
+      else return
+      event.preventDefault()
+    }
+  })
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => shortcutRef.current(event)
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+
+  const threads = buildThreads(comments)
   const authorInfo = useCallback(
     (authorId: string | null) => {
       const member = authorId ? members.find((m) => m.userId === authorId) : undefined
@@ -555,350 +1087,1574 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
     },
     [members]
   )
+  const clientThreads = buildThreads(clientComments)
+  /** Guests have no member row — they're identified by the name they gave on the review link. */
+  const commentAuthor = useCallback(
+    (comment: ReviewCommentResponse) =>
+      comment.guestName
+        ? { name: comment.guestName, avatarUrl: null, isClient: true }
+        : { ...authorInfo(comment.authorId), isClient: false },
+    [authorInfo]
+  )
+
+  // VX-R12: the cut's workflow — uploads, the send, the client's decisions, status changes. Kept out of the comment
+  // list on purpose: a saved comment is not a workflow event, and the page should never let the two read alike.
+  // Spec v2 §14: the same read carries the task's status-history rows of this cut (v2 fields), re-read when the task moves.
+  const taskHistoryKey = task ? `${task.version}#${task.status}` : null
+  const history = useReviewHistory(reviewAsset?.assetId ?? null, taskHistoryKey)
+  const historyTaskRows = useMemo(() => taskStatusRows(history.entries), [history.entries])
+  // T2: the server's reopen time for the task (TaskReviewAssetResponse.reopensAt); re-read the clock once it passes.
+  const reopensAt = reviewAsset?.reopensAt ?? null
+  const reopenNow = useNowAt(reopensAt)
+  const historyNameOf = useCallback(
+    (userId: string | null) => {
+      if (!userId) return null
+      const member = members.find((m) => m.userId === userId)
+      return member ? memberDisplayName(member) : null
+    },
+    [members]
+  )
+  const standingApproval = standingApprovalAt(history.entries)
+
+  const hasDrawing = !!drawing && drawing.strokes.length > 0
+  // VX-E14: the nearest earlier version that has feedback, for a new version that starts without any.
+  const previousWithNotes = activeVersion
+    ? ([...versions]
+        .filter((v) => v.versionNumber < activeVersion.versionNumber && v.pipelineStatus === "READY" && (v.commentCount ?? 0) > 0)
+        .sort((a, b) => b.versionNumber - a.versionNumber)[0] ?? null)
+    : null
+  // VX-E07: open notes pinned to the PDF page on screen, and their drawings — shown on the page, where they were made.
+  const pdfPageRoots = isPdf ? threads.map(({ root }) => root).filter((r) => r.pageNumber === pdfPage && !r.resolvedAt) : []
+  const pdfPageNoteCount = pdfPageRoots.length
+  const pdfPageStrokes = pdfPageRoots.flatMap((r) => parseDrawing(r.annotation)?.strokes ?? [])
 
   async function submitComment() {
     const body = draft.trim()
-    if (!body || !reviewAsset) return
-    setCommentError(null)
+    if ((!body && pendingFiles.length === 0 && !hasDrawing) || !activeVersionId || !workspaceId || posting) return
+    if (drawing && drawingTooLarge(drawing.strokes)) {
+      setComposerError("That drawing is too detailed to save — undo a few strokes.")
+      return
+    }
+    setComposerError(null)
+    setPosting(true)
     try {
-      const res = await createReviewComment(reviewAsset.versionId, {
-        body,
+      // Images go straight to storage first; the comment then claims them.
+      const attachments = []
+      for (const file of pendingFiles) attachments.push(await uploadCommentAttachment(workspaceId, file))
+      // Root comments carry where they point: a section's range, else the drawing's frame, else the pinned playhead.
+      const isRoot = replyTo === null
+      const ranged = isRoot && section?.endMs != null ? section : null
+      // VX-E07: a PDF comment points at a page (the drawing's, else the one on screen when pinned), never a timecode.
+      const pageNumber = !isRoot || !isPdf ? undefined : hasDrawing ? drawing!.page : attachTimestamp ? pdfPage : undefined
+      const timecodeMs = !isRoot || isPdf
+        ? undefined
+        : ranged
+          ? ranged.startMs
+          : hasDrawing
+            ? drawing!.atMs
+            : attachTimestamp
+              ? Math.round(currentTime * 1000)
+              : undefined
+      const res = await createReviewComment(activeVersionId, {
+        body: body || undefined,
         parentId: replyTo ?? undefined,
-        timecodeMs: replyTo === null && attachTimestamp ? Math.round(currentTime * 1000) : undefined,
+        timecodeMs,
+        durationMs: ranged && !isPdf ? ranged.endMs! - ranged.startMs : undefined,
+        pageNumber,
+        annotation: isRoot && hasDrawing ? toAnnotation(drawing!.strokes) : undefined,
+        attachments: attachments.length > 0 ? attachments : undefined,
       })
-      setComments((prev) => [...prev, res.data])
+      // A reply inherits its parent's visibility, so answering a client comment lands in the client list.
+      if (res.data.internal) setComments((prev) => [...prev, res.data])
+      else setClientComments((prev) => [...prev, res.data])
       setDraft("")
       setReplyTo(null)
+      setComposerOpen(false)
+      setRecordToken(0)
+      setPendingFiles([])
+      setSection(null)
+      setDrawing(null)
+      setActiveCommentId(res.data.parentId ?? res.data.id)
     } catch (err) {
-      setCommentError(err instanceof ApiError ? err.message : "Failed to post comment.")
+      setComposerError(reviewCommentErrorMessage(err, "Failed to post comment."))
+    } finally {
+      setPosting(false)
     }
   }
 
-  const progressPct = duration > 0 ? (currentTime / duration) * 100 : 0
-  const replyTarget = replyTo ? comments.find((c) => c.id === replyTo) : null
+  /** A recorded voice note joins the note's attachments, under the same count and size rules as an image. */
+  function addVoiceNote(file: File) {
+    const problem = commentAttachmentProblem(file)
+    if (problem) {
+      setComposerError(problem)
+      return
+    }
+    if (pendingFiles.length >= COMMENT_ATTACHMENT_MAX_COUNT) {
+      setComposerError(`You can attach up to ${COMMENT_ATTACHMENT_MAX_COUNT} files to one comment.`)
+      return
+    }
+    setPendingFiles((prev) => [...prev, file])
+    setComposerError(null)
+  }
+
+  function addPendingFiles(files: FileList | null) {
+    if (!files) return
+    const next = [...pendingFiles]
+    let problem: string | null = null
+    for (const file of Array.from(files)) {
+      const reason = commentAttachmentProblem(file)
+      if (reason) {
+        problem = reason
+        continue
+      }
+      if (next.length >= COMMENT_ATTACHMENT_MAX_COUNT) {
+        problem = `You can attach up to ${COMMENT_ATTACHMENT_MAX_COUNT} images to one comment.`
+        break
+      }
+      next.push(file)
+    }
+    setPendingFiles(next)
+    setComposerError(problem)
+    if (attachmentInputRef.current) attachmentInputRef.current.value = ""
+  }
+
+  /** Applies a change to a comment wherever it lives — the team list or the client list. */
+  function updateComment(commentId: string, change: (comment: ReviewCommentResponse) => ReviewCommentResponse) {
+    const apply = (list: ReviewCommentResponse[]) => list.map((c) => (c.id === commentId ? change(c) : c))
+    setComments(apply)
+    setClientComments(apply)
+  }
+
+  async function runCommentAction(commentId: string, run: () => Promise<void>, failureTitle: string) {
+    setCommentBusyId(commentId)
+    try {
+      await run()
+    } catch (err) {
+      toast.add({ type: "error", title: failureTitle, description: reviewCommentErrorMessage(err, "Please try again.") })
+    } finally {
+      setCommentBusyId(null)
+    }
+  }
+
+  function commentActions(comment: ReviewCommentResponse, hasReplies: boolean): CommentActions {
+    // Client comments have no author id, so only a workspace admin can delete them and nobody can edit them.
+    const mine = !!currentUser && comment.authorId === currentUser.id
+    return {
+      busy: commentBusyId === comment.id,
+      canEdit: mine,
+      canDelete: mine || isWorkspaceAdmin,
+      canResolve: comment.parentId === null,
+      hasReplies,
+      editing: editingId === comment.id,
+      editDraft,
+      confirmingDelete: confirmDeleteId === comment.id,
+      onEditDraftChange: setEditDraft,
+      onStartEdit: () => {
+        setEditingId(comment.id)
+        setEditDraft(comment.body ?? "")
+        setConfirmDeleteId(null)
+      },
+      onCancelEdit: () => setEditingId(null),
+      onSubmitEdit: () => {
+        const body = editDraft.trim()
+        if (!body) return
+        void runCommentAction(
+          comment.id,
+          async () => {
+            const { data } = await editReviewComment(comment.id, body)
+            updateComment(comment.id, () => data)
+            setEditingId(null)
+          },
+          "Couldn't save your edit"
+        )
+      },
+      onAskDelete: () => {
+        setConfirmDeleteId(comment.id)
+        setEditingId(null)
+      },
+      onCancelDelete: () => setConfirmDeleteId(null),
+      onDelete: () =>
+        void runCommentAction(
+          comment.id,
+          async () => {
+            await deleteReviewComment(comment.id)
+            // Deleting a top-level comment takes its replies with it.
+            const drop = (list: ReviewCommentResponse[]) =>
+              list.filter((c) => c.id !== comment.id && c.parentId !== comment.id)
+            setComments(drop)
+            setClientComments(drop)
+            setConfirmDeleteId(null)
+            if (replyTo === comment.id) setReplyTo(null)
+          },
+          "Couldn't delete the comment"
+        ),
+      onToggleResolved: () =>
+        void runCommentAction(
+          comment.id,
+          async () => {
+            const { data } = comment.resolvedAt
+              ? await reopenReviewComment(comment.id)
+              : await resolveReviewComment(comment.id)
+            updateComment(comment.id, () => data)
+          },
+          comment.resolvedAt ? "Couldn't reopen the comment" : "Couldn't resolve the comment"
+        ),
+      onReact: (emoji, reactedByMe) =>
+        void runCommentAction(
+          comment.id,
+          async () => {
+            const { data } = reactedByMe
+              ? await removeReviewReaction(comment.id, emoji)
+              : await addReviewReaction(comment.id, emoji)
+            updateComment(comment.id, (c) => ({ ...c, reactions: data }))
+          },
+          "Couldn't update your reaction"
+        ),
+    }
+  }
+
+  const replyTarget = replyTo ? [...comments, ...clientComments].find((c) => c.id === replyTo) : null
+  const sidebarTab: PanelTab = chosenTab ?? (reviewAsset === null ? "instructions" : "comments")
+  const { byId: clientsById } = useClientTree()
+  const clientName = task?.clientId != null ? clientsById.get(task.clientId)?.name ?? null : null
+  const assigneeMember = task?.assigneeId ? members.find((m) => m.userId === task.assigneeId) : undefined
+
+  // Timeliner keeps one list: the team's notes (locked — the client never sees them) and the client's, together.
+  const allThreads = [
+    ...threads.map((t) => ({ ...t, client: false })),
+    ...clientThreads.map((t) => ({ ...t, client: true })),
+  ]
+  const audienceThreads = allThreads.filter((t) => audience === "all" || (audience === "client") === t.client)
+  const openCount = audienceThreads.filter((t) => t.root.resolvedAt === null).length
+  const resolvedCount = audienceThreads.length - openCount
+  const allOpenCount = allThreads.filter((t) => t.root.resolvedAt === null).length
+  const teamOpenCount = threads.filter((t) => t.root.resolvedAt === null).length
+  const query = commentSearch.trim().toLowerCase()
+  const visibleThreads = audienceThreads
+    .filter((t) =>
+      commentFilter === "all" ? true : commentFilter === "open" ? t.root.resolvedAt === null : t.root.resolvedAt !== null
+    )
+    .filter(
+      (t) =>
+        !query ||
+        [t.root, ...t.replies].some(
+          (c) => (c.body ?? "").toLowerCase().includes(query) || commentAuthor(c).name.toLowerCase().includes(query)
+        )
+    )
+    .sort((a, b) => {
+      if (commentSort === "newest") return b.root.createdAt.localeCompare(a.root.createdAt)
+      if (commentSort === "oldest") return a.root.createdAt.localeCompare(b.root.createdAt)
+      const at = (c: ReviewCommentResponse) => c.timecodeMs ?? (c.pageNumber != null ? c.pageNumber * 1e9 : Number.POSITIVE_INFINITY)
+      return at(a.root) - at(b.root) || a.root.createdAt.localeCompare(b.root.createdAt)
+    })
+  // VX-R12: the first note written after the cut was approved. Saving a comment doesn't reopen anything, and the
+  // thread is the one place that could suggest otherwise — so it says which side of the decision each note is on.
+  const firstThreadAfterApproval = standingApproval
+    ? (visibleThreads.find((t) => Date.parse(t.root.createdAt) > Date.parse(standingApproval))?.root.id ?? null)
+    : null
+
+  // Each note's author under the moment it is about.
+  const markers: TimelineMarker[] = isPdf
+    ? []
+    : allThreads
+        .filter((t) => t.root.timecodeMs !== null)
+        .map(({ root, client }) => {
+          const author = commentAuthor(root)
+          return {
+            id: root.id,
+            atMs: root.timecodeMs as number,
+            durationMs: root.durationMs ?? null,
+            title: `${author.name}: ${root.body ?? (root.attachments.length > 0 ? "Image" : "Drawing")}`,
+            authorName: author.name,
+            avatarUrl: author.avatarUrl,
+            resolved: root.resolvedAt !== null,
+            client,
+          }
+        })
+
+  const hasDecision = canRequestChanges || canConfirmFix || canApproveAndSend || canConfirmComplete
+  // VX-R12: what you may do here is role AND status together, never one admin flag. When that combination leaves
+  // nothing to press, say which half of it is the reason instead of showing an empty space.
+  function emptyDecisionNote(): string | null {
+    if (hasDecision) return null
+    if (!reviewAsset) return "Upload a version — there's nothing to decide on yet."
+    if (!isReady) return "This version is still processing. The decision opens once it's ready to watch."
+    if (!canManage) return "Decisions on this cut belong to the task's editor and the workspace's admins."
+    // Start and Submit for review are the header's guided buttons.
+    if (guidedAction === "start") return "Press Start first — then submit this cut for review."
+    if (guidedAction === "submit") return "Submit for review when this cut is ready for a reviewer."
+    if (status === REVIEW_A5) {
+      return "It's with the client now. It comes back when they approve or ask for changes — or when a new version is uploaded."
+    }
+    if (status === TASK_COMPLETED) {
+      return "This task is complete. New comments and versions don't reopen it — an admin can, from the status menu."
+    }
+    const label = status && isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : (status ?? "unknown")
+    return `Nothing to decide while the task is "${label}".`
+  }
+  const decisionNote = emptyDecisionNote()
+  // The assignee sees the round's own buttons but not the send, because the workspace keeps that with an admin.
+  const sendIsWithAnAdmin =
+    !canApproveAndSend &&
+    reviewAsset?.callerCanSendToClient === false &&
+    (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7)
+  const composerPlaceholder = replyTarget
+    ? "Write a reply..."
+    : section?.endMs != null
+      ? `Add a comment on ${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}...`
+      : isPdf
+        ? `Add a comment on page ${pdfPage}...`
+        : "Add a comment..."
+  const composerAnchor =
+    section?.endMs != null
+      ? `${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}`
+      : isPdf
+        ? `Page ${hasDrawing ? (drawing!.page ?? pdfPage) : pdfPage}`
+        : formatClock(hasDrawing ? drawing!.atMs / 1000 : currentTime)
+  const canSend = !posting && (!!draft.trim() || pendingFiles.length > 0 || (hasDrawing && !replyTarget))
 
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
 
-  return (
-    <div className="flex flex-col gap-3">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Link
-            href="/dashboard/tasks"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            aria-label="Back to tasks"
-          >
-            <ChevronLeft className="size-4" />
-          </Link>
-          <div className="min-w-0">
-            <h1 className="truncate font-heading text-xl font-semibold text-foreground">
-              {taskLoading ? "Loading…" : task?.title ?? "Task not found"}
-            </h1>
-            {status && (
-              <span
-                className={cn(
-                  "mt-0.5 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
-                  isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-                )}
+  const assetStatusControl =
+    reviewAsset && isReady ? (
+      <ReviewAssetStatus
+        assetId={reviewAsset.assetId}
+        statusId={reviewAsset.statusId}
+        rowVersion={reviewAsset.rowVersion}
+        members={members}
+        onSaved={(next) => setReviewAsset((prev) => (prev ? { ...prev, ...next } : prev))}
+        onConflict={() => void loadReviewAsset()}
+        onParentAdvanced={() => void loadTask()}
+        selfApprovalBlocked={selfApprovalBlocked(isAssignee, reviewAsset.callerCanSendToClient)}
+      />
+    ) : null
+  // Timeliner's "V1" badge: the versions, newest first — and Velox's per-cut tools under them.
+  const versionControl = reviewAsset ? (
+    <ReviewVersionsPopover
+      versions={versions}
+      currentNumber={reviewAsset.versionNumber}
+      value={activeVersionId ?? reviewAsset.versionId}
+      onChange={(id) => setViewVersionId(id === readyVersionId ? null : id)}
+      uploaderName={historyNameOf}
+      footer={
+        assetStatusControl || !isPdf ? (
+          <>
+            {assetStatusControl && (
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-muted-foreground">Cut status</span>
+                {assetStatusControl}
+              </div>
+            )}
+            {!isPdf && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                disabled={!compareAvailable}
+                title={
+                  !canCompare
+                    ? "Version compare isn't on this plan"
+                    : readyVersions.length < 2
+                      ? "Needs a second version"
+                      : "Play two versions side by side"
+                }
+                onClick={() => {
+                  pause()
+                  setCompareOn(true)
+                }}
               >
-                {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
+                <Columns2 className="size-3.5" />
+                Compare versions
+              </Button>
+            )}
+          </>
+        ) : null
+      }
+    />
+  ) : null
+  const thumbVersion = activeVersion ?? versions.find((v) => v.current)
+  const thumbnail =
+    thumbVersion?.playbackId && thumbVersion.thumbnailToken ? (
+      // eslint-disable-next-line @next/next/no-img-element -- a signed Mux poster
+      <img
+        src={muxThumbnailUrl(thumbVersion.playbackId, thumbVersion.thumbnailToken)}
+        alt=""
+        className="size-8 shrink-0 rounded-md bg-muted object-cover"
+      />
+    ) : null
+  const uploadButton = canUpload ? (
+    // The backend decides whether a new cut is allowed now (assignee only, review state) — this only offers it.
+    <Button size="sm" variant="outline" className="gap-1.5" onClick={pickUploadFile}>
+      {reviewAsset ? <Plus className="size-3.5" /> : <Upload className="size-3.5" />}
+      {reviewAsset ? "New Version" : "Upload file"}
+    </Button>
+  ) : null
+  // The decision for the whole cut — separate from resolving single notes, and next to the stage it moves.
+  const decisionButtons = hasDecision ? (
+    <div
+      className="flex items-center gap-1.5"
+      title={
+        sendIsWithAnAdmin
+          ? "Approve & send isn't yours here — the workspace keeps sending to the client with an admin."
+          : clientLinkGone
+            ? "The client link expired or was revoked. Approve & send gives the client a new one."
+            : sendingOlderCut && reviewAsset
+              ? `Applies to the latest cut (Version ${sendVersionNumber ?? reviewAsset.versionNumber}), not the one on screen. Switch to it to approve & send.`
+              : "Resolving comments doesn't approve the cut."
+      }
+    >
+      {canRequestChanges && (
+        <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => setConfirmDecision("request-changes")}>
+          {actionLoading === "request-changes" && <Loader2 className="size-3.5 animate-spin" />}
+          Request changes
+        </Button>
+      )}
+      {canConfirmFix && (
+        <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={confirmFix}>
+          {actionLoading === "confirm-fix" && <Loader2 className="size-3.5 animate-spin" />}
+          Confirm fix done
+        </Button>
+      )}
+      {canApproveAndSend && (
+        <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => setConfirmDecision("approve-send")}>
+          {actionLoading === "approve-send" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+          Approve &amp; send
+        </Button>
+      )}
+      {canConfirmComplete && (
+        <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={confirmComplete}>
+          {actionLoading === "confirm-complete" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+          Mark complete
+        </Button>
+      )}
+    </div>
+  ) : null
+  const stageSelect = task ? (
+    <span title={decisionNote ?? undefined} className="inline-flex">
+      <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />
+    </span>
+  ) : null
+  const downloadButton = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Download this version"
+      title={isReady ? "Download this version" : "Ready to download once it's processed"}
+      disabled={!activeVersionId || downloading}
+      onClick={() => void downloadVersion()}
+    >
+      {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+    </Button>
+  )
+  const shareButton = (
+    <Popover>
+      <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Share" title="Share" />}>
+        <Share2 className="size-4" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 gap-3">
+        <p className="text-sm font-semibold">Share</p>
+        <button
+          type="button"
+          onClick={() => void copyTaskLink()}
+          className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
+        >
+          <Link2 className="size-4 shrink-0 text-muted-foreground" />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium">Copy link to this task</span>
+            <span className="text-xs text-muted-foreground">For your team — it opens this view.</span>
+          </span>
+        </button>
+        {clientLinkGone ? (
+          <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            The client link expired or was revoked.{" "}
+            {canApproveAndSend ? "Send it again with Approve & send." : "Someone who can send to the client needs to send it again."}
+          </p>
+        ) : canShowClientLink ? (
+          <button
+            type="button"
+            disabled={clientLinkLoading}
+            onClick={() => void showClientLink()}
+            className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
+          >
+            {clientLinkLoading ? (
+              <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
+            ) : (
+              <Globe className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm font-medium">Client review link</span>
+              <span className="text-xs text-muted-foreground">Where your client watches, comments and approves.</span>
+            </span>
+          </button>
+        ) : (
+          <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            This version hasn&apos;t been sent to the client yet. The client link opens once it&apos;s approved and sent
+            (Approve &amp; send).
+          </p>
+        )}
+        {task && <InviteClientMenuItem clientId={task.clientId} onSelect={() => setInviteClientOpen(true)} />}
+        {/* VX-R02 — what the client may take home, and the per-task switch the Manual policy needs. */}
+        {task && reviewRules && (
+          <ClientDownloadRow
+            policy={reviewRules.clientDownloadPolicy}
+            granted={task.clientDownloadGranted}
+            canChange={!!reviewAsset?.callerCanSendToClient}
+            onChange={async (next) => {
+              try {
+                const { data } = await setTaskClientDownload(task.id, next)
+                setTask((prev) => (prev ? { ...prev, clientDownloadGranted: data.granted } : prev))
+              } catch (err) {
+                toast.add({
+                  type: "error",
+                  title: "Couldn't change client downloads",
+                  description: apiErrorMessage(err, "Please try again."),
+                })
+              }
+            }}
+          />
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+
+  const toolButtons = (
+    <>
+      {!isPdf && (
+        <PlayerTool
+          icon={UnfoldHorizontal}
+          label={
+            !section
+              ? "Section"
+              : section.endMs === null
+                ? `From ${formatClock(section.startMs / 1000)}`
+                : `${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}`
+          }
+          active={!!section}
+          title={
+            !section
+              ? "Mark the start of a range at the playhead (S)"
+              : section.endMs === null
+                ? "Play or seek to the end, then press again"
+                : "Clear the range"
+          }
+          onClick={toggleSection}
+        />
+      )}
+      <PlayerTool
+        icon={MessageSquare}
+        label="Comment"
+        active={composerOpen && !replyTo}
+        title={isPdf ? "Comment on this page (C)" : "Comment at the playhead (C)"}
+        onClick={startComment}
+      />
+      <PlayerTool
+        icon={PenLine}
+        label={drawing?.editing ? "Done" : hasDrawing ? "Edit drawing" : "Draw"}
+        active={!!drawing?.editing}
+        title="Draw on the frame (D)"
+        onClick={toggleDraw}
+      />
+      <PlayerTool
+        icon={Mic}
+        label="Voice"
+        title="Record a voice note at the playhead"
+        onClick={() => {
+          startComment()
+          setRecordToken(Date.now())
+        }}
+      />
+    </>
+  )
+
+  const composer = (
+    <ReviewComposer
+      textareaRef={composerRef}
+      title={replyTarget ? `Reply to ${commentAuthor(replyTarget).name}` : "Comment"}
+      anchor={replyTarget || section?.endMs != null ? null : composerAnchor}
+      mode={!replyTarget && section?.endMs == null && !hasDrawing ? (attachTimestamp ? "timecoded" : "general") : undefined}
+      onModeChange={(mode) => setAttachTimestamp(mode === "timecoded")}
+      draft={draft}
+      onDraftChange={setDraft}
+      placeholder={composerPlaceholder}
+      maxLength={COMMENT_BODY_MAX}
+      posting={posting}
+      error={composerError}
+      canSend={canSend}
+      pendingFiles={pendingFiles}
+      attachAccept={COMMENT_ATTACHMENT_ACCEPT}
+      canAttachMore={pendingFiles.length < COMMENT_ATTACHMENT_MAX_COUNT}
+      onAddFiles={addPendingFiles}
+      onAddVoiceNote={addVoiceNote}
+      autoRecordToken={replyTarget ? 0 : recordToken}
+      onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
+      audience={replyTarget && !replyTarget.internal ? "client" : "internal"}
+      chips={
+        !replyTarget && (section?.endMs != null || hasDrawing) ? (
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {section?.endMs != null && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
+                <UnfoldHorizontal className="size-3" />
+                {formatClock(section.startMs / 1000)} – {formatClock(section.endMs / 1000)}
+                <button type="button" aria-label="Remove the range" onClick={() => setSection(null)}>
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
+            {hasDrawing && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary-ink">
+                <PenLine className="size-3" />
+                Drawing · {drawing!.strokes.length} stroke{drawing!.strokes.length === 1 ? "" : "s"}
+                <button type="button" aria-label="Discard the drawing" onClick={() => setDrawing(null)}>
+                  <X className="size-3" />
+                </button>
               </span>
             )}
           </div>
-        </div>
+        ) : null
+      }
+      onSubmit={() => void submitComment()}
+      onClose={closeComposer}
+      className={replyTarget ? "w-full max-w-none border-border/70 shadow-none" : undefined}
+    />
+  )
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canUpload && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload className="size-3.5" />
-              {reviewAsset ? "Upload new version" : "Upload video"}
-            </Button>
-          )}
-          {canSubmitForReview && (
-            <Button size="sm" disabled={actionLoading !== null} onClick={submitForReview}>
-              {actionLoading === "submit" && <Loader2 className="size-3.5 animate-spin" />}
-              Submit for review
-            </Button>
-          )}
-          {canRequestChanges && (
-            <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={requestChanges}>
-              {actionLoading === "request-changes" && <Loader2 className="size-3.5 animate-spin" />}
-              Request changes
-            </Button>
-          )}
-          {canConfirmFix && (
-            <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={confirmFix}>
-              {actionLoading === "confirm-fix" && <Loader2 className="size-3.5 animate-spin" />}
-              Confirm fix done
-            </Button>
-          )}
-          {canApproveAndSend && (
-            <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={approveAndSend}>
-              {actionLoading === "approve-send" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Check className="size-3.5" />
-              )}
-              Approve &amp; send to client
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="video/*"
-        className="hidden"
-        onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
-      />
-
+  // T2 (spec v2 §7.2): the server's own reopen time for the task — the reading its job fires on and the client's page
+  // shows (null while T2 isn't in effect or nothing waits). The task checks guard a copy made stale by a move on this page;
+  // the notice hides itself once the time has passed.
+  const showPendingReopen =
+    !!task && task.status === REVIEW_A5 && task.clientReview === "AWAITING" && isReopenPending(reopensAt, reopenNow)
+  const notices = (
+    <>
       {taskError && <FormAlert variant="error">{taskError}</FormAlert>}
       {assetError && <FormAlert variant="error">{assetError}</FormAlert>}
       {uploadError && <FormAlert variant="error">{uploadError}</FormAlert>}
       {actionError && <FormAlert variant="error">{actionError}</FormAlert>}
+      {staleHead && (
+        <FormAlert variant="error">
+          {staleHead}{" "}
+          <button type="button" onClick={reloadAfterNewHead} className="font-semibold underline underline-offset-2">
+            Reload
+          </button>
+        </FormAlert>
+      )}
+      {task && <ClientReviewBanner task={task} canUpload={isAssignee} compact />}
+      {showPendingReopen && <PendingReopenNotice reopensAt={reopensAt} />}
+      {receipt && !uploadingFileName && (
+        <UploadReceipt
+          fileName={receipt.fileName}
+          totalBytes={receipt.totalBytes}
+          pipelineStatus={reviewAsset?.pipelineStatus ?? null}
+          versionNumber={reviewAsset?.versionNumber ?? null}
+          onDismiss={() => setReceipt(null)}
+        />
+      )}
+    </>
+  )
+  const hasNotices =
+    !!taskError ||
+    !!assetError ||
+    !!uploadError ||
+    !!actionError ||
+    !!staleHead ||
+    (!!task && task.clientReview != null && ["CHANGES", "APPROVED", "AWAITING"].includes(task.clientReview)) ||
+    (!!receipt && !uploadingFileName) ||
+    showPendingReopen
 
-      {/* Body */}
-      {taskLoading || assetLoading ? (
-        <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
-          <Loader2 className="mr-2 size-4 animate-spin" />
-          Loading…
+  const showPlayer =
+    !taskLoading &&
+    !assetLoading &&
+    !!reviewAsset &&
+    !uploadingFileName &&
+    reviewAsset.pipelineStatus !== "UPLOADING" &&
+    reviewAsset.pipelineStatus !== "UPLOADED" &&
+    !(compareOn && compareLeftId && compareRightId) &&
+    !(reviewAsset.pipelineStatus === "PROCESSING" && !viewVersionId) &&
+    reviewAsset.pipelineStatus !== "FAILED"
+
+  // What fills the stage when there's no cut to play (yet).
+  const stageState =
+    taskLoading || assetLoading ? (
+      <div className="flex items-center text-sm text-muted-foreground">
+        <Loader2 className="mr-2 size-4 animate-spin" />
+        Loading…
+      </div>
+    ) : !reviewAsset && !uploadingFileName ? (
+      <EmptyState
+        fill
+        canUpload={isAssignee}
+        hasAssignee={task?.assigneeId != null}
+        assigneeName={assigneeMember ? memberDisplayName(assigneeMember) : task?.assigneeId ? "the assignee" : null}
+        onPick={() => fileInputRef.current?.click()}
+        onDropFile={(file) => void handleFileSelected(file)}
+      />
+    ) : uploadingFileName || reviewAsset?.pipelineStatus === "UPLOADING" || reviewAsset?.pipelineStatus === "UPLOADED" ? (
+      <ProcessingState
+        fileName={uploadingFileName ?? reviewAsset?.fileName ?? ""}
+        label="Uploading…"
+        progress={uploadProgress}
+        // Only the client-side PUT phase (this tab is sending bytes) can be cancelled — once the pipeline reports
+        // UPLOADING/UPLOADED on its own (another tab or device started it), there's no local upload to stop.
+        onCancel={uploadingFileName ? handleCancelUpload : undefined}
+        cancelling={cancellingUpload}
+      />
+    ) : compareOn && compareLeftId && compareRightId ? (
+      <VersionCompare
+        versions={compareVersions}
+        initialLeftId={compareLeftId}
+        initialRightId={compareRightId}
+        authorName={(c) => commentAuthor(c).name}
+        onClose={() => setCompareOn(false)}
+      />
+    ) : reviewAsset?.pipelineStatus === "PROCESSING" && !viewVersionId ? (
+      <ProcessingPanel
+        fileName={reviewAsset.fileName}
+        versionNumber={reviewAsset.versionNumber}
+        previous={
+          versions
+            .filter((v) => v.pipelineStatus === "READY" && v.id !== reviewAsset.versionId)
+            .sort((a, b) => b.versionNumber - a.versionNumber)[0] ?? null
+        }
+        onWatchPrevious={(id) => setViewVersionId(id)}
+        onCompare={compareAvailable ? () => setCompareOn(true) : undefined}
+      />
+    ) : reviewAsset?.pipelineStatus === "FAILED" ? (
+      <FailedState
+        fileName={reviewAsset.fileName}
+        errorMessage={reviewAsset.errorMessage}
+        canUpload={isAssignee}
+        onRetry={() => fileInputRef.current?.click()}
+      />
+    ) : null
+
+  const panelTabs: { key: PanelTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
+    { key: "comments", label: "Review", icon: MessageSquare, count: allOpenCount },
+    { key: "instructions", label: "Instructions", icon: FileText },
+    // VX-R12 — the workflow, apart from the conversation.
+    { key: "history", label: "History", icon: History },
+    { key: "transcript", label: "Transcript", icon: Captions },
+    // V61 — the editing project behind this cut, its footage and the handoff (Timeliner's "Project file").
+    { key: "projectFile", label: "Project file", icon: FolderArchive },
+  ]
+
+  const panel = (
+    <aside
+      aria-label="Review panel"
+      style={{ ["--panel-w" as string]: `${panelWidth}px` }}
+      className="@container flex min-h-0 w-full shrink-0 flex-col bg-background max-lg:min-h-[480px] max-lg:border-t max-lg:border-border lg:w-(--panel-w)"
+    >
+      <div className="flex items-center gap-1 border-b border-border px-2 py-2" role="tablist" aria-label="Task panel">
+        {panelTabs.map((tab) => {
+          const selected = sidebarTab === tab.key
+          const Icon = tab.icon
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-label={tab.label}
+              title={tab.label}
+              onClick={() => setSidebarTab(tab.key)}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium transition-colors",
+                selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+              )}
+            >
+              <Icon className={cn("size-4", selected && tab.key === "comments" && "text-primary-ink")} />
+              {/* Every tab names itself once the panel is wide enough; the open one always does. */}
+              <span className={cn(!selected && "hidden @[34rem]:inline")}>{tab.label}</span>
+              {selected && tab.count != null && tab.count > 0 && (
+                <span className="rounded-md bg-background px-1.5 text-[11px] font-semibold text-muted-foreground tabular-nums">
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {sidebarTab === "instructions" ? (
+        <div className="flex-1 overflow-y-auto">
+          <ReviewInstructions
+            task={task}
+            canEdit={isWorkspaceAdmin}
+            onTaskSaved={setTask}
+            members={members}
+            currentUserId={currentUser?.id}
+          />
         </div>
-      ) : !reviewAsset && !uploadingFileName ? (
-        <EmptyState
-          canUpload={isAssignee}
-          hasAssignee={task?.assigneeId != null}
-          assigneeName={
-            task?.assigneeId ? memberDisplayName(members.find((m) => m.userId === task.assigneeId) ?? { userId: task.assigneeId, role: "MEMBER", username: null, displayName: null, avatarUrl: null }) : null
-          }
-          onPick={() => fileInputRef.current?.click()}
-        />
-      ) : uploadingFileName || reviewAsset?.pipelineStatus === "UPLOADING" || reviewAsset?.pipelineStatus === "UPLOADED" ? (
-        <ProcessingState
-          fileName={uploadingFileName ?? reviewAsset?.fileName ?? ""}
-          label="Uploading…"
-          progress={uploadProgress}
-          // Only the client-side PUT phase (uploadingFileName set, this browser
-          // tab is actively sending bytes) can be cancelled — once the pipeline
-          // reports UPLOADING/UPLOADED on its own (e.g. a different tab/device
-          // started it), there's no local AbortController for this button to stop.
-          onCancel={uploadingFileName ? handleCancelUpload : undefined}
-          cancelling={cancellingUpload}
-        />
-      ) : reviewAsset?.pipelineStatus === "PROCESSING" ? (
-        <ProcessingState fileName={reviewAsset.fileName} label="Processing video — this can take a few minutes." />
-      ) : reviewAsset?.pipelineStatus === "FAILED" ? (
-        <FailedState
-          fileName={reviewAsset.fileName}
-          errorMessage={reviewAsset.errorMessage}
-          canUpload={isAssignee}
-          onRetry={() => fileInputRef.current?.click()}
-        />
+      ) : sidebarTab === "history" ? (
+        <div className="flex-1 overflow-y-auto">
+          {/* Spec §14 — the task's status history (changes and skipped automations) of this cut, then its uploads and
+              decisions; one read. With no cut yet, the task's own history. */}
+          {reviewAsset ? (
+            <StatusHistorySection
+              rows={historyTaskRows}
+              loading={history.loading}
+              error={history.error}
+              onRetry={history.reload}
+            />
+          ) : (
+            <TaskStatusHistorySection taskId={taskId} refreshKey={taskHistoryKey} />
+          )}
+          <h3 className="px-4 pt-4 text-sm font-semibold">Versions and review</h3>
+          <ReviewHistory
+            entries={history.entries}
+            versions={versions}
+            nameOf={historyNameOf}
+            loading={history.loading}
+            error={history.error}
+            onRetry={history.reload}
+          />
+        </div>
+      ) : sidebarTab === "projectFile" ? (
+        <ProjectFilePanel taskId={taskId} taskTitle={task?.title ?? "task"} members={members} />
+      ) : sidebarTab === "transcript" ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
+          <Captions className="size-8 text-muted-foreground" strokeWidth={1.5} />
+          <p className="text-sm font-semibold">No transcript yet</p>
+          <p className="text-xs text-muted-foreground">
+            Timecoded transcripts need a speech-to-text service, which isn&apos;t connected to this workspace.
+          </p>
+        </div>
       ) : (
-        <div className="flex h-[calc(100dvh-16rem)] min-h-[520px] gap-5">
-          {/* Video column */}
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            {playbackError ? (
-              <FormAlert variant="error">{playbackError}</FormAlert>
-            ) : (
-              <div className="relative flex flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black">
-                <video ref={videoRef} className="max-h-full max-w-full" onClick={togglePlay} playsInline />
-
-                <div className="absolute inset-x-0 bottom-[52px] px-4">
-                  <div className="relative h-0">
-                    {duration > 0 &&
-                      threads.map(({ root }) =>
-                        root.timecodeMs === null ? null : (
-                          <button
-                            key={root.id}
-                            type="button"
-                            title={`${authorInfo(root.authorId).name}: ${root.body}`}
-                            onClick={() => seekTo(root.timecodeMs! / 1000)}
-                            className="absolute top-0 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400 ring-2 ring-black/60 transition-transform hover:scale-125"
-                            style={{ left: `${(root.timecodeMs! / 1000 / duration) * 100}%` }}
-                          />
-                        )
-                      )}
-                  </div>
-                </div>
-
-                <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/80 to-transparent px-4 pt-6 pb-3">
-                  <input
-                    type="range"
-                    min={0}
-                    max={duration || 0}
-                    step={0.01}
-                    value={currentTime}
-                    onChange={(e) => seekTo(Number(e.target.value))}
-                    className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/25 accent-white [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
-                    style={{
-                      background: `linear-gradient(to right, white ${progressPct}%, rgba(255,255,255,0.25) ${progressPct}%)`,
-                    }}
-                    aria-label="Seek"
-                  />
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={togglePlay}
-                      aria-label={playing ? "Pause" : "Play"}
-                      className="flex size-8 items-center justify-center text-white transition-colors hover:text-white/80"
-                    >
-                      {playing ? (
-                        <Pause className="size-5" fill="currentColor" />
-                      ) : (
-                        <Play className="size-5" fill="currentColor" />
-                      )}
-                    </button>
-                    <SkipButton direction="back" seconds={30} onClick={() => skip(-30)} />
-                    <SkipButton direction="forward" seconds={30} onClick={() => skip(30)} />
-
-                    <div className="flex-1" />
-
-                    <span className="font-mono text-xs text-white/90 tabular-nums">
-                      {formatTime(currentTime)} / {formatTime(duration)}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={toggleMute}
-                      aria-label={muted ? "Unmute" : "Mute"}
-                      className="flex size-7 items-center justify-center text-white/90 transition-colors hover:text-white"
-                    >
-                      {muted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={muted ? 0 : volume}
-                      onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                      className="h-1 w-20 cursor-pointer appearance-none rounded-full bg-white/25 accent-white [&::-webkit-slider-thumb]:size-2.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
-                      aria-label="Volume"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Comment sidebar */}
-          <aside className="flex w-[360px] shrink-0 flex-col rounded-2xl border border-border bg-card">
-            <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <h2 className="text-sm font-semibold text-foreground">Comments</h2>
-              <span className="text-xs text-muted-foreground">{comments.length}</span>
+        <>
+          <div className="flex items-center gap-1 border-b border-border px-2 py-2">
+            <div className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Filter comments">
+              {(
+                [
+                  ["all", "All", null],
+                  ["open", "Open", openCount],
+                  ["resolved", "Resolved", resolvedCount],
+                ] as const
+              ).map(([key, label, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={commentFilter === key}
+                  onClick={() => setCommentFilter(key)}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors",
+                    commentFilter === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {label}
+                  {count != null && count > 0 && <span className="text-muted-foreground tabular-nums">{count}</span>}
+                </button>
+              ))}
             </div>
+            <div className="ml-auto flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Search comments"
+                aria-pressed={searchOpen}
+                title="Search"
+                className={cn(searchOpen && "bg-muted")}
+                onClick={() => {
+                  if (searchOpen) setCommentSearch("")
+                  setSearchOpen(!searchOpen)
+                }}
+              >
+                <Search className="size-4" />
+              </Button>
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Filter comments"
+                      title="Filter"
+                      className={cn(audience !== "all" && "bg-muted text-primary-ink")}
+                    />
+                  }
+                >
+                  <ListFilter className="size-4" />
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-56 gap-1 p-1.5">
+                  <p className="px-2 pt-1 pb-0.5 text-xs font-semibold text-muted-foreground">Show comments from</p>
+                  {(
+                    [
+                      ["all", "Everyone", "The team's and the client's"],
+                      ["internal", "Team only", "Internal — the client never sees them"],
+                      ["client", "Client", "From the client's review link"],
+                    ] as const
+                  ).map(([key, label, hint]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={audience === key}
+                      onClick={() => setAudience(key)}
+                      className={cn(
+                        "flex items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted",
+                        audience === key && "bg-muted"
+                      )}
+                    >
+                      {key === "internal" ? (
+                        <Lock className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      ) : key === "client" ? (
+                        <Globe className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <span className="flex flex-col">
+                        <span className="text-sm">{label}</span>
+                        <span className="text-[11px] text-muted-foreground">{hint}</span>
+                      </span>
+                      {audience === key && <Check className="mt-0.5 ml-auto size-3.5 shrink-0 text-primary-ink" />}
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+              <Popover>
+                <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Sort comments" title="Sort" />}>
+                  <ArrowUpDown className="size-4" />
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-48 gap-0.5 p-1.5">
+                  <p className="px-2 pt-1 pb-0.5 text-xs font-semibold text-muted-foreground">Sort by</p>
+                  {(
+                    [
+                      ["timecode", isPdf ? "Page" : "Timecode"],
+                      ["newest", "Newest first"],
+                      ["oldest", "Oldest first"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={commentSort === key}
+                      onClick={() => setCommentSort(key)}
+                      className={cn(
+                        "flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted",
+                        commentSort === key && "bg-muted"
+                      )}
+                    >
+                      {label}
+                      {commentSort === key && <Check className="size-3.5 text-primary-ink" />}
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="More" title="More" />}>
+                  <MoreHorizontal className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem disabled={allThreads.length === 0} onClick={() => void copyCommentsAsText()}>
+                    <Copy />
+                    Copy comments as text
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={allThreads.length === 0} onClick={downloadCommentsCsv}>
+                    <Download />
+                    Download as CSV
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+          {searchOpen && (
+            <div className="border-b border-border px-3 py-2">
+              <input
+                autoFocus
+                value={commentSearch}
+                onChange={(e) => setCommentSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation()
+                  if (e.key === "Escape") {
+                    setCommentSearch("")
+                    setSearchOpen(false)
+                  }
+                }}
+                placeholder="Search comments or people"
+                aria-label="Search comments"
+                className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+              />
+            </div>
+          )}
 
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-              {commentError && <FormAlert variant="error">{commentError}</FormAlert>}
-              {threads.length === 0 ? (
-                <p className="mt-8 text-center text-sm text-muted-foreground">
-                  No comments yet. Play the video and leave the first note.
+          <div ref={threadListRef} className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+            {commentError && audience !== "client" && <FormAlert variant="error">{commentError}</FormAlert>}
+            {clientCommentsError && audience !== "internal" && <FormAlert variant="error">{clientCommentsError}</FormAlert>}
+            {visibleThreads.length === 0 && audienceThreads.length > 0 ? (
+              <p className="mt-8 text-center text-sm text-muted-foreground">
+                {query
+                  ? "No comments match your search."
+                  : commentFilter === "open"
+                    ? "Nothing open — every note on this version is resolved."
+                    : "No resolved notes yet."}
+              </p>
+            ) : visibleThreads.length === 0 ? (
+              <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+                <MessageSquare className="size-6" strokeWidth={1.5} />
+                <p>
+                  {!reviewAsset
+                    ? "Comments appear here once there's a version to review."
+                    : audience === "client"
+                      ? "No client comments yet. They show up here once the client reviews the link you sent."
+                      : activeVersion && activeVersion.versionNumber > 1
+                        ? `No comments on ${versionLabel(activeVersion)} yet — it starts clean.`
+                        : isPdf
+                          ? "No comments yet. Press Comment to leave the first note on this page."
+                          : "No comments yet. Play the video and press Comment to leave the first note."}
                 </p>
-              ) : (
-                threads.map(({ root, replies }) => {
-                  const rootAuthor = authorInfo(root.authorId)
-                  return (
-                    <div key={root.id} className="flex flex-col gap-2">
+                {/* VX-E14: earlier feedback stays on the version it was about, one click away. */}
+                {audience !== "client" && previousWithNotes && (
+                  <button
+                    type="button"
+                    onClick={() => setViewVersionId(previousWithNotes.id)}
+                    className="text-xs font-medium text-foreground underline underline-offset-2"
+                  >
+                    {versionLabel(previousWithNotes)}&apos;s {previousWithNotes.commentCount}{" "}
+                    {previousWithNotes.commentCount === 1 ? "comment" : "comments"} — view them
+                  </button>
+                )}
+              </div>
+            ) : (
+              visibleThreads.map(({ root, replies, client }) => {
+                const rootAuthor = commentAuthor(root)
+                const highlighted = activeCommentId === root.id
+                return (
+                  <Fragment key={root.id}>
+                    {root.id === firstThreadAfterApproval && standingApproval && (
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="h-px flex-1 bg-border" />
+                        <span className="shrink-0">
+                          Approved {new Date(standingApproval).toLocaleDateString([], { day: "numeric", month: "short" })} —
+                          notes below don&apos;t reopen it
+                        </span>
+                        <span className="h-px flex-1 bg-border" />
+                      </div>
+                    )}
+                    <div
+                      data-thread-id={root.id}
+                      className={cn(
+                        "flex flex-col gap-2 rounded-xl border bg-card p-3 transition-colors",
+                        highlighted ? "border-primary/70 ring-1 ring-primary/30" : "border-border hover:border-foreground/20",
+                        client && "border-l-2 border-l-amber-500/60"
+                      )}
+                    >
                       <CommentBubble
+                        variant="bare"
                         comment={root}
                         authorName={rootAuthor.name}
                         authorAvatarUrl={rootAuthor.avatarUrl}
+                        isClient={rootAuthor.isClient}
                         isOwn={root.authorId === currentUser?.id}
-                        onSeek={(ms) => seekTo(ms / 1000)}
-                        onReply={() => setReplyTo(root.id)}
+                        onSeek={(ms) => {
+                          setActiveCommentId(root.id)
+                          seekTo(ms / 1000)
+                        }}
+                        onGoToPage={(page) => {
+                          setPdfPage(page)
+                          setShownDrawing(null)
+                        }}
+                        onReply={() => startReply(root.id)}
+                        onShowDrawing={
+                          parseDrawing(root.annotation)
+                            ? () => {
+                                pause()
+                                if (drawing?.editing) setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+                                if (root.timecodeMs !== null) seekTo(root.timecodeMs / 1000)
+                                if (root.pageNumber != null) setPdfPage(root.pageNumber)
+                                setShownDrawing({ commentId: root.id, strokes: parseDrawing(root.annotation)!.strokes })
+                              }
+                            : undefined
+                        }
+                        actions={commentActions(root, replies.length > 0)}
                       />
                       {replies.length > 0 && (
-                        <div className="ml-9 flex flex-col gap-2 border-l border-border pl-3">
+                        <div className="ml-3 flex flex-col gap-2 border-l border-border pl-3">
                           {replies.map((reply) => {
-                            const replyAuthor = authorInfo(reply.authorId)
+                            const replyAuthor = commentAuthor(reply)
                             return (
                               <CommentBubble
                                 key={reply.id}
+                                variant="bare"
                                 comment={reply}
                                 authorName={replyAuthor.name}
                                 authorAvatarUrl={replyAuthor.avatarUrl}
+                                isClient={replyAuthor.isClient}
                                 isOwn={reply.authorId === currentUser?.id}
                                 onSeek={(ms) => seekTo(ms / 1000)}
+                                actions={commentActions(reply, false)}
                               />
                             )
                           })}
                         </div>
                       )}
+                      {replyTo === root.id && composer}
                     </div>
-                  )
-                })
+                  </Fragment>
+                )
+              })
+            )}
+          </div>
+        </>
+      )}
+    </aside>
+  )
+
+  const stage = (
+    <div
+      ref={stageColumnRef}
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background", !overlay && "lg:min-h-[520px]")}
+    >
+      {hasNotices && <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">{notices}</div>}
+      <div
+        className={cn(
+          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden max-lg:min-h-64",
+          showPlayer && !isPdf ? "bg-black" : "bg-muted/30",
+          (!showPlayer || isPdf) && "overflow-y-auto p-4"
+        )}
+      >
+        {showPlayer ? (
+          isPdf && activeVersionId ? (
+            <div className="flex size-full min-h-0 flex-col">
+              <PdfPageView
+                versionId={activeVersionId}
+                page={pdfPage}
+                onPageChange={(next) => {
+                  setPdfPage(next)
+                  setShownDrawing(null)
+                }}
+                canvasRef={pdfCanvasRef}
+                toolbarExtra={
+                  pdfPageNoteCount > 0 ? (
+                    <span className="text-xs text-muted-foreground">
+                      {pdfPageNoteCount} open {pdfPageNoteCount === 1 ? "note" : "notes"} on this page
+                    </span>
+                  ) : null
+                }
+                overlay={
+                  <DrawingOverlay
+                    videoRef={pdfCanvasRef}
+                    strokes={
+                      drawing?.editing && drawing.page === pdfPage
+                        ? drawing.strokes
+                        : shownDrawing
+                          ? shownDrawing.strokes
+                          : pdfPageStrokes
+                    }
+                    editable={!!drawing?.editing && drawing.page === pdfPage}
+                    color={drawColor}
+                    strokeWidth={DRAWING_STROKE_WIDTH}
+                    onStrokesChange={(strokes) => drawing && setDrawing({ ...drawing, strokes })}
+                  />
+                }
+              />
+            </div>
+          ) : playbackError ? (
+            <FormAlert variant="error">{playbackError}</FormAlert>
+          ) : (
+            <>
+              <video ref={videoRef} className="max-h-full max-w-full" onClick={togglePlay} playsInline />
+              {(drawing?.editing || shownDrawing) && (
+                <DrawingOverlay
+                  videoRef={videoRef}
+                  strokes={drawing?.editing ? drawing.strokes : (shownDrawing?.strokes ?? [])}
+                  editable={!!drawing?.editing}
+                  color={drawColor}
+                  strokeWidth={DRAWING_STROKE_WIDTH}
+                  onStrokesChange={(strokes) => drawing && setDrawing({ ...drawing, strokes })}
+                />
               )}
+            </>
+          )
+        ) : (
+          stageState
+        )}
+
+        {showPlayer && viewingOlder && activeVersion && (
+          <div className="absolute top-3 left-3 z-10 flex items-center gap-2 rounded-full bg-background/90 px-3 py-1 text-xs shadow-md backdrop-blur">
+            <span className="text-muted-foreground">Viewing {versionLabel(activeVersion)} and its feedback</span>
+            <button type="button" onClick={() => setViewVersionId(null)} className="font-medium text-foreground hover:underline">
+              Back to latest
+            </button>
+          </div>
+        )}
+        {showPlayer && drawing?.editing && (
+          <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-background/95 px-2.5 py-1.5 shadow-lg backdrop-blur">
+            {DRAWING_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`Draw in ${c}`}
+                aria-pressed={drawColor === c}
+                onClick={() => setDrawColor(c)}
+                className={cn(
+                  "size-5 rounded-full border border-border",
+                  drawColor === c && "ring-2 ring-ring ring-offset-1 ring-offset-background"
+                )}
+                style={{ background: c }}
+              />
+            ))}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Undo last stroke"
+              disabled={drawing.strokes.length === 0}
+              onClick={() => setDrawing({ ...drawing, strokes: drawing.strokes.slice(0, -1) })}
+            >
+              <Undo2 className="size-3.5" />
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {isPdf ? `Page ${drawing.page ?? pdfPage}` : formatClock(drawing.atMs / 1000)}
+            </span>
+            <Button size="xs" onClick={toggleDraw}>
+              Done
+            </Button>
+          </div>
+        )}
+        {showPlayer && composerOpen && !replyTarget && (
+          <div className="absolute bottom-3 left-3 z-20">{composer}</div>
+        )}
+      </div>
+      {showPlayer && !isPdf && !playbackError && (
+        <ReviewPlayerBar
+          duration={duration}
+          currentTime={currentTime}
+          playing={playing}
+          muted={muted}
+          volume={volume}
+          speed={speed}
+          fullscreen={fullscreen}
+          markers={markers}
+          section={section}
+          activeMarkerId={activeCommentId}
+          tools={toolButtons}
+          quality={{
+            read: () => qualityLevels(videoRef.current),
+            select: (index) => setQualityLevel(videoRef.current, index),
+          }}
+          onSeek={seekTo}
+          onTogglePlay={togglePlay}
+          onRestart={() => seekTo(0)}
+          onToggleMute={toggleMute}
+          onVolume={handleVolumeChange}
+          onSpeed={setSpeed}
+          onToggleFullscreen={toggleFullscreen}
+          onMarker={pickMarker}
+        />
+      )}
+      {showPlayer && isPdf && (
+        <div className="flex shrink-0 items-center justify-center gap-1 border-t border-border px-3 py-2">{toolButtons}</div>
+      )}
+    </div>
+  )
+
+  return (
+    <div className={cn("flex flex-col", overlay ? "h-full min-h-0" : "gap-3")}>
+      {overlay && (
+        <TaskViewHeader
+          task={task}
+          projectName={clientName}
+          canRename={isWorkspaceAdmin}
+          onClose={() => onClose?.()}
+          onRenamed={(next) => setTask(next)}
+          onOpenChat={onOpenChat}
+          onVersionHistory={reviewAsset ? () => setSidebarTab("history") : undefined}
+          thumbnail={thumbnail}
+          version={versionControl}
+          leftActions={uploadButton}
+          status={
+            <>
+              {decisionButtons}
+              {stageSelect}
+            </>
+          }
+          rightActions={
+            <>
+              {reviewAsset && downloadButton}
+              {shareButton}
+            </>
+          }
+        />
+      )}
+
+      {/* Page variant: where this is, what it is, which cut */}
+      {!overlay && (
+        <div className="flex flex-col gap-2">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <Link href="/dashboard/tasks" className="hover:text-foreground">
+              Task Board
+            </Link>
+            {task?.clientId != null && clientName && (
+              <>
+                <span aria-hidden="true">/</span>
+                <Link href={`/dashboard/projects/${task.clientId}`} className="truncate hover:text-foreground">
+                  {clientName}
+                </Link>
+              </>
+            )}
+            <span aria-hidden="true">/</span>
+            <span className="text-foreground">Review</span>
+          </nav>
+
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              {thumbnail}
+              <div className="min-w-0">
+                <h1 className="flex items-center gap-2 truncate font-heading text-2xl font-semibold text-foreground">
+                  <span className="truncate">{taskLoading ? "Loading…" : task?.title ?? "Task not found"}</span>
+                  {versionControl}
+                </h1>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  {status && (
+                    <span
+                      className={cn(
+                        "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
+                        isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
+                      )}
+                    >
+                      {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
+                    </span>
+                  )}
+                  {task && <TaskOverdueBadge overdue={task.overdue} status={task.status} focusable />}
+                  <span>
+                    {[
+                      clientName,
+                      assigneeMember
+                        ? `Assigned to ${memberDisplayName(assigneeMember)}`
+                        : task && !task.assigneeId
+                          ? "Unassigned"
+                          : null,
+                      managedByLabel(task, members),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-col gap-2 border-t border-border p-3">
-              {replyTarget && (
-                <div className="flex items-center justify-between rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
-                  <span className="truncate">
-                    Replying to{" "}
-                    <span className="font-medium text-foreground">{authorInfo(replyTarget.authorId).name}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setReplyTo(null)}
-                    className="shrink-0 font-medium text-foreground hover:underline"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-              <div className="flex items-end gap-2">
-                <Avatar size="sm" className="mb-1">
-                  <AvatarImage src={currentUser?.avatarUrl || undefined} alt={currentUser?.displayName || "You"} />
-                  <AvatarFallback>{getInitials(currentUser?.displayName || currentUser?.username || "You")}</AvatarFallback>
-                </Avatar>
-                <textarea
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault()
-                      submitComment()
-                    }
-                  }}
-                  placeholder={replyTarget ? "Write a reply..." : "Leave a comment..."}
-                  rows={2}
-                  className="min-h-9 flex-1 resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                />
-                <Button
-                  size="icon-sm"
-                  className="mb-1 shrink-0"
-                  onClick={submitComment}
-                  disabled={!draft.trim()}
-                  aria-label="Send comment"
-                >
-                  <Send className="size-3.5" />
-                </Button>
-              </div>
-              {!replyTarget && (
-                <label className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground select-none">
-                  <input
-                    type="checkbox"
-                    checked={attachTimestamp}
-                    onChange={(e) => setAttachTimestamp(e.target.checked)}
-                    className="size-3.5 accent-primary"
-                  />
-                  Pin to {formatTime(currentTime)}
-                </label>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Spec v2 §10: Start / Submit for review — the overlay has them in TaskViewHeader. */}
+              <TaskGuidedActions
+                task={task}
+                viewer={{ userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin }}
+                onChanged={setTask}
+              />
+              {decisionButtons}
+              {uploadButton}
+              {reviewAsset && downloadButton}
+              {shareButton}
             </div>
-          </aside>
+          </div>
+
+          {showsPendingPayNote(task, { userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin }) && (
+            <p role="note" className="flex items-start gap-2 text-xs text-muted-foreground">
+              <Info className="mt-px size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+              Overdue tasks aren&apos;t counted in pending pay until a manager moves them back into the flow.
+            </p>
+          )}
         </div>
       )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        // VX-E07: the first file may be a video or a PDF; a new version must be the same kind (the server says 1328).
+        accept={isPdf ? "application/pdf" : reviewAsset ? "video/*" : "video/*,application/pdf"}
+        className="hidden"
+        onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
+      />
+
+      <div
+        ref={splitRef}
+        className={cn(
+          "flex min-h-0 flex-col lg:flex-row",
+          overlay ? "flex-1" : "overflow-hidden rounded-2xl border border-border lg:h-[calc(100dvh-14rem)]"
+        )}
+      >
+        {stage}
+        {/* Drag to give the panel more or less room — remembered in this browser. */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the review panel"
+          tabIndex={0}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            setResizing(true)
+          }}
+          onPointerMove={(e) => {
+            if (!resizing || !splitRef.current) return
+            const rect = splitRef.current.getBoundingClientRect()
+            setPanelWidth(clampPanelWidth(rect.right - e.clientX))
+          }}
+          onPointerUp={() => {
+            setResizing(false)
+            rememberPanelWidth(panelWidth)
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+            e.preventDefault()
+            e.stopPropagation()
+            const next = clampPanelWidth(panelWidth + (e.key === "ArrowLeft" ? 20 : -20))
+            setPanelWidth(next)
+            rememberPanelWidth(next)
+          }}
+          className="group/resize relative hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center border-l border-border bg-background outline-none hover:bg-muted focus-visible:bg-muted lg:flex"
+        >
+          <GripVertical className="size-3 text-muted-foreground/60 group-hover/resize:text-muted-foreground" />
+        </div>
+        {panel}
+      </div>
+
+      <ClientLinkDialog
+        link={clientLink}
+        onClose={() => setClientLink(null)}
+        onShareChange={(share) => setClientLink((prev) => (prev ? { ...prev, share } : prev))}
+      />
+
+      {task && (
+        <InviteClientDialog
+          open={inviteClientOpen}
+          onOpenChange={setInviteClientOpen}
+          taskId={task.id}
+          clientId={task.clientId}
+        />
+      )}
+
+      {/* VX-REVIEW-REVISION-001 — sending the cut back is a round of work for someone; it names what it is about
+          and says what survives it, since the wording people fear here is "does my feedback disappear". */}
+      <Dialog
+        open={confirmDecision === "request-changes"}
+        onOpenChange={(open) => !open && setConfirmDecision(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Request changes</DialogTitle>
+            <DialogDescription>
+              {task?.title ?? "This task"}
+              {reviewAsset ? ` · Version ${reviewAsset.versionNumber}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2 text-sm">
+            <p>Explain what needs to change.</p>
+            <p className="text-muted-foreground">The current version and its feedback are preserved.</p>
+            {/* Nothing here writes a note, so the comments ARE the explanation — say so when there are none, rather
+                than letting the editor receive a status change and no reason. */}
+            {teamOpenCount === 0 && (
+              <p className="text-muted-foreground">
+                There are no open comments on this version. Add one on the timeline first, or the editor sees only
+                the status change.
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmDecision(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirmDecision(null)
+                requestChanges()
+              }}
+            >
+              Request revision
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* VX-REVIEW-APPROVE-001 — the one action on this page that reaches outside the agency. */}
+      <Dialog open={confirmDecision === "approve-send"} onOpenChange={(open) => !open && setConfirmDecision(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {sendingOlderCut
+                ? "Review the latest version first"
+                : clientLinkGone
+                  ? "Send to the client again?"
+                  : "Approve and send to client?"}
+            </DialogTitle>
+            <DialogDescription>
+              {task?.title ?? "This task"}
+              {sendVersionNumber != null ? ` · Version ${sendVersionNumber}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {sendingOlderCut ? (
+            // R5: never send a cut the reviewer isn't looking at — the latest goes, so they look at it first.
+            <p className="text-sm">
+              You&apos;re looking at an older version. Approve &amp; send gives the client the latest one
+              {sendVersionNumber != null ? ` (Version ${sendVersionNumber})` : ""}, so open it and check it before
+              sending.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2 text-sm">
+              <p>
+                {clientLinkGone
+                  ? "The client's link expired or was revoked. This sends the version again on a new link."
+                  : "The client will receive access to this version."}
+              </p>
+              <p className="text-muted-foreground">Client contacts invited to this task get a message with their link.</p>
+              {/* True by construction: a staff comment is stored internal and the client's review link never returns
+                  one — only replies to their own comments reach them. */}
+              <p className="text-muted-foreground">Internal comments remain private.</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmDecision(null)}>
+              Cancel
+            </Button>
+            {sendingOlderCut ? (
+              <Button
+                onClick={() => {
+                  setConfirmDecision(null)
+                  // The head itself — while a newer upload still processes, "latest" alone would show that instead.
+                  const head = reviewAsset?.headVersionId ?? null
+                  setViewVersionId(head && head !== readyVersionId ? head : null)
+                }}
+              >
+                Show the latest version
+              </Button>
+            ) : (
+              <Button
+                className="gap-1.5"
+                onClick={() => {
+                  setConfirmDecision(null)
+                  void approveAndSend()
+                }}
+              >
+                <Check className="size-3.5" />
+                Approve &amp; send
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmUploadOpen} onOpenChange={setConfirmUploadOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Upload a new version?</DialogTitle>
+            <DialogDescription>
+              The client is reviewing the current cut. A new version turns off the link they have and moves the task
+              back to internal review; send them a fresh link once it&apos;s approved.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmUploadOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="gap-1.5"
+              onClick={() => {
+                setConfirmUploadOpen(false)
+                fileInputRef.current?.click()
+              }}
+            >
+              <Upload className="size-3.5" />
+              Choose file
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -906,106 +2662,3 @@ export default function VideoReviewView({ taskId }: { taskId: string }) {
 /* ─────────────────────────────────────────────
    Empty / processing / failed states
 ───────────────────────────────────────────── */
-
-function EmptyState({
-  canUpload,
-  hasAssignee,
-  assigneeName,
-  onPick,
-}: {
-  canUpload: boolean
-  hasAssignee: boolean
-  assigneeName: string | null
-  onPick: () => void
-}) {
-  return (
-    <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-muted/20 text-center">
-      <Upload className="size-8 text-muted-foreground" strokeWidth={1.5} />
-      <div>
-        <p className="text-sm font-medium text-foreground">No video submitted yet</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {canUpload
-            ? "Upload a cut of this task's deliverable to start the review."
-            : hasAssignee
-              ? `Only ${assigneeName ?? "the assignee"} can submit a video for this task.`
-              : "Assign this task to someone before a video can be submitted."}
-        </p>
-      </div>
-      {canUpload && (
-        <Button size="sm" className="gap-1.5" onClick={onPick}>
-          <Upload className="size-3.5" />
-          Upload video
-        </Button>
-      )}
-    </div>
-  )
-}
-
-function ProcessingState({
-  fileName,
-  label,
-  progress,
-  onCancel,
-  cancelling,
-}: {
-  fileName: string
-  label: string
-  progress?: UploadProgress | null
-  onCancel?: () => void
-  cancelling?: boolean
-}) {
-  const pct = progress && progress.totalBytes > 0 ? Math.round((progress.loadedBytes / progress.totalBytes) * 100) : null
-  return (
-    <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-muted/20 text-center">
-      <Loader2 className="size-8 animate-spin text-muted-foreground" strokeWidth={1.5} />
-      <div>
-        <p className="max-w-md truncate text-sm font-medium text-foreground">{fileName}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{label}</p>
-      </div>
-      {pct !== null && (
-        <div className="w-64">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
-          </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {formatBytes(progress!.loadedBytes)} / {formatBytes(progress!.totalBytes)} ({pct}%)
-          </p>
-        </div>
-      )}
-      {onCancel && (
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={onCancel} disabled={cancelling}>
-          <X className="size-3.5" />
-          {cancelling ? "Cancelling…" : "Cancel upload"}
-        </Button>
-      )}
-    </div>
-  )
-}
-
-function FailedState({
-  fileName,
-  errorMessage,
-  canUpload,
-  onRetry,
-}: {
-  fileName: string
-  errorMessage: string | null
-  canUpload: boolean
-  onRetry: () => void
-}) {
-  return (
-    <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 text-center">
-      <AlertTriangle className="size-8 text-destructive" strokeWidth={1.5} />
-      <div>
-        <p className="max-w-md truncate text-sm font-medium text-foreground">{fileName}</p>
-        <p className="mt-1 text-xs text-destructive">{errorMessage ?? "This upload failed."}</p>
-      </div>
-      {canUpload && (
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={onRetry}>
-          <Upload className="size-3.5" />
-          Upload again
-        </Button>
-      )}
-    </div>
-  )
-}

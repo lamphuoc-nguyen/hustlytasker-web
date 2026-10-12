@@ -10,6 +10,15 @@
  */
 export const EXTERNAL_TASK_DRAG_TYPE = "application/x-hustlytasker-task"
 
+/**
+ * Set alongside EXTERNAL_TASK_DRAG_TYPE by guest requests only. A drag's data
+ * can't be read until the drop, but its list of types can — this is how the
+ * board tells a guest request apart mid-drag. Accepting one always lands the
+ * new task in Assigned (it's assigned to whoever dragged it), so the board
+ * takes the drop anywhere on its background instead of on a specific column.
+ */
+export const GUEST_REQUEST_DRAG_TYPE = "application/x-hustlytasker-guest-request"
+
 export interface ExternalTaskDragPayload {
   source: "marketplace" | "guest"
   id: string

@@ -13,6 +13,13 @@ interface CurrentUserState {
   unauthorized: boolean
 }
 
+const CURRENT_USER_UPDATED_EVENT = "ht:current-user-updated"
+
+/** Hands a fresh `UserResponse` (after the user edits their own profile) to every mounted `useCurrentUser`. */
+export function publishCurrentUser(user: UserResponse) {
+  window.dispatchEvent(new CustomEvent<UserResponse>(CURRENT_USER_UPDATED_EVENT, { detail: user }))
+}
+
 /** Fetches the logged-in user once — the source of truth for role-gated UI. */
 export function useCurrentUser() {
   const [state, setState] = useState<CurrentUserState>({
@@ -40,6 +47,15 @@ export function useCurrentUser() {
     return () => {
       cancelled = true
     }
+  }, [])
+
+  useEffect(() => {
+    function handleUpdate(event: Event) {
+      const user = (event as CustomEvent<UserResponse>).detail
+      setState((prev) => ({ ...prev, user }))
+    }
+    window.addEventListener(CURRENT_USER_UPDATED_EVENT, handleUpdate)
+    return () => window.removeEventListener(CURRENT_USER_UPDATED_EVENT, handleUpdate)
   }, [])
 
   return state

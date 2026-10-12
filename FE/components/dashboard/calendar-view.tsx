@@ -17,12 +17,12 @@ import type {
 } from "@/components/reui/event-calendar/event-calendar-types"
 import { addMinutes } from "date-fns"
 
-import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { ApiError, getTasks } from "@/lib/api"
 import type { TaskListItemResponse } from "@/lib/api"
-import TaskDetailModal from "@/components/dashboard/task-detail-modal"
+import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
+import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import {
   NoProfile,
   NoWorkspace,
@@ -194,17 +194,16 @@ export default function CalendarView() {
   const {
     profile,
     workspaceId,
-    workspaceRole,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
   } = useActiveWorkspace()
-  const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
+  // A task clicked on the calendar opens in the full task view, over the calendar.
+  const openTask = useOpenTask()
 
   const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
 
   const [settings, setSettings] = useState<CalendarSettings>(DEFAULT_SETTINGS)
   // Mirror the active view so the settings panel can show the time-grid
@@ -250,6 +249,14 @@ export default function CalendarView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, workspaceLoading])
 
+  // A task opened from the calendar is edited in the task view; closing it re-reads the dates here.
+  useEffect(() => {
+    const onTasksChanged = () => void loadTasks()
+    window.addEventListener(TASKS_CHANGED_EVENT, onTasksChanged)
+    return () => window.removeEventListener(TASKS_CHANGED_EVENT, onTasksChanged)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceId])
+
   const events = useMemo(
     () =>
       tasks
@@ -267,7 +274,7 @@ export default function CalendarView() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl font-bold text-foreground">Calendar</h1>
+          <h1 className="font-heading text-2xl font-semibold text-foreground">Calendar</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Task deadlines across your team, colored by assignee.
           </p>
@@ -284,7 +291,7 @@ export default function CalendarView() {
             onViewChange={setView}
             resources={resources}
             onEventClick={(occurrence: EventCalendarOccurrence<TaskListItemResponse>) =>
-              setSelectedTaskId(occurrence.eventId)
+              openTask(occurrence.eventId)
             }
             viewSettings={settings.viewSettings}
             onViewSettingsChange={(viewSettings) => patch({ viewSettings })}
@@ -518,16 +525,6 @@ export default function CalendarView() {
           </EventCalendar>
         </CardContent>
       </Card>
-
-      <TaskDetailModal
-        taskId={selectedTaskId}
-        onOpenChange={(open) => {
-          if (!open) setSelectedTaskId(null)
-        }}
-        members={members}
-        isWorkspaceAdmin={isWorkspaceAdmin}
-        onUpdated={loadTasks}
-      />
     </div>
   )
 }

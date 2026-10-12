@@ -4,8 +4,15 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { SUPPORT_MAILTO } from "@/lib/support";
+
+/* The design system's marketing-ink / InkMain and Muted. The public pages keep their own white glass whatever the app
+   theme is, so these are fixed values rather than the theme's --foreground / --muted-foreground. */
+const INK = "#171816";
+const INK_HOVER = "#30302e";
+
 /* ─────────────────────────────────────────────
-   HustlyTasker Logo Mark SVG
+   Velox Logo Mark SVG
 ───────────────────────────────────────────── */
 function LogoMark({ dark = false }: { dark?: boolean }) {
   return (
@@ -14,7 +21,7 @@ function LogoMark({ dark = false }: { dark?: boolean }) {
         width: "34px",
         height: "34px",
         borderRadius: "50%",
-        background: dark ? "#fff" : "#111827",
+        background: dark ? "#fff" : INK,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -24,7 +31,7 @@ function LogoMark({ dark = false }: { dark?: boolean }) {
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden>
         <path
           d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"
-          stroke={dark ? "#111827" : "#fff"}
+          stroke={dark ? INK : "#fff"}
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -38,7 +45,7 @@ function LogoMark({ dark = false }: { dark?: boolean }) {
    Hamburger Icon
 ───────────────────────────────────────────── */
 function HamburgerIcon({ open, dark }: { open: boolean; dark: boolean }) {
-  const color = dark ? "#fff" : "#111827";
+  const color = dark ? "#fff" : INK;
   return (
     <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden>
       {open ? (
@@ -60,19 +67,18 @@ function HamburgerIcon({ open, dark }: { open: boolean; dark: boolean }) {
 /* ─────────────────────────────────────────────
    Nav links config
 ───────────────────────────────────────────── */
+// Only destinations that exist: there are no product/about pages yet, and contact is the support inbox.
 const NAV_LINKS = [
   { label: "Home", href: "/" },
-  { label: "Products", href: "/products" },
-  { label: "About Us", href: "/about" },
-  { label: "Contact Us", href: "/contact" },
+  { label: "Contact Us", href: SUPPORT_MAILTO },
 ];
 
 /* ─────────────────────────────────────────────
    Props
 ───────────────────────────────────────────── */
 interface NavbarProps {
-  /** "light" = white glassmorphism (login page), "dark" = dark glassmorphism (signup page).
-   *  Omit to auto-select based on the current route. */
+  /** "light" = white glassmorphism (the default on every public page), "dark" = dark glassmorphism for a page that
+   *  is dark edge to edge. */
   theme?: "light" | "dark";
 }
 
@@ -81,7 +87,8 @@ interface NavbarProps {
 ───────────────────────────────────────────── */
 export default function Navbar({ theme }: NavbarProps) {
   const pathname = usePathname();
-  const resolvedTheme = theme ?? (pathname === "/signup" ? "dark" : "light");
+  // Signup used "dark", but its form half is white like login's, so the dark glass read as a grey band across it.
+  const resolvedTheme = theme ?? "light";
   const isDark = resolvedTheme === "dark";
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -92,10 +99,12 @@ export default function Navbar({ theme }: NavbarProps) {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Close mobile menu on route change
-  useEffect(() => {
+  // Close mobile menu on route change — adjusted during render, not in an effect, to avoid a second pass.
+  const [menuPathname, setMenuPathname] = useState(pathname);
+  if (menuPathname !== pathname) {
+    setMenuPathname(pathname);
     setMenuOpen(false);
-  }, [pathname]);
+  }
 
   const textColor = isDark ? "rgba(255,255,255,0.7)" : "#4b5563";
   const textHoverColor = isDark ? "#fff" : "#111827";
@@ -117,10 +126,11 @@ export default function Navbar({ theme }: NavbarProps) {
         }
 
         .ht-navbar.light {
-          background: rgba(255,255,255,0.88);
+          /* The design system's paper (Background #f2f1eb) and Border (#d8d8cf), as glass. */
+          background: rgba(242,241,235,0.88);
           backdrop-filter: blur(14px);
           -webkit-backdrop-filter: blur(14px);
-          border-bottom: 1px solid rgba(0,0,0,0.07);
+          border-bottom: 1px solid #d8d8cf;
         }
         .ht-navbar.light.scrolled {
           box-shadow: 0 2px 20px rgba(0,0,0,0.07);
@@ -222,11 +232,11 @@ export default function Navbar({ theme }: NavbarProps) {
           letter-spacing: -0.01em;
           transition: background 0.18s, transform 0.12s, box-shadow 0.18s;
         }
-        .ht-navbar-cta.light { background: #111827; color: #fff; }
+        .ht-navbar-cta.light { background: ${INK}; color: #fff; }
         .ht-navbar-cta.light:hover {
-          background: #1f2937;
+          background: ${INK_HOVER};
           transform: translateY(-1px);
-          box-shadow: 0 4px 16px rgba(17,24,39,0.28);
+          box-shadow: 0 4px 16px rgba(23,24,22,0.28);
         }
         .ht-navbar-cta.dark { background: rgba(255,255,255,0.92); color: #0a0b12; }
         .ht-navbar-cta.dark:hover {
@@ -269,8 +279,8 @@ export default function Navbar({ theme }: NavbarProps) {
           to   { opacity: 1; transform: translateY(0); }
         }
         .ht-navbar-mobile.light {
-          background: rgba(255,255,255,0.97);
-          border-bottom: 1px solid rgba(0,0,0,0.08);
+          background: rgba(242,241,235,0.97);
+          border-bottom: 1px solid #d8d8cf;
           box-shadow: 0 8px 32px rgba(0,0,0,0.1);
           backdrop-filter: blur(12px);
         }
@@ -304,7 +314,7 @@ export default function Navbar({ theme }: NavbarProps) {
           transition: opacity 0.15s;
         }
         .ht-navbar-mobile-cta:hover { opacity: 0.85; }
-        .ht-navbar-mobile-cta.light { background: #111827; color: #fff; }
+        .ht-navbar-mobile-cta.light { background: ${INK}; color: #fff; }
         .ht-navbar-mobile-cta.dark  { background: rgba(255,255,255,0.92); color: #0a0b12; }
 
         /* ── Responsive ── */
@@ -324,10 +334,10 @@ export default function Navbar({ theme }: NavbarProps) {
       >
         <div className="ht-navbar-inner">
           {/* Logo */}
-          <Link href="/" className="ht-navbar-logo" aria-label="HustlyTasker home">
+          <Link href="/" className="ht-navbar-logo" aria-label="Velox home">
             <LogoMark dark={isDark} />
             <span className="ht-navbar-logo-text" style={{ color: logoText }}>
-              hustlytasker.
+              velox.
             </span>
           </Link>
 

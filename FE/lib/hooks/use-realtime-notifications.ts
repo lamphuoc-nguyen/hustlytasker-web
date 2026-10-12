@@ -27,12 +27,18 @@ import {
  * `DashboardShell`) — it no-ops until both the current user and the active
  * workspace have resolved, and tears the room membership down on unmount.
  */
+/**
+ * The API has no Socket.IO server yet (see the API's PROJECT_STATE: no WebSocket/SSE infrastructure — the bell polls).
+ * Until one exists the client stays off, instead of re-polling `/socket.io` and logging a 404 every second or so.
+ */
+const REALTIME_ENABLED = process.env.NEXT_PUBLIC_REALTIME_ENABLED === "true"
+
 export function useRealtimeNotifications() {
   const { user } = useCurrentUser()
   const { workspaceId } = useActiveWorkspace()
 
   useEffect(() => {
-    if (!user || !workspaceId) return
+    if (!REALTIME_ENABLED || !user || !workspaceId) return
 
     const currentUserId = user.id
     const socket = getSocket()

@@ -2,8 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
-  Check,
-  Copy,
+  Download,
   ExternalLink,
   Film,
   Link2,
@@ -14,26 +13,38 @@ import {
 
 import { cn } from "@/lib/utils"
 import { formatUsd } from "@/lib/format-money"
+import { looksLikeVideoLink } from "@/lib/video-preview"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
-import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard"
-import { ApiError, getTask, getTasks, renameClient } from "@/lib/api"
-import type { ClientResponse, TaskListItemResponse, TaskResponse } from "@/lib/api"
-import { TierBadge, avatarStyle } from "@/components/dashboard/clients-view"
+import {
+  generateInvoicePdf,
+  getClientInvoices,
+  getTask,
+  getTasks,
+  renameClient,
+  voidInvoice,
+} from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
+import type {
+  ClientResponse,
+  InvoiceResponse,
+  TaskListItemResponse,
+  TaskResponse,
+} from "@/lib/api"
+import { TierBadge, avatarStyle } from "@/components/dashboard/client-tier"
+import ClientPaymentsPanel from "@/components/dashboard/client-payments-panel"
+import {
+  CreateInvoiceDialog,
+  formatInvoiceStatus,
+  type InvoicePdfSource,
+} from "@/components/dashboard/client/create-invoice-dialog"
+import { ShareClientLinkDialog } from "@/components/dashboard/client/share-client-link-dialog"
+import { ClientContactsSection } from "@/components/dashboard/client-contacts/client-contacts-section"
 import { EmptyInvoicesIllustration } from "@/components/dashboard/empty-invoices-illustration"
 import { EmptyRecentTasksIllustration } from "@/components/dashboard/empty-recent-tasks-illustration"
 import { Rating } from "@/components/reui/rating"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import {
   Empty,
   EmptyDescription,
@@ -42,18 +53,9 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { Separator } from "@/components/ui/separator"
+import { Spinner } from "@/components/ui/spinner"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { toast } from "@/components/ui/toast"
-
-// Same two shapes DeliveryVideoPreview (task-detail-modal.tsx) checks for —
-// duplicated locally since that helper isn't exported, just to decide
-// whether a task's delivery link earns the little video badge below.
-const YOUTUBE_ID_PATTERN =
-  /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/
-function looksLikeVideoLink(url: string | null): boolean {
-  if (!url) return false
-  return YOUTUBE_ID_PATTERN.test(url) || /\.(mp4|webm|ogv|mov|m4v)(?:[?#]|$)/i.test(url)
-}
 
 function StatTile({
   label,
@@ -66,7 +68,7 @@ function StatTile({
 }) {
   return (
     <div className="rounded-lg border border-border p-3.5">
-      <div className="text-xs text-primary">{label}</div>
+      <div className="text-xs text-primary-ink">{label}</div>
       <p className="mt-1.5 text-xl font-bold text-foreground">{value}</p>
       {sub && <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>}
     </div>
@@ -85,7 +87,7 @@ function Panel({
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-border px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold tracking-wide text-primary uppercase">{title}</h3>
+        <h3 className="text-xs font-semibold tracking-wide text-primary-ink uppercase">{title}</h3>
         {action}
       </div>
       {children}
@@ -93,177 +95,7 @@ function Panel({
   )
 }
 
-/**
- * There's no `PATCH .../invoices` endpoint yet (see clientService's
- * javadoc: invoicing is deferred, no spec to build against) — so a created
- * invoice only lives in this sheet's state, reset whenever it's pointed at a
- * different client. It's wired up to look and behave like the real thing so
- * swapping in a real POST later is a one-line change, not a redesign.
- */
-interface DraftInvoice {
-  number: number
-  createdAt: string
-  taskIds: string[]
-  amountUSD: number
-}
 
-function CreateInvoiceDialog({
-  open,
-  onOpenChange,
-  clientName,
-  billableTasks,
-  invoicedTaskIds,
-  onCreate,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  clientName: string
-  billableTasks: TaskListItemResponse[]
-  invoicedTaskIds: Set<string>
-  onCreate: (taskIds: string[], amountUSD: number) => void
-}) {
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-
-  // Default the checklist to "everything not already on a prior invoice"
-  // each time the dialog opens, not on mount — mount happens once for the
-  // dialog's whole lifetime, opening happens every time.
-  const [openedFor, setOpenedFor] = useState(false)
-  if (open !== openedFor) {
-    setOpenedFor(open)
-    if (open) {
-      setSelected(new Set(billableTasks.filter((t) => !invoicedTaskIds.has(t.id)).map((t) => t.id)))
-    }
-  }
-
-  const total = billableTasks
-    .filter((t) => selected.has(t.id))
-    .reduce((sum, t) => sum + (t.jobPriceUSD ?? 0), 0)
-
-  function toggle(id: string, checked: boolean) {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (checked) next.add(id)
-      else next.delete(id)
-      return next
-    })
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Create invoice</DialogTitle>
-          <DialogDescription>
-            Bill {clientName} for priced tasks. Select which ones to include.
-          </DialogDescription>
-        </DialogHeader>
-
-        {billableTasks.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            No priced tasks for this client yet.
-          </p>
-        ) : (
-          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
-            {billableTasks.map((task) => (
-              <label
-                key={task.id}
-                className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-muted/60"
-              >
-                <Checkbox
-                  checked={selected.has(task.id)}
-                  onCheckedChange={(v) => toggle(task.id, !!v)}
-                />
-                <span className="min-w-0 flex-1 truncate text-sm text-foreground">{task.title}</span>
-                {invoicedTaskIds.has(task.id) && (
-                  <Badge variant="secondary" size="sm" className="shrink-0">
-                    Already billed
-                  </Badge>
-                )}
-                <span className="shrink-0 text-sm font-medium text-foreground">
-                  {formatUsd(task.jobPriceUSD ?? 0)}
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-
-        {billableTasks.length > 0 && (
-          <>
-            <Separator />
-            <div className="flex items-center justify-between text-sm">
-              <span className="font-medium text-muted-foreground">Total</span>
-              <span className="text-lg font-bold text-foreground">{formatUsd(total)}</span>
-            </div>
-          </>
-        )}
-
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            className="gap-1.5"
-            disabled={selected.size === 0}
-            onClick={() => {
-              onCreate([...selected], total)
-              onOpenChange(false)
-            }}
-          >
-            <Receipt className="size-4" />
-            Create invoice
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function ShareClientLinkDialog({
-  open,
-  onOpenChange,
-  client,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  client: ClientResponse
-}) {
-  const { isCopied, copyToClipboard } = useCopyToClipboard()
-  const link =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/client-portal/${client.id}`
-      : `/client-portal/${client.id}`
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Share client link</DialogTitle>
-          <DialogDescription>
-            A no-login page {client.name} can open to see their own tasks and deliveries. The portal
-            page itself isn&apos;t built yet — this link is ready for it.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex items-center gap-2">
-          <input
-            readOnly
-            value={link}
-            onFocus={(e) => e.currentTarget.select()}
-            className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-muted/30 px-3 text-xs text-foreground outline-none"
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            className="shrink-0 gap-1.5"
-            onClick={() => copyToClipboard(link)}
-          >
-            {isCopied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-            {isCopied ? "Copied" : "Copy"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 interface ClientDetailSheetProps {
   client: ClientResponse | null
@@ -272,12 +104,12 @@ interface ClientDetailSheetProps {
   /** Opens the full task detail sheet elsewhere in the tree — this component doesn't own that UI. */
   onOpenTask?: (taskId: string) => void
   /**
-   * Called with the updated client after a successful rename — this
-   * component only ever renders whatever `client` prop it's given, so the
-   * caller (which owns that state, e.g. to also refresh the underlying
-   * clients list) is what actually makes the new name show up.
+   * Called with the updated client after a successful rename or requests
+   * toggle — this component only ever renders whatever `client` prop it's
+   * given, so the caller (which owns that state, e.g. to also refresh the
+   * underlying clients list) is what actually makes the change show up.
    */
-  onRenamed?: (updated: ClientResponse) => void
+  onUpdated?: (updated: ClientResponse) => void
 }
 
 const TASKS_PAGE_SIZE = 200
@@ -287,7 +119,7 @@ export default function ClientDetailSheet({
   onOpenChange,
   workspaceId,
   onOpenTask,
-  onRenamed,
+  onUpdated,
 }: ClientDetailSheetProps) {
   const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
   const [loading, setLoading] = useState(false)
@@ -298,9 +130,14 @@ export default function ClientDetailSheet({
   // fetched separately, and only for the handful of tasks actually shown.
   const [taskDetails, setTaskDetails] = useState<Record<string, TaskResponse>>({})
 
-  const [invoices, setInvoices] = useState<DraftInvoice[]>([])
+  const [invoices, setInvoices] = useState<InvoiceResponse[] | null>(null)
+  const [invoicesError, setInvoicesError] = useState<string | null>(null)
+  const [confirmVoidId, setConfirmVoidId] = useState<string | null>(null)
+  const [voidingId, setVoidingId] = useState<string | null>(null)
   const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
+  const [pdfSources, setPdfSources] = useState<Record<string, InvoicePdfSource>>({})
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null)
 
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState("")
@@ -326,9 +163,12 @@ export default function ClientDetailSheet({
   const [loadedFor, setLoadedFor] = useState<number | null>(null)
   if (client && loadedFor !== client.id) {
     setLoadedFor(client.id)
-    setInvoices([])
+    setInvoices(null)
+    setInvoicesError(null)
+    setConfirmVoidId(null)
     setInvoiceDialogOpen(false)
     setShareDialogOpen(false)
+    setPdfSources({})
     setEditingName(false)
     setTaskDetails({})
     setLoading(true)
@@ -338,8 +178,11 @@ export default function ClientDetailSheet({
     // today's task volumes; a real filter param would make this exact.
     getTasks(workspaceId, { size: TASKS_PAGE_SIZE })
       .then((res) => setTasks(res.data.content))
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load tasks."))
+      .catch((err) => setError(apiErrorMessage(err, "Failed to load tasks.")))
       .finally(() => setLoading(false))
+    getClientInvoices(workspaceId, client.id)
+      .then((res) => setInvoices(res.data))
+      .catch((err) => setInvoicesError(apiErrorMessage(err, "Failed to load invoices.")))
   }
 
   const clientTasks = useMemo(
@@ -357,10 +200,105 @@ export default function ClientDetailSheet({
     (t) => !isKnownTaskStatus(t.status) || !TERMINAL_STATUSES.includes(t.status)
   ).length
   const completedTasks = clientTasks.filter((t) => t.status === "Hoàn tất").length
-  const billableTasks = useMemo(() => clientTasks.filter((t) => t.jobPriceUSD != null), [clientTasks])
-  const invoicedTaskIds = useMemo(() => new Set(invoices.flatMap((i) => i.taskIds)), [invoices])
+  const sortedInvoices = useMemo(
+    () =>
+      invoices
+        ? [...invoices].sort((a, b) => new Date(b.issueDate).getTime() - new Date(a.issueDate).getTime())
+        : null,
+    [invoices]
+  )
 
-  const sortedInvoices = [...invoices].sort((a, b) => b.number - a.number)
+  // The client the sheet shows now, for reads that finish after it moved on (effects and handlers only).
+  const shownClientId = useRef<number | null>(null)
+  useEffect(() => {
+    shownClientId.current = client?.id ?? null
+  }, [client?.id])
+
+  /**
+   * QA VQ-02 — an invoice's status follows its payments on the server: PAID only once they add up to its total due,
+   * back to SENT when one is deleted. So after a payment changes, the list is read again rather than patched here.
+   */
+  async function reloadInvoices(): Promise<InvoiceResponse[] | null> {
+    if (!client) return null
+    const clientId = client.id
+    try {
+      const { data } = await getClientInvoices(workspaceId, clientId)
+      if (shownClientId.current !== clientId) return null
+      setInvoices(data)
+      return data
+    } catch {
+      return null
+    }
+  }
+
+  async function handleVoidInvoice(invoice: InvoiceResponse) {
+    setVoidingId(invoice.id)
+    try {
+      const { data } = await voidInvoice(workspaceId, invoice.id)
+      setInvoices((prev) => prev?.map((i) => (i.id === data.id ? data : i)) ?? prev)
+      toast.add({
+        type: "success",
+        title: `Invoice ${invoice.invoiceNumber} voided`,
+        description: "Its tasks can be billed again and any deposit it used was refunded.",
+      })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't void the invoice",
+        description: apiErrorMessage(err, "Please try again."),
+      })
+    } finally {
+      setVoidingId(null)
+      setConfirmVoidId(null)
+    }
+  }
+
+  async function downloadInvoicePdf(invoice: InvoiceResponse) {
+    const source = pdfSources[invoice.id]
+    if (!source) return
+    setDownloadingPdfId(invoice.id)
+    try {
+      const blob = await generateInvoicePdf({
+        workspaceId,
+        invoiceNumber: invoice.invoiceNumber,
+        issueDate: invoice.issueDate,
+        dueDate: invoice.dueDate ?? undefined,
+        subtotal: source.subtotal,
+        totalDue: invoice.totalDue,
+        currency: source.billing.currency,
+        billing: {
+          beneficiaryName: source.billing.beneficiaryName,
+          bankName: source.billing.bankName,
+          accountNumber: source.billing.accountNumber,
+          swiftCode: source.billing.swiftCode ?? undefined,
+          address: source.billing.address ?? undefined,
+          currency: source.billing.currency,
+        },
+        items: source.items.map(({ description, quantity, unitPrice, amount }) => ({
+          description,
+          quantity,
+          unitPrice,
+          amount,
+        })),
+      })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = `Invoice-${invoice.invoiceNumber}.pdf`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't create the PDF",
+        description: apiErrorMessage(err, "Please try again."),
+      })
+    } finally {
+      setDownloadingPdfId(null)
+    }
+  }
 
   useEffect(() => {
     if (recentTasks.length === 0) return
@@ -401,12 +339,12 @@ export default function ClientDetailSheet({
     try {
       const { data } = await renameClient(workspaceId, client.id, { name: trimmed })
       setEditingName(false)
-      onRenamed?.(data)
+      onUpdated?.(data)
     } catch (err) {
       toast.add({
         type: "error",
-        title: "Couldn't rename client",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        title: "Couldn't rename brand",
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setSavingName(false)
@@ -495,7 +433,7 @@ export default function ClientDetailSheet({
                       <button
                         type="button"
                         onClick={startEditName}
-                        aria-label="Edit client name"
+                        aria-label="Edit brand name"
                         className="-mx-2 -my-0.5 block w-full truncate rounded-md border border-transparent px-2 py-0.5 text-left text-2xl font-bold text-foreground outline-none transition-colors hover:border-border hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                       >
                         {client.name}
@@ -505,7 +443,7 @@ export default function ClientDetailSheet({
                       <TierBadge tier={client.tier} />
                       {client.subsidiaries && client.subsidiaries.length > 0 && (
                         <Badge variant="secondary" className="px-2 py-0.5">
-                          {client.subsidiaries.length} sub-{client.subsidiaries.length === 1 ? "client" : "clients"}
+                          {client.subsidiaries.length} sub-{client.subsidiaries.length === 1 ? "brand" : "brands"}
                         </Badge>
                       )}
                     </div>
@@ -516,7 +454,7 @@ export default function ClientDetailSheet({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="w-32 gap-1.5 text-primary"
+                    className="w-32 gap-1.5 text-primary-ink"
                     onClick={() => setShareDialogOpen(true)}
                   >
                     <Link2 className="size-3.5" />
@@ -560,8 +498,30 @@ export default function ClientDetailSheet({
                 </div>
               </Panel>
 
+              {/*
+                Status automation v2 (W5-C) — who at the client hears about their tasks. Admins only; it hides itself
+                otherwise. The per-client keys here and on ClientPaymentsPanel must differ: siblings sharing a key make
+                React mount a new copy on every re-render and leave the old ones in the DOM.
+              */}
+              <ClientContactsSection
+                key={`contacts-${client.id}`}
+                workspaceId={workspaceId}
+                clientId={client.id}
+                brandName={client.name}
+                projects={
+                  client.parentId == null
+                    ? (client.subsidiaries ?? []).map((p) => ({ id: p.id, name: p.name }))
+                    : [{ id: client.id, name: client.name }]
+                }
+                defaultProjectId={client.parentId == null ? null : client.id}
+              />
+
               <Panel title="Billing history">
-                {sortedInvoices.length === 0 ? (
+                {invoicesError && !sortedInvoices ? (
+                  <p className="py-4 text-center text-sm text-destructive">{invoicesError}</p>
+                ) : !sortedInvoices ? (
+                  <p className="py-6 text-center text-sm text-muted-foreground">Loading invoices...</p>
+                ) : sortedInvoices.length === 0 ? (
                   <Empty className="py-4">
                     <EmptyHeader>
                       <EmptyMedia>
@@ -575,30 +535,99 @@ export default function ClientDetailSheet({
                   </Empty>
                 ) : (
                   <div className="flex flex-col divide-y divide-border">
-                    {sortedInvoices.map((invoice) => (
-                      <div key={invoice.number} className="flex items-center justify-between gap-3 py-2 text-sm">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                            <Receipt className="size-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-foreground">
-                              Invoice #{invoice.number}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {formatDateLabel(invoice.createdAt)} · {invoice.taskIds.length}{" "}
-                              {invoice.taskIds.length === 1 ? "task" : "tasks"}
-                            </p>
+                    {sortedInvoices.map((invoice) => {
+                      const voided = /void/i.test(invoice.status)
+                      const confirming = confirmVoidId === invoice.id
+                      const voiding = voidingId === invoice.id
+                      return (
+                        <div key={invoice.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                              <Receipt className="size-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="flex items-center gap-1.5 font-medium text-foreground">
+                                <span className="truncate">Invoice {invoice.invoiceNumber}</span>
+                                <Badge
+                                  variant={voided ? "destructive" : "outline"}
+                                  size="sm"
+                                  className="shrink-0"
+                                >
+                                  {formatInvoiceStatus(invoice.status)}
+                                </Badge>
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Issued {formatDateLabel(invoice.issueDate)}
+                                {invoice.dueDate ? ` · Due ${formatDateLabel(invoice.dueDate)}` : ""}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span
+                              className={cn(
+                                "font-semibold text-foreground tabular-nums",
+                                voided && "text-muted-foreground line-through"
+                              )}
+                            >
+                              {formatUsd(invoice.totalDue)}
+                            </span>
+                            {pdfSources[invoice.id] && !confirming && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="gap-1"
+                                disabled={downloadingPdfId === invoice.id}
+                                onClick={() => void downloadInvoicePdf(invoice)}
+                              >
+                                {downloadingPdfId === invoice.id ? (
+                                  <Spinner className="size-3.5" />
+                                ) : (
+                                  <Download className="size-3.5" />
+                                )}
+                                PDF
+                              </Button>
+                            )}
+                            {!voided &&
+                              (confirming ? (
+                                <>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={voiding}
+                                    onClick={() => setConfirmVoidId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    variant="destructive"
+                                    size="sm"
+                                    disabled={voiding}
+                                    onClick={() => handleVoidInvoice(invoice)}
+                                  >
+                                    {voiding && <Spinner className="size-3.5" />}
+                                    Void
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button variant="ghost" size="sm" onClick={() => setConfirmVoidId(invoice.id)}>
+                                  Void
+                                </Button>
+                              ))}
                           </div>
                         </div>
-                        <span className="shrink-0 font-semibold text-foreground">
-                          {formatUsd(invoice.amountUSD)}
-                        </span>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </Panel>
+
+              <ClientPaymentsPanel
+                key={`payments-${client.id}`}
+                workspaceId={workspaceId}
+                client={client}
+                invoices={invoices}
+                reloadInvoices={reloadInvoices}
+              />
 
               <Panel title="Recent tasks & videos">
                 {loading ? (
@@ -610,7 +639,7 @@ export default function ClientDetailSheet({
                         <EmptyRecentTasksIllustration className="h-28 w-auto" />
                       </EmptyMedia>
                       <EmptyTitle>No tasks yet</EmptyTitle>
-                      <EmptyDescription>Tasks assigned to this client will show up here.</EmptyDescription>
+                      <EmptyDescription>Tasks assigned to this brand will show up here.</EmptyDescription>
                     </EmptyHeader>
                   </Empty>
                 ) : (
@@ -663,18 +692,25 @@ export default function ClientDetailSheet({
             <CreateInvoiceDialog
               open={invoiceDialogOpen}
               onOpenChange={setInvoiceDialogOpen}
-              clientName={client.name}
-              billableTasks={billableTasks}
-              invoicedTaskIds={invoicedTaskIds}
-              onCreate={(taskIds, amountUSD) => {
-                setInvoices((prev) => [
-                  ...prev,
-                  { number: prev.length + 1, createdAt: new Date().toISOString(), taskIds, amountUSD },
-                ])
-                toast.add({ type: "success", title: `Invoice created for ${formatUsd(amountUSD)}` })
+              client={client}
+              workspaceId={workspaceId}
+              onCreated={(invoice, pdfSource) => {
+                if (pdfSource) setPdfSources((prev) => ({ ...prev, [invoice.id]: pdfSource }))
+                setInvoices((prev) => (prev ? [invoice, ...prev] : [invoice]))
+                toast.add({
+                  type: "success",
+                  title: `Invoice ${invoice.invoiceNumber} created`,
+                  description: `${formatUsd(invoice.totalDue)} due`,
+                })
               }}
             />
-            <ShareClientLinkDialog open={shareDialogOpen} onOpenChange={setShareDialogOpen} client={client} />
+            <ShareClientLinkDialog
+              open={shareDialogOpen}
+              onOpenChange={setShareDialogOpen}
+              client={client}
+              workspaceId={workspaceId}
+              onUpdated={onUpdated}
+            />
           </>
         )}
       </SheetContent>

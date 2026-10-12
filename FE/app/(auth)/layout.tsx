@@ -8,11 +8,11 @@ import ConditionalFooter from "@/components/layout/conditional-footer";
 export const metadata: Metadata = {
   // Override the root layout title for auth pages
   title: {
-    template: "%s | HustlyTasker",
-    default: "HustlyTasker",
+    template: "%s | Velox",
+    default: "Velox",
   },
   description:
-    "Sign in or create an account to start managing your tasks with HustlyTasker.",
+    "Sign in or create an account to start managing your tasks with Velox.",
 };
 
 /**
@@ -29,10 +29,12 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col">
+    // `light`: the public pages keep the design system's light paper whatever theme the app was left in — their
+    // navbar is always the light glass, so a dark form under it read as a different site.
+    <div className="light flex min-h-screen flex-col bg-background text-foreground">
       <Navbar />
       {/* Main auth content area — vertically centered between nav and footer */}
-      <main className="flex flex-1 items-center justify-center bg-white px-4 py-12 sm:px-6 lg:px-8">
+      <main className="flex flex-1 items-center justify-center bg-background px-4 py-12 sm:px-6 lg:px-8">
         {children}
       </main>
       <ConditionalFooter />

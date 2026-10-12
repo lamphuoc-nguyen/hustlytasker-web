@@ -8,7 +8,7 @@ import { Archive, Bell, Check, Settings } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ApiError, clearArchivedNotifications, getNotifications } from "@/lib/api"
 import type { NotificationResponse } from "@/lib/api"
-import { formatNotificationClock, getNotificationMeta } from "@/lib/notification-meta"
+import { formatNotificationClock, getNotificationMeta, notificationHref } from "@/lib/notification-meta"
 import { useNotifications } from "@/lib/hooks/use-notifications"
 import { toast } from "@/components/ui/toast"
 import { Button } from "@/components/ui/button"
@@ -24,7 +24,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-type Tab = "all" | "unread"
+/** VX-NOTIFICATIONS-001 — the drawn order: what needs you first, then everything, then what you put away. */
+type Tab = "unread" | "all" | "archived"
 
 const PAGE_SIZE = 20
 
@@ -45,7 +46,7 @@ export default function NotificationsView() {
   const { unreadCount, markRead: bellMarkRead, markAllRead: bellMarkAllRead, archive: bellArchive } =
     useNotifications()
 
-  const [tab, setTab] = useState<Tab>("all")
+  const [tab, setTab] = useState<Tab>("unread")
   const [items, setItems] = useState<NotificationResponse[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -60,7 +61,11 @@ export default function NotificationsView() {
     setLoading(true)
     setError(null)
     try {
-      const { data } = await getNotifications({ limit: PAGE_SIZE, unreadOnly: activeTab === "unread" })
+      const { data } = await getNotifications({
+        limit: PAGE_SIZE,
+        unreadOnly: activeTab === "unread",
+        archivedOnly: activeTab === "archived",
+      })
       setItems(data.items)
       setNextCursor(data.nextCursor)
     } catch (err) {
@@ -85,6 +90,7 @@ export default function NotificationsView() {
         cursor: nextCursor,
         limit: PAGE_SIZE,
         unreadOnly: tab === "unread",
+        archivedOnly: tab === "archived",
       })
       setItems((prev) => [...prev, ...data.items])
       setNextCursor(data.nextCursor)
@@ -139,11 +145,13 @@ export default function NotificationsView() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-heading text-2xl font-semibold text-foreground">Notifications</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Everything addressed to you. {unreadCount} unread.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Your updates and action items. {unreadCount} unread.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -154,10 +162,7 @@ export default function NotificationsView() {
             onClick={handleMarkAllRead}
           >
             <Check className="size-3.5" />
-            Mark all read
-          </Button>
-          <Button variant="outline" size="icon-sm" render={<Link href="/dashboard/notifications/preferences" />} title="Preferences">
-            <Settings className="size-4" />
+            Mark all as read
           </Button>
         </div>
       </div>
@@ -167,8 +172,9 @@ export default function NotificationsView() {
       <div className="flex items-center justify-between">
         <Tabs value={tab} onValueChange={(v) => v && setTab(v as Tab)}>
           <TabsList>
-            <TabsTrigger value="all">All</TabsTrigger>
             <TabsTrigger value="unread">Unread</TabsTrigger>
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="archived">Archived</TabsTrigger>
           </TabsList>
         </Tabs>
         <button
@@ -187,7 +193,11 @@ export default function NotificationsView() {
           <div className="flex flex-col items-center gap-2 px-5 py-14 text-center">
             <Bell className="size-6 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              {tab === "unread" ? "You're all caught up." : "No notifications yet."}
+              {tab === "unread"
+                ? "You're all caught up."
+                : tab === "archived"
+                  ? "Nothing archived."
+                  : "No notifications yet."}
             </p>
           </div>
         ) : (
@@ -212,11 +222,12 @@ export default function NotificationsView() {
                         </div>
                       </>
                     )
+                    const href = notificationHref(n)
                     return (
                       <div key={n.id} className="group flex items-center gap-3 px-5 py-3 hover:bg-muted/40">
-                        {n.taskId ? (
+                        {href ? (
                           <Link
-                            href={`/dashboard/tasks/${n.taskId}`}
+                            href={href}
                             onClick={() => handleMarkRead(n.id)}
                             className="flex min-w-0 flex-1 items-center gap-3"
                           >
@@ -233,18 +244,25 @@ export default function NotificationsView() {
                         )}
                         {!n.isRead && <span className="size-2 shrink-0 rounded-full bg-primary" />}
                         <div className="relative h-5 w-20 shrink-0 text-right">
-                          <span className="absolute inset-0 text-xs text-muted-foreground transition-opacity group-hover:opacity-0">
+                          <span
+                            className={cn(
+                              "absolute inset-0 text-xs text-muted-foreground transition-opacity",
+                              tab !== "archived" && "group-hover:opacity-0"
+                            )}
+                          >
                             {formatNotificationClock(n.createdAt)}
                           </span>
-                          <button
-                            type="button"
-                            disabled={archivingId === n.id}
-                            onClick={() => handleArchive(n.id)}
-                            className="absolute inset-0 flex items-center justify-end gap-1 text-xs font-medium text-foreground opacity-0 transition-opacity hover:underline group-hover:opacity-100 disabled:opacity-50"
-                          >
-                            <Archive className="size-3.5" />
-                            Archive
-                          </button>
+                          {tab !== "archived" && (
+                            <button
+                              type="button"
+                              disabled={archivingId === n.id}
+                              onClick={() => handleArchive(n.id)}
+                              className="absolute inset-0 flex items-center justify-end gap-1 text-xs font-medium text-foreground opacity-0 transition-opacity hover:underline group-hover:opacity-100 disabled:opacity-50"
+                            >
+                              <Archive className="size-3.5" />
+                              Archive
+                            </button>
+                          )}
                         </div>
                       </div>
                     )
@@ -264,9 +282,24 @@ export default function NotificationsView() {
 
       {items.length > 0 && (
         <p className="text-center text-xs text-muted-foreground">
-          Hover any row to archive it. Use &quot;Clear archived&quot; above to delete them for good.
+          {tab === "archived"
+            ? /* There is no unarchive: archiving is one-way, and saying so beats a button that doesn't exist. */
+              "Archived notifications stay here until you clear them. Clearing deletes them for good."
+            : "Hover any row to archive it. Archived ones move to the Archived tab."}
         </p>
       )}
+
+      {/* VX-NOTIFICATIONS-001 — what gets sent at all, and by which channel, is a page of its own. */}
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-1.5 self-start"
+        nativeButton={false}
+        render={<Link href="/dashboard/notifications/preferences" />}
+      >
+        <Settings className="size-3.5" />
+        Notification preferences
+      </Button>
 
       <Dialog open={clearOpen} onOpenChange={setClearOpen}>
         <DialogContent>

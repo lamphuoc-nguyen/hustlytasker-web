@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { login, getGoogleOAuthUrl, ApiError } from "@/lib/api";
 import { FormAlert } from "@/components/ui/form-alert";
@@ -38,21 +38,28 @@ function GoogleIcon() {
 ───────────────────────────────────────────── */
 export default function LoginPageClient() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [isLoading, setIsLoading] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
+  // Surface Google sign-in failures: the backend redirects here with
+  // `?error=oauth2` when the OAuth2 flow doesn't complete (see
+  // OAuth2AuthenticationFailureHandler / app/auth/oauth2/callback). Read once as
+  // the initial value — the effect below strips the parameter, and the message
+  // has to outlive the URL it came from.
+  const [apiError, setApiError] = useState<string | null>(
+    searchParams.get("error") === "oauth2"
+      ? "Google sign-in failed. Please try again or use your email and password."
+      : null,
+  );
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [errors, setErrors] = useState<Partial<typeof formData>>({});
 
-  // Surface Google sign-in failures: the backend redirects here with
-  // `?error=oauth2` when the OAuth2 flow doesn't complete (see
-  // OAuth2AuthenticationFailureHandler / app/auth/oauth2/callback).
+  // Clean the failure out of the address bar so a refresh doesn't replay it.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("error") === "oauth2") {
-      setApiError("Google sign-in failed. Please try again or use your email and password.");
+    if (searchParams.get("error")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
-  }, []);
+  }, [searchParams]);
 
   function handleGoogleSignIn() {
     window.location.href = getGoogleOAuthUrl();
@@ -81,7 +88,7 @@ export default function LoginPageClient() {
         password: formData.password,
       });
       // Redirect after successful login
-      router.push("/dashboard");
+      router.push("/dashboard/tasks");
     } catch (err) {
       if (err instanceof ApiError) {
         setApiError(err.message);
@@ -101,45 +108,57 @@ export default function LoginPageClient() {
     }
   }
 
+  // Design system: paper ground, Surface fields with a Border hairline, focus in `ring` (PrimaryDeep), invalid in
+  // `destructive`.
   const inputBase =
-    "w-full rounded-[10px] border bg-gray-50 px-4 py-3 text-sm text-gray-900 placeholder-gray-400 outline-none transition-[border-color,box-shadow] focus:border-indigo-500 focus:ring-[3px] focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:opacity-60";
+    "w-full rounded-lg border bg-card px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
+  const inputInvalid = "border-destructive ring-3 ring-destructive/20";
 
   return (
-    <div className="fixed inset-0 z-50 flex overflow-hidden pt-16 font-sans">
+    <div className="fixed inset-0 z-50 flex overflow-hidden bg-background pt-16 font-sans">
 
-      {/* ── Left panel: background image ── */}
-      <div className="relative hidden md:flex md:w-[42%] items-center justify-center overflow-hidden p-10 lg:w-[42%]">
-        {/* Background image */}
+      {/* ── Left panel: an InkMain section, the public site's dark band ── */}
+      <div className="relative hidden items-center justify-center overflow-hidden bg-foreground p-10 md:flex md:w-[42%] lg:w-[42%]">
+        {/* Background image, in greyscale so it reads as texture in the ink instead of its own blue */}
         <div className="absolute inset-0" aria-hidden>
+          {/* eslint-disable-next-line @next/next/no-img-element -- next/image passes animated
+              images through unoptimized, so it would add a wrapper and no benefit. Decorative,
+              so it decodes off the main thread and yields priority to the form. */}
           <img
-            src="https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExYmJxa2Z0ZXZpMzhsbzl4bTZpdm9sZ3FoZHNtaXhldnlqZ3ZwZWgzYSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/2SYpZ92iLQsF6QZl5u/giphy.gif"
+            src="/auth/login-backdrop.webp"
             alt=""
-            className="h-full w-full object-cover object-center"
+            decoding="async"
+            fetchPriority="low"
+            className="h-full w-full object-cover object-center opacity-45 mix-blend-luminosity grayscale"
           />
         </div>
-        {/* Gradient overlay */}
+        {/* Ink overlay, with a faint lime glow — the brand's one colour, used as light rather than as text */}
         <div
           aria-hidden
-          className="absolute inset-0 bg-gradient-to-b from-black/35 to-black/55 pointer-events-none"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-foreground/30 to-foreground/80"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_15%,color-mix(in_oklab,var(--primary)_28%,transparent),transparent_55%)]"
         />
         {/* Text */}
         <div className="relative z-10 flex flex-col items-center gap-4 text-center">
-          <h2 className="max-w-xs text-[32px] font-bold leading-tight tracking-tight text-white font-heading">
+          <h2 className="max-w-xs font-heading text-[32px] leading-tight font-bold tracking-tight text-background">
             Welcome Back to Your Creative Space
           </h2>
-          <p className="max-w-[280px] text-[15px] leading-relaxed text-white/65">
+          <p className="max-w-[280px] text-[15px] leading-relaxed text-background/70">
             Sign in to manage your tasks, track your hustle, and stay on top of everything that matters.
           </p>
         </div>
       </div>
 
       {/* ── Right panel: form ── */}
-      <div className="flex flex-1 items-center justify-center overflow-y-auto bg-white px-6 py-12 md:px-14">
+      <div className="flex flex-1 items-center justify-center overflow-y-auto bg-background px-6 py-12 md:px-14">
         <div className="flex w-full max-w-[460px] flex-col items-center">
-          <h1 className="mb-1.5 text-[26px] font-bold text-gray-900 text-center font-heading">
-            Welcome to HustlyTasker
+          <h1 className="mb-1.5 text-center font-heading text-[26px] font-bold text-foreground">
+            Welcome to Velox
           </h1>
-          <p className="mb-6 text-sm text-gray-500 text-center">Login to your account now</p>
+          <p className="mb-6 text-center text-sm text-muted-foreground">Login to your account now</p>
 
           {/* Google button */}
           <div className="mb-5 w-full">
@@ -148,7 +167,7 @@ export default function LoginPageClient() {
               type="button"
               onClick={handleGoogleSignIn}
               aria-label="Sign in with Google"
-              className="flex w-full items-center justify-center gap-2 rounded-[10px] border border-gray-300 bg-white px-4 py-[11px] text-sm font-medium text-gray-700 transition-[background,border-color,transform,box-shadow] hover:border-gray-400 hover:bg-gray-50 hover:-translate-y-px hover:shadow-[0_2px_8px_rgba(0,0,0,0.06)] active:translate-y-0"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-[11px] text-sm font-medium text-foreground transition-[background,transform] outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px"
             >
               <GoogleIcon />
               Sign in with Google
@@ -156,17 +175,17 @@ export default function LoginPageClient() {
           </div>
 
           {/* Divider */}
-          <div className="mb-4.5 flex w-full items-center gap-3 text-xs text-gray-400">
-            <span className="h-px flex-1 bg-gray-200" />
+          <div className="mb-4.5 flex w-full items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
             or continue with
-            <span className="h-px flex-1 bg-gray-200" />
+            <span className="h-px flex-1 bg-border" />
           </div>
 
           {/* Form */}
           <form id="login-form" onSubmit={handleSubmit} noValidate aria-label="Login form" className="w-full">
             {/* Email */}
             <div className="mb-3 flex flex-col gap-1.5">
-              <label htmlFor="login-email" className="text-[13px] font-medium text-gray-700">
+              <label htmlFor="login-email" className="text-[13px] font-medium text-foreground">
                 Username or Email
               </label>
               <input
@@ -177,16 +196,16 @@ export default function LoginPageClient() {
                 value={formData.email}
                 onChange={handleChange}
                 disabled={isLoading}
-                placeholder="example@hustlytasker.com"
+                placeholder="you@example.com"
                 aria-invalid={!!errors.email}
-                className={`${inputBase} ${errors.email ? "border-red-500" : "border-gray-300"}`}
+                className={`${inputBase} ${errors.email ? inputInvalid : "border-border"}`}
               />
-              {errors.email && <p className="text-[11px] text-red-500">{errors.email}</p>}
+              {errors.email && <p className="text-[11px] text-destructive">{errors.email}</p>}
             </div>
 
             {/* Password */}
             <div className="mb-3 flex flex-col gap-1.5">
-              <label htmlFor="login-password" className="text-[13px] font-medium text-gray-700">
+              <label htmlFor="login-password" className="text-[13px] font-medium text-foreground">
                 Password
               </label>
               <input
@@ -199,26 +218,26 @@ export default function LoginPageClient() {
                 disabled={isLoading}
                 placeholder="Enter your password"
                 aria-invalid={!!errors.password}
-                className={`${inputBase} ${errors.password ? "border-red-500" : "border-gray-300"}`}
+                className={`${inputBase} ${errors.password ? inputInvalid : "border-border"}`}
               />
-              {errors.password && <p className="text-[11px] text-red-500">{errors.password}</p>}
+              {errors.password && <p className="text-[11px] text-destructive">{errors.password}</p>}
             </div>
 
             {/* Remember / Forgot */}
             <div className="mb-4 flex w-full items-center justify-between">
-              <label className="flex cursor-pointer select-none items-center gap-1.5 text-[13px] text-gray-500">
+              <label className="flex cursor-pointer select-none items-center gap-1.5 text-[13px] text-muted-foreground">
                 <input
                   id="login-remember-checkbox"
                   type="checkbox"
                   checked={rememberDevice}
                   onChange={(e) => setRememberDevice(e.target.checked)}
-                  className="h-3.5 w-3.5 cursor-pointer accent-indigo-500"
+                  className="h-3.5 w-3.5 cursor-pointer accent-primary"
                 />
                 Remember this device
               </label>
               <Link
                 href="/forgot-password"
-                className="text-[13px] font-semibold text-gray-900 hover:underline"
+                className="text-[13px] font-semibold text-foreground hover:underline"
               >
                 Forgot Password?
               </Link>
@@ -236,12 +255,13 @@ export default function LoginPageClient() {
               id="login-submit-btn"
               type="submit"
               disabled={isLoading}
-              className="mb-5 flex w-full items-center justify-center gap-2 rounded-[10px] bg-gray-900 py-3.5 text-[15px] font-semibold text-white transition-[background,transform,box-shadow] hover:bg-gray-800 hover:-translate-y-px hover:shadow-[0_4px_16px_rgba(17,24,39,0.25)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-65"
+              // The one main action: lime with InkMain on it (13.5:1), never white.
+              className="mb-5 flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-3.5 text-[15px] font-semibold text-primary-foreground transition-[background,transform] outline-none hover:bg-primary/80 focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isLoading && (
                 <span
                   aria-hidden
-                  className="h-[15px] w-[15px] flex-shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white"
+                  className="h-[15px] w-[15px] flex-shrink-0 animate-spin rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground"
                 />
               )}
               {isLoading ? "Signing in\u2026" : "Sign in"}
@@ -249,9 +269,9 @@ export default function LoginPageClient() {
           </form>
 
           {/* Sign-up link */}
-          <p className="text-[13px] text-gray-500 text-center">
+          <p className="text-center text-[13px] text-muted-foreground">
             Don&apos;t have an account?{" "}
-            <Link href="/signup" className="font-bold text-gray-900 hover:underline">
+            <Link href="/signup" className="font-semibold text-foreground hover:underline">
               Create an account
             </Link>
           </p>

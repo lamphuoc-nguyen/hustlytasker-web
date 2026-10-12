@@ -55,13 +55,24 @@ function SheetContent({
 }: SheetContentProps) {
   return (
     <SheetPrimitive.Portal>
+      {/* Duration must stay in step with the popup's below: the portal isn't
+          unmounted until the popup's own exit animation ends, so a backdrop
+          that finishes first would sit there fully opaque for the remainder.
+          `fill-mode-forwards` holds the faded-out state for the same reason —
+          without it the exit animation reverts to `bg-black/50` at 100% alpha
+          on its last frame, which reads as the backdrop flashing back in just
+          before the sheet disappears. */}
       <SheetPrimitive.Backdrop
         data-slot="sheet-backdrop"
-        className="fixed inset-0 z-50 bg-black/50 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+        className="fixed inset-0 z-50 bg-black/50 duration-300 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards"
       />
       <SheetPrimitive.Popup
         data-slot="sheet-content"
-        className={cn(sheetVariants({ side }), "duration-300", className)}
+        className={cn(
+          sheetVariants({ side }),
+          "duration-300 data-closed:fill-mode-forwards",
+          className
+        )}
         {...props}
       >
         {children}

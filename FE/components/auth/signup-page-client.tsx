@@ -3,7 +3,26 @@
 import { useState } from "react";
 import Link from "next/link";
 import { signup, getGoogleOAuthUrl, ApiError } from "@/lib/api";
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages";
 import { FormAlert } from "@/components/ui/form-alert";
+
+/** The backend's PASSWORD_POLICY_VIOLATION: its own strength rule, which wants a symbol from `@$!%*?&`. */
+const PASSWORD_POLICY_VIOLATION = 1008;
+
+/**
+ * English text for a failed signup. The backend writes Vietnamese, so `err.message` is never shown: an email or
+ * username already taken (1002, the email matched whatever its case — QA VQ-35) comes from the shared map, and anything
+ * unlisted gets a plain fallback.
+ */
+export function signupErrorMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 429) {
+    return "Too many sign-up attempts. Wait a few minutes and try again.";
+  }
+  if (apiErrorCode(err) === PASSWORD_POLICY_VIOLATION) {
+    return "That password isn't strong enough. Use at least 8 characters with upper and lower case letters, a number and one of @ $ ! % * ? &.";
+  }
+  return apiErrorMessage(err, "Couldn't create your account. Please try again.");
+}
 
 /* ─────────────────────────────────────────────
    Social SVG icon
@@ -37,7 +56,7 @@ function GoogleIcon() {
 ───────────────────────────────────────────── */
 const TESTIMONIAL = {
   quote:
-    "HustlyTasker has completely transformed our workflow. It\u2019s incredibly intuitive and saves us so much time every single day.",
+    "Velox has completely transformed our workflow. It\u2019s incredibly intuitive and saves us so much time every single day.",
   name: "Sarah Thompson",
   role: "Lead UX Designer at BrightWave Solutions",
   initials: "ST",
@@ -76,14 +95,15 @@ function deriveUsername(name: string) {
     .replace(/^-|-$/g, "");
 }
 
-// Use explicit hex values \u2014 avoids Tailwind scanner missing dynamic class names
+// Whole class names so the Tailwind scanner sees every one. The bar is a fill; the label is text, so it takes the
+// 700 step (the old yellow-400 and lime-500 labels were about 1.5:1 on white).
 const STRENGTH_META = [
-  { label: "", color: "#e5e7eb" }, // 0 \u2014 gray-200
-  { label: "Weak", color: "#ef4444" }, // 1 \u2014 red-500
-  { label: "Fair", color: "#fb923c" }, // 2 \u2014 orange-400
-  { label: "Good", color: "#facc15" }, // 3 \u2014 yellow-400
-  { label: "Strong", color: "#84cc16" }, // 4 \u2014 lime-500
-  { label: "Very strong", color: "#22c55e" }, // 5 \u2014 green-500
+  { label: "", bar: "bg-muted", text: "text-muted-foreground" },
+  { label: "Weak", bar: "bg-red-500", text: "text-red-700" },
+  { label: "Fair", bar: "bg-orange-400", text: "text-orange-700" },
+  { label: "Good", bar: "bg-amber-400", text: "text-amber-700" },
+  { label: "Strong", bar: "bg-lime-500", text: "text-lime-700" },
+  { label: "Very strong", bar: "bg-emerald-500", text: "text-emerald-700" },
 ] as const;
 
 /* ─────────────────────────────────────────────
@@ -136,19 +156,16 @@ export default function SignupPageClient() {
     setIsLoading(true);
     try {
       const username = deriveUsername(formData.name);
-      const res = await signup({
+      await signup({
         username,
         email: formData.email,
         password: formData.password,
         displayName: formData.name.trim(),
       });
-      setSuccessMessage(res.message);
+      // The response's own message is the backend's Vietnamese one.
+      setSuccessMessage("Account created. Check your email for a link to verify your address.");
     } catch (err) {
-      if (err instanceof ApiError) {
-        setApiError(err.message);
-      } else {
-        setApiError("An unexpected error occurred. Please try again.");
-      }
+      setApiError(signupErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -169,62 +186,71 @@ export default function SignupPageClient() {
     }
   }
 
+  // Same fields as the login page: Surface on paper with a Border hairline, `ring` focus, `destructive` when invalid.
   const inputBase =
-    "w-full rounded-[10px] border bg-gray-50 px-4 py-3 text-sm text-gray-900 placeholder-gray-400 outline-none transition-[border-color,box-shadow] focus:border-indigo-500 focus:ring-[3px] focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:opacity-60";
+    "w-full rounded-lg border bg-card px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
+  const inputInvalid = "border-destructive ring-3 ring-destructive/20";
 
   const pwScore = getPasswordScore(formData.password);
   const strength = STRENGTH_META[pwScore];
 
   return (
     /* Root: fixed full-screen split layout */
-    <div className="fixed inset-0 z-50 flex overflow-hidden font-sans">
+    <div className="fixed inset-0 z-50 flex overflow-hidden bg-background font-sans">
 
-      {/* ── Left panel: Giphy background ── */}
-      <div className="relative hidden md:flex md:w-[42%] flex-col overflow-hidden">
-        {/* Background GIF fills the entire left panel */}
+      {/* ── Left panel: an InkMain section with the backdrop as greyscale texture, as on the login page ── */}
+      <div className="relative hidden flex-col overflow-hidden bg-foreground md:flex md:w-[42%]">
         <div className="absolute inset-0" aria-hidden>
+          {/* eslint-disable-next-line @next/next/no-img-element -- next/image passes animated
+              images through unoptimized, so it would add a wrapper and no benefit. Decorative,
+              so it decodes off the main thread and yields priority to the form. */}
           <img
-            src="https://media.giphy.com/media/8w61HSu6xQjoa2NzKN/giphy.gif"
+            src="/auth/signup-backdrop.webp"
             alt=""
-            className="h-full w-full object-cover object-center"
+            decoding="async"
+            fetchPriority="low"
+            className="h-full w-full object-cover object-center opacity-45 mix-blend-luminosity grayscale"
           />
         </div>
-        {/* Dark overlay for text legibility */}
-        <div className="absolute inset-0 bg-black/45" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-foreground/30 to-foreground/80" />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_75%_85%,color-mix(in_oklab,var(--primary)_24%,transparent),transparent_55%)]"
+        />
 
         {/* Testimonial content layered on top */}
         <div className="relative z-10 flex h-full flex-col px-12 pt-[88px] pb-11">
           <div className="flex flex-1 flex-col justify-center gap-5 max-w-sm">
             <div
               aria-hidden
-              className="flex items-center justify-center rounded-full bg-gradient-to-br from-violet-400 via-pink-400 to-orange-400 text-[15px] font-semibold text-white flex-shrink-0"
+              className="flex flex-shrink-0 items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground"
               style={{ width: 52, height: 52 }}
             >
               {TESTIMONIAL.initials}
             </div>
-            <p className="text-[18px] font-normal leading-relaxed tracking-tight text-white/90 font-heading">
+            <p className="font-heading text-[18px] leading-relaxed font-normal tracking-tight text-background/90">
               &ldquo;{TESTIMONIAL.quote}&rdquo;
             </p>
           </div>
           <div className="flex-shrink-0">
-            <p className="text-sm font-semibold text-white">{TESTIMONIAL.name}</p>
-            <p className="mt-0.5 text-[13px] text-white/45">{TESTIMONIAL.role}</p>
+            <p className="text-sm font-semibold text-background">{TESTIMONIAL.name}</p>
+            <p className="mt-0.5 text-[13px] text-background/60">{TESTIMONIAL.role}</p>
           </div>
         </div>
       </div>
 
       {/* ── Right panel: form ── */}
-      <div className="flex flex-1 items-center justify-center overflow-y-auto bg-white px-6 py-12 pt-[88px] md:px-14">
+      <div className="flex flex-1 items-center justify-center overflow-y-auto bg-background px-6 py-12 pt-[88px] md:px-14">
         <div className="w-full max-w-[420px]">
-          <h1 className="mb-2 text-[26px] font-bold text-gray-900 font-heading">Create an account</h1>
-          <p className="mb-7 text-sm leading-relaxed text-gray-500">
+          <h1 className="mb-2 font-heading text-[26px] font-bold text-foreground">Create an account</h1>
+          <p className="mb-7 text-sm leading-relaxed text-muted-foreground">
             Let&apos;s get started. Fill in the details below to create your account.
           </p>
 
           <form id="signup-form" onSubmit={handleSubmit} noValidate aria-label="Sign up form">
             {/* Name */}
             <div className="mb-3.5 flex flex-col gap-1.5">
-              <label htmlFor="signup-name" className="text-[13px] font-medium text-gray-700">
+              <label htmlFor="signup-name" className="text-[13px] font-medium text-foreground">
                 Username
               </label>
               <input
@@ -237,14 +263,14 @@ export default function SignupPageClient() {
                 disabled={isLoading}
                 placeholder="Name"
                 aria-invalid={!!errors.name}
-                className={`${inputBase} ${errors.name ? "border-red-500" : "border-gray-300"}`}
+                className={`${inputBase} ${errors.name ? inputInvalid : "border-border"}`}
               />
-              {errors.name && <p className="text-[11px] text-red-500">{errors.name}</p>}
+              {errors.name && <p className="text-[11px] text-destructive">{errors.name}</p>}
             </div>
 
             {/* Email */}
             <div className="mb-3.5 flex flex-col gap-1.5">
-              <label htmlFor="signup-email" className="text-[13px] font-medium text-gray-700">
+              <label htmlFor="signup-email" className="text-[13px] font-medium text-foreground">
                 Email
               </label>
               <input
@@ -257,14 +283,14 @@ export default function SignupPageClient() {
                 disabled={isLoading}
                 placeholder="Email"
                 aria-invalid={!!errors.email}
-                className={`${inputBase} ${errors.email ? "border-red-500" : "border-gray-300"}`}
+                className={`${inputBase} ${errors.email ? inputInvalid : "border-border"}`}
               />
-              {errors.email && <p className="text-[11px] text-red-500">{errors.email}</p>}
+              {errors.email && <p className="text-[11px] text-destructive">{errors.email}</p>}
             </div>
 
             {/* Password */}
             <div className="mb-3.5 flex flex-col gap-1.5">
-              <label htmlFor="signup-password" className="text-[13px] font-medium text-gray-700">
+              <label htmlFor="signup-password" className="text-[13px] font-medium text-foreground">
                 Password
               </label>
               <input
@@ -277,7 +303,7 @@ export default function SignupPageClient() {
                 disabled={isLoading}
                 placeholder="Password"
                 aria-invalid={!!errors.password}
-                className={`${inputBase} ${errors.password ? "border-red-500" : "border-gray-300"}`}
+                className={`${inputBase} ${errors.password ? inputInvalid : "border-border"}`}
               />
 
               {/* ── Strength bar — always visible, idle = all gray ── */}
@@ -286,24 +312,18 @@ export default function SignupPageClient() {
                   {PASSWORD_CHECKS.map((_, i) => (
                     <div
                       key={i}
-                      className="h-2 flex-1 rounded-full transition-all duration-300"
-                      style={{
-                        backgroundColor: i < pwScore ? strength.color : "#e5e7eb",
-                      }}
+                      className={`h-2 flex-1 rounded-full transition-all duration-300 ${i < pwScore ? strength.bar : "bg-muted"}`}
                     />
                   ))}
                 </div>
                 {/* Strength label — only when typing */}
-                <p
-                  className="text-[11px] font-semibold transition-all duration-300"
-                  style={{ color: pwScore > 0 ? strength.color : "#9ca3af" }}
-                >
+                <p className={`text-[11px] font-semibold transition-all duration-300 ${strength.text}`}>
                   {pwScore > 0 ? strength.label : "Password strength"}
                 </p>
               </div>
 
               {errors.password && (
-                <p className="text-[11px] text-red-500">{errors.password}</p>
+                <p className="text-[11px] text-destructive">{errors.password}</p>
               )}
             </div>
 
@@ -317,24 +337,24 @@ export default function SignupPageClient() {
                   setAgree(e.target.checked);
                   if (errors.agree) setErrors((prev) => ({ ...prev, agree: undefined }));
                 }}
-                className="mt-0.5 h-[15px] w-[15px] flex-shrink-0 cursor-pointer accent-gray-900"
+                className="mt-0.5 h-[15px] w-[15px] flex-shrink-0 cursor-pointer accent-primary"
               />
               <label
                 htmlFor="signup-agree-checkbox"
-                className="cursor-pointer select-none text-[13px] leading-snug text-gray-600"
+                className="cursor-pointer select-none text-[13px] leading-snug text-muted-foreground"
               >
                 I agree to the{" "}
-                <Link href="/terms" className="font-semibold text-gray-900 underline underline-offset-2">
+                <Link href="/terms" className="font-semibold text-foreground underline underline-offset-2">
                   Terms &amp; Conditions
                 </Link>{" "}
                 and{" "}
-                <Link href="/legal/privacy" className="font-semibold text-gray-900 underline underline-offset-2">
+                <Link href="/legal/privacy" className="font-semibold text-foreground underline underline-offset-2">
                   Privacy Policy
                 </Link>
               </label>
             </div>
             {errors.agree && (
-              <p className="mb-2.5 text-[11px] text-red-500">{errors.agree}</p>
+              <p className="mb-2.5 text-[11px] text-destructive">{errors.agree}</p>
             )}
 
             {/* Success / API error banner */}
@@ -354,12 +374,13 @@ export default function SignupPageClient() {
               id="signup-submit-btn"
               type="submit"
               disabled={isLoading}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-[10px] bg-gray-900 py-[13px] text-[15px] font-semibold text-white transition-[background,transform,box-shadow] hover:bg-gray-800 hover:-translate-y-px hover:shadow-[0_4px_16px_rgba(17,24,39,0.25)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-65"
+              // The one main action: lime with InkMain on it, never white.
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-[13px] text-[15px] font-semibold text-primary-foreground transition-[background,transform] outline-none hover:bg-primary/80 focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isLoading && (
                 <span
                   aria-hidden
-                  className="h-[15px] w-[15px] flex-shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white"
+                  className="h-[15px] w-[15px] flex-shrink-0 animate-spin rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground"
                 />
               )}
               {isLoading ? "Creating account\u2026" : "Sign up"}
@@ -367,10 +388,10 @@ export default function SignupPageClient() {
           </form>
 
           {/* Divider */}
-          <div className="my-5 flex w-full items-center gap-3 text-[11px] font-medium uppercase tracking-widest text-gray-400">
-            <span className="h-px flex-1 bg-gray-200" />
+          <div className="my-5 flex w-full items-center gap-3 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+            <span className="h-px flex-1 bg-border" />
             or continue with
-            <span className="h-px flex-1 bg-gray-200" />
+            <span className="h-px flex-1 bg-border" />
           </div>
 
           {/* Google button */}
@@ -379,16 +400,16 @@ export default function SignupPageClient() {
             type="button"
             onClick={handleGoogleSignIn}
             aria-label="Sign up with Google"
-            className="flex w-full items-center justify-center gap-2 rounded-[10px] border border-gray-300 bg-white px-4 py-[11px] text-sm font-medium text-gray-700 transition-[background,border-color,transform,box-shadow] hover:border-gray-400 hover:bg-gray-50 hover:-translate-y-px hover:shadow-[0_2px_8px_rgba(0,0,0,0.06)] active:translate-y-0"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-[11px] text-sm font-medium text-foreground transition-[background,transform] outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px"
           >
             <GoogleIcon />
             Sign up with Google
           </button>
 
           {/* Login link */}
-          <p className="mt-5 text-center text-[13px] text-gray-500">
+          <p className="mt-5 text-center text-[13px] text-muted-foreground">
             Already have an account?{" "}
-            <Link href="/login" className="font-bold text-gray-900 hover:underline">
+            <Link href="/login" className="font-semibold text-foreground hover:underline">
               Sign in
             </Link>
           </p>

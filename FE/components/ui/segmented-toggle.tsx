@@ -18,7 +18,8 @@ export function SegmentedToggle<T extends string>({
   options: SegmentedToggleOption<T>[]
 }) {
   return (
-    <div className="inline-flex items-center gap-1 rounded-full border border-border p-1">
+    // Scrolls sideways when it can't fit (the portal's four views on a phone) instead of widening the page.
+    <div className="no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border p-1">
       {options.map((opt) => {
         const Icon = opt.icon
         return (
@@ -27,7 +28,7 @@ export function SegmentedToggle<T extends string>({
             type="button"
             onClick={() => onChange(opt.value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
+              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors",
               value === opt.value
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground"

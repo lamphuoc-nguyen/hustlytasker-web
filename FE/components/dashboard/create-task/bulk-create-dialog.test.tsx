@@ -1,0 +1,381 @@
+import { useState } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+
+import type { ApiResponse } from "@/lib/api"
+import { getMyTags, getPriceTemplates } from "@/lib/api"
+import {
+  CREATE_TASK_DRAFT_TTL_MS,
+  createTaskDraftKey,
+  readCreateTaskDraft,
+  writeCreateTaskDraft,
+} from "@/lib/create-task-draft"
+import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { BulkCreateDialog } from "@/components/dashboard/create-task/bulk-create-dialog"
+import {
+  EMPTY_SEVERAL_TASKS_DRAFT,
+  parseSeveralTasksDraft,
+  type SeveralTasksDraft,
+} from "@/components/dashboard/create-task/draft-data"
+import { createTasksInScope, type TaskScope } from "@/components/dashboard/create-task/new-task-menu"
+
+const session = vi.hoisted(() => ({ userId: "u-1" }))
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return { ...actual, getMyTags: vi.fn(), getPriceTemplates: vi.fn() }
+})
+
+vi.mock("@/components/dashboard/create-task/new-task-menu", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/dashboard/create-task/new-task-menu")>()
+  return { ...actual, createTasksInScope: vi.fn() }
+})
+
+vi.mock("@/lib/hooks/use-current-user", () => ({
+  useCurrentUser: () => ({
+    user: { id: session.userId, username: "qa-owner", displayName: "QA Owner", role: "USER" },
+    loading: false,
+    error: null,
+    unauthorized: false,
+  }),
+}))
+
+vi.mock("@/lib/hooks/use-client-tree", () => ({
+  useClientTree: () => ({ clients: [], roots: [], byId: new Map(), loading: false, error: null, reload: () => {} }),
+}))
+
+vi.mock("@/lib/hooks/use-exchange-rates", () => ({
+  useExchangeRates: () => null,
+  vndPerUnit: () => null,
+}))
+
+function ok<T>(data: T): ApiResponse<T> {
+  return { code: 200, message: "OK", data }
+}
+
+const MEMBERS: WorkspaceMemberRow[] = [
+  { userId: "u-1", role: "OWNER", username: "qa-owner", displayName: "QA Owner", avatarUrl: null },
+  { userId: "u-mgr", role: "ADMIN", username: "qa-manager", displayName: "QA Manager", avatarUrl: null },
+  { userId: "u-ed", role: "MEMBER", username: "qa-editor", displayName: "QA Editor", avatarUrl: null },
+] as WorkspaceMemberRow[]
+
+const PROJECT_12: TaskScope = { clientId: 12 }
+const T0 = new Date("2026-10-09T03:00:00Z")
+
+function severalKey(context = "project:12", userId = "u-1", workspaceId = "ws-1") {
+  return createTaskDraftKey({ userId, workspaceId, form: "several", context })!
+}
+
+function storedDraft(key = severalKey()) {
+  return readCreateTaskDraft(key, parseSeveralTasksDraft, Date.now())
+}
+
+const FULL_DRAFT: SeveralTasksDraft = {
+  ...EMPTY_SEVERAL_TASKS_DRAFT,
+  kind: "DOCUMENT",
+  type: "Brief",
+  deadlineDate: "2099-01-31",
+  deadlineTime: "09:30",
+  assigneeId: "u-1",
+  usdText: "120.5",
+  wage: 750000,
+  linkRaw: "https://example.invalid/QA-raw",
+  linkBroll: "https://example.invalid/QA-broll",
+  collectFiles: "https://example.invalid/QA-collect",
+  submissionFolder: "https://example.invalid/QA-submit",
+  references: "https://example.invalid/QA-ref",
+  notes: "<p>QA notes</p>",
+  tagIds: ["tag-1"],
+  names: "QA-one\nQA-two",
+}
+
+function Harness({ scope }: { scope?: TaskScope }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open several
+      </button>
+      <BulkCreateDialog
+        open={open}
+        onOpenChange={setOpen}
+        workspaceId="ws-1"
+        scope={scope}
+        members={MEMBERS}
+        onCreated={() => {}}
+      />
+    </>
+  )
+}
+
+async function openSeveral() {
+  fireEvent.click(screen.getByRole("button", { name: "Open several" }))
+  return screen.findByRole("dialog")
+}
+
+/** The input under a field label (the labels aren't tied to their inputs). */
+function field(dialog: HTMLElement, label: string): HTMLInputElement {
+  const input = within(dialog).getByText(label).parentElement?.querySelector("input")
+  if (!input) throw new Error(`no input under ${label}`)
+  return input
+}
+
+function namesBox(dialog: HTMLElement) {
+  return within(dialog).getByPlaceholderText(/Intro video/) as HTMLTextAreaElement
+}
+
+/** Records every draft write, and whether the dialog was still in the page at that moment. */
+function spyOnDraftWrites() {
+  const writes: { dialogOnScreen: boolean }[] = []
+  // jsdom's Storage keeps setItem on its prototype (an own property would become a stored item); the test setup's
+  // stand-in keeps it on the object.
+  const owner: Storage = Object.prototype.hasOwnProperty.call(localStorage, "setItem")
+    ? localStorage
+    : Object.getPrototypeOf(localStorage)
+  const original = owner.setItem
+  vi.spyOn(owner, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+    if (key.startsWith("velox-create-task-draft:")) writes.push({ dialogOnScreen: !!document.querySelector('[role="dialog"]') })
+    original.call(this, key, value)
+  })
+  return writes
+}
+
+async function waitClosed() {
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  session.userId = "u-1"
+  vi.mocked(getMyTags).mockReset().mockResolvedValue(ok([]))
+  vi.mocked(getPriceTemplates).mockReset().mockResolvedValue(ok([]))
+  vi.mocked(createTasksInScope).mockReset()
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(T0)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe("Several tasks drafts (VQ-20)", () => {
+  it.each([
+    ["Cancel", (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))],
+    ["X", (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))],
+    ["Escape", (dialog: HTMLElement) => fireEvent.keyDown(dialog, { key: "Escape" })],
+  ])("keeps what was typed when closed with %s right after the last keystroke", async (_how, close) => {
+    render(<Harness scope={PROJECT_12} />)
+
+    let dialog = await openSeveral()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one\nQA-two" } })
+    fireEvent.change(field(dialog, "Raw footage"), { target: { value: "https://example.invalid/QA-raw" } })
+    const writes = spyOnDraftWrites()
+    close(dialog)
+    // Saved by the close itself, while the form is still on screen — not left to a debounce or to the unmount, which
+    // in a browser only comes after the closing animation.
+    expect(writes).toEqual([{ dialogOnScreen: true }])
+    expect(storedDraft()?.data).toMatchObject({ names: "QA-one\nQA-two", linkRaw: "https://example.invalid/QA-raw" })
+    await waitClosed()
+
+    dialog = await openSeveral()
+    expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
+    expect(namesBox(dialog)).toHaveValue("QA-one\nQA-two")
+    expect(field(dialog, "Raw footage")).toHaveValue("https://example.invalid/QA-raw")
+  })
+
+  it("restores every field of the form", async () => {
+    writeCreateTaskDraft(severalKey(), FULL_DRAFT, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
+    expect(namesBox(dialog)).toHaveValue("QA-one\nQA-two")
+    expect(field(dialog, "Raw footage")).toHaveValue("https://example.invalid/QA-raw")
+    expect(field(dialog, "B-rolls")).toHaveValue("https://example.invalid/QA-broll")
+    expect(field(dialog, "Sample project / Collect files")).toHaveValue("https://example.invalid/QA-collect")
+    expect(field(dialog, "Submission folder")).toHaveValue("https://example.invalid/QA-submit")
+    expect(field(dialog, "References")).toHaveValue("https://example.invalid/QA-ref")
+    expect(field(dialog, "Job price (USD)")).toHaveValue("120.5")
+    expect(field(dialog, "Editor reward (VND)")).toHaveValue("750.000")
+    expect(within(dialog).getByLabelText("Deadline time")).toHaveValue("09:30")
+    expect(within(dialog).getByRole("button", { name: "Create 2 tasks" })).toBeEnabled()
+  })
+
+  it("ignores and removes the draft once 3 minutes passed since the last edit", async () => {
+    render(<Harness scope={PROJECT_12} />)
+    let dialog = await openSeveral()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+
+    vi.setSystemTime(T0.getTime() + CREATE_TASK_DRAFT_TTL_MS)
+    dialog = await openSeveral()
+    expect(within(dialog).queryByText("Draft restored")).not.toBeInTheDocument()
+    expect(namesBox(dialog)).toHaveValue("")
+    expect(localStorage.getItem(severalKey())).toBeNull()
+  })
+
+  it("[ADD-22] a successful create clears the draft: reopening shows an empty form and no notice", async () => {
+    writeCreateTaskDraft(severalKey(), FULL_DRAFT, "project:12", Date.now())
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    let dialog = await openSeveral()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    expect(createTasksInScope).toHaveBeenCalledWith(
+      "ws-1",
+      PROJECT_12,
+      expect.objectContaining({ kind: "DOCUMENT", titles: ["QA-one", "QA-two"], type: "Brief" }),
+    )
+    expect(localStorage.getItem(severalKey())).toBeNull()
+
+    // [ADD-06]: the next create starts clean.
+    dialog = await openSeveral()
+    expect(within(dialog).queryByText("Draft restored")).not.toBeInTheDocument()
+    expect(namesBox(dialog)).toHaveValue("")
+    expect(field(dialog, "Raw footage")).toHaveValue("")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(localStorage.getItem(severalKey())).toBeNull()
+  })
+
+  it("a failed create keeps the draft; Cancel is off while the create is in flight", async () => {
+    let settle: (value: { error: string }) => void = () => {}
+    vi.mocked(createTasksInScope).mockImplementation(() => new Promise((resolve) => (settle = resolve)))
+    render(<Harness scope={PROJECT_12} />)
+
+    let dialog = await openSeveral()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 1 task" }))
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    settle({ error: "Couldn't create the task." })
+    expect(await within(dialog).findByText("Couldn't create the task.")).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(storedDraft()?.data.names).toBe("QA-one")
+
+    dialog = await openSeveral()
+    expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
+    expect(namesBox(dialog)).toHaveValue("QA-one")
+  })
+
+  it("Discard clears the draft and empties the form", async () => {
+    writeCreateTaskDraft(severalKey(), FULL_DRAFT, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+
+    let dialog = await openSeveral()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }))
+    expect(within(dialog).queryByText("Draft restored")).not.toBeInTheDocument()
+    expect(namesBox(dialog)).toHaveValue("")
+    expect(field(dialog, "Raw footage")).toHaveValue("")
+    expect(localStorage.getItem(severalKey())).toBeNull()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(localStorage.getItem(severalKey())).toBeNull()
+    dialog = await openSeveral()
+    expect(within(dialog).queryByText("Draft restored")).not.toBeInTheDocument()
+  })
+
+  it("keeps each project's (and folder's) draft to itself, apart from the Tasks page", async () => {
+    const { rerender } = render(<Harness scope={PROJECT_12} />)
+    let dialog = await openSeveral()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-project-12" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+
+    for (const scope of [{ clientId: 13 }, { clientId: 12, folderId: "f-1" }, undefined]) {
+      rerender(<Harness scope={scope} />)
+      dialog = await openSeveral()
+      expect(within(dialog).queryByText("Draft restored")).not.toBeInTheDocument()
+      expect(namesBox(dialog)).toHaveValue("")
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+      await waitClosed()
+    }
+
+    rerender(<Harness scope={PROJECT_12} />)
+    dialog = await openSeveral()
+    expect(namesBox(dialog)).toHaveValue("QA-project-12")
+  })
+
+  it("never restores another user's draft", async () => {
+    writeCreateTaskDraft(severalKey("project:12", "u-2"), FULL_DRAFT, "project:12", Date.now())
+    writeCreateTaskDraft(severalKey("project:12", "u-1", "ws-2"), FULL_DRAFT, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    expect(within(dialog).queryByText("Draft restored")).not.toBeInTheDocument()
+    expect(namesBox(dialog)).toHaveValue("")
+  })
+
+  it("opens empty on a corrupt draft and removes it", async () => {
+    localStorage.setItem(severalKey(), JSON.stringify({ v: 1, savedAt: Date.now(), preset: "project:12", data: { kind: 7 } }))
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    expect(within(dialog).queryByText("Draft restored")).not.toBeInTheDocument()
+    expect(localStorage.getItem(severalKey())).toBeNull()
+  })
+})
+
+describe("Several tasks Manager (QA VQ-16)", () => {
+  /** The trigger under a field label (a combobox button, not an input). */
+  function picker(dialog: HTMLElement, label: string): HTMLElement {
+    const trigger = within(dialog).getByText(label).parentElement?.querySelector("button")
+    if (!trigger) throw new Error(`no picker under ${label}`)
+    return trigger
+  }
+
+  it("shows \"You (default)\" and creates with no managerId when nobody is picked — the creator manages the tasks", async () => {
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    expect(picker(dialog, "Manager")).toHaveTextContent("You (default)")
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 1 task" }))
+    await waitClosed()
+    const input = vi.mocked(createTasksInScope).mock.calls[0][2]
+    expect(input.managerId).toBeUndefined()
+  })
+
+  it("sends the picked Manager with every task, and keeps it in the draft", async () => {
+    writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, managerId: "u-mgr" }, "project:12", Date.now())
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
+    expect(picker(dialog, "Manager")).toHaveTextContent("QA Manager")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    expect(createTasksInScope).toHaveBeenCalledWith(
+      "ws-1",
+      PROJECT_12,
+      expect.objectContaining({ titles: ["QA-one", "QA-two"], managerId: "u-mgr", assigneeId: "u-1" }),
+    )
+  })
+
+  it("offers only owners and admins as Manager; the Editor list keeps everyone", async () => {
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+
+    fireEvent.click(picker(dialog, "Manager"))
+    const managerOptions = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "")
+    expect(managerOptions.some((t) => t.includes("QA Manager"))).toBe(true)
+    expect(managerOptions.some((t) => t.includes("QA Owner"))).toBe(true)
+    expect(managerOptions.some((t) => t.includes("QA Editor"))).toBe(false)
+  })
+
+  it("Discard empties the Manager too", async () => {
+    writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, managerId: "u-mgr" }, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    expect(picker(dialog, "Manager")).toHaveTextContent("QA Manager")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }))
+    expect(picker(dialog, "Manager")).toHaveTextContent("You (default)")
+  })
+})

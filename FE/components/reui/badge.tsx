@@ -14,7 +14,7 @@ const badgeVariants = cva(
     variants: {
       // This project's theme doesn't define --info/--success/--warning/--focus/
       // --invert tokens (only --primary/--secondary/--destructive), and its
-      // --destructive-foreground is opaque white reserved for text on a solid
+      // --destructive-foreground is opaque (white in light, dark ink in dark) reserved for text on a solid
       // destructive background (see button.tsx) — reusing it here for outline/
       // light text would render invisible. So semantic colors below use this
       // app's existing Tailwind-palette convention (see lib/constants/task.ts,
@@ -30,7 +30,7 @@ const badgeVariants = cva(
         warning: "bg-amber-500 text-white",
         destructive: "bg-destructive text-destructive-foreground",
         "primary-light":
-          "border-primary/10 bg-primary/10 text-primary dark:border-primary/25 dark:bg-primary/15 dark:text-primary",
+          "border-primary/10 bg-primary/10 text-primary-ink dark:border-primary/25 dark:bg-primary/15",
         "warning-light":
           "border-amber-500/15 bg-amber-500/10 text-amber-600 dark:border-amber-500/25 dark:bg-amber-500/15 dark:text-amber-400",
         "success-light":
@@ -40,7 +40,7 @@ const badgeVariants = cva(
         "destructive-light":
           "border-destructive/15 bg-destructive/10 text-destructive dark:border-destructive/25 dark:bg-destructive/15 dark:text-destructive",
         "primary-outline":
-          "bg-background border-border text-primary dark:bg-input/30",
+          "bg-background border-border text-primary-ink dark:bg-input/30",
         "warning-outline":
           "bg-background border-border text-amber-600 dark:bg-input/30 dark:text-amber-400",
         "success-outline":

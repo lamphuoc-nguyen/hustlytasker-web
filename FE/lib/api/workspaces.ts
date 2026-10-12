@@ -3,6 +3,7 @@
  */
 
 import { apiFetch } from "./client";
+import type { AgencyNotificationCell, AgencyNotificationChannel, AgencyNotificationEvent } from "./types";
 import type {
   ApiResponse,
   ChangeMemberRoleRequest,
@@ -12,7 +13,9 @@ import type {
   MarketplaceStatusResponse,
   RolloverResponse,
   ToggleMarketplaceRequest,
+  UpdateWorkspaceSettingsRequest,
   WorkspaceMemberResponse,
+  WorkspaceSettingsResponse,
 } from "./types";
 
 /**
@@ -170,4 +173,36 @@ export async function toggleMarketplace(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/marketplace`,
     { method: "PATCH", body: JSON.stringify(payload) },
   );
+}
+
+/** The workspace's review policies (any member reads them). */
+export async function getWorkspaceSettings(workspaceId: string): Promise<ApiResponse<WorkspaceSettingsResponse>> {
+  return apiFetch<WorkspaceSettingsResponse>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/settings`);
+}
+
+/** Change the review policies. ADMIN+; an omitted field keeps its value. */
+export async function updateWorkspaceSettings(
+  workspaceId: string,
+  payload: UpdateWorkspaceSettingsRequest,
+): Promise<ApiResponse<WorkspaceSettingsResponse>> {
+  return apiFetch<WorkspaceSettingsResponse>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/settings`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** VX-E18 — the agency's notification defaults (event × channel). Any member of the agency's team reads them. */
+export async function getNotificationDefaults(profileId: string): Promise<ApiResponse<AgencyNotificationCell[]>> {
+  return apiFetch<AgencyNotificationCell[]>(`/api/v1/profiles/${encodeURIComponent(profileId)}/notification-defaults`);
+}
+
+/** Agency ADMIN+. Only cells with a send can change: `{ TASK_ASSIGNED: { EMAIL: false } }`. */
+export async function saveNotificationDefaults(
+  profileId: string,
+  changes: Partial<Record<AgencyNotificationEvent, Partial<Record<AgencyNotificationChannel, boolean>>>>,
+): Promise<ApiResponse<AgencyNotificationCell[]>> {
+  return apiFetch<AgencyNotificationCell[]>(`/api/v1/profiles/${encodeURIComponent(profileId)}/notification-defaults`, {
+    method: "PUT",
+    body: JSON.stringify(changes),
+  });
 }

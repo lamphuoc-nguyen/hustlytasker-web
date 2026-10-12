@@ -8,10 +8,14 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
-import { Field, inputClassName } from "@/components/dashboard/create-task/field"
+import ClientPicker from "@/components/dashboard/create-task/client-picker"
+import { Field } from "@/components/dashboard/create-task/field"
 import DatePickerField from "@/components/dashboard/create-task/date-picker-field"
-import { TASK_TYPES } from "@/lib/constants/task"
+import { canManageWorkspace } from "@/lib/access"
+import { TASK_KIND_OPTIONS, taskKindOption } from "@/components/dashboard/create-task/task-kinds"
+import { cn } from "@/lib/utils"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import type { ClientResponse } from "@/lib/api"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import type { CreateTaskFormData } from "@/components/dashboard/create-task/types"
 
@@ -19,65 +23,87 @@ interface StepGeneralProps {
   form: CreateTaskFormData
   onChange: (patch: Partial<CreateTaskFormData>) => void
   members: WorkspaceMemberRow[]
+  clients: ClientResponse[]
+  clientsLoading: boolean
+  clientsError: string | null
+  /** "Brands / Northstar / September campaign" when the dialog was opened inside a project. */
+  scopeLabel?: string
 }
 
 const selectTriggerClassName =
   "h-10 w-full justify-between rounded-lg border-border px-3 text-sm font-normal text-foreground data-placeholder:text-muted-foreground"
 
-// No editor/manager roster API yet — these two pickers stand in with a
-// fixed mock list (same WorkspaceMemberRow shape AssigneePicker expects) so
-// the fields are wired up and ready to swap for real rosters later.
-const MOCK_EDITORS: WorkspaceMemberRow[] = [
-  { userId: "mock-editor-1", role: "MEMBER", username: "leo.harrison", displayName: "Leo Harrison", avatarUrl: null },
-  { userId: "mock-editor-2", role: "MEMBER", username: "ava.turner", displayName: "Ava Elizabeth Turner", avatarUrl: null },
-  { userId: "mock-editor-3", role: "MEMBER", username: "rowan.elijah", displayName: "Rowan Elijah", avatarUrl: null },
-]
-
-const MOCK_MANAGERS: WorkspaceMemberRow[] = [
-  { userId: "mock-manager-1", role: "ADMIN", username: "sarah.chen", displayName: "Sarah Chen", avatarUrl: null },
-  { userId: "mock-manager-2", role: "ADMIN", username: "david.kim", displayName: "David Kim", avatarUrl: null },
-]
-
-export default function StepGeneral({ form, onChange, members }: StepGeneralProps) {
+export default function StepGeneral({
+  form,
+  onChange,
+  members,
+  clients,
+  clientsLoading,
+  clientsError,
+  scopeLabel,
+}: StepGeneralProps) {
   const { user: currentUser } = useCurrentUser()
+  // Managers are the workspace's OWNERs and ADMINs, out of the same roster the Editor picker uses.
+  const managers = members.filter((m) => canManageWorkspace(m.role))
 
   return (
     <div className="flex flex-col gap-4">
-      <Field label="Client ID (optional)">
-        <input
-          type="number"
-          min={1}
-          step={1}
-          value={form.clientId}
-          onChange={(e) => onChange({ clientId: e.target.value })}
-          placeholder="No client management API yet — enter a numeric client ID"
-          className={inputClassName}
-        />
-      </Field>
+      {/* Switchable here too: a board column's "Add task" opens straight on Media. */}
+      <div role="radiogroup" aria-label="Task type" className="grid grid-cols-3 gap-1.5">
+        {TASK_KIND_OPTIONS.map(({ kind, label, icon: Icon }) => (
+          <button
+            key={kind}
+            type="button"
+            role="radio"
+            aria-checked={form.kind === kind}
+            onClick={() => {
+              if (form.kind === kind) return
+              const types = taskKindOption(kind).types
+              onChange({ kind, taskType: types.includes(form.taskType) ? form.taskType : types[0] })
+            }}
+            className={cn(
+              "flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-medium transition-colors",
+              form.kind === kind
+                ? "border-primary bg-primary/10 text-foreground"
+                : "border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
+          >
+            <Icon className="size-3.5 shrink-0" />
+            <span className="truncate">{label}</span>
+          </button>
+        ))}
+      </div>
 
-      <Field label="Editor">
-        <AssigneePicker
-          members={MOCK_EDITORS}
-          value={form.editorId || null}
-          onValueChange={(userId) => onChange({ editorId: userId ?? "" })}
-          currentUserId={currentUser?.id}
-          placeholder="No editor assigned"
+      <Field label={scopeLabel ? "Project" : "Project (optional)"}>
+        <p className="-mt-1 mb-1.5 text-xs text-muted-foreground">
+          {scopeLabel
+            ? `Creating in ${scopeLabel}.`
+            : "Choose the project this task belongs to — nothing is picked for you here."}
+        </p>
+        <ClientPicker
+          clients={clients}
+          loading={clientsLoading}
+          error={clientsError}
+          value={form.client}
+          onValueChange={(client) => onChange({ client })}
+          placeholder="No client"
           triggerClassName="w-full"
         />
       </Field>
 
       <Field label="Manager">
         <AssigneePicker
-          members={MOCK_MANAGERS}
+          members={managers}
           value={form.managerId || null}
           onValueChange={(userId) => onChange({ managerId: userId ?? "" })}
           currentUserId={currentUser?.id}
-          placeholder="No manager assigned"
+          // Nothing picked = the creator manages the task (the server's default, [ADD-11] a).
+          placeholder="You (default)"
           triggerClassName="w-full"
         />
       </Field>
 
-      <Field label="Assignee">
+      <Field label="Editor">
         <AssigneePicker
           members={members}
           value={form.assigneeId || null}
@@ -95,7 +121,7 @@ export default function StepGeneral({ form, onChange, members }: StepGeneralProp
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {TASK_TYPES.map((t) => (
+              {taskKindOption(form.kind).types.map((t) => (
                 <SelectItem key={t} value={t}>
                   {t}
                 </SelectItem>

@@ -1,14 +1,13 @@
 "use client"
 
-import { format, parse } from "date-fns"
-import { CalendarIcon } from "lucide-react"
+import { format, startOfToday } from "date-fns"
 
-import { cn } from "@/lib/utils"
-import { Calendar } from "@/components/ui/calendar"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { inputClassName } from "@/components/dashboard/create-task/field"
+import { DateField } from "@/components/ui/date-field"
 
-/** Deadline field backed by `CreateTaskFormData.deadline`, a "yyyy-MM-dd" string or "". */
+/**
+ * Deadline field backed by `CreateTaskFormData.deadline`, a "yyyy-MM-dd" string or "".
+ * Days before today can't be picked; an already-past saved value still shows as selected.
+ */
 export default function DatePickerField({
   value,
   onChange,
@@ -16,33 +15,6 @@ export default function DatePickerField({
   value: string
   onChange: (value: string) => void
 }) {
-  const selected = value ? parse(value, "yyyy-MM-dd", new Date()) : undefined
-
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            data-empty={!selected}
-            className={cn(
-              inputClassName,
-              "flex items-center justify-between text-left font-normal data-[empty=true]:text-muted-foreground"
-            )}
-          />
-        }
-      >
-        {selected ? format(selected, "dd/MM/yyyy") : "dd/mm/yyyy"}
-        <CalendarIcon className="size-4 text-muted-foreground" />
-      </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
-        <Calendar
-          mode="single"
-          selected={selected}
-          defaultMonth={selected}
-          onSelect={(date) => onChange(date ? format(date, "yyyy-MM-dd") : "")}
-        />
-      </PopoverContent>
-    </Popover>
-  )
+  // h-10 matches the other create-task fields (inputClassName).
+  return <DateField value={value} onChange={onChange} min={format(startOfToday(), "yyyy-MM-dd")} className="[&>button]:h-10" />
 }
