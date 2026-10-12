@@ -1,11 +1,17 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import LoginPageClient from "@/components/auth/login-page-client";
 
 export const metadata: Metadata = {
-  title: "Sign In | HustlyTasker",
-  description: "Login to your HustlyTasker account.",
+  title: "Sign In",
+  description: "Login to your Velox account.",
 };
 
 export default function LoginPage() {
-  return <LoginPageClient />;
+  // LoginPageClient reads the URL with useSearchParams(), which needs a boundary here.
+  return (
+    <Suspense>
+      <LoginPageClient />
+    </Suspense>
+  );
 }

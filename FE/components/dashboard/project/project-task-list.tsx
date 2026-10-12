@@ -1,0 +1,1344 @@
+"use client"
+
+import { useEffect, useMemo, useRef, useState } from "react"
+import type { DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core"
+import Link from "next/link"
+import {
+  useColumnLayout,
+  type ColumnLayout,
+  type ColumnSpec,
+} from "@/lib/hooks/use-column-layout"
+import DataTableHeader from "@/components/dashboard/data-table-header"
+import {
+  TASK_COLUMN_TYPES,
+  TASK_COLUMN_TYPE_LABELS,
+} from "@/components/dashboard/project/task-column-dialog"
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  FolderOpen,
+  Link2,
+  Loader2,
+  MessageSquare,
+  Pencil,
+  Play,
+  Plus,
+  Send,
+  Trash2,
+  Upload,
+} from "lucide-react"
+
+import { cn, getInitials } from "@/lib/utils"
+import type {
+  TaskColumnType,
+  TaskColumnView,
+  TaskListItemResponse,
+  TaskMediaOutput,
+  TaskMediaSummaryResponse,
+  TaskStatusChangeVia,
+  TaskStatusValue,
+} from "@/lib/api"
+import {
+  REVIEW_PIPELINE_STATUSES,
+  TASK_STATUS_LABELS,
+  TASK_STATUS_STYLES,
+  isKnownTaskStatus,
+} from "@/lib/constants/task"
+import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import type { TaskPlace } from "@/lib/hooks/use-client-tree"
+import { COLUMN_ACCENTS, COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColumn } from "@/lib/task-status"
+import {
+  canCreateEmptyIn,
+  canCreateFromFilesIn,
+  canDragOnBoard,
+  canDragTask,
+  checkColumnDrop,
+  guidedActions,
+  statusMenuLockedReason,
+  statusMenuTargets,
+  type TransitionActor,
+} from "@/lib/task-transition-rules"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import AssigneePicker from "@/components/dashboard/assignee-picker"
+import { avatarStyle } from "@/components/dashboard/client-tier"
+import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
+import FeedbackBadge from "@/components/dashboard/feedback-badge"
+import TaskPoster from "@/components/dashboard/project/task-poster"
+import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
+import FootageCell, { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
+import PricingCell, { type TaskPricing } from "@/components/dashboard/project/pricing-cell"
+import { DeadlineCell } from "@/components/dashboard/project/deadline-cell"
+import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
+import { toast } from "@/components/ui/toast"
+import {
+  Kanban,
+  KanbanBoard,
+  KanbanColumn,
+  KanbanColumnContent,
+  KanbanItem,
+  KanbanOverlay,
+} from "@/components/reui/kanban"
+
+/** Optional columns — Task is always shown. Order here is display order. */
+export type ListColumn =
+  | "chat"
+  | "brand"
+  | "project"
+  | "subfolder"
+  | "type"
+  | "due"
+  | "assignee"
+  | "pricing"
+  | "status"
+  | "revisions"
+  | "raw"
+
+export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
+  chat: "Chat",
+  brand: "Brand",
+  project: "Project",
+  subfolder: "Sub-folder",
+  type: "Type",
+  due: "Deadline",
+  assignee: "Assignees",
+  pricing: "Pricing",
+  status: "Status",
+  revisions: "Revisions",
+  raw: "Raw footage",
+}
+
+/** A project's own list: every task is in this project, so where it sits is only its sub-folder. */
+export const ALL_LIST_COLUMNS: ListColumn[] = [
+  "chat",
+  "subfolder",
+  "type",
+  "due",
+  "assignee",
+  "pricing",
+  "status",
+  "revisions",
+  "raw",
+]
+
+/** Global View spans every brand and project, so it can also say whose work each task is. */
+export const GLOBAL_LIST_COLUMNS: ListColumn[] = [
+  "chat",
+  "brand",
+  "project",
+  "subfolder",
+  "type",
+  "due",
+  "assignee",
+  "pricing",
+  "status",
+  "revisions",
+]
+
+const COLUMN_WIDTHS: Record<ListColumn, number> = {
+  chat: 72,
+  brand: 150,
+  project: 150,
+  subfolder: 130,
+  type: 96,
+  due: 96,
+  assignee: 168,
+  pricing: 150,
+  status: 168,
+  revisions: 112,
+  raw: 160,
+}
+
+
+/** A custom column's starting width — the same for all of them, until someone drags one. */
+const CUSTOM_COLUMN_WIDTH = 140
+
+/** "09/17" — the day a task was created, first on its subtitle line. */
+function shortDate(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`
+}
+
+export interface ProjectTaskListProps {
+  tasks: TaskListItemResponse[]
+  members: WorkspaceMemberRow[]
+  currentUserId?: string | null
+  unreadComments: Record<string, number>
+  /** Review-side facts per task (outputs, latest version, poster); a task with no outputs has no entry. */
+  media: Record<string, TaskMediaSummaryResponse>
+  columns: ListColumn[]
+  /** Workspace ADMIN+: selection, inline assignee, rename and cancel. Everyone else reads. */
+  canManage: boolean
+  /**
+   * Who moves tasks (lib/task-transition-rules.ts) — the status menus and row drags offer only what this person may
+   * do: admins anything, editors their own tasks within Production and Internal review, nothing while T4 is on.
+   * Without it, `canManage` and `currentUserId` stand in.
+   */
+  moveActor?: TransitionActor
+  selected: Set<string>
+  onSelectedChange: (next: Set<string>) => void
+  onOpen: (taskId: string) => void
+  /** The Chat column: opens the task with its details and chat. Without it Chat opens the task like a row click. */
+  onOpenChat?: (taskId: string) => void
+  /** Resolves to an error message, or null once saved. */
+  onRename: (task: TaskListItemResponse, title: string) => Promise<string | null>
+  /** `via`: MENU from a row's status menu, DRAG from a row dropped on another stage (spec v2 §14). */
+  onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue, via?: TaskStatusChangeVia) => void
+  /** The task's editor: guided Start (Assigned → In progress) in the row's menu. */
+  onStart?: (task: TaskListItemResponse) => void
+  /** The task's editor: guided Submit for review with the uploaded cut. */
+  onSubmit?: (task: TaskListItemResponse) => void
+  onSetAssignee: (task: TaskListItemResponse, assigneeId: string | null) => void
+  onCancel: (task: TaskListItemResponse) => void
+  /** Pricing: what the client pays and what the editor earns. Resolves to an error message, or null once saved. */
+  onSetPricing?: (task: TaskListItemResponse, pricing: TaskPricing) => Promise<string | null>
+  /** Deadline: an ISO date-time, or null to clear it. Resolves to an error message, or null once saved. */
+  onSetDeadline?: (task: TaskListItemResponse, deadline: string | null) => Promise<string | null>
+  /** Resolves to what went wrong, or null once saved. Without it the Raw footage column only reads. */
+  onSetRawFootage?: (task: TaskListItemResponse, url: string) => Promise<CellSaveFailure | null>
+  /**
+   * VX-TASK-LIST-001 — "Choose raw files": opens the project's storage folders for this task. `columnId` names a
+   * custom Link column; without it the built-in Raw footage column is the target. Absent where no project is open.
+   */
+  onPickRawFiles?: (
+    task: TaskListItemResponse,
+    columnId?: string,
+    link?: { folderId: string; assetId: string | null; label: string }
+  ) => void
+  /** The active workspace — the footage cell's "Download all" needs it. */
+  workspaceId: string | null
+  /** Where the viewer's column widths and order are remembered — one key per project, one for Global View. */
+  layoutKey: string
+  /** Brand / Project / Sub-folder of a task; without it those columns show a dash. */
+  placeOf?: (task: TaskListItemResponse) => TaskPlace
+  /** VX-TASK-COLUMN-MENU-001 — opens the "new column" dialog for one of the six types. */
+  onAddColumn?: (type: TaskColumnType) => void
+  /** VX-TASK-COLUMN-MENU-001 — the project's custom columns, in their saved order. */
+  customColumns?: TaskColumnView[]
+  /** `taskId -> columnId -> value`; a missing entry is an empty cell. */
+  customValues?: Map<string, Map<string, string>>
+  /** Resolves to what went wrong, or null once saved. An empty value clears the cell. */
+  onSetColumnValue?: (
+    task: TaskListItemResponse,
+    column: TaskColumnView,
+    value: string
+  ) => Promise<CellSaveFailure | null>
+  /** VX-RESOURCE-CONFLICT-001 — re-reads the list after a save lost a race. */
+  onReloadTasks: () => void
+  onRenameColumn?: (column: TaskColumnView) => void
+  onDeleteColumn?: (column: TaskColumnView) => void
+  /** A stage heading's "+": an Untitled task, unassigned — so To Do only (spec v2 R4). */
+  onAddToGroup?: (column: TaskColumn) => void
+  /** Files dropped on a stage: one task per file, named after it, in that stage (never Client Approval). */
+  onDropFiles?: (column: TaskColumn, files: File[]) => void
+}
+
+const NO_CUSTOM_COLUMNS: TaskColumnView[] = []
+const NO_CUSTOM_VALUES = new Map<string, Map<string, string>>()
+
+/** Per project, so a layout arranged for one project's columns doesn't follow you to another. */
+export const projectListLayoutKey = (clientId: number) => `velox-project-task-columns:${clientId}`
+
+/**
+ * The project page's list view: tasks grouped by pipeline stage (same buckets as the board), one row per
+ * task. Two separate hit targets on purpose — the row opens the task, the title renames it — so nobody
+ * renames a task by trying to open it. Inline controls (checkbox, assignee, status) stop the row's click.
+ */
+type Groups = Record<string, TaskListItemResponse[]>
+
+function groupByStage(tasks: TaskListItemResponse[]): Groups {
+  const groups: Groups = Object.fromEntries(LIST_GROUPS.map((c) => [c, []]))
+  for (const task of tasks) {
+    const column = taskColumnOf(task.status)
+    if (column) groups[column].push(task)
+  }
+  return groups
+}
+
+function groupOf(groups: Groups, id: string): TaskColumn | null {
+  if (id in groups) return id as TaskColumn
+  return (Object.keys(groups).find((key) => groups[key].some((t) => t.id === id)) as TaskColumn | undefined) ?? null
+}
+
+export default function ProjectTaskList(props: ProjectTaskListProps) {
+  const { tasks, members, columns, canManage, selected, onSelectedChange } = props
+  const actor: TransitionActor = props.moveActor ?? {
+    isAdmin: canManage,
+    userId: props.currentUserId,
+    editorsLocked: false,
+  }
+  const customColumns = props.customColumns ?? NO_CUSTOM_COLUMNS
+  // What the viewer opened or closed by hand; anything untouched follows the default — a stage with work is open, and
+  // so is an empty one you can add to (it shows where to drop files); one you can't add to sits closed as a heading.
+  const [toggled, setToggled] = useState<Map<TaskColumn, boolean>>(new Map())
+  // The stage a file is being dragged over, to light it up as the drop target.
+  const [dropTarget, setDropTarget] = useState<TaskColumn | null>(null)
+  // The sideways-scrolling box, driven by the bar pinned to the bottom of the screen.
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  // Rows drag between stages as cards do on the board: the row follows the pointer, the rows around it make room,
+  // and the drop writes that stage's status. A board-local copy carries the mid-drag moves; it resets whenever the
+  // page's tasks change (adjusted during render, not in an effect).
+  const sourceGroups = useMemo(() => groupByStage(tasks), [tasks])
+  const [stageRows, setStageRows] = useState(sourceGroups)
+  const [syncedSource, setSyncedSource] = useState(sourceGroups)
+  if (sourceGroups !== syncedSource) {
+    setSyncedSource(sourceGroups)
+    setStageRows(sourceGroups)
+  }
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dragFrom, setDragFrom] = useState<TaskColumn | null>(null)
+  const [dragOver, setDragOver] = useState<TaskColumn | null>(null)
+
+  function handleDragStart(event: DragStartEvent) {
+    const id = String(event.active.id)
+    setDraggingId(id)
+    setDragFrom(groupOf(stageRows, id))
+  }
+
+  function handleDragOver(event: DragOverEvent) {
+    setDragOver(event.over ? groupOf(stageRows, String(event.over.id)) : null)
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const taskId = String(event.active.id)
+    const from = dragFrom
+    const to = groupOf(stageRows, taskId)
+    setDraggingId(null)
+    setDragFrom(null)
+    setDragOver(null)
+    const task = tasks.find((t) => t.id === taskId)
+    if (!from || !to || from === to || !task) {
+      // A reorder inside a stage: the page's sort decides the order, so the row goes back.
+      setStageRows(sourceGroups)
+      return
+    }
+    const drop = checkColumnDrop(task, to, actor)
+    if (!drop.ok) {
+      setStageRows(sourceGroups)
+      toast.add({ type: "error", title: "Can't move this task here", description: drop.reason })
+      return
+    }
+    // The row stays in its new stage until the page reloads tasks — success, failure or a cancelled send, that
+    // resyncs the list. A drop on Client Approval is a real send: the page asks first.
+    props.onSetStatus(task, drop.status, "DRAG")
+  }
+
+  const draggedTask = draggingId ? tasks.find((t) => t.id === draggingId) : undefined
+  const canDropInto = (column: TaskColumn) => !!draggedTask && checkColumnDrop(draggedTask, column, actor).ok
+
+  function handleDragCancel() {
+    setDraggingId(null)
+    setDragFrom(null)
+    setDragOver(null)
+  }
+  // "+" / "Create empty task" makes an unassigned task (To Do only); dropped files are assigned to whoever drops them,
+  // so they can start further along — but never with the client.
+  const canCreateEmpty = (column: TaskColumn) => canManage && !!props.onAddToGroup && canCreateEmptyIn(column)
+  const canCreateFromFiles = (column: TaskColumn) => canManage && !!props.onDropFiles && canCreateFromFilesIn(column)
+  const canCreateIn = (column: TaskColumn) => canCreateEmpty(column) || canCreateFromFiles(column)
+  // One lookup table for every row, instead of each row scanning the roster.
+  const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
+  // VX-TASK-COLUMN-RESIZE-001 — the same resizable, reorderable header the global task list uses.
+  // Built from props because which built-in columns show is the page's choice and the custom ones
+  // are the project's own.
+  const specs = useMemo<ColumnSpec[]>(
+    () => [
+      ...(canManage ? [{ id: "select", label: "", width: 36, fixed: true } satisfies ColumnSpec] : []),
+      { id: "task", label: "Task", width: 320, minWidth: 180 },
+      ...columns.map((c) => ({ id: c, label: LIST_COLUMN_LABELS[c], width: COLUMN_WIDTHS[c], minWidth: 72 })),
+      ...customColumns.map((column) => ({
+        id: `custom:${column.id}`,
+        label: column.name,
+        width: CUSTOM_COLUMN_WIDTH,
+        minWidth: 90,
+      })),
+      // The slack lives at the end, so dragging a seam moves that seam (see ColumnSpec.spacer).
+      { id: "filler", label: "", width: 0, spacer: true },
+    ],
+    [canManage, columns, customColumns]
+  )
+  const layout = useColumnLayout(props.layoutKey, specs)
+  const customById = useMemo(() => new Map(customColumns.map((c) => [`custom:${c.id}`, c])), [customColumns])
+
+  // VX-E11, widened: every stage of the pipeline gets its own list and stays on it whether or not it
+  // holds anything. A stage that only appeared once it had work in it made the list a different shape
+  // every time something moved, and left no way to see that a stage was empty rather than missing.
+  // Cancelled work is archived server-side and never reaches this list, so these buckets are the lot.
+  const groups = LIST_GROUPS.map((column) => ({
+    column,
+    tasks: stageRows[column] ?? [],
+  }))
+
+  const allIds = tasks.map((t) => t.id)
+  const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id))
+
+  function setGroupSelected(ids: string[], on: boolean) {
+    const next = new Set(selected)
+    for (const id of ids) {
+      if (on) next.add(id)
+      else next.delete(id)
+    }
+    onSelectedChange(next)
+  }
+
+  return (
+    // On a phone the columns don't fit: the list scrolls sideways inside itself instead of widening the page.
+    // `relative` makes this the containing block for absolutely positioned bits in the rows (an sr-only button):
+    // without it they escaped the scroll box and stretched a 375px page to ~800px. Its own scrollbar is hidden: the
+    // one that drives it sits pinned to the bottom of the screen (StickyScrollbar), so a long list scrolls sideways
+    // without first scrolling all the way down to find the bar.
+    <>
+    <div
+      ref={scrollRef}
+      className="relative -mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
+    >
+      <Kanban
+        value={stageRows}
+        onValueChange={setStageRows}
+        getItemValue={(task) => task.id}
+        orientation="vertical"
+        disabled={!canDragOnBoard(actor)}
+        onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
+        onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
+      >
+      <div className="flex w-max min-w-[max(640px,100%)] flex-col gap-4">
+        <DataTableHeader
+          layout={layout}
+          className="overflow-hidden rounded-lg border-b-0 bg-muted"
+          fixedCell={(column) =>
+            column.id === "select" ? (
+              <Checkbox
+                aria-label="Select all tasks"
+                checked={allSelected}
+                onCheckedChange={(checked) => onSelectedChange(checked ? new Set(allIds) : new Set())}
+              />
+            ) : null
+          }
+          addColumnMenu={
+            canManage && props.onAddColumn
+              ? TASK_COLUMN_TYPES.map((type) => (
+                  <ContextMenuItem key={type} onClick={() => props.onAddColumn?.(type)}>
+                    {TASK_COLUMN_TYPE_LABELS[type]}
+                  </ContextMenuItem>
+                ))
+              : undefined
+          }
+          columnMenuExtra={(column) => {
+            const custom = customById.get(column.id)
+            if (!custom || !canManage) return null
+            return (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onClick={() => props.onRenameColumn?.(custom)}>
+                  <Pencil aria-hidden="true" />
+                  {custom.type === "SELECT" ? "Rename or edit choices" : "Rename column"}
+                </ContextMenuItem>
+                <ContextMenuItem variant="destructive" onClick={() => props.onDeleteColumn?.(custom)}>
+                  <Trash2 aria-hidden="true" />
+                  Delete column
+                </ContextMenuItem>
+              </>
+            )
+          }}
+        />
+
+        {tasks.length === 0 && !groups.some((g) => canCreateIn(g.column)) && (
+          <p className="py-10 text-center text-sm text-muted-foreground">No tasks match.</p>
+        )}
+
+        <KanbanBoard className="flex-col items-stretch gap-4">
+        {(tasks.length > 0 || groups.some((g) => canCreateIn(g.column))) &&
+          groups.map(({ column, tasks: groupTasks }) => {
+            const creatable = canCreateIn(column)
+            // As on the reference, the stages work starts in (To Do, In Progress) stay open even when empty, showing
+            // where to drop files; the later ones sit closed until something reaches them.
+            const openWhenEmpty = creatable && (column === "todo" || column === "inProgress")
+            // A collapsed stage opens while a dragged row sits in it, so the row never vanishes mid-drag.
+            const holdsDragged = !!draggingId && groupTasks.some((t) => t.id === draggingId)
+            const isCollapsed = !holdsDragged && !(toggled.get(column) ?? (groupTasks.length > 0 || openWhenEmpty))
+            const dragTarget = !!draggingId && dragOver === column && dragFrom !== column
+            const groupIds = groupTasks.map((t) => t.id)
+            const groupAllSelected = groupIds.length > 0 && groupIds.every((id) => selected.has(id))
+            const title = COLUMN_TITLES[column]
+            const toggle = () => setToggled(new Map(toggled).set(column, isCollapsed))
+            const acceptsFiles = canCreateFromFiles(column)
+            return (
+              // Each stage is a block with its colour down the left edge: the heading, then its rows.
+              <KanbanColumn key={column} value={column} locked>
+              <section
+                aria-label={title}
+                className={cn(
+                  "flex flex-col gap-1 rounded-lg border-l-[3px] pl-2 transition-colors",
+                  COLUMN_ACCENTS[column].bar,
+                  dropTarget === column && "bg-primary/5 ring-2 ring-primary/40",
+                  dragTarget &&
+                    (canDropInto(column)
+                      ? "bg-primary/5 ring-2 ring-primary/40"
+                      : "bg-destructive/5 ring-2 ring-destructive/40")
+                )}
+                onDragOver={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.dataTransfer.types.includes("Files")) return
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = "copy"
+                        if (dropTarget !== column) setDropTarget(column)
+                      }
+                    : undefined
+                }
+                onDragLeave={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null)
+                      }
+                    : undefined
+                }
+                onDrop={
+                  acceptsFiles
+                    ? (e) => {
+                        if (!e.dataTransfer.files.length) return
+                        e.preventDefault()
+                        setDropTarget(null)
+                        props.onDropFiles?.(column, Array.from(e.dataTransfer.files))
+                      }
+                    : undefined
+                }
+              >
+                <div className="group/stage flex items-center gap-2 py-1.5">
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-expanded={!isCollapsed}
+                    aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${title}`}
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    {isCollapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
+                  </button>
+                  {canManage && !isCollapsed && (
+                    <Checkbox
+                      aria-label={`Select all tasks in ${title}`}
+                      disabled={groupIds.length === 0}
+                      checked={groupAllSelected}
+                      onCheckedChange={(checked) => setGroupSelected(groupIds, checked === true)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-hidden="true"
+                    tabIndex={-1}
+                    className="flex min-w-0 items-center gap-2 text-sm font-semibold"
+                  >
+                    <span className={cn("size-2 shrink-0 rounded-full", COLUMN_ACCENTS[column].dot)} />
+                    <span className="truncate">{title}</span>
+                    <span className="text-xs font-medium text-muted-foreground tabular-nums">{groupTasks.length}</span>
+                  </button>
+                  {canCreateEmpty(column) && (
+                    <button
+                      type="button"
+                      onClick={() => props.onAddToGroup?.(column)}
+                      aria-label={`Add a task to ${title}`}
+                      className="ml-2 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/stage:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
+                    >
+                      <Plus className="size-4" />
+                    </button>
+                  )}
+                </div>
+
+                <KanbanColumnContent value={column} className="min-h-0 gap-1">
+                  {!isCollapsed &&
+                    groupTasks.map((task) => (
+                      <KanbanItem
+                        key={task.id}
+                        value={task.id}
+                        disabled={!canDragTask(task, actor)}
+                        className="rounded-lg outline-none"
+                      >
+                        <TaskRow {...props} actor={actor} membersById={membersById} task={task} layout={layout} />
+                      </KanbanItem>
+                    ))}
+                </KanbanColumnContent>
+                {!isCollapsed && groupTasks.length === 0 && creatable && (
+                  <EmptyStage
+                    title={title}
+                    acceptsFiles={acceptsFiles}
+                    onFiles={(files) => props.onDropFiles?.(column, files)}
+                    onCreate={canCreateEmpty(column) ? () => props.onAddToGroup?.(column) : undefined}
+                  />
+                )}
+              </section>
+              </KanbanColumn>
+            )
+          })}
+        </KanbanBoard>
+      </div>
+      <KanbanOverlay className="rotate-[0.6deg] scale-[1.01] rounded-lg shadow-2xl">
+        {({ value }) => {
+          const task = tasks.find((t) => t.id === value)
+          return task ? (
+            <TaskRow {...props} actor={actor} membersById={membersById} task={task} layout={layout} />
+          ) : null
+        }}
+      </KanbanOverlay>
+      </Kanban>
+    </div>
+    <StickyScrollbar target={scrollRef} />
+    </>
+  )
+}
+
+/**
+ * A horizontal scrollbar pinned to the bottom of the viewport (above the phone bottom bar) that scrolls `target` sideways — the target's own bar
+ * is at the end of a list that can be hundreds of rows long. Shown only while the target overflows; both stay in step
+ * whichever one is moved (the bar, or the list by trackpad / shift-wheel).
+ */
+function StickyScrollbar({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
+  const barRef = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ content: 0, view: 0 })
+
+  useEffect(() => {
+    const el = target.current
+    if (!el) return
+    const measure = () => setSize({ content: el.scrollWidth, view: el.clientWidth })
+    // Not in every environment (jsdom in tests); without it the bar simply never shows.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
+    observer?.observe(el)
+    if (el.firstElementChild) observer?.observe(el.firstElementChild)
+    const onScroll = () => {
+      if (barRef.current && barRef.current.scrollLeft !== el.scrollLeft) barRef.current.scrollTo({ left: el.scrollLeft })
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+    return () => {
+      observer?.disconnect()
+      el.removeEventListener("scroll", onScroll)
+    }
+  }, [target])
+
+  if (size.content <= size.view + 1) return null
+  return (
+    <div
+      ref={barRef}
+      aria-hidden="true"
+      onScroll={(e) => {
+        const el = target.current
+        const left = e.currentTarget.scrollLeft
+        if (el && el.scrollLeft !== left) el.scrollTo({ left })
+      }}
+      className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 overflow-x-auto overflow-y-hidden bg-background/90 backdrop-blur-sm sm:mx-0 md:bottom-0"
+    >
+      <div style={{ width: size.content, height: 1 }} />
+    </div>
+  )
+}
+
+/** An empty stage you can add to: drop files here (one task each), or make an empty task. */
+function EmptyStage({
+  title,
+  acceptsFiles,
+  onFiles,
+  onCreate,
+}: {
+  title: string
+  acceptsFiles: boolean
+  onFiles: (files: File[]) => void
+  onCreate?: () => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">
+      {acceptsFiles && (
+        <>
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
+          >
+            <Upload className="size-3.5" aria-hidden="true" />
+            Drop files to create tasks
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept="video/*"
+            className="hidden"
+            aria-label={`Files to create tasks from in ${title}`}
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? [])
+              e.target.value = ""
+              if (files.length > 0) onFiles(files)
+            }}
+          />
+        </>
+      )}
+      {acceptsFiles && onCreate && <span aria-hidden="true">or</span>}
+      {onCreate && (
+        <button
+          type="button"
+          onClick={onCreate}
+          className="flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+          Create empty task
+        </button>
+      )}
+    </div>
+  )
+}
+
+function stopInField(e: React.SyntheticEvent) {
+  if ((e.target as HTMLElement).closest("input, textarea, [contenteditable='true']")) e.stopPropagation()
+}
+
+/** Wraps an inline control so clicking or typing in it doesn't also open the task. */
+function Cell({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      className="min-w-0"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      // Typing or selecting text in a cell's field is not the start of a row drag.
+      onMouseDown={stopInField}
+      onTouchStart={stopInField}
+    >
+      {children}
+    </div>
+  )
+}
+
+function TaskRow({
+  task,
+  layout,
+  members,
+  currentUserId,
+  unreadComments,
+  media,
+  canManage,
+  selected,
+  onSelectedChange,
+  onOpen,
+  onOpenChat,
+  onRename,
+  onSetStatus,
+  onStart,
+  onSubmit,
+  onSetAssignee,
+  onCancel,
+  onSetPricing,
+  onSetDeadline,
+  onSetRawFootage,
+  onPickRawFiles,
+  workspaceId,
+  customColumns = NO_CUSTOM_COLUMNS,
+  customValues = NO_CUSTOM_VALUES,
+  onSetColumnValue,
+  onReloadTasks,
+  placeOf,
+  membersById,
+  actor,
+}: ProjectTaskListProps & {
+  task: TaskListItemResponse
+  layout: ColumnLayout
+  membersById: Map<string, WorkspaceMemberRow>
+  actor: TransitionActor
+}) {
+  const [editing, setEditing] = useState(false)
+  // VX-TASK-FOOTAGE-URL-001: the cell owns the address form; the row only says when to open it.
+  const [rawEditing, setRawEditing] = useState(false)
+  const [draft, setDraft] = useState(task.title)
+  const [saving, setSaving] = useState(false)
+  // Esc removes the focused input, and Chrome fires blur on removal — that blur must not save the draft just discarded.
+  const discarding = useRef(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const status = isKnownTaskStatus(task.status) ? task.status : null
+  const inReviewPipeline = status !== null && REVIEW_PIPELINE_STATUSES.includes(status)
+  // Spec v2 §10: the menu offers only what this person may do from here — the current status first, then the targets.
+  const statusTargets = status !== null ? statusMenuTargets(task, actor) : []
+  const statusEditable = status !== null && statusTargets.length > 0
+  const statusItems = status
+    ? [status, ...statusTargets].map((value) => ({ value, label: TASK_STATUS_LABELS[value] }))
+    : []
+  const statusLockedReason = statusEditable ? null : statusMenuLockedReason(task, actor)
+  const guided = guidedActions(task, actor.userId)
+  const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
+  const assigneeName = assignee ? memberDisplayName(assignee) : null
+  const isSelected = selected.has(task.id)
+  const summary = media[task.id]
+  // VX-E10: a parent's outputs, each with its own saved decision. Open by default once the parent is with the client —
+  // that's when "which one still needs approval" is the question.
+  const [outputsOverride, setOutputsOverride] = useState<boolean | null>(null)
+  // "09/17 · V2" — the day it was made, then the latest delivered cut (not the task's lock counter). A parent counts
+  // its variants instead: "09/17 · 3 variants".
+  const outputCount = summary?.outputCount ?? 0
+  const isParent = task.kind === "PARENT" || outputCount > 1
+  const subtitle = [
+    shortDate(task.createdAt),
+    isParent ? `${outputCount} variant${outputCount === 1 ? "" : "s"}` : null,
+    !isParent && summary?.latestVersion ? `V${summary.latestVersion}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+  const clientPhase = taskColumnOf(task.status) === "client"
+  const outputs = summary?.outputs ?? []
+  const canExpand = isParent && outputs.length > 0
+  const outputsOpen = canExpand && (outputsOverride ?? clientPhase)
+
+  function toggleSelected() {
+    const next = new Set(selected)
+    if (next.has(task.id)) next.delete(task.id)
+    else next.add(task.id)
+    onSelectedChange(next)
+  }
+
+  function startRename() {
+    discarding.current = false
+    setDraft(task.title)
+    setError(null)
+    setEditing(true)
+  }
+
+  function cancelRename() {
+    setEditing(false)
+    setDraft(task.title)
+    setError(null)
+  }
+
+  // Enter and blur both confirm; `saving` keeps the blur that follows Enter (or a second Enter) from sending again.
+  async function commit() {
+    if (saving) return
+    const title = draft.trim()
+    if (title === task.title) {
+      cancelRename()
+      return
+    }
+    if (!title) {
+      setError("A task needs a name — Esc keeps the old one")
+      return
+    }
+    setSaving(true)
+    const failure = await onRename(task, title)
+    setSaving(false)
+    if (failure) {
+      setError(failure)
+      return
+    }
+    setError(null)
+    setEditing(false)
+  }
+
+  function renderColumn(column: ListColumn) {
+    if (column === "chat") {
+      const unread = unreadComments[task.id] ?? 0
+      return (
+        <Cell>
+          <button
+            type="button"
+            onClick={() => (onOpenChat ?? onOpen)(task.id)}
+            aria-label={unread > 0 ? `Open chat, ${unread} unread` : "Open chat"}
+            title="Open chat"
+            className="flex items-center gap-1 rounded-md px-1.5 py-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <MessageSquare className="size-4" aria-hidden="true" />
+            {unread > 0 && <CommentUnreadBadge count={unread} />}
+          </button>
+        </Cell>
+      )
+    }
+    if (column === "brand" || column === "project" || column === "subfolder") {
+      const place = placeOf?.(task)
+      if (column === "subfolder") {
+        return place?.subfolder ? (
+          <span className="truncate text-sm text-muted-foreground" title={place.subfolder}>
+            {place.subfolder}
+          </span>
+        ) : (
+          <span className="text-sm text-muted-foreground">—</span>
+        )
+      }
+      const node = column === "brand" ? place?.brand : place?.project
+      if (!node) return <span className="text-sm text-muted-foreground">—</span>
+      return (
+        <Cell>
+          <Link
+            href={`/dashboard/projects/${node.id}`}
+            className="flex min-w-0 items-center gap-2 text-sm hover:underline"
+            title={node.name}
+          >
+            {column === "brand" && (
+              <span
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                  avatarStyle(node.id)
+                )}
+                aria-hidden="true"
+              >
+                {node.name.charAt(0).toUpperCase()}
+              </span>
+            )}
+            <span className="truncate">{node.name}</span>
+          </Link>
+        </Cell>
+      )
+    }
+    if (column === "type") {
+      return <span className="truncate text-xs text-muted-foreground">{task.type || "—"}</span>
+    }
+    if (column === "revisions") {
+      // The latest delivered cut and the review notes still open on it — "V3 · ⚠ 2".
+      return summary?.latestVersion ? (
+        <span className="flex items-center gap-1.5 text-xs tabular-nums">
+          V{summary.latestVersion}
+          <FeedbackBadge count={summary.openFeedbackCount} />
+        </span>
+      ) : (
+        <span className="text-xs text-muted-foreground">—</span>
+      )
+    }
+    if (column === "raw") {
+      return (
+        <Cell>
+          <FootageCell
+            label="Raw footage"
+            value={task.rawFootageUrl || null}
+            canManage={canManage && !!onSetRawFootage}
+            onSave={(url) => onSetRawFootage?.(task, url) ?? Promise.resolve(null)}
+            onPickRawFiles={(link) => onPickRawFiles?.(task, undefined, link)}
+            workspaceId={workspaceId}
+            onReload={onReloadTasks}
+            editing={rawEditing}
+            onEditingChange={setRawEditing}
+          />
+        </Cell>
+      )
+    }
+    if (column === "pricing") {
+      return (
+        <Cell>
+          <PricingCell
+            clientPrice={task.clientPrice}
+            clientCurrency={task.clientCurrency}
+            clientUSD={task.jobPriceUSD}
+            usdRate={task.exchangeRate}
+            editorAmount={task.editorAmount}
+            editorCurrency={task.editorCurrency}
+            editorVND={task.wageVND}
+            canEdit={canManage && !!onSetPricing}
+            onSave={(pricing) => onSetPricing?.(task, pricing) ?? Promise.resolve(null)}
+          />
+        </Cell>
+      )
+    }
+    if (column === "due") {
+      return (
+        <Cell>
+          <DeadlineCell
+            deadline={task.deadline}
+            canEdit={canManage && !!onSetDeadline}
+            onSave={(deadline) => onSetDeadline?.(task, deadline) ?? Promise.resolve(null)}
+          />
+        </Cell>
+      )
+    }
+    if (column === "assignee") {
+      if (canManage) {
+        return (
+          <Cell>
+            <AssigneePicker
+              members={members}
+              value={task.assigneeId}
+              onValueChange={(userId) => onSetAssignee(task, userId)}
+              currentUserId={currentUserId}
+              triggerClassName="h-7 w-full rounded-full px-2 text-xs"
+            />
+          </Cell>
+        )
+      }
+      return (
+        <span className="flex min-w-0 items-center gap-2" title={assigneeName ?? "Unassigned"}>
+          {assignee ? (
+            <Avatar className="size-7">
+              <AvatarImage src={assignee.avatarUrl ?? undefined} alt={assigneeName ?? ""} />
+              <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground">
+                {getInitials(assigneeName ?? "")}
+              </AvatarFallback>
+            </Avatar>
+          ) : (
+            <span className="text-xs text-muted-foreground">Unassigned</span>
+          )}
+        </span>
+      )
+    }
+    if (statusEditable && status) {
+      return (
+        <Cell>
+          <Select
+            items={statusItems}
+            value={status}
+            onValueChange={(value) => value && value !== status && onSetStatus(task, value as TaskStatusValue, "MENU")}
+          >
+            <SelectTrigger className={cn("h-7 w-full truncate border-0 text-xs", TASK_STATUS_STYLES[status])}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {statusItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Cell>
+      )
+    }
+    return (
+      <span
+        title={statusLockedReason ?? (inReviewPipeline ? "Changes from the Video Review page" : undefined)}
+        className={cn(
+          "truncate rounded-md px-2 py-1 text-xs font-medium",
+          status ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
+        )}
+      >
+        {status ? TASK_STATUS_LABELS[status] : task.status}
+      </span>
+    )
+  }
+
+  const taskCell = (
+  <div className="flex min-w-0 items-center gap-3">
+    {canExpand && (
+      <Cell>
+        <button
+          type="button"
+          aria-expanded={outputsOpen}
+          aria-label={outputsOpen ? `Hide the outputs of ${task.title}` : `Show the outputs of ${task.title}`}
+          onClick={() => setOutputsOverride(!outputsOpen)}
+          className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          {outputsOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+        </button>
+      </Cell>
+    )}
+    {/* The thumbnail is the way in — the name beside it renames. */}
+    <button
+      type="button"
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={() => onOpen(task.id)}
+      aria-label="Open task"
+      title="Open task"
+      className="relative shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <TaskPoster type={task.type} kind={task.kind} summary={summary} className="h-8 w-12 rounded-md" />
+      {(unreadComments[task.id] ?? 0) > 0 && (
+        <span className="absolute -top-1.5 -left-1.5">
+          <CommentUnreadBadge count={unreadComments[task.id]} />
+        </span>
+      )}
+    </button>
+    <div className="min-w-0 flex-1">
+      {editing ? (
+        <Cell>
+          <span className="relative flex items-center">
+            <input
+              autoFocus
+              value={draft}
+              maxLength={500}
+              readOnly={saving}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                if (error) setError(null)
+              }}
+              onBlur={() => {
+                if (discarding.current) discarding.current = false
+                else void commit()
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void commit()
+                if (e.key === "Escape" && !saving) {
+                  // Esc discards the draft (Cell stops the key reaching the row).
+                  discarding.current = true
+                  cancelRename()
+                }
+              }}
+              aria-label="Task name"
+              aria-invalid={error ? true : undefined}
+              aria-busy={saving || undefined}
+              aria-describedby={`rename-hint-${task.id}`}
+              className={cn(
+                "h-7 w-full rounded border bg-background px-1.5 pr-7 text-sm font-semibold outline-none",
+                error ? "border-destructive" : "border-ring",
+                saving && "text-muted-foreground"
+              )}
+            />
+            {saving && (
+              <Loader2 className="absolute right-1.5 size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+            )}
+          </span>
+        </Cell>
+      ) : (
+        <span className="flex min-w-0 items-center gap-2">
+          {canManage ? (
+            <button
+              type="button"
+              title="Rename"
+              aria-label={`Rename ${task.title}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                startRename()
+              }}
+              className="group/name flex min-w-0 items-center gap-1 rounded text-left text-sm font-semibold decoration-dotted underline-offset-4 hover:underline"
+            >
+              <span className="truncate">{task.title}</span>
+              <Pencil
+                className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover/name:opacity-100 group-focus-visible/name:opacity-100"
+                aria-hidden="true"
+              />
+            </button>
+          ) : (
+            <span className="truncate text-sm font-semibold">{task.title}</span>
+          )}
+          {/* The server's flag (status Overdue, or past due while C3 is on) — never worked out from the date here. */}
+          <TaskOverdueBadge overdue={task.overdue} status={task.status} size="sm" />
+        </span>
+      )}
+      <p
+        id={editing ? `rename-hint-${task.id}` : undefined}
+        role={error ? "alert" : undefined}
+        className={cn("truncate text-xs", error ? "text-destructive" : "text-muted-foreground")}
+      >
+        {error ?? (saving ? "Saving…" : editing ? "Enter to save · Esc to cancel" : subtitle)}
+      </p>
+    </div>
+  </div>
+  )
+
+  // The row itself does nothing on click: its controls each do one thing (thumbnail opens, name renames, cells
+  // edit), so a click meant for a cell's menu can never also open the task behind it. Pressed and moved from anywhere
+  // but the thumbnail, it drags to another stage (the KanbanItem around it).
+  const row = (
+    <div
+      style={{ gridTemplateColumns: layout.gridTemplateColumns }}
+      className={cn(
+        "group/row grid items-stretch overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-accent/40",
+        isSelected && "border-primary/60 bg-primary/5"
+      )}
+    >
+      {layout.visible.map((spec) => {
+        // Every track gets exactly one cell, taken in the viewer's own column order — the row can't
+        // disagree with the heading above it however the columns are dragged about. The spacer's cell
+        // is deliberately empty: it is slack, not a column, and rendering a value in it put a stray
+        // status pill at the end of every row.
+        const custom = customColumns.find((c) => `custom:${c.id}` === spec.id)
+        return (
+          <div
+            key={spec.id}
+            className={cn(
+              "flex h-full min-w-0 items-center border-r border-border/60 py-1.5 last:border-r-0",
+              // Furniture and the spacer are narrow; they take the header's tighter padding so the
+              // checkbox sits centred in its 36px track instead of being squeezed out of it.
+              spec.fixed || spec.spacer ? "px-2" : "px-3",
+              (spec.fixed || spec.align === "center") && "justify-center",
+              spec.align === "right" && "justify-end"
+            )}
+          >
+            {spec.spacer ? null : spec.id === "select" ? (
+              <Cell>
+                <Checkbox aria-label={`Select ${task.title}`} checked={isSelected} onCheckedChange={toggleSelected} />
+              </Cell>
+            ) : spec.id === "task" ? (
+              taskCell
+            ) : custom ? (
+              <Cell>
+                <TaskColumnCell
+                  column={custom}
+                  value={customValues.get(task.id)?.get(custom.id) ?? null}
+                  canManage={canManage && !!onSetColumnValue}
+                  onSave={(next) => onSetColumnValue?.(task, custom, next) ?? Promise.resolve(null)}
+                  onPickRawFiles={(link) => onPickRawFiles?.(task, custom.id, link)}
+                  workspaceId={workspaceId}
+                  onReload={onReloadTasks}
+                />
+              </Cell>
+            ) : (
+              renderColumn(spec.id as ListColumn)
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+
+  const menu = (
+    <ContextMenu>
+      <ContextMenuTrigger>{row}</ContextMenuTrigger>
+      <ContextMenuContent className="w-48">
+        <ContextMenuItem onClick={() => onOpen(task.id)}>
+          <ExternalLink />
+          Open
+        </ContextMenuItem>
+        {guided.start && onStart && (
+          <ContextMenuItem onClick={() => onStart(task)}>
+            <Play aria-hidden="true" />
+            Start
+          </ContextMenuItem>
+        )}
+        {guided.submit && onSubmit && (
+          // Nothing uploaded yet: the task view has the form to submit a link instead. A Document task submits from its
+          // own review screen, which saves the draft as a version first.
+          <ContextMenuItem
+            onClick={() => (summary?.latestVersion && task.kind !== "DOCUMENT" ? onSubmit(task) : onOpen(task.id))}
+          >
+            <Send aria-hidden="true" />
+            Submit for review
+          </ContextMenuItem>
+        )}
+        {canManage && (
+          <>
+            <ContextMenuItem onClick={startRename}>
+              <Pencil />
+              Rename
+            </ContextMenuItem>
+            {onPickRawFiles && (
+              <ContextMenuItem onClick={() => onPickRawFiles(task)}>
+                <FolderOpen aria-hidden="true" />
+                Choose raw files
+              </ContextMenuItem>
+            )}
+            {onSetRawFootage && (
+              <ContextMenuItem onClick={() => setRawEditing(true)}>
+                <Link2 />
+                {task.rawFootageUrl ? "Change raw footage link" : "Add raw footage link"}
+              </ContextMenuItem>
+            )}
+            <ContextMenuSeparator />
+            <ContextMenuItem variant="destructive" onClick={() => onCancel(task)}>
+              <Trash2 />
+              Cancel task
+            </ContextMenuItem>
+          </>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+
+  if (!outputsOpen) return menu
+  return (
+    <div className="flex flex-col gap-1">
+      {menu}
+      <ul aria-label={`Outputs of ${task.title}`} className="ml-10 flex flex-col gap-1 border-l border-border pl-3">
+        {outputs.map((output) => {
+          const decision = outputDecision(output, clientPhase)
+          const aspect = aspectLabel(output.width, output.height)
+          const named = aspectInName(output.name)
+          // VX-E12: a name like "9x16" is only a label — say so when the file's measured frame disagrees.
+          const nameMismatch = named !== null && aspect !== null && named !== aspect
+          return (
+            <li key={output.assetId}>
+              <button
+                type="button"
+                onClick={() => onOpen(task.id)}
+                className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/50"
+              >
+                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  {output.name}
+                  <span className="text-muted-foreground">
+                    {" · "}
+                    {KIND_LABEL[output.mediaKind ?? ""] ?? "File"}
+                    {aspect && ` · ${aspect}`}
+                    {output.versionNumber != null && ` · V${output.versionNumber}`}
+                  </span>
+                </span>
+                {nameMismatch && (
+                  <span
+                    className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300"
+                    title="The output's name is only a label; this is the frame size measured from its file."
+                  >
+                    Named {named}, file is {aspect}
+                  </span>
+                )}
+                {decision.note && <span className="shrink-0 text-[11px] text-muted-foreground">{decision.note}</span>}
+                <span
+                  className={cn("shrink-0 rounded-md px-2 py-0.5 text-xs font-medium", decision.tone)}
+                  title={decision.title}
+                >
+                  {decision.label}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * VX-E10 — an output's own decision, from what the server saved on it (never from the parent's column): with the
+ * client, their verdict on the current version; before that, the team's approval.
+ */
+function outputDecision(
+  output: TaskMediaOutput,
+  clientPhase: boolean
+): { label: string; tone: string; note?: string; title?: string } {
+  if (output.versionNumber == null) return { label: "No upload yet", tone: "bg-muted text-muted-foreground" }
+  if (clientPhase) {
+    if (output.reviewState === "APPROVED") {
+      return { label: "Client approved", tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
+    }
+    if (output.reviewState === "CHANGES_REQUESTED") {
+      return { label: "Changes requested", tone: "bg-amber-500/10 text-amber-700 dark:text-amber-300" }
+    }
+    // VX-E11: the team's approval was for the internal round — not the client's — but it isn't lost either.
+    return {
+      label: "Pending client approval",
+      tone: "bg-secondary text-secondary-foreground",
+      note: output.teamApprovedAt ? "✓ Team approved" : undefined,
+      // VX-E12: a decision of this round, not a missing file.
+      title: `Pending is this client round's decision. The file and its version history (V${output.versionNumber}) are kept.`,
+    }
+  }
+  return output.statusId === "Hoàn tất" || output.teamApprovedAt
+    ? { label: "Approved internally", tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
+    : { label: "Not approved yet", tone: "bg-muted text-muted-foreground" }
+}
+
+/** "16:9", "9:16", "1:1", "4:5" when the frame matches one, else the size itself; nothing when unmeasured. */
+function aspectLabel(width: number | null | undefined, height: number | null | undefined): string | null {
+  if (!width || !height) return null
+  const ratio = width / height
+  const known: [number, string][] = [
+    [16 / 9, "16:9"],
+    [9 / 16, "9:16"],
+    [1, "1:1"],
+    [4 / 5, "4:5"],
+    [4 / 3, "4:3"],
+  ]
+  const match = known.find(([r]) => Math.abs(ratio - r) < 0.02)
+  return match ? match[1] : `${width}×${height}`
+}
+
+/** VX-E12 — what an output is, from its stored media kind (not its name). */
+const KIND_LABEL: Record<string, string> = { VIDEO: "Video", IMAGE: "Image", PDF: "PDF" }
+
+/** "9x16", "16:9", "1×1" in an output's name, as a ratio label — null when the name carries none. */
+function aspectInName(name: string): string | null {
+  // Whole 1–2 digit numbers only, so a size like "1920x1080" isn't read as a ratio.
+  const match = name.match(/(?<!\d)(\d{1,2})\s*[x:×]\s*(\d{1,2})(?!\d)/i)
+  return match ? `${Number(match[1])}:${Number(match[2])}` : null
+}

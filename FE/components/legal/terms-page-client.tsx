@@ -44,65 +44,65 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: "chap-nhan-dieu-khoan", num: 1, title: "Chấp nhận điều khoản", icon: FileText },
-  { id: "tai-khoan-nguoi-dung", num: 2, title: "Tài khoản người dùng", icon: UserCog },
-  { id: "goi-dich-vu-va-thanh-toan", num: 3, title: "Gói dịch vụ và thanh toán", icon: CreditCard },
-  { id: "su-dung-duoc-phep", num: 4, title: "Sử dụng được phép", icon: Ban },
-  { id: "quyen-so-huu-tri-tue", num: 5, title: "Quyền sở hữu trí tuệ", icon: Copyright },
-  { id: "cham-dut-dich-vu", num: 6, title: "Chấm dứt dịch vụ", icon: LogOut },
-  { id: "gioi-han-trach-nhiem", num: 7, title: "Giới hạn trách nhiệm", icon: ShieldAlert },
-  { id: "thay-doi-dieu-khoan", num: 8, title: "Thay đổi điều khoản", icon: RefreshCcw },
-  { id: "luat-ap-dung", num: 9, title: "Luật áp dụng", icon: Scale },
-  { id: "lien-he", num: 10, title: "Liên hệ", icon: Mail },
+  { id: "acceptance-of-terms", num: 1, title: "Acceptance of terms", icon: FileText },
+  { id: "user-accounts", num: 2, title: "User accounts", icon: UserCog },
+  { id: "plans-and-payment", num: 3, title: "Plans and payment", icon: CreditCard },
+  { id: "acceptable-use", num: 4, title: "Acceptable use", icon: Ban },
+  { id: "intellectual-property", num: 5, title: "Intellectual property", icon: Copyright },
+  { id: "termination", num: 6, title: "Termination", icon: LogOut },
+  { id: "limitation-of-liability", num: 7, title: "Limitation of liability", icon: ShieldAlert },
+  { id: "changes-to-terms", num: 8, title: "Changes to these terms", icon: RefreshCcw },
+  { id: "governing-law", num: 9, title: "Governing law", icon: Scale },
+  { id: "contact", num: 10, title: "Contact", icon: Mail },
 ];
 
 const ACCOUNT_MUST_DOS = [
-  "Cung cấp thông tin chính xác và cập nhật",
-  "Không chia sẻ tài khoản với người khác",
-  "Báo ngay cho chúng tôi nếu phát hiện truy cập trái phép",
-  "Tuân thủ pháp luật Việt Nam khi sử dụng Dịch vụ",
+  "Provide accurate and up-to-date information",
+  "Not share your account with others",
+  "Notify us immediately if you detect unauthorized access",
+  "Comply with Vietnamese law when using the Service",
 ];
 
 const PLAN_SPECS = [
   {
     icon: Wallet,
-    label: "Bảng giá",
-    desc: 'Niêm yết tại trang "Gói cước" trong ứng dụng, tính bằng Đồng Việt Nam (VND). Giá tham chiếu USD (nếu hiển thị) chỉ để so sánh, quy đổi theo tỷ giá do HustlyTasker công bố và có thể điều chỉnh theo quý.',
+    label: "Pricing",
+    desc: 'Listed on the "Plans & Billing" page in the app, priced in Vietnamese Dong (VND). Any USD reference price shown is for comparison only, converted at a rate published by HustlyTasker that may be adjusted quarterly.',
   },
   {
     icon: CreditCard,
-    label: "Thanh toán",
-    desc: "Chuyển khoản ngân hàng qua mã QR. Không tự động trừ tiền — tới kỳ gia hạn, bạn nhận email nhắc và chủ động thanh toán. Số tiền phải trả là số hiển thị tại thời điểm tạo mã thanh toán.",
+    label: "Payment",
+    desc: "Bank transfer via QR code. There are no automatic charges — at renewal, you'll receive a reminder email and pay manually. The amount due is the one shown when the payment code is generated.",
   },
   {
     icon: Database,
-    label: "Hạn mức lưu trữ",
-    desc: "Tính theo dung lượng các tệp đang hiển thị trong tài khoản (không tính tệp trong thùng rác).",
+    label: "Storage limit",
+    desc: "Calculated from the size of files currently visible in your account (files in trash don't count).",
   },
   {
     icon: Activity,
-    label: "Sử dụng hợp lý",
-    desc: "Mỗi gói có định mức phút video xử lý mỗi tháng (ghi trên bảng giá). Vượt định mức kéo dài, chúng tôi sẽ liên hệ trao đổi trước khi áp dụng bất kỳ giới hạn nào.",
+    label: "Fair use",
+    desc: "Each plan includes a monthly video-processing minute allowance (listed on the pricing page). If usage stays over the limit for an extended period, we'll reach out before applying any restriction.",
   },
   {
     icon: TrendingUp,
-    label: "Nâng gói giữa kỳ",
-    desc: "Số ngày còn lại của gói cũ được quy đổi theo tỷ lệ giá và cộng vào gói mới (làm tròn có lợi cho bạn).",
+    label: "Mid-cycle upgrades",
+    desc: "The remaining days on your old plan are converted at a prorated value and applied to the new plan (rounded in your favor).",
   },
 ];
 
 const EXPIRY_STEPS = [
-  { label: "Gói còn hiệu lực", desc: "Hoạt động đầy đủ, không giới hạn." },
-  { label: "Hết hạn — 30 ngày đầu", desc: "Chế độ chỉ-đọc: vẫn xem và tải được toàn bộ dữ liệu." },
-  { label: "Sau 30 ngày", desc: "Tài khoản bị khoá; dữ liệu vẫn được giữ và khôi phục ngay khi kích hoạt lại gói." },
+  { label: "Plan is active", desc: "Full functionality, no restrictions." },
+  { label: "Expired — first 30 days", desc: "Read-only mode: you can still view and download all your data." },
+  { label: "After 30 days", desc: "The account is locked; data is retained and restored as soon as the plan is reactivated." },
 ];
 
 const NOT_ALLOWED = [
-  "Sử dụng Dịch vụ cho mục đích bất hợp pháp",
-  "Cố gắng phá hoại, hack, hoặc làm gián đoạn hệ thống",
-  "Sao chép, bán lại hoặc tái phân phối Dịch vụ",
-  "Tải lên nội dung vi phạm bản quyền hoặc gây hại",
-  "Tạo nhiều tài khoản để lạm dụng Dịch vụ",
+  "Use the Service for unlawful purposes",
+  "Attempt to sabotage, hack, or disrupt the system",
+  "Copy, resell, or redistribute the Service",
+  "Upload content that infringes copyright or is harmful",
+  "Create multiple accounts to abuse the Service",
 ];
 
 /* ─────────────────────────────────────────────
@@ -161,23 +161,23 @@ export default function TermsPageClient() {
         <div className="border-b border-border bg-muted/30">
           <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 lg:px-8">
             <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              HustlyTasker · Pháp lý
+              HustlyTasker · Legal
             </p>
             <h1 className="mt-2 text-3xl font-bold tracking-tight text-foreground font-heading sm:text-4xl">
-              Điều khoản dịch vụ
+              Terms of Service
             </h1>
             <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-              Điều khoản này áp dụng cho mọi tài khoản đăng ký và sử dụng
-              HustlyTasker. Vui lòng đọc kỹ trước khi sử dụng Dịch vụ.
+              These terms apply to every account that registers for and uses
+              HustlyTasker. Please read them carefully before using the Service.
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground">
                 <Clock className="size-3.5" aria-hidden />
-                Cập nhật lần cuối: {LAST_UPDATED}
+                Last updated: {LAST_UPDATED}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground">
                 <FileText className="size-3.5" aria-hidden />
-                10 điều khoản
+                10 sections
               </span>
               <button
                 type="button"
@@ -185,7 +185,7 @@ export default function TermsPageClient() {
                 className="terms-print-btn inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
               >
                 <Printer className="size-3.5" aria-hidden />
-                In trang này
+                Print this page
               </button>
             </div>
           </div>
@@ -194,23 +194,23 @@ export default function TermsPageClient() {
         {/* ── Content ── */}
         <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 lg:px-8">
           <div className="terms-content space-y-14">
-            {/* 1. Chấp nhận điều khoản */}
+            {/* 1. Acceptance of terms */}
               <section id={SECTIONS[0].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[0]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  Khi đăng ký và sử dụng HustlyTasker (&quot;Dịch vụ&quot;), bạn
-                  đồng ý tuân thủ các Điều khoản dịch vụ này. Nếu bạn không
-                  đồng ý, vui lòng không sử dụng Dịch vụ.
+                  By registering for and using HustlyTasker (&quot;the
+                  Service&quot;), you agree to comply with these Terms of
+                  Service. If you do not agree, please do not use the Service.
                 </p>
               </section>
 
-              {/* 2. Tài khoản người dùng */}
+              {/* 2. User accounts */}
               <section id={SECTIONS[1].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[1]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  Bạn chịu trách nhiệm bảo mật mật khẩu tài khoản của mình.
-                  HustlyTasker không chịu trách nhiệm cho bất kỳ tổn thất nào
-                  do bạn không bảo mật tài khoản. Bạn phải:
+                  You are responsible for keeping your account password
+                  secure. HustlyTasker is not liable for any loss resulting
+                  from your failure to secure your account. You must:
                 </p>
                 <ul className="mt-4 space-y-2.5" role="list">
                   {ACCOUNT_MUST_DOS.map((item) => (
@@ -222,14 +222,14 @@ export default function TermsPageClient() {
                 </ul>
               </section>
 
-              {/* 3. Gói dịch vụ và thanh toán */}
+              {/* 3. Plans and payment */}
               <section id={SECTIONS[2].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[2]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  HustlyTasker hoạt động theo mô hình thuê bao trả phí. Việc sử
-                  dụng Dịch vụ yêu cầu một gói đang hiệu lực — kích hoạt bằng
-                  thanh toán chuyển khoản, mã dùng thử, hoặc mã quà tặng do
-                  HustlyTasker phát hành.
+                  HustlyTasker operates on a paid subscription model. Using
+                  the Service requires an active plan — activated via bank
+                  transfer payment, a trial code, or a gift code issued by
+                  HustlyTasker.
                 </p>
 
                 <dl className="mt-5 divide-y divide-border overflow-hidden rounded-xl border border-border">
@@ -248,7 +248,7 @@ export default function TermsPageClient() {
                 <div className="mt-6">
                   <p className="mb-4 flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Clock className="size-4 text-muted-foreground" aria-hidden />
-                    Khi gói hết hạn
+                    When a plan expires
                   </p>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     {EXPIRY_STEPS.map((step, i) => (
@@ -268,17 +268,17 @@ export default function TermsPageClient() {
                     ))}
                   </div>
                   <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
-                    Không hoàn phí cho phần thời gian chưa dùng, trừ trường
-                    hợp lỗi từ phía chúng tôi.
+                    No refunds are issued for unused time, except where the
+                    fault is ours.
                   </p>
                 </div>
               </section>
 
-              {/* 4. Sử dụng được phép */}
+              {/* 4. Acceptable use */}
               <section id={SECTIONS[3].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[3]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  Bạn <span className="font-semibold text-foreground">KHÔNG</span> được:
+                  You <span className="font-semibold text-foreground">may NOT</span>:
                 </p>
                 <ul className="mt-4 space-y-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-4" role="list">
                   {NOT_ALLOWED.map((item) => (
@@ -290,92 +290,92 @@ export default function TermsPageClient() {
                 </ul>
               </section>
 
-              {/* 5. Quyền sở hữu trí tuệ */}
+              {/* 5. Intellectual property */}
               <section id={SECTIONS[4].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[4]} />
                 <p className="mb-4 text-[15px] leading-relaxed text-muted-foreground">
-                  Dữ liệu bạn tạo (task, comment, file) thuộc sở hữu của bạn.
-                  HustlyTasker chỉ có quyền lưu trữ và xử lý để cung cấp Dịch
-                  vụ. Mã nguồn, giao diện, và thương hiệu HustlyTasker là tài
-                  sản của chúng tôi.
+                  The data you create (tasks, comments, files) belongs to
+                  you. HustlyTasker only has the right to store and process
+                  it in order to provide the Service. HustlyTasker&apos;s
+                  source code, interface, and brand are our property.
                 </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="rounded-lg border border-border bg-card p-4">
-                    <p className="text-sm font-semibold text-foreground">Của bạn</p>
+                    <p className="text-sm font-semibold text-foreground">Yours</p>
                     <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
-                      Task, comment, và file bạn tạo trong HustlyTasker.
+                      Tasks, comments, and files you create in HustlyTasker.
                     </p>
                   </div>
                   <div className="rounded-lg border border-border bg-card p-4">
-                    <p className="text-sm font-semibold text-foreground">Của chúng tôi</p>
+                    <p className="text-sm font-semibold text-foreground">Ours</p>
                     <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
-                      Mã nguồn, giao diện, và thương hiệu HustlyTasker.
+                      HustlyTasker&apos;s source code, interface, and brand.
                     </p>
                   </div>
                 </div>
               </section>
 
-              {/* 6. Chấm dứt dịch vụ */}
+              {/* 6. Termination */}
               <section id={SECTIONS[5].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[5]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  Chúng tôi có quyền tạm dừng hoặc xóa tài khoản nếu bạn vi
-                  phạm Điều khoản. Bạn có thể xóa tài khoản bất cứ lúc nào
-                  trong phần Cài đặt.
+                  We reserve the right to suspend or delete your account if
+                  you violate these Terms. You may delete your account at
+                  any time from Settings.
                 </p>
                 <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
                   <ShieldAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
                   <p className="text-sm leading-relaxed text-foreground">
-                    Sau <span className="font-semibold">30 ngày không hoạt động</span>, dữ liệu có thể
-                    được xóa vĩnh viễn.
+                    After <span className="font-semibold">30 days of inactivity</span>, data
+                    may be permanently deleted.
                   </p>
                 </div>
               </section>
 
-              {/* 7. Giới hạn trách nhiệm */}
+              {/* 7. Limitation of liability */}
               <section id={SECTIONS[6].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[6]} />
                 <div className="rounded-xl border border-border bg-muted/40 p-5">
                   <p className="text-[15px] leading-relaxed text-muted-foreground">
-                    HustlyTasker được cung cấp &quot;nguyên trạng&quot;. Chúng
-                    tôi không bảo đảm Dịch vụ luôn hoạt động không gián đoạn
-                    hoặc không có lỗi.
+                    HustlyTasker is provided &quot;as is.&quot; We do not
+                    guarantee the Service will always operate without
+                    interruption or error.
                   </p>
                   <p className="mt-3 text-[15px] leading-relaxed text-foreground">
-                    Trách nhiệm tối đa của HustlyTasker không vượt quá{" "}
+                    HustlyTasker&apos;s maximum liability will not exceed{" "}
                     <span className="font-semibold">
-                      phí bạn đã trả trong 12 tháng gần nhất
+                      the fees you paid in the most recent 12 months
                     </span>
                     .
                   </p>
                 </div>
               </section>
 
-              {/* 8. Thay đổi điều khoản */}
+              {/* 8. Changes to these terms */}
               <section id={SECTIONS[7].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[7]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  Chúng tôi có thể cập nhật Điều khoản này. Thay đổi quan
-                  trọng sẽ được thông báo qua email{" "}
+                  We may update these Terms. Material changes will be
+                  notified by email{" "}
                   <span className="font-semibold text-foreground">
-                    ít nhất 30 ngày
+                    at least 30 days
                   </span>{" "}
-                  trước khi có hiệu lực. Tiếp tục sử dụng Dịch vụ sau khi thay
-                  đổi đồng nghĩa với việc bạn chấp nhận điều khoản mới.
+                  before taking effect. Continuing to use the Service after a
+                  change means you accept the new terms.
                 </p>
               </section>
 
-              {/* 9. Luật áp dụng */}
+              {/* 9. Governing law */}
               <section id={SECTIONS[8].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[8]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  Điều khoản này được điều chỉnh bởi pháp luật Việt Nam, bao
-                  gồm Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 và các quy
-                  định liên quan.
+                  These Terms are governed by the laws of Vietnam, including
+                  Personal Data Protection Law No. 91/2025/QH15 and related
+                  regulations.
                 </p>
               </section>
 
-              {/* 10. Liên hệ */}
+              {/* 10. Contact */}
               <section id={SECTIONS[9].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[9]} />
                 <div className="flex flex-col items-start justify-between gap-4 rounded-xl border border-border bg-card p-5 sm:flex-row sm:items-center">
@@ -385,7 +385,7 @@ export default function TermsPageClient() {
                     </span>
                     <div>
                       <p className="text-sm font-semibold text-foreground">
-                        Mọi câu hỏi vui lòng gửi về
+                        For any questions, please reach out to
                       </p>
                       <a
                         href={`mailto:${SUPPORT_EMAIL}`}
@@ -400,12 +400,12 @@ export default function TermsPageClient() {
                       {copied ? (
                         <>
                           <Check className="size-3.5" aria-hidden />
-                          Đã sao chép
+                          Copied
                         </>
                       ) : (
                         <>
                           <Copy className="size-3.5" aria-hidden />
-                          Sao chép
+                          Copy
                         </>
                       )}
                     </Button>
@@ -414,7 +414,7 @@ export default function TermsPageClient() {
                       nativeButton={false}
                       render={<a href={`mailto:${SUPPORT_EMAIL}`} />}
                     >
-                      Gửi email
+                      Email us
                     </Button>
                   </div>
                 </div>
@@ -427,7 +427,7 @@ export default function TermsPageClient() {
       <button
         type="button"
         onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-        aria-label="Về đầu trang"
+        aria-label="Back to top"
         className={`terms-back-to-top fixed bottom-6 right-6 z-40 flex size-11 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-lg transition-all hover:bg-muted ${
           showBackToTop ? "opacity-100 translate-y-0" : "pointer-events-none opacity-0 translate-y-2"
         }`}

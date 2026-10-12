@@ -1,15 +1,20 @@
 import type { Metadata } from "next";
-import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Toaster } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import ThemeSync from "@/components/theme-sync";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 /**
  * Inter — body / UI font.
  * Purpose-built for screens; exceptional legibility at 11–15 px (labels,
  * input text, error messages). Includes tabular numerals for stable layouts.
+ * "vietnamese" subset included — the product's UI copy is bilingual (EN/VI).
  */
 const inter = Inter({
   variable: "--font-inter",
-  subsets: ["latin"],
+  subsets: ["latin", "vietnamese"],
   display: "swap",
 });
 
@@ -20,12 +25,23 @@ const inter = Inter({
  */
 const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
-  subsets: ["latin"],
+  subsets: ["latin", "vietnamese"],
+  display: "swap",
+});
+
+/**
+ * JetBrains Mono — code / tabular font (invite codes, chart figures).
+ * Distinguishes ambiguous glyphs (0/O, 1/l/I) at small sizes, which plain
+ * Inter tabular numerals don't do for mixed alphanumeric strings.
+ */
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
+  subsets: ["latin", "vietnamese"],
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "HustlyTasker",
+  title: "Velox",
   description: "Manage your tasks, track your hustle, and stay on top of everything that matters.",
 };
 
@@ -33,9 +49,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${plusJakartaSans.variable} h-full antialiased`}
+      className={`${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      // THEME_INIT_SCRIPT adds `dark` to this element's class before hydration.
+      suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-full flex flex-col">
+        <ThemeSync />
+        <TooltipProvider>
+          {children}
+          <Toaster />
+        </TooltipProvider>
+      </body>
     </html>
   );
 }
