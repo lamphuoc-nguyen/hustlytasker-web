@@ -11,6 +11,9 @@ export default defineConfig({
     // Only our own tests — not the ones inside node_modules, .next or the vendored registries.
     include: ["{app,components,lib,hooks}/**/*.{test,spec}.{ts,tsx}"],
     css: false,
+    // The default 5 s is too tight for the full-view render tests (salary view, the bulk-create dialog) when the
+    // machine is busy — e.g. while the API suite runs — and they timed out without failing an assertion.
+    testTimeout: 20_000,
   },
   resolve: {
     alias: {
