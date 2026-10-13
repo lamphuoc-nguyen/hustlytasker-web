@@ -1,0 +1,100 @@
+name: CD
+
+# Merge vào main ⇒ build image ghcr.io/lamphuoc-nguyen/hustlytasker-web:sha-<7 ký tự> (+ :main) từ FE/ ⇒ deploy lên VPS
+# qua /opt/hustlytasker/deploy.sh (repo hustlytasker-api: deploy/cd/deploy.sh — healthcheck, tự rollback).
+# `next build` trong Dockerfile là bước kiểm tra duy nhất của repo này (chưa có CI test riêng).
+# NEXT_PUBLIC_* nướng vào image lúc build ⇒ lấy từ Variables của REPO (Settings → Secrets and variables → Actions → Variables):
+#   NEXT_PUBLIC_TRIAL_MODE          "true" trong chế độ thử (banner) — XOÁ đêm cutover
+#   NEXT_PUBLIC_PADDLE_ENVIRONMENT  sandbox | production
+#   NEXT_PUBLIC_PADDLE_CLIENT_TOKEN client token (công khai theo thiết kế Paddle.js)
+# Chạy tay (Actions → CD → Run workflow): bỏ trống "tag" = build + deploy; điền tag có sẵn = deploy lại / rollback.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag image có sẵn để deploy lại / rollback (vd. sha-1a2b3c4). Bỏ trống = build từ commit đang chọn."
+        required: false
+        default: ""
+
+concurrency:
+  group: cd-production-web
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Pick tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"; echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.tag.outputs.build == 'true'
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.tag.outputs.build == 'true'
+
+      - uses: docker/login-action@v3
+        if: steps.tag.outputs.build == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        if: steps.tag.outputs.build == 'true'
+        with:
+          context: FE
+          push: true
+          build-args: |
+            NEXT_PUBLIC_TRIAL_MODE=${{ vars.NEXT_PUBLIC_TRIAL_MODE || 'false' }}
+            NEXT_PUBLIC_PADDLE_ENVIRONMENT=${{ vars.NEXT_PUBLIC_PADDLE_ENVIRONMENT || 'sandbox' }}
+            NEXT_PUBLIC_PADDLE_CLIENT_TOKEN=${{ vars.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN }}
+          tags: |
+            ghcr.io/lamphuoc-nguyen/hustlytasker-web:${{ steps.tag.outputs.tag }}
+            ghcr.io/lamphuoc-nguyen/hustlytasker-web:main
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to VPS
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      packages: read
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          TAG: ${{ needs.build.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/cd_key && chmod 600 ~/.ssh/cd_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n%s\n' "$GITHUB_ACTOR" "$GH_TOKEN" \
+            | ssh -i ~/.ssh/cd_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+                "deploy@${VPS_HOST}" "web ${TAG}"
