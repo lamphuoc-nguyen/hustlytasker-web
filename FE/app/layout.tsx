@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import ThemeSync from "@/components/theme-sync";
+import TrialBanner from "@/components/trial-banner";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -58,6 +59,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeSync />
+        {process.env.NEXT_PUBLIC_TRIAL_MODE === "true" && <TrialBanner />}
         <TooltipProvider>
           {children}
           <Toaster />
