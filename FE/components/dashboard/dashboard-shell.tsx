@@ -24,6 +24,7 @@ import ImpersonationBanner from "@/components/dashboard/impersonation-banner"
 import { IDENTITY_CHANGED_KEY } from "@/lib/identity-events"
 import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
 import { clearCreateTaskDrafts, pruneExpiredCreateTaskDrafts } from "@/lib/create-task-draft"
+import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import TaskViewOverlay from "@/components/dashboard/task-view/task-view-overlay"
 import { ChatDock, ChatDockProvider } from "@/components/dashboard/chat/chat-dock"
 
@@ -124,6 +125,8 @@ function DashboardShellContent({
       clearDiscussionDrafts()
       // VQ-20: this user's unsent create-task forms go too (without a loaded user, every one of them).
       clearCreateTaskDrafts(user?.id)
+      // The cached period lists carry admin-only totals: the next account must not see them.
+      resetPayrollPeriodsCache()
       router.push("/login")
     }
   }

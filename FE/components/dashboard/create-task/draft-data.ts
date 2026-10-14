@@ -30,6 +30,8 @@ export interface SeveralTasksDraft {
   deadlineTime: string
   /** "" = nobody picked: the creator manages the tasks (the server default). */
   managerId: string
+  /** Payroll period round C — "" = nothing picked: the newest OPEN period (the server default). */
+  payrollPeriodId: string
   assigneeId: string
   usdText: string
   wage: number
@@ -51,6 +53,7 @@ export const EMPTY_SEVERAL_TASKS_DRAFT: SeveralTasksDraft = {
   deadlineDate: "",
   deadlineTime: "",
   managerId: "",
+  payrollPeriodId: "",
   assigneeId: "",
   usdText: "",
   wage: 0,

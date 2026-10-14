@@ -35,7 +35,7 @@ import {
 import { cn } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
 import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
-import { canManageWorkspace } from "@/lib/access"
+import { canManageWorkspace, canWritePayroll } from "@/lib/access"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import {
   REVIEW_CLIENT_LINK_GONE,
@@ -1881,6 +1881,7 @@ export default function VideoReviewView({
           <ReviewInstructions
             task={task}
             canEdit={isWorkspaceAdmin}
+            canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
             onTaskSaved={setTask}
             members={members}
             currentUserId={currentUser?.id}

@@ -26,7 +26,8 @@ import { formatBytes } from "@/lib/format-bytes"
 import { formatUsd } from "@/lib/format-money"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
-import { canManageWorkspace } from "@/lib/access"
+import { payrollErrorMessage } from "@/lib/payroll-errors"
+import { canManageWorkspace, canWritePayroll } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
@@ -102,6 +103,7 @@ import ProjectTaskList, {
 import type { TaskPricing } from "@/components/dashboard/project/pricing-cell"
 import TaskFilterPopover, {
   EMPTY_TASK_FILTERS,
+  filtersForAnotherWorkspace,
   matchesTaskFilters,
   type TaskFilters,
 } from "@/components/dashboard/project/task-filter-popover"
@@ -203,6 +205,13 @@ export default function TasksView({
   const [query, setQuery] = useState("")
   const [sort, setSort] = useState<TaskSort>(NO_SORT)
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS)
+  // Switching workspace (the page stays mounted) drops the period and people filters of the last one, before the list
+  // is read again. Set during render — React's "adjusting state when a prop changes" pattern.
+  const [filtersWorkspaceId, setFiltersWorkspaceId] = useState(workspaceId)
+  if (filtersWorkspaceId !== workspaceId) {
+    setFiltersWorkspaceId(workspaceId)
+    setFilters(filtersForAnotherWorkspace)
+  }
   const [overdueOnly, setOverdueOnly] = useState(false)
   const [columns, setColumns] = useState<ListColumn[]>(DEFAULT_COLUMNS)
   const [cardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
@@ -226,6 +235,8 @@ export default function TasksView({
         size: TASKS_PAGE_SIZE,
         assigneeIds: [...filters.assignees],
         kinds: [...filters.kinds],
+        // Payroll period round C: one period id, "none" (tasks without a period), or any.
+        periodId: filters.period ?? undefined,
       })
       setTasks(res.data.content)
     } catch (err) {
@@ -233,7 +244,7 @@ export default function TasksView({
     } finally {
       setTasksLoading(false)
     }
-  }, [workspaceId, filters.assignees, filters.kinds])
+  }, [workspaceId, filters.assignees, filters.kinds, filters.period])
 
   useEffect(() => {
     async function run() {
@@ -441,7 +452,8 @@ export default function TasksView({
         await loadTasks()
         return "Changed by someone else — reloaded. Save again to keep your prices."
       }
-      return apiErrorMessage(err, "Couldn't save the prices.")
+      // A task in a locked or closed payroll period (1197), or whose editor is paid there (1348): English, by action.
+      return payrollErrorMessage(err, "taskMoney", "Couldn't save the prices.")
     }
   }
 
@@ -620,7 +632,14 @@ export default function TasksView({
       ) : (
       <>
       <div className="flex flex-wrap items-center gap-2">
-        {isWorkspaceAdmin && <NewTaskMenu workspaceId={workspaceId} members={members} onCreated={() => loadTasks()} />}
+        {isWorkspaceAdmin && (
+          <NewTaskMenu
+            workspaceId={workspaceId}
+            members={members}
+            onCreated={() => loadTasks()}
+            canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
+          />
+        )}
         {!pageView && (
           <>
         <ToolbarSearch value={query} onChange={setQuery} />
@@ -630,6 +649,7 @@ export default function TasksView({
           people={members.map((m) => ({ id: m.userId, name: memberDisplayName(m) }))}
           formats={taskTypes}
           showPeople={isWorkspaceAdmin}
+          periodWorkspaceId={workspaceId}
         />
         <SortPopover value={sort} onChange={setSort} />
         {view === "list" && !showCancelled && (

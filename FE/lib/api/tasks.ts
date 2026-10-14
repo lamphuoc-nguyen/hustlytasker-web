@@ -21,6 +21,7 @@ import type {
   AssignTaskRequest,
   BulkTaskAssignRequest,
   BulkTaskFolderRequest,
+  BulkTaskPeriodRequest,
   ProjectFolderResponse,
   BulkTaskStatusRequest,
   BulkTaskUpdateRequest,
@@ -72,7 +73,10 @@ export async function createTaskBatch(
   );
 }
 
-/** List a Workspace's Tasks, paginated and optionally filtered. Requires MEMBER+. */
+/**
+ * List a Workspace's Tasks, paginated and optionally filtered. Requires MEMBER+. `periodId`: a payroll period id, or
+ * `"none"` for the tasks without a period (absent = any period).
+ */
 export async function getTasks(
   workspaceId: string,
   params: GetTasksParams = {},
@@ -125,6 +129,19 @@ export async function updateTask(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+/**
+ * Moves one task to another payroll period — `updateTask` with only `payrollPeriodId` (one version step). Workspace
+ * OWNER/ADMIN (1126 for an editor); the target must be an OPEN period of the task's workspace (1603 / 1604) and the
+ * task's current period OPEN or none (1604); 1128 on a stale `version`. A period is never cleared.
+ */
+export async function setTaskPayrollPeriod(
+  taskId: string,
+  payrollPeriodId: string,
+  version: number,
+): Promise<ApiResponse<TaskResponse>> {
+  return updateTask(taskId, { payrollPeriodId, version });
 }
 
 /** Assign a Task to an editor. Requires ADMIN+. */
@@ -189,6 +206,21 @@ export async function bulkSetTaskFolder(
 ): Promise<ApiResponse<TaskBulkResultResponse>> {
   return apiFetch<TaskBulkResultResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/bulk/folder`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/**
+ * Moves tasks (1..200, distinct) to one OPEN payroll period — "Move to period" on the bulk bar and "Assign period"
+ * for the tasks without a period. Per-row results like the other bulk routes (row codes 1603, 1604, 1128, 1125, 400);
+ * the whole request needs workspace OWNER/ADMIN. Rate limited.
+ */
+export async function bulkSetTaskPeriod(
+  workspaceId: string,
+  payload: BulkTaskPeriodRequest,
+): Promise<ApiResponse<TaskBulkResultResponse>> {
+  return apiFetch<TaskBulkResultResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/bulk/period`,
     { method: "POST", body: JSON.stringify(payload) },
   );
 }

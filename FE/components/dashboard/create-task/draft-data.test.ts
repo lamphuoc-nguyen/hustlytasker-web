@@ -68,3 +68,22 @@ describe("several-tasks draft shape (VQ-20)", () => {
     expect(parseSeveralTasksDraft({ ...EMPTY_SEVERAL_TASKS_DRAFT, kind: "DOCUMENT", type: "Reel" })?.type).toBe("Script")
   })
 })
+
+describe("payroll period in the drafts (round C)", () => {
+  it("keeps the picked period, and reads an older draft without one as the default (\"\")", () => {
+    expect(parseWizardDraft({ form: { ...FORM, payrollPeriodId: "pp-oct" }, step: 1 })?.form.payrollPeriodId).toBe(
+      "pp-oct"
+    )
+    const older: Record<string, unknown> = { ...FORM }
+    delete older.payrollPeriodId
+    expect(parseWizardDraft({ form: older, step: 1 })?.form.payrollPeriodId).toBe("")
+    expect(parseWizardDraft({ form: { ...FORM, payrollPeriodId: 7 }, step: 1 })).toBeNull()
+
+    expect(parseSeveralTasksDraft({ ...EMPTY_SEVERAL_TASKS_DRAFT, payrollPeriodId: "pp-oct" })?.payrollPeriodId).toBe(
+      "pp-oct"
+    )
+    const olderSeveral: Record<string, unknown> = { ...EMPTY_SEVERAL_TASKS_DRAFT }
+    delete olderSeveral.payrollPeriodId
+    expect(parseSeveralTasksDraft(olderSeveral)?.payrollPeriodId).toBe("")
+  })
+})

@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+
+import { ApiError, getProductionAnalytics, listPayrollPeriods } from "@/lib/api"
+import type { ProductionAnalytics, ReportPeriodScope } from "@/lib/api"
+import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
+import { emptyPeriodList, okResponse, testPeriodList } from "@/lib/test-fixtures/payroll-periods"
+import ProductionAnalyticsView from "./production-analytics-view"
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return { ...actual, getProductionAnalytics: vi.fn(), listPayrollPeriods: vi.fn() }
+})
+
+vi.mock("@/lib/hooks/use-active-workspace", () => ({
+  useActiveWorkspace: () => ({ profile: { id: "p-1", name: "Velox Studio" }, workspaceId: "ws-1", workspaceRole: "OWNER" }),
+}))
+
+vi.mock("@/lib/hooks/use-workspace-members", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/hooks/use-workspace-members")>()
+  return { ...actual, useWorkspaceMembers: () => ({ members: [], loading: false, error: null }) }
+})
+
+vi.mock("@/lib/hooks/use-client-tree", () => ({
+  useClientTree: () => ({ roots: [], byId: new Map() }),
+}))
+
+vi.mock("@/lib/hooks/use-entitlements", () => ({
+  useEntitlements: () => ({ hasFeature: () => true }),
+}))
+
+function analytics(scope: ReportPeriodScope): ProductionAnalytics {
+  return {
+    ...scope,
+    from: null,
+    to: null,
+    tasks: 3,
+    completed: 1,
+    completedWithDueDate: 1,
+    onTimeCompleted: 1,
+    awaitingInternalReview: 0,
+    awaitingClientReview: 0,
+    overdue: 0,
+    pipeline: { waiting: 1, assigned: 0, inProgress: 1, review: 0, clientReview: 0, overdue: 0, completed: 1 },
+    team: [],
+    unassignedOpen: 0,
+  }
+}
+
+const OCT_SCOPE: ReportPeriodScope = {
+  periodId: "pp-oct",
+  periodName: "October 2026",
+  periodStatus: "OPEN",
+  periodDefaulted: true,
+}
+
+beforeEach(() => {
+  resetPayrollPeriodsCache()
+  vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(testPeriodList()))
+  vi.mocked(getProductionAnalytics).mockReset()
+})
+
+async function pick(name: string | RegExp) {
+  const trigger = screen.getByRole("combobox", { name: "Report period" })
+  await waitFor(() => expect(trigger).toBeEnabled())
+  fireEvent.click(trigger)
+  const option = within(await screen.findByRole("listbox")).getByRole("option", { name })
+  fireEvent.pointerDown(option)
+  fireEvent.click(option)
+}
+
+describe("ProductionAnalyticsView — by payroll period (round C)", () => {
+  it("asks for the server's default period and names the one it answered for", async () => {
+    vi.mocked(getProductionAnalytics).mockResolvedValue(okResponse(analytics(OCT_SCOPE)))
+    render(<ProductionAnalyticsView />)
+
+    expect(await screen.findByText("Showing October 2026 · Open (default)")).toBeInTheDocument()
+    expect(screen.getByText(/Every task in October 2026\./)).toBeInTheDocument()
+    expect(vi.mocked(getProductionAnalytics).mock.calls[0][1]).toMatchObject({ periodId: undefined })
+  })
+
+  it("All periods sends periodId=all and covers the whole workspace", async () => {
+    vi.mocked(getProductionAnalytics).mockImplementation(async (_ws, params) =>
+      okResponse(
+        analytics(
+          params.periodId === "all"
+            ? { periodId: null, periodName: null, periodStatus: null, periodDefaulted: false }
+            : OCT_SCOPE
+        )
+      )
+    )
+    render(<ProductionAnalyticsView />)
+    await screen.findByText("Showing October 2026 · Open (default)")
+
+    await pick("All periods")
+    expect(await screen.findByText("Showing All periods")).toBeInTheDocument()
+    expect(vi.mocked(getProductionAnalytics).mock.lastCall?.[1]).toMatchObject({ periodId: "all" })
+    expect(screen.getByText(/Every task in this workspace\./)).toBeInTheDocument()
+  })
+
+  it("a picked period goes as its id", async () => {
+    vi.mocked(getProductionAnalytics).mockImplementation(async (_ws, params) =>
+      okResponse(
+        analytics(
+          params.periodId === "pp-sep"
+            ? { periodId: "pp-sep", periodName: "September 2026", periodStatus: "LOCKED", periodDefaulted: false }
+            : OCT_SCOPE
+        )
+      )
+    )
+    render(<ProductionAnalyticsView />)
+    await screen.findByText("Showing October 2026 · Open (default)")
+    await pick(/September 2026/)
+    expect(await screen.findByText("Showing September 2026 · Locked")).toBeInTheDocument()
+    expect(vi.mocked(getProductionAnalytics).mock.lastCall?.[1]).toMatchObject({ periodId: "pp-sep" })
+  })
+
+  it("says when the workspace has no period yet (the whole workspace is shown)", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
+    vi.mocked(getProductionAnalytics).mockResolvedValue(
+      okResponse(analytics({ periodId: null, periodName: null, periodStatus: null, periodDefaulted: true }))
+    )
+    render(<ProductionAnalyticsView />)
+    expect(await screen.findByText("Showing Whole workspace (no payroll period yet)")).toBeInTheDocument()
+  })
+
+  it("words a failure in English, never the server's text", async () => {
+    vi.mocked(getProductionAnalytics).mockRejectedValue(new ApiError(404, "QA-backend-text", 1603))
+    render(<ProductionAnalyticsView />)
+    expect(
+      await screen.findByText("This payroll period wasn't found in this workspace. Reload and pick another one.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
+  })
+})

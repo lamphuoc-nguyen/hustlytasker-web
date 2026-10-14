@@ -26,7 +26,7 @@ import {
 import { portalErrorMessage } from "@/lib/portal-errors"
 import type { PortalTask } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { usePortal } from "@/lib/hooks/use-portal"
+import { portalPeriodName, usePortal } from "@/lib/hooks/use-portal"
 import { PORTAL_STATUS_LABELS, PORTAL_STATUS_STYLES } from "@/lib/constants/portal"
 import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
@@ -129,7 +129,8 @@ function storeRatedTasks(token: string, ids: Set<string>): void {
  * than a bug to work around.
  */
 export default function ActionTrayView() {
-  const { token, tasks, periods, brands, acceptsRequests, appearance, refresh } = usePortal()
+  // Round B/C: `workspaces` = where a new request is filed; `periods` = the payroll period names of the tasks.
+  const { token, tasks, workspaces, periods, brands, acceptsRequests, appearance, refresh } = usePortal()
   // Grid first: posters and badges let a client pick what to look at without knowing the agency's workflow.
   const [view, setView] = useState<"grid" | "list" | "calendar" | "analytics">("grid")
   const [project, setProject] = useState<string>(ALL_PROJECTS)
@@ -283,6 +284,7 @@ export default function ActionTrayView() {
             // The review page is where approving happens — the same page the list's "View delivery" opens.
             onOpen={(task) => task.productLink && window.open(task.productLink, "_blank", "noopener,noreferrer")}
             emptyText="Nothing here yet."
+            periodNameOf={(task) => portalPeriodName(periods, task.payrollPeriodId)}
           />
         )}
 
@@ -303,12 +305,11 @@ export default function ActionTrayView() {
                 ? "Nothing has been sent to you for review yet — finished work lands here first."
                 : "Every video is decided — the tray clears itself as you act."}
             </p>
-            {/* No period means the team has no ACTIVE workspace to file under, which
-                the backend would reject — say so rather than fail on send. (An API
-                build older than the `periods` field also lands here.) */}
+            {/* No workspace means the team has no ACTIVE workspace to file under, which
+                the backend would reject — say so rather than fail on send. */}
             <Button
               className="gap-1.5"
-              disabled={periods.length === 0 || !acceptsRequests}
+              disabled={workspaces.length === 0 || !acceptsRequests}
               onClick={() => setRequestOpen(true)}
             >
               <Plus className="size-4" />
@@ -319,7 +320,7 @@ export default function ActionTrayView() {
                 The team has paused new requests — reach out to them directly if you need something.
               </p>
             ) : (
-              periods.length === 0 && (
+              workspaces.length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   New requests aren&apos;t available yet — the team has no active workspace to add them to.
                 </p>
@@ -381,11 +382,12 @@ function DeliveryLink({ task }: { task: PortalTask }) {
 }
 
 function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) {
-  const { token, access } = usePortal()
+  const { token, access, periods } = usePortal()
   const [approving, setApproving] = useState(false)
   const [changesOpen, setChangesOpen] = useState(false)
 
   const deadline = formatPortalDate(task.deadline)
+  const periodName = portalPeriodName(periods, task.payrollPeriodId)
 
   async function handleApprove() {
     setApproving(true)
@@ -414,6 +416,7 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
           {deadline && (
             <p className="text-sm text-muted-foreground">Due {deadline}</p>
           )}
+          {periodName && <p className="text-xs text-muted-foreground">Period: {periodName}</p>}
         </div>
         <StatusBadge task={task} />
       </div>
@@ -531,8 +534,10 @@ function TaskRow({
   rated: boolean
   onRated: (taskId: string) => void
 }) {
+  const { periods } = usePortal()
   const [rateOpen, setRateOpen] = useState(false)
   const deadline = formatPortalDate(task.deadline)
+  const periodName = portalPeriodName(periods, task.payrollPeriodId)
   const reviewedAt = formatPortalDateTime(task.clientReviewedAt)
   // The backend lets approved (or completed) work be rated once.
   const canRate = task.status === "APPROVED"
@@ -543,6 +548,7 @@ function TaskRow({
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-sm font-medium text-foreground">{task.title}</span>
           {deadline && <span className="text-xs text-muted-foreground">Due {deadline}</span>}
+          {periodName && <span className="text-xs text-muted-foreground">Period: {periodName}</span>}
         </div>
         <div className="flex items-center gap-3">
           {canRate &&

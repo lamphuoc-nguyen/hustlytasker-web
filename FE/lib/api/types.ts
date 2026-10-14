@@ -269,8 +269,8 @@ export interface WorkspaceResponse {
   status: WorkspaceStatus;
   createdAt: string;
   /**
-   * The payroll cycle this workspace *is*: a workspace holds one month's books, and rollover
-   * creates the next month's. `null` on a workspace created outside that convention.
+   * Legacy only: the month the workspace stood for before payroll periods (the migration named its first period after
+   * it). Payroll no longer reads it — pay goes by `PayrollPeriod` — and Roll over is gone. `null` on newer workspaces.
    */
   cycleMonth: number | null;
   cycleYear: number | null;
@@ -297,15 +297,43 @@ export interface LandingResponse {
   role: WorkspaceRole | null;
 }
 
-export interface RolloverResponse {
-  sourceWorkspaceId: string;
-  newWorkspaceId: string;
-  newWorkspaceName: string;
-  tasksCopied: number;
-}
+// Roll over (POST /workspaces/{id}/rollover) was removed with payroll periods: no `RolloverResponse` any more.
 
 export interface ChangeMemberRoleRequest {
   role: WorkspaceRole;
+}
+
+/** What a member had not been paid yet in one period (`status: "NONE"`, id and name null = their tasks without a period). */
+export interface MemberUnpaidPayPeriod {
+  periodId: string | null;
+  periodName: string | null;
+  status: PayrollPeriodStatus | "NONE";
+  taskCount: number;
+  /** null when the caller may not read payroll money (a workspace admin who isn't a team admin) — the count stays. */
+  amountVnd: number | null;
+}
+
+/**
+ * `GET /workspaces/{ws}/members/{userId}/unpaid-pay` — the pre-check before Remove member (workspace ADMIN+; 1117 when
+ * not a member). Completed tasks not paid yet: OPEN periods (live), LOCKED/CLOSED periods without a PAID row (snapshot),
+ * tasks without a period. Bonuses are not counted. Removing is never refused because of it: they stay payable.
+ */
+export interface MemberUnpaidPayResponse {
+  userId: string;
+  /** Show the warning only when true. */
+  hasUnpaidPay: boolean;
+  taskCount: number;
+  /** null when the caller may not read payroll money (not a team admin, contract §4.6) — show the counts only. */
+  amountVnd: number | null;
+  /** Newest period first, the tasks without a period ("NONE") last. */
+  periods: MemberUnpaidPayPeriod[];
+}
+
+/** `DELETE /workspaces/{ws}/members/{userId}` — the member was removed; `unpaidPay` is what they were still owed then. */
+export interface RemoveMemberResponse {
+  userId: string;
+  removed: boolean;
+  unpaidPay: MemberUnpaidPayResponse;
 }
 
 // ─── Invitations (/api/v1/invitations, workspace-scoped invite routes) ────
@@ -468,7 +496,6 @@ export interface TaskResponse {
   fileLink: string | null;
   assigneeId: string | null;
   productLink: string | null;
-  isPenalized: boolean;
   exchangeRate: number;
   jobPriceUSD: number | null;
   /** Always 0 today — no code path computes this yet (see F14 Finance & Invoice). */
@@ -502,6 +529,12 @@ export interface TaskResponse {
    * manager notices go to whoever assigned the task, else to every owner and admin. Absent from servers older than V76.
    */
   managerId?: string | null;
+  /**
+   * Payroll period round A — the period the task is paid (and later billed) in; null = "Tasks without a period". Not
+   * money, never masked: editors see it too. Only workspace OWNER/ADMIN change it (`updateTask` / `setTaskPayrollPeriod`,
+   * `bulkSetTaskPeriod`); its name is in the period list (`listPayrollPeriods`).
+   */
+  payrollPeriodId: string | null;
   clientFeedback: string | null;
   clientReview: string | null;
   clientReviewedAt: string | null;
@@ -536,6 +569,10 @@ export interface TaskListItemResponse {
   /** The project subfolder this task is filed in (Velox Folders view); null = the project's top level. */
   projectFolderId: string | null;
   workspaceId: string;
+  /** Payroll period round A — the task's period; null = none (see TaskResponse.payrollPeriodId). */
+  payrollPeriodId: string | null;
+  /** The period's current name — filled on the workspace lists (tasks, cancelled, search), null on the marketplace list. */
+  payrollPeriodName: string | null;
   jobPriceUSD: number | null;
   profitVND: number | null;
   /** The editor's pay (VND); null unless the caller is an admin or this task's assignee. */
@@ -548,7 +585,6 @@ export interface TaskListItemResponse {
   editorCurrency: string;
   editorAmount: number | null;
   isArchived: boolean;
-  isPenalized: boolean;
   version: number;
   /** The RAW link parsed out of `Task.resources`; null when none is set. */
   rawFootageUrl: string | null;
@@ -585,6 +621,12 @@ export interface CreateTaskRequest {
   assigneeId?: string;
   /** QA VQ-16 — an active OWNER/ADMIN of the workspace (else 1595); absent or blank = the creator ([ADD-11] a). */
   managerId?: string;
+  /**
+   * Payroll period round A — an OPEN period of this workspace (else 1603 unknown / 1604 not open; in a batch with
+   * `skipInvalid` the row is skipped with the server's message). Absent or blank = the workspace's newest OPEN period
+   * (`defaultPeriodId` of the period list); no OPEN period = the task is created without one.
+   */
+  payrollPeriodId?: string;
   deadline?: string;
   type?: string;
   kind?: TaskKind;
@@ -654,6 +696,13 @@ export interface UpdateTaskRequest {
    * checked when it changes).
    */
   managerId?: string | null;
+  /**
+   * Payroll period round A — workspace OWNER/ADMIN only (an editor gets 1126). Absent or null keeps the period; an id
+   * moves the task there: it must be an OPEN period of the task's workspace (1603 / 1604) and the task's current period
+   * must be OPEN or none (1604). The same id as now is a no-op. "" never clears a period (400). Only this field (+
+   * version) = one version step; with other fields too the version goes up by 2 — use the response's `version`.
+   */
+  payrollPeriodId?: string | null;
   version: number;
 }
 
@@ -694,6 +743,16 @@ export interface BulkTaskAssignRequest {
 export interface BulkTaskFolderRequest {
   items: BulkTaskItem[];
   projectFolderId: string | null;
+}
+
+/**
+ * POST /tasks/bulk/period — "Move to period" (bulk bar) and "Assign period" (Salary page, tasks without a period).
+ * 1..200 distinct items; `payrollPeriodId` required (a period is never cleared). Each row goes through the single-task
+ * rules: row codes 1603, 1604, 1128, 1125, 400. Workspace OWNER/ADMIN (1103 for the whole request otherwise).
+ */
+export interface BulkTaskPeriodRequest {
+  items: BulkTaskItem[];
+  payrollPeriodId: string;
 }
 
 /** A Velox project subfolder — groups a project's tasks; not a Storage folder (holds no files). */
@@ -877,6 +936,11 @@ export interface GetTasksParams {
   assigneeIds?: string[];
   /** VX-D27 — any of these task kinds. */
   kinds?: TaskKind[];
+  /**
+   * Payroll period round A — a period id (an unknown/foreign id matches nothing, no error) or `"none"` (the tasks
+   * without a period, `PAYROLL_PERIOD_NONE`). Absent = any period. Editors keep it on their own tasks.
+   */
+  periodId?: string;
   page?: number;
   size?: number;
   sort?: string;
@@ -1822,22 +1886,83 @@ export interface NotificationUnsubscribePreviewResponse {
   emailEnabled: boolean;
 }
 
-// ─── Payroll (/api/v1/workspaces/{id}/payroll, /api/v1/profiles/{id}/bonus-config) ──
+// ─── Payroll periods (/api/v1/workspaces/{id}/payroll/periods, /api/v1/profiles/{id}/bonus-config) ──
+// Contract: QA-OUTPUT/fix-evidence/ka-api-contract.md §1-§2 (rounds A, A2, B). Money is in dong unless a field says
+// `payout…` (then it is in `payoutCurrency`). Fields inside `data` come as `null` when empty: treat null and absent alike.
 
-export interface PayrollLockStatusResponse {
-  month: number;
-  year: number;
-  isLocked: boolean;
+/** OPEN → LOCKED ("Calculate bonuses" = snapshot) → CLOSED (for good). LOCKED goes back to OPEN with "Revert bonuses". */
+export type PayrollPeriodStatus = "OPEN" | "LOCKED" | "CLOSED";
+
+/**
+ * A payroll period of one workspace. A period is identified by its id; its name is only a label (renaming never reopens
+ * anything). The count and total fields are filled by the list route only (null elsewhere, 0 on create).
+ */
+export interface PayrollPeriod {
+  id: string;
+  workspaceId: string;
+  /** Unique per workspace, ignoring case; up to 100 characters. */
+  name: string;
+  status: PayrollPeriodStatus;
+  openedAt: string | null;
+  openedById: string | null;
   lockedAt: string | null;
-  lockedBy: string | null;
+  lockedById: string | null;
+  closedAt: string | null;
+  closedById: string | null;
+  /** Only on periods the migration made from an old workspace cycle. */
+  legacyMonth: number | null;
+  legacyYear: number | null;
+  /** Bumps on every status or name change. */
+  version: number;
+  /** "Newest" = greatest `createdAt` (then id) — the list's order. */
+  createdAt: string;
+  updatedAt: string;
+  /** Tasks labelled with the period, archived included — list only. */
+  taskCount: number | null;
+  /** Of those, the Completed ones — list only. */
+  completedTaskCount: number | null;
+  /** What Close must move to an open period (cancelled tasks are not counted: Close detaches them) — list only. */
+  unfinishedTaskCount: number | null;
+  /**
+   * Workspace OWNER/ADMIN who is also a team admin (Profile ADMIN — round D: the Salary page's read rule); null for
+   * everyone else. OPEN = live pay + adjustments; LOCKED/CLOSED = the snapshot.
+   */
+  payTotalVnd: number | null;
+  /** Same rule as `payTotalVnd`: bonuses computed at Lock (0 while OPEN). */
+  bonusTotalVnd: number | null;
 }
 
+/** `GET /workspaces/{ws}/payroll/periods` — any member. A workspace can have NO period: `periods: []`. */
+export interface PayrollPeriodListResponse {
+  /** Newest first (createdAt desc, id desc). */
+  periods: PayrollPeriod[];
+  /** The newest OPEN period = the default of new tasks; null = no OPEN period (tasks are created without one). */
+  defaultPeriodId: string | null;
+  /** English name for the next period ("November 2026"), never a taken name; the current month when there is no period. */
+  suggestedName: string;
+  /** Tasks without a period, archived excluded — workspace OWNER/ADMIN only (null for editors). */
+  tasksWithoutPeriodCount: number | null;
+}
+
+/** `POST …/payroll/periods` — empty or absent `name` = the list's `suggestedName`; max 100 characters (1606 if taken). */
+export interface CreatePayrollPeriodRequest {
+  name?: string;
+}
+
+/** `PATCH …/payroll/periods/{id}` — any status, CLOSED included. */
+export interface RenamePayrollPeriodRequest {
+  name: string;
+}
+
+/** A bonus row computed at Lock (`rank` is the bonus tier 1..10, not a grade). */
 export interface MonthlyBonusResponse {
   id: string;
   userId: string;
-  month: number;
-  year: number;
-  /** Top-N placement (1/2/3) this bonus was calculated for — not a letter rank. */
+  payrollPeriodId: string | null;
+  /** Legacy cycle — null on periods made by the app. */
+  month: number | null;
+  year: number | null;
+  /** Bonus tier (top-N placement), 1..10. */
   rank: number;
   revenue: number;
   bonusPercent: number;
@@ -1845,98 +1970,413 @@ export interface MonthlyBonusResponse {
   calculatedAt: string;
 }
 
-export interface PayrollEditorRow {
+/** One editor of the Lock's summary, in pay-ranking order (base desc, tasks desc, userId). */
+export interface PayrollPeriodLockEditor {
   userId: string;
-  /** null if the member's User row is missing server-side. */
-  username: string | null;
-  nickname: string | null;
-  /** SUM(value) of this editor's completed tasks in the current cycle. */
-  completedRevenue: number;
-  /** SUM(value) of this editor's still-in-flight tasks in the current cycle. */
-  pendingRevenue: number;
-  totalPenalty: number;
-  /**
-   * Letter-rank grading is shadow mode server-side (D8) — always `"UNRANKED"`
-   * today. Don't render it as a real rank until the backend says otherwise.
-   * null until bonuses are calculated (no MonthlyRank row yet), and stays null
-   * afterwards for editors with no activity this cycle.
-   */
-  rank: string | null;
-  /** null if this editor isn't in the current cycle's top-N bonus payout. */
-  bonus: MonthlyBonusResponse | null;
-  /** All four are null together — absence means UNPAID, not zero. */
-  paidBaseSalary: number | null;
-  paidBonus: number | null;
-  paidTotalAmount: number | null;
-  paymentStatus: string | null;
-  paidAt: string | null;
-  /**
-   * The member's payout currency (dong unless they chose another) and the same figures in it: tasks agreed in that
-   * currency count as agreed, the rest and the bonus are converted at `payoutRate` (VND per unit). The dong figures
-   * above stay payroll's internal numbers.
-   */
+  baseVnd: number;
+  taskCount: number;
   payoutCurrency: string;
-  payoutRate: number;
-  completedPayout: number;
-  pendingPayout: number;
-  /** null together with `bonus`. */
-  bonusPayout: number | null;
-  /** What the recorded payment was paid in — null together with `paidTotalAmount`. */
-  paidPayoutCurrency: string | null;
-  paidPayoutAmount: number | null;
-  paidPayoutRate: number | null;
-  /** Spec v2 §4/Q4 — this member's tasks in Overdue, left out of the pending figures above. */
-  overdueExcludedCount?: number | null;
-  overdueExcludedRevenue?: number | null;
-  overdueExcludedPayout?: number | null;
+  /** The three bonus fields are null when the editor is outside the enabled tiers. */
+  bonusRank: number | null;
+  bonusPercent: number | null;
+  bonusAmount: number | null;
 }
 
-/** One combined read replacing four separate round-trips — see `PayrollDataResponse` javadoc. */
-export interface PayrollDataResponse {
-  month: number;
-  year: number;
-  lockStatus: PayrollLockStatusResponse;
-  editors: PayrollEditorRow[];
-  /** The rate table the payout figures were converted with; `ratesLive` is false on the built-in fallback table. */
+/** `POST …/periods/{id}/bonus` — "Calculate bonuses": OPEN → LOCKED with a snapshot of every paid task. */
+export interface PayrollPeriodLockResponse {
+  /** Status LOCKED. */
+  period: PayrollPeriod;
+  snapshotTaskCount: number;
+  editors: PayrollPeriodLockEditor[];
+  bonuses: MonthlyBonusResponse[];
+}
+
+/** `POST …/periods/{id}/close` — the period must be LOCKED. */
+export interface ClosePayrollPeriodRequest {
+  /** The "I have reviewed…" checkbox — must be true. */
+  reviewed: true;
+  /** An OPEN period of this workspace (not this one). Required when the period has unfinished work (else 1605). */
+  moveUnfinishedTo?: string | null;
+}
+
+/** An editor of the snapshot without a PAID row in the period — a warning only (payments can still be recorded). */
+export interface ClosePayrollPeriodUnpaidEditor {
+  userId: string;
+  username: string | null;
+  nickname: string | null;
+  payVnd: number;
+  bonusVnd: number;
+  totalVnd: number;
+}
+
+export interface ClosePayrollPeriodResponse {
+  /** Status CLOSED. */
+  period: PayrollPeriod;
+  movedTaskCount: number;
+  movedToPeriodId: string | null;
+  /** Cancelled tasks that left the period (they now have no period). */
+  detachedTaskCount: number;
+  /** Largest total first. */
+  unpaidEditors: ClosePayrollPeriodUnpaidEditor[];
+}
+
+/** The period as the Salary page reads it (no counts, no `updatedAt`). */
+export interface PayrollPeriodInfo {
+  id: string;
+  workspaceId: string;
+  name: string;
+  status: PayrollPeriodStatus;
+  openedAt: string | null;
+  openedById: string | null;
+  lockedAt: string | null;
+  lockedById: string | null;
+  closedAt: string | null;
+  closedById: string | null;
+  legacyMonth: number | null;
+  legacyYear: number | null;
+  version: number;
+  createdAt: string;
+}
+
+/** LIVE = an OPEN period read from its tasks; SNAPSHOT = a LOCKED/CLOSED one read from the Lock's snapshot. */
+export type PayrollDetailSource = "LIVE" | "SNAPSHOT";
+
+export interface PayrollPeriodTotals {
+  editorCount: number;
+  base: number;
+  bonus: number;
+  total: number;
+  /** Σ totalAmount of the PAID rows. */
+  paid: number;
+  paidCount: number;
+  /** Not PAID and total ≠ 0. */
+  unpaidCount: number;
+}
+
+/** Bonus tier reached at Lock — `rank` is the tier (1..10), shown as "Rank 1". */
+export interface PayrollEditorBonus {
+  rank: number;
+  percent: number;
+  revenue: number;
+  amount: number;
+  calculatedAt: string;
+}
+
+/** One Brand › Project › Sub-folder line of an editor's pay. */
+export interface PayrollBreakdownRow {
+  brandName: string | null;
+  /** null = the task hangs off the Brand itself. */
+  projectName: string | null;
+  /** null = the project's top level. */
+  projectFolderId: string | null;
+  projectFolderName: string | null;
+  clientId: number | null;
+  taskCount: number;
+  totalVnd: number;
+}
+
+export type PayrollPaymentStatus = "PAID" | "REVERTED" | "UNPAID";
+
+/**
+ * Why an editor is not paid yet. PERIOD_OPEN: lock the period first. PAYMENT_REVERTED: the payment was undone.
+ * NOTHING_TO_PAY: listed only because of a payment row, nothing in the snapshot (Record payment would be 1199).
+ * NEGATIVE_BASE: record with a base ≥ 0 and a reason. CHANGED_AFTER_LOCK: see the discrepancies. NOT_A_MEMBER:
+ * informational — still payable.
+ */
+export type PayrollUnpaidReason =
+  | "PERIOD_OPEN"
+  | "PAYMENT_REVERTED"
+  | "NOTHING_TO_PAY"
+  | "NEGATIVE_BASE"
+  | "CHANGED_AFTER_LOCK"
+  | "NOT_A_MEMBER";
+
+/** One editor on the Salary page. No penalty points and no grade (removed in round A2). */
+export interface PayrollPeriodEditorRow {
+  userId: string;
+  username: string | null;
+  nickname: string | null;
+  /** Still a member of the workspace (a removed editor of the snapshot stays listed, and payable). */
+  member: boolean;
+  /** Completed tasks counted (snapshot items, or live Completed tasks while OPEN). */
+  taskCount: number;
+  completedRevenue: number;
+  /** Σ adjustments of this editor in the period — may be negative. */
+  adjustmentTotal: number;
+  /** Server-computed base = completedRevenue + adjustmentTotal — the prefill of Record payment. */
+  base: number;
+  /** Live: tasks of the period still in progress (Overdue left out, below). */
+  pendingTaskCount: number;
+  pendingRevenue: number;
+  overdueExcludedCount: number;
+  overdueExcludedRevenue: number;
+  /** null while OPEN or outside the tiers. */
+  bonus: PayrollEditorBonus | null;
+  /** `bonus.amount` or 0. */
+  bonusAmount: number;
+  /** base + bonusAmount. */
+  total: number;
+  /** The editor's current payout currency (VND by default), today's rate (VND per unit) and the total in it — an estimate. */
+  payoutCurrency: string;
+  payoutRate: number;
+  payoutAmount: number;
+  paymentStatus: PayrollPaymentStatus;
+  /** The active PAID row. */
+  payment: PayrollResponse | null;
+  /** Legacy PAID row whose base differs from this snapshot's: base − baseSalary. A note only. */
+  legacyPaidBaseDelta: number | null;
+  /** PAID + REVERTED rows, newest first. */
+  payments: PayrollResponse[];
+  /** Empty when PAID. */
+  unpaidReasons: PayrollUnpaidReason[];
+  /** Sorted by totalVnd desc. */
+  breakdown: PayrollBreakdownRow[];
+  adjustments: PayrollPeriodItem[];
+}
+
+/** A task of the workspace without a period (`version` is for the bulk "Assign period" call). */
+export interface PayrollTaskWithoutPeriod {
+  id: string;
+  title: string;
+  status: string;
+  completed: boolean;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  value: number;
+  clientId: number | null;
+  version: number;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+/** `GET /workspaces/{ws}/payroll/periods/{id}` — the Salary page of one period. Profile ADMIN. */
+export interface PayrollPeriodDetail {
+  period: PayrollPeriodInfo;
+  source: PayrollDetailSource;
+  /** The snapshot was rebuilt by the migration (legacy LOCKED period) — show a note. */
+  reconstructed: boolean;
+  /** Exactly what Close must move (same rule as the list). */
+  unfinishedTaskCount: number;
+  /** Snapshotted tasks changed after Lock, plus made-up changes undone since (0 while OPEN) — the "Changes after lock" badge. */
+  discrepancyCount: number;
+  totals: PayrollPeriodTotals;
+  /** Sorted by total desc, then name. */
+  editors: PayrollPeriodEditorRow[];
+  tasksWithoutPeriodCount: number;
+  /** Up to 200, Completed first then newest. */
+  tasksWithoutPeriod: PayrollTaskWithoutPeriod[];
+  /** The rate table used for the payout estimates. */
   ratesAsOf: string | null;
   ratesLive: boolean | null;
 }
 
-export interface PayrollResponse {
-  id: string;
+/** The period's bonus of one ranked editor (`MonthlyBonus`, the same row the Salary page shows). */
+export interface PayrollRankingBonus {
+  /** The bonus tier won (1..10). */
+  rank: number;
+  percent: number;
+  /** Dong. */
+  amount: number;
+}
+
+/** One editor of a period's Monthly rank. Amounts are dong. */
+export interface PayrollRankingRow {
+  /**
+   * 1..n, unique — every period (old-app ones too): `rankValueVnd` desc, then tasks desc, then the bonus calculation's fixed
+   * order. Can differ from `bonus.rank` when adjustments are counted or the period comes from the old app.
+   */
+  position: number;
   userId: string;
-  month: number;
-  year: number;
-  baseSalary: number;
-  bonus: number;
-  totalAmount: number;
-  status: string;
-  paidAt: string | null;
-  /** What was actually paid: the currency, the amount in it, and VND per unit of it at the time. */
+  username: string | null;
+  nickname: string | null;
+  /** Nickname, else username ("" when the user is gone). */
+  displayName: string;
+  avatarUrl: string | null;
+  /** Completed tasks in the Lock's snapshot (0 for an editor with adjustments only). */
+  totalTasks: number;
+  /** Snapshot pay: the completed tasks, the figure bonus tiers use. */
+  baseVnd: number;
+  /** The editor's adjustments of the period (may be negative or 0) when `adjustmentsCounted`; null otherwise. */
+  adjustmentsVnd: number | null;
+  /** What the position is decided on: baseVnd + adjustmentsVnd (just baseVnd when adjustments aren't counted). */
+  rankValueVnd: number;
   payoutCurrency: string;
-  payoutAmount: number | null;
-  payoutRate: number | null;
+  /** The bonus given at Lock (never recomputed) — its rank may differ from `position`. */
+  bonus: PayrollRankingBonus | null;
+  /** 0 when no bonus. */
+  bonusAmount: number;
+  /** rankValueVnd + bonusAmount. */
+  total: number;
 }
 
 /**
- * `baseSalary` is a figure the caller computes and sends — nothing here sums
- * `wageVND` server-side yet. `bonus` must equal the editor's calculated bonus
- * for the (locked) cycle, or 0 if none (`PAYROLL_BONUS_MISMATCH`). `totalAmount`
- * must equal `baseSalary + bonus` or the server rejects it (`PAYROLL_AMOUNT_INVALID`).
- * A PAID row is never overwritten (QA VQ-04): other figures are refused with
- * `PAYROLL_ALREADY_PAID` (1594, revert first); the same figures return the stored row.
+ * `GET /workspaces/{ws}/payroll/periods/{id}/ranking` — the period's Monthly rank (round E, owner decision 2026-10-14:
+ * the per-editor summaries written at Lock, shown in Reports). Same read rule as the Salary page (team admin; 1103).
  */
-export interface ConfirmPaymentRequest {
-  userId: string;
-  baseSalary: number;
-  bonus: number;
-  totalAmount: number;
+export interface PayrollPeriodRanking {
+  period: PayrollPeriodInfo;
+  /** False while the period is OPEN: the ranking appears at Lock ("Calculate bonuses"); `rows` is empty then. */
+  rankingAvailable: boolean;
   /**
-   * What is actually paid, optional: the currency (defaults to the member's payout currency) and the amount in it
-   * (defaults to `totalAmount` converted at today's rate). Paid in dong, it must equal `totalAmount`.
+   * True when the period was locked in the old app (rows the old app wrote, or a snapshot rebuilt at the move): its figures
+   * and bonuses come from the old app, and `period.lockedAt` is not a "Calculate bonuses" of this app. Ordered by money like
+   * every period (round E2).
    */
-  payoutCurrency?: string;
-  payoutAmount?: number;
+  fromOldApp: boolean;
+  /**
+   * Round E2 — the workspace's "Count adjustments in the Monthly rank" setting as this ranking used it (sent while OPEN
+   * too). Off: ranked by `baseVnd`; on: by `baseVnd + adjustmentsVnd`, and editors with adjustments only are listed.
+   */
+  adjustmentsCounted: boolean;
+  /** `adjustments` is null when adjustments aren't counted; `total` = base + adjustments + bonus. */
+  totals: { editorCount: number; base: number; adjustments: number | null; bonus: number; total: number };
+  /** Ordered by position. */
+  rows: PayrollRankingRow[];
+}
+
+export type PayrollPeriodItemKind = "TASK" | "ADJUSTMENT";
+
+/** A snapshot row (TASK, written at Lock) or an adjustment (ADJUSTMENT, written by an admin into an OPEN period). */
+export interface PayrollPeriodItem {
+  id: string;
+  payrollPeriodId: string;
+  periodName: string | null;
+  kind: PayrollPeriodItemKind;
+  /** null for adjustments. */
+  taskId: string | null;
+  assigneeId: string;
+  /** May be negative for an adjustment. */
+  valueVnd: number;
+  editorCurrency: string | null;
+  editorAmount: number | null;
+  title: string | null;
+  clientId: number | null;
+  clientName: string | null;
+  brandName: string | null;
+  projectName: string | null;
+  projectFolderId: string | null;
+  projectFolderName: string | null;
+  completedAt: string | null;
+  reconstructed: boolean | null;
+  /** The adjustment's reason. */
+  reason: string | null;
+  /** The TASK item an adjustment makes up for. */
+  sourceItemId: string | null;
+  createdById: string | null;
+  createdAt: string;
+}
+
+/** A recorded payment: PAID, or REVERTED (undone — the row stays with who, when and why). */
+export type PayrollPaymentRowStatus = "PAID" | "REVERTED";
+
+export interface PayrollResponse {
+  id: string;
+  userId: string;
+  workspaceId: string;
+  payrollPeriodId: string | null;
+  periodName: string | null;
+  /** Legacy cycle — null on periods made by the app. */
+  month: number | null;
+  year: number | null;
+  /** The server's base (null on legacy rows). */
+  computedBase: number | null;
+  /** The recorded base (≠ computedBase only with an override and a reason). */
+  baseSalary: number;
+  /** Set only when baseSalary ≠ computedBase. */
+  baseOverrideReason: string | null;
+  bonus: number;
+  /** baseSalary + bonus, dong. */
+  totalAmount: number;
+  status: PayrollPaymentRowStatus;
+  paidAt: string | null;
+  /** What was paid: the currency, the amount in it (the dong total ÷ the payment-date rate) and the rate (VND per unit). */
+  payoutCurrency: string;
+  payoutAmount: number | null;
+  payoutRate: number | null;
+  revertedAt: string | null;
+  revertedById: string | null;
+  revertReason: string | null;
+  createdAt: string;
+}
+
+/**
+ * `POST …/periods/{id}/payments` — "Record payment". The server computes the base, the bonus, the total and the payout
+ * (today's rate, in the editor's payout currency). Send `baseOverride` only to record another base: then
+ * `overrideReason` is required (1607). A negative `baseOverride` is refused (HTTP 400, code 400).
+ */
+export interface RecordPayrollPaymentRequest {
+  userId: string;
+  baseOverride?: number;
+  /** Up to 1000 characters. */
+  overrideReason?: string;
+}
+
+/** `DELETE …/periods/{id}/payments/{userId}` — the reason is required (≤ 1000 characters); the row stays as REVERTED. */
+export interface RevertPayrollPaymentRequest {
+  reason: string;
+}
+
+export type PayrollDiscrepancyKind =
+  | "VALUE_CHANGED"
+  | "NOT_COMPLETED"
+  | "ASSIGNEE_CHANGED"
+  | "TASK_DELETED"
+  | "PERIOD_CHANGED"
+  /** The task is back as snapshotted, but the adjustment made for its earlier change still counts. */
+  | "CHANGE_UNDONE";
+
+/** A snapshotted task that changed after Lock. Nothing is paid or taken back by itself: an admin adds an adjustment. */
+export interface PayrollDiscrepancy {
+  /** The snapshot row — the `sourceItemId` of an adjustment. */
+  itemId: string;
+  taskId: string;
+  title: string | null;
+  kinds: PayrollDiscrepancyKind[];
+  /** Who the snapshot pays. */
+  assigneeId: string;
+  assigneeName: string | null;
+  itemValueVnd: number;
+  itemCompletedAt: string | null;
+  brandName: string | null;
+  projectName: string | null;
+  projectFolderName: string | null;
+  reconstructed: boolean | null;
+  /** false = the task was deleted (every `live*` field is null). */
+  taskExists: boolean;
+  liveStatus: string | null;
+  liveCompleted: boolean | null;
+  liveAssigneeId: string | null;
+  liveAssigneeName: string | null;
+  liveValue: number | null;
+  livePayrollPeriodId: string | null;
+  /**
+   * A hint only: (live value if still Completed with the same assignee, else 0) − itemValueVnd. For CHANGE_UNDONE: minus
+   * the adjustment's amount (what taking the make-up back would be).
+   */
+  deltaVnd: number;
+  /** The adjustment already made against this item (any period), with its `periodName`. */
+  adjustment: PayrollPeriodItem | null;
+}
+
+/** `GET …/periods/{id}/discrepancies` — "Changes after lock" (empty for an OPEN period). */
+export interface PayrollDiscrepanciesResponse {
+  payrollPeriodId: string;
+  periodName: string;
+  periodStatus: PayrollPeriodStatus;
+  count: number;
+  /** Sorted by assignee name, then title. */
+  discrepancies: PayrollDiscrepancy[];
+}
+
+/**
+ * `POST …/periods/{id}/adjustments` — into an OPEN period (1604). `amountVnd` non-zero (1200), may be negative; `reason`
+ * required (≤ 1000). `sourceItemId`: the snapshot row it makes up for — one adjustment per source item, ever (1594).
+ */
+export interface CreatePayrollAdjustmentRequest {
+  userId: string;
+  amountVnd: number;
+  reason: string;
+  sourceItemId?: string;
 }
 
 export interface PayoutCurrencyResponse {
@@ -1944,26 +2384,90 @@ export interface PayoutCurrencyResponse {
   currency: string;
 }
 
-export interface BonusConfigResponse {
-  id: string;
-  profileId: string;
-  top1Enabled: boolean;
-  /** Percent of revenue, 0-100. */
-  top1Percent: number;
-  top2Enabled: boolean;
-  top2Percent: number;
-  top3Enabled: boolean;
-  top3Percent: number;
+/** One top-N bonus tier: the n-th editor of the period (by base) gets `percent`% of their base when `enabled`. */
+export interface BonusTier {
+  /** 1..10, each once; gaps allowed. */
+  rank: number;
+  enabled: boolean;
+  /** 0..100, decimals allowed. */
+  percent: number;
 }
 
-/** PATCH is a full upsert — there's no partial-field update, send all six. */
+/** `GET /profiles/{id}/bonus-config` — the agency profile's tiers, shared by its workspaces. Profile ADMIN. */
+export interface BonusConfigResponse {
+  profileId: string;
+  /** 10. */
+  maxTiers: number;
+  /** Rank order; [] = no bonus. */
+  tiers: BonusTier[];
+}
+
+/** `PATCH /profiles/{id}/bonus-config` — the WHOLE list (1596 when a rule is broken); [] = no bonus. */
 export interface UpdateBonusConfigRequest {
-  top1Enabled: boolean;
-  top1Percent: number;
-  top2Enabled: boolean;
-  top2Percent: number;
-  top3Enabled: boolean;
-  top3Percent: number;
+  tiers: BonusTier[];
+}
+
+/** "Approved, not yet paid" of one brand (null = no brand). */
+export interface MyApprovedBrandPay {
+  brandName: string | null;
+  taskCount: number;
+  revenue: number;
+}
+
+/**
+ * `GET /workspaces/{ws}/payroll/me/pending?periodId=` — the CALLER's own pay in one period (default: the newest OPEN
+ * period). Every `*Payout` figure is in `payoutCurrency`. Overdue tasks are left out of pending pay on purpose
+ * (spec §4/Q4); `overdueExcluded*` say how many and what they would add.
+ */
+export interface MyPendingPayResponse {
+  workspaceId: string;
+  userId: string;
+  /** null (and every figure 0) when the workspace has no OPEN period and none was asked. */
+  payrollPeriodId: string | null;
+  periodName: string | null;
+  periodStatus: PayrollPeriodStatus | null;
+  payoutCurrency: string;
+  payoutRate: number;
+  /** "In progress". */
+  pendingTaskCount: number;
+  pendingRevenue: number;
+  pendingPayout: number;
+  overdueExcludedCount: number;
+  overdueExcludedRevenue: number;
+  overdueExcludedPayout: number;
+  /** "Approved, not yet paid": OPEN = live Completed tasks; LOCKED/CLOSED = the caller's snapshot while unpaid; 0 once paid. */
+  approvedTaskCount: number;
+  approvedRevenue: number;
+  approvedBonus: number;
+  approvedPayout: number;
+  approvedByBrand: MyApprovedBrandPay[];
+  /** The caller has a PAID payment in this period. */
+  paid: boolean;
+  ratesAsOf: string | null;
+  ratesLive: boolean | null;
+}
+
+/**
+ * The `periodId` word of the finance lists (`…/finance/unbilled-tasks`, `…/finance/invoices`): a period id, `"all"`
+ * (every period — the same as sending nothing) or `"none"` (the rows without a period).
+ */
+export type PayrollPeriodFilter = "all" | "none" | (string & {});
+
+/**
+ * The `periodId` of the reports (analytics, leaderboard, performance, production analytics): a period id or `"all"`
+ * (the whole workspace). Absent = the server's default (newest OPEN, else newest LOCKED/CLOSED, else the whole
+ * workspace). The reports have no "without a period" view: `"none"` there is 1603.
+ */
+export type PayrollReportPeriod = "all" | (string & {});
+
+/** Which period a report covers, as the server resolved it. */
+export interface ReportPeriodScope {
+  /** null = the whole workspace. */
+  periodId: string | null;
+  periodName: string | null;
+  periodStatus: PayrollPeriodStatus | null;
+  /** true = no `periodId` was sent and the server chose (with `periodId: null`: the workspace has no period yet). */
+  periodDefaulted: boolean;
 }
 
 // ─── Cloud integrations (P2) — bare bodies, no envelope ─────────────────────
@@ -2082,7 +2586,11 @@ export interface SaveDailyAvailabilityRequest {
 
 // ─── Analytics & leaderboard (P4, plan feature ANALYTICS) ───────────────────
 
-/** Top 10 workspace members with role USER, sorted by revenue. Not time-windowed; cached ~24h server-side. */
+/**
+ * Top 10 workspace members with role USER, sorted by revenue (then tasks, then name). Round B: the figures cover one
+ * payroll period scope (`periodId` of `getLeaderboard`; default = newest OPEN period, `"all"` = the whole workspace),
+ * from live task values; cached ~24h server-side per workspace and period.
+ */
 export interface LeaderboardEntryResponse {
   userId: string;
   username: string;
@@ -2095,47 +2603,23 @@ export interface LeaderboardEntryResponse {
   taskCount: number;
 }
 
-/** One person in team analytics — anyone with a completed task or an error log in the workspace. */
+/**
+ * One person in team analytics — anyone with at least one Completed task in the workspace. Penalty points
+ * (`totalPenalty`) were removed in round A2.
+ */
 export interface AnalyticsEntryResponse {
   id: string;
+  /** Display name: display name, then nickname, then username. */
   username: string;
   completedTasks: number;
-  totalPenalty: number;
 }
 
-export interface UserPerformanceResponse {
+/**
+ * One person's headline number: their Completed tasks in the report's period scope (no penalty points since round A2),
+ * plus which period that is (round B).
+ */
+export interface UserPerformanceResponse extends ReportPeriodScope {
   taskCount: number;
-  totalPenalty: number;
-}
-
-/** A person's violations grouped by error code. */
-export interface UserErrorDetailResponse {
-  errorId: string;
-  code: string;
-  description: string;
-  totalFrequency: number;
-  totalPenalty: number;
-}
-
-export interface StaffErrorEntry {
-  id: string;
-  errorCode: string;
-  errorDescription: string;
-  frequency: number;
-  penalty: number;
-  detectedBy: string | null;
-  createdAt: string;
-}
-
-/** A person's violations grouped by task. */
-export interface StaffErrorTaskResponse {
-  taskId: string;
-  taskTitle: string;
-  clientName: string | null;
-  projectName: string | null;
-  latestErrorAt: string;
-  totalPenalty: number;
-  errors: StaffErrorEntry[];
 }
 
 // ─── Finance · invoicing (F12, /api/v1/workspaces/{id}/finance) ─────────────
@@ -2146,6 +2630,9 @@ export interface UnbilledTaskResponse {
   title: string;
   clientId: number;
   jobPriceUSD: number | null;
+  /** Round B — the task's payroll period and its current name; null = no period. */
+  payrollPeriodId: string | null;
+  payrollPeriodName: string | null;
 }
 
 /** Body of both invoice-preview and create. `dueDate` is a LocalDateTime string (`YYYY-MM-DDTHH:mm:ss`). */
@@ -2158,6 +2645,12 @@ export interface CreateInvoiceRequest {
   dueDate?: string;
   /** When set, the invoice is emailed here. */
   clientEmail?: string;
+  /**
+   * Round B — the payroll period this invoice bills: a period id of this workspace, any status (1603 otherwise); every
+   * selected task must be in it (1608). A period id only: send nothing for "All periods" / "Without a period" (`all` /
+   * `none` here are 1603). Absent = the one period all the tasks share, else no period.
+   */
+  payrollPeriodId?: string;
 }
 
 export interface InvoicePreviewItem {
@@ -2182,6 +2675,9 @@ export interface InvoicePreviewResponse {
   expectedDepositDeduction: number;
   /** `subtotalAmount − expectedDepositDeduction`, never below 0. Already net of the deposit — don't subtract it again. */
   totalDue: number;
+  /** Round B — the period create would stamp on the invoice ("This invoice bills: October 2026"); null = none. */
+  payrollPeriodId: string | null;
+  payrollPeriodName: string | null;
 }
 
 /** Totals only — no line items or task count. */
@@ -2205,6 +2701,12 @@ export interface InvoiceResponse {
   totalDue: number;
   /** SENT until the payments recorded against it add up to `totalDue`, then PAID; VOID once voided. */
   status: string;
+  /**
+   * Round B — the payroll period the invoice was issued for (written once at creation; a task moved later or a void
+   * does not change it) and the period's current name; null = no period.
+   */
+  payrollPeriodId: string | null;
+  payrollPeriodName: string | null;
 }
 
 /** A payment recorded against a client, optionally tied to one of its invoices. */
@@ -2376,6 +2878,11 @@ export interface WorkspaceSettingsResponse {
   /** T5 · waiting for the client (Sent to client) — the manager is reminded. */
   idleClientEnabled: boolean;
   idleClientDays: number;
+  /**
+   * Payroll round E2 (V87) — the Monthly rank adds each editor's adjustments of the period before ranking. Off by default:
+   * task pay only, the order bonus tiers use. Bonuses already given never change.
+   */
+  monthlyRankCountsAdjustments: boolean;
 }
 
 /**
@@ -2420,6 +2927,8 @@ export interface UpdateWorkspaceSettingsRequest {
   idleEditorFixDays?: number;
   idleClientEnabled?: boolean;
   idleClientDays?: number;
+  /** Payroll round E2 — General › Payroll: "Count adjustments in the Monthly rank". */
+  monthlyRankCountsAdjustments?: boolean;
 }
 
 /** VX-E06 — how long a client's comments must go quiet before "reopen after client feedback" acts. */
@@ -2804,6 +3313,8 @@ export interface PortalTask {
   clientId: number;
   /** The latest output as sent to the client — absent while the work is internal or has no output yet. */
   deliverable?: PortalDeliverable | null;
+  /** Round B — the task's payroll period (its name is in `PortalSnapshotResponse.periods`); null = none. */
+  payrollPeriodId?: string | null;
 }
 
 /** A deliverable card's media. `playbackId`/`thumbnailToken` are both set only for a ready video. */
@@ -2850,11 +3361,25 @@ export interface PortalInvoice {
   downloadable: boolean;
   workspaceId: string;
   clientId: number;
+  /** Round B — the payroll period the invoice bills, and that period's current name; null = none. */
+  payrollPeriodId?: string | null;
+  payrollPeriodName?: string | null;
 }
 
-/** Everything the portal renders, in one call. */
-/** A "period" a request can be filed under — one of the link's ACTIVE workspaces, newest first. */
+/**
+ * Round B (breaking meaning): a PAYROLL PERIOD named by this snapshot's `tasks[]` / `invoices[]` — grouped by workspace
+ * (newest workspace first), each workspace's periods newest first. Labels only (no status, dates or money). It is NOT
+ * the new-request wizard's list any more: that is `PortalSnapshotResponse.workspaces`.
+ */
 export interface PortalPeriod {
+  id: string;
+  name: string;
+  /** The workspace the period belongs to. */
+  workspaceId?: string;
+}
+
+/** Round B — one of the link's ACTIVE workspaces (newest first): what a new request is filed under (`workspaceId`). */
+export interface PortalWorkspace {
   id: string;
   name: string;
 }
@@ -2875,7 +3400,10 @@ export interface PortalBrand {
 export interface PortalSnapshotResponse {
   tasks: PortalTask[];
   invoices: PortalInvoice[];
+  /** Round B: the payroll periods of the tasks and invoices shown (see PortalPeriod) — not the request wizard's list. */
   periods: PortalPeriod[];
+  /** Round B: the new-request wizard's picker (what `periods` was before). Absent from older API builds. */
+  workspaces?: PortalWorkspace[];
   brands: PortalBrand[];
   /** Absent from API builds older than the field — use the defaults (lib/portal-appearance). */
   appearance?: PortalAppearance;
@@ -3311,9 +3839,10 @@ export type ProductionStage = "waiting" | "assigned" | "inProgress" | "review" |
 /**
  * One workspace's pipeline in numbers, filters applied. Each task counts once (its outputs/versions are files, never
  * extra tasks); cancelled and archived tasks are left out. With a date range, a task is in it by its due date — or,
- * with none, by when it was created.
+ * with none, by when it was created. Round B: only the tasks of one payroll period scope (the `ReportPeriodScope`
+ * fields say which; the filters apply inside it — send `periodId: "all"` for a date range across periods).
  */
-export interface ProductionAnalytics {
+export interface ProductionAnalytics extends ReportPeriodScope {
   from: string | null;
   to: string | null;
   tasks: number;
@@ -3341,6 +3870,8 @@ export interface ProductionAnalyticsParams {
   assigneeId?: string;
   /** A brand includes its campaigns. */
   clientId?: number;
+  /** Round B — a period id or `"all"`; absent = the default period (newest OPEN, else newest, else whole workspace). */
+  periodId?: PayrollReportPeriod;
 }
 
 /** GET/PUT /api/v1/tasks/{id}/document — a Document task's text (raw HTML: sanitize before showing). */
@@ -3620,27 +4151,7 @@ export interface TaskStatusHistoryResponse {
   createdAt: string;
 }
 
-/**
- * `GET /api/v1/workspaces/{workspaceId}/payroll/me/pending` — the CALLER's own pending pay in one workspace. Tasks in
- * Overdue are left out of the pending figures on purpose (spec §4/Q4); `overdueExcluded*` say how many and what they'd add.
- * Every `*Payout` figure is in `payoutCurrency`.
- */
-export interface MyPendingPayResponse {
-  workspaceId: string;
-  userId: string;
-  month: number | null;
-  year: number | null;
-  payoutCurrency: string;
-  payoutRate: number;
-  pendingTaskCount: number;
-  pendingRevenue: number;
-  pendingPayout: number;
-  overdueExcludedCount: number;
-  overdueExcludedRevenue: number;
-  overdueExcludedPayout: number;
-  ratesAsOf: string | null;
-  ratesLive: boolean | null;
-}
+// `MyPendingPayResponse` (GET …/payroll/me/pending) moved to the payroll periods section above: it is per period now.
 
 // ─── Status automation v2 — board and list (spec §9.6, §10, §13, §14) ───────
 

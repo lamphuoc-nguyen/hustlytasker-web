@@ -3,7 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { ApiResponse } from "@/lib/api"
-import { getMyTags, getPriceTemplates } from "@/lib/api"
+import { getMyTags, getPriceTemplates, listPayrollPeriods } from "@/lib/api"
+import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
+import {
+  emptyPeriodList,
+  okResponse,
+  testPeriod,
+  testPeriodList,
+  OCT_2026,
+  SEP_2026,
+} from "@/lib/test-fixtures/payroll-periods"
 import {
   CREATE_TASK_DRAFT_TTL_MS,
   createTaskDraftKey,
@@ -23,7 +32,7 @@ const session = vi.hoisted(() => ({ userId: "u-1" }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, getMyTags: vi.fn(), getPriceTemplates: vi.fn() }
+  return { ...actual, getMyTags: vi.fn(), getPriceTemplates: vi.fn(), listPayrollPeriods: vi.fn() }
 })
 
 vi.mock("@/components/dashboard/create-task/new-task-menu", async (importOriginal) => {
@@ -149,6 +158,17 @@ beforeEach(() => {
   session.userId = "u-1"
   vi.mocked(getMyTags).mockReset().mockResolvedValue(ok([]))
   vi.mocked(getPriceTemplates).mockReset().mockResolvedValue(ok([]))
+  resetPayrollPeriodsCache()
+  vi.mocked(listPayrollPeriods)
+    .mockReset()
+    .mockResolvedValue(
+      okResponse(
+        testPeriodList({
+          periods: [testPeriod("pp-nov", "OPEN", "November 2026"), OCT_2026, SEP_2026],
+          defaultPeriodId: "pp-nov",
+        }),
+      ),
+    )
   vi.mocked(createTasksInScope).mockReset()
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(T0)
@@ -377,5 +397,87 @@ describe("Several tasks Manager (QA VQ-16)", () => {
     expect(picker(dialog, "Manager")).toHaveTextContent("QA Manager")
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }))
     expect(picker(dialog, "Manager")).toHaveTextContent("You (default)")
+  })
+})
+
+describe("Several tasks Period (payroll period round C)", () => {
+  function periodTrigger(dialog: HTMLElement) {
+    return within(dialog).getByRole("combobox", { name: "Period" })
+  }
+
+  it("preselects the newest open period and sends nothing when it is kept (the server's default)", async () => {
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("November 2026"))
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 1 task" }))
+    await waitClosed()
+    expect(vi.mocked(createTasksInScope).mock.calls[0][2].payrollPeriodId).toBeUndefined()
+  })
+
+  it("sends the picked open period with every task, and keeps it in the draft", async () => {
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    await waitFor(() => expect(periodTrigger(dialog)).toBeEnabled())
+    fireEvent.click(periodTrigger(dialog))
+    const list = await screen.findByRole("listbox")
+    expect(within(list).queryByRole("option", { name: /September 2026/ })).not.toBeInTheDocument()
+    const october = within(list).getByRole("option", { name: /October 2026/ })
+    fireEvent.pointerDown(october)
+    fireEvent.click(october)
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("October 2026"))
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one\nQA-two" } })
+    await waitFor(() => expect(storedDraft()?.data.payrollPeriodId).toBe("pp-oct"))
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    expect(createTasksInScope).toHaveBeenCalledWith(
+      "ws-1",
+      PROJECT_12,
+      expect.objectContaining({ titles: ["QA-one", "QA-two"], payrollPeriodId: "pp-oct" }),
+    )
+  })
+
+  it("a restored period that is no longer open goes as the default", async () => {
+    writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, payrollPeriodId: "pp-sep" }, "project:12", Date.now())
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("November 2026"))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    expect(vi.mocked(createTasksInScope).mock.calls[0][2].payrollPeriodId).toBeUndefined()
+  })
+
+  it("a workspace without any period still creates, and says the tasks get none", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    expect(await within(dialog).findByText("No periods yet")).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        "The tasks are created without a period and show under Tasks without a period on the Salary page."
+      )
+    ).toBeInTheDocument()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 1 task" }))
+    await waitClosed()
+    expect(vi.mocked(createTasksInScope).mock.calls[0][2].payrollPeriodId).toBeUndefined()
+  })
+
+  it("Discard goes back to the default period", async () => {
+    writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, payrollPeriodId: "pp-oct" }, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("October 2026"))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }))
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("November 2026"))
   })
 })

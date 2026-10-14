@@ -10,6 +10,7 @@ import {
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import ClientPicker from "@/components/dashboard/create-task/client-picker"
 import { Field } from "@/components/dashboard/create-task/field"
+import CreateTaskPeriodField from "@/components/dashboard/create-task/period-field"
 import DatePickerField from "@/components/dashboard/create-task/date-picker-field"
 import { canManageWorkspace } from "@/lib/access"
 import { TASK_KIND_OPTIONS, taskKindOption } from "@/components/dashboard/create-task/task-kinds"
@@ -20,6 +21,8 @@ import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import type { CreateTaskFormData } from "@/components/dashboard/create-task/types"
 
 interface StepGeneralProps {
+  /** Whose payroll periods the Period field lists. */
+  workspaceId: string | null
   form: CreateTaskFormData
   onChange: (patch: Partial<CreateTaskFormData>) => void
   members: WorkspaceMemberRow[]
@@ -28,12 +31,15 @@ interface StepGeneralProps {
   clientsError: string | null
   /** "Brands / Northstar / September campaign" when the dialog was opened inside a project. */
   scopeLabel?: string
+  /** The Period field may offer "Create period" (workspace and team admin — `canWritePayroll`). */
+  canCreatePeriod?: boolean
 }
 
 const selectTriggerClassName =
   "h-10 w-full justify-between rounded-lg border-border px-3 text-sm font-normal text-foreground data-placeholder:text-muted-foreground"
 
 export default function StepGeneral({
+  workspaceId,
   form,
   onChange,
   members,
@@ -41,6 +47,7 @@ export default function StepGeneral({
   clientsLoading,
   clientsError,
   scopeLabel,
+  canCreatePeriod = false,
 }: StepGeneralProps) {
   const { user: currentUser } = useCurrentUser()
   // Managers are the workspace's OWNERs and ADMINs, out of the same roster the Editor picker uses.
@@ -102,6 +109,13 @@ export default function StepGeneral({
           triggerClassName="w-full"
         />
       </Field>
+
+      <CreateTaskPeriodField
+        workspaceId={workspaceId}
+        value={form.payrollPeriodId}
+        onChange={(payrollPeriodId) => onChange({ payrollPeriodId })}
+        canCreate={canCreatePeriod}
+      />
 
       <Field label="Editor">
         <AssigneePicker

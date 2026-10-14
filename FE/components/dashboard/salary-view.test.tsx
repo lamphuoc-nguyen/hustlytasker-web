@@ -1,89 +1,100 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-import type { ApiResponse, PayrollDataResponse, PayrollEditorRow, PayrollResponse } from "@/lib/api"
-import { ApiError, confirmPayrollPayment, getBonusConfig, getPayrollData } from "@/lib/api"
+import { ApiError } from "@/lib/api/client"
+import {
+  createPayrollPeriod,
+  deletePayrollPeriod,
+  getBonusConfig,
+  getPayrollDiscrepancies,
+  getPayrollPeriodDetail,
+  getProfileMembers,
+  getWorkspaceMembers,
+  listPayrollPeriods,
+  lockPayrollPeriod,
+  recordPayrollPayment,
+} from "@/lib/api"
+import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
+import {
+  OCT_2026,
+  SEP_2026,
+  emptyPeriodList,
+  okResponse,
+  testPeriod,
+  testPeriodList,
+} from "@/lib/test-fixtures/payroll-periods"
+import {
+  testDetail,
+  testDiscrepancy,
+  testPayment,
+  testPeriodInfo,
+  testTaskWithoutPeriod,
+} from "@/lib/test-fixtures/payroll-salary"
 import { toast } from "@/components/ui/toast"
 import SalaryView from "./salary-view"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, getPayrollData: vi.fn(), getBonusConfig: vi.fn(), confirmPayrollPayment: vi.fn() }
+  return {
+    ...actual,
+    listPayrollPeriods: vi.fn(),
+    createPayrollPeriod: vi.fn(),
+    deletePayrollPeriod: vi.fn(),
+    getPayrollPeriodDetail: vi.fn(),
+    getPayrollDiscrepancies: vi.fn(),
+    recordPayrollPayment: vi.fn(),
+    lockPayrollPeriod: vi.fn(),
+    getBonusConfig: vi.fn(),
+    getWorkspaceMembers: vi.fn(),
+    getProfileMembers: vi.fn(),
+  }
 })
+
+const workspace = {
+  profile: { id: "p-1", name: "Velox Studio", role: "OWNER" as string | null },
+  workspaceRole: "OWNER" as string,
+}
 
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => ({
-    profile: { id: "p-1", name: "Velox Studio" },
+    profile: workspace.profile,
     workspaceId: "ws-1",
-    workspaceRole: "OWNER",
+    workspaceRole: workspace.workspaceRole,
     workspaces: [],
-    selectWorkspace: () => {},
-    switchToWorkspace: async () => {},
     loading: false,
     error: null,
     reload: () => {},
   }),
 }))
 
-function ok<T>(data: T): ApiResponse<T> {
-  return { code: 200, message: "OK", data }
-}
-
-function editor(overrides: Partial<PayrollEditorRow> = {}): PayrollEditorRow {
-  return {
-    userId: "u-ed1",
-    username: "ed1",
-    nickname: "Editor One",
-    completedRevenue: 500000,
-    pendingRevenue: 0,
-    totalPenalty: 0,
-    rank: null,
-    bonus: null,
-    paidBaseSalary: null,
-    paidBonus: null,
-    paidTotalAmount: null,
-    paymentStatus: null,
-    paidAt: null,
-    payoutCurrency: "VND",
-    payoutRate: 1,
-    completedPayout: 500000,
-    pendingPayout: 0,
-    bonusPayout: null,
-    paidPayoutCurrency: null,
-    paidPayoutAmount: null,
-    paidPayoutRate: null,
-    ...overrides,
-  }
-}
-
-function payroll(row: PayrollEditorRow): PayrollDataResponse {
-  return {
-    month: 8,
-    year: 2026,
-    lockStatus: { month: 8, year: 2026, isLocked: true, lockedAt: "2026-09-01T00:00:00", lockedBy: "u-owner" },
-    editors: [row],
-    ratesAsOf: null,
-    ratesLive: null,
-  }
-}
-
-const PAID_ELSEWHERE = editor({
-  paidBaseSalary: 500000,
-  paidBonus: 0,
-  paidTotalAmount: 500000,
-  paymentStatus: "PAID",
-  paidAt: "2026-09-02T09:00:00",
-  paidPayoutCurrency: "VND",
-  paidPayoutAmount: 500000,
-  paidPayoutRate: 1,
-})
-
 let toastAdd: ReturnType<typeof vi.spyOn>
 
+const OPEN_DETAIL = testDetail({
+  period: testPeriodInfo({ id: "pp-oct", name: "October 2026", status: "OPEN", lockedAt: null }),
+  source: "LIVE",
+  totals: { editorCount: 2, base: 17000000, bonus: 0, total: 17000000, paid: 0, paidCount: 0, unpaidCount: 2 },
+  tasksWithoutPeriodCount: 1,
+  tasksWithoutPeriod: [testTaskWithoutPeriod()],
+})
+
 beforeEach(() => {
-  vi.mocked(getPayrollData).mockReset()
-  vi.mocked(getBonusConfig).mockReset().mockRejectedValue(new Error("not needed here"))
-  vi.mocked(confirmPayrollPayment).mockReset()
+  resetPayrollPeriodsCache()
+  workspace.profile = { id: "p-1", name: "Velox Studio", role: "OWNER" }
+  workspace.workspaceRole = "OWNER"
+  vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(testPeriodList()))
+  vi.mocked(createPayrollPeriod).mockReset()
+  vi.mocked(deletePayrollPeriod).mockReset()
+  vi.mocked(getPayrollPeriodDetail)
+    .mockReset()
+    .mockImplementation(async (_ws, periodId) => okResponse(periodId === "pp-oct" ? OPEN_DETAIL : testDetail()))
+  vi.mocked(getPayrollDiscrepancies).mockReset()
+  vi.mocked(recordPayrollPayment).mockReset()
+  vi.mocked(lockPayrollPeriod).mockReset()
+  vi.mocked(getBonusConfig)
+    .mockReset()
+    .mockResolvedValue(okResponse({ profileId: "p-1", maxTiers: 10, tiers: [{ rank: 1, enabled: true, percent: 10 }] }))
+  vi.mocked(getWorkspaceMembers).mockReset().mockResolvedValue(okResponse([]))
+  vi.mocked(getProfileMembers).mockReset().mockResolvedValue(okResponse([]))
   toastAdd = vi.spyOn(toast, "add").mockImplementation(() => "toast-id")
 })
 
@@ -91,72 +102,196 @@ afterEach(() => {
   toastAdd.mockRestore()
 })
 
-async function openRecordPayment() {
-  render(<SalaryView />)
-  const rowButton = await screen.findByRole("button", { name: "Record payment" })
-  fireEvent.click(rowButton)
-  return screen.findByRole("dialog")
+async function pickPeriod(name: RegExp) {
+  fireEvent.click(screen.getByRole("combobox", { name: "Payroll period" }))
+  const option = within(await screen.findByRole("listbox")).getByRole("option", { name })
+  fireEvent.pointerDown(option)
+  fireEvent.click(option)
 }
 
-describe("SalaryView — Record payment (QA VQ-04)", () => {
-  it("closes the stale form and reloads when the payment was already recorded (1594)", async () => {
-    vi.mocked(getPayrollData)
-      .mockResolvedValueOnce(ok(payroll(editor())))
-      .mockResolvedValueOnce(ok(payroll(PAID_ELSEWHERE)))
-    vi.mocked(confirmPayrollPayment).mockRejectedValue(
-      new ApiError(400, "Lương kỳ này đã được ghi trả — hoàn tác thanh toán trước khi ghi lại số khác", 1594)
-    )
+describe("SalaryView", () => {
+  it("opens on the newest open period with its live figures", async () => {
+    render(<SalaryView />)
 
-    const dialog = await openRecordPayment()
-    fireEvent.click(within(dialog).getByRole("button", { name: "Record payment" }))
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    await waitFor(() => expect(getPayrollData).toHaveBeenCalledTimes(2))
-    expect(toastAdd).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "error",
-        title: "Editor One is already paid",
-        description: "This payment is already recorded. Revert it first to record different amounts.",
-      })
-    )
-    // The reloaded row offers Paid (with Revert), not Record payment.
-    expect(await screen.findByRole("button", { name: "Paid" })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Record payment" })).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Salary" })).toBeInTheDocument()
+    expect(await screen.findByText("October 2026 · Payroll period")).toBeInTheDocument()
+    await waitFor(() => expect(getPayrollPeriodDetail).toHaveBeenCalledWith("ws-1", "pp-oct"))
+    expect(await screen.findByText("Base salaries")).toBeInTheDocument()
+    expect(screen.getByText("17.000.000 ₫")).toBeInTheDocument()
+    expect(screen.getByText(/Live figures from this period's tasks/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Calculate bonuses" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: /Tasks without a period/ })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Bonus tiers" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Record payment for An Nguyen" })).toBeDisabled()
   })
 
-  it("keeps the form open for any other failure, in English", async () => {
-    vi.mocked(getPayrollData).mockResolvedValue(ok(payroll(editor())))
-    vi.mocked(confirmPayrollPayment).mockRejectedValue(new ApiError(400, "Tiền thưởng phải đúng bằng số đã tính", 4242))
-
-    const dialog = await openRecordPayment()
-    fireEvent.click(within(dialog).getByRole("button", { name: "Record payment" }))
-
-    await waitFor(() =>
-      expect(toastAdd).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "error", title: "Couldn't record payment", description: "Please try again." })
-      )
+  it("switches to a locked period, with its changes after lock", async () => {
+    vi.mocked(getPayrollPeriodDetail).mockImplementation(async (_ws, periodId) =>
+      okResponse(periodId === "pp-oct" ? OPEN_DETAIL : testDetail({ discrepancyCount: 1 }))
     )
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
-    expect(getPayrollData).toHaveBeenCalledTimes(1)
+    vi.mocked(getPayrollDiscrepancies).mockResolvedValue(
+      okResponse({ payrollPeriodId: "pp-sep", periodName: "September 2026", periodStatus: "LOCKED", count: 1, discrepancies: [testDiscrepancy()] })
+    )
+    render(<SalaryView />)
+    await screen.findByText("Calculate bonuses")
+
+    await pickPeriod(/September 2026/)
+    await waitFor(() => expect(getPayrollPeriodDetail).toHaveBeenCalledWith("ws-1", "pp-sep"))
+    expect(await screen.findByRole("button", { name: "Close period" })).toBeInTheDocument()
+    expect(screen.getByText("September 2026 · Payroll period")).toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: "Brand film" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Record payment for An Nguyen" })).toBeEnabled()
   })
 
-  it("records and reloads on success", async () => {
-    vi.mocked(getPayrollData)
-      .mockResolvedValueOnce(ok(payroll(editor())))
-      .mockResolvedValueOnce(ok(payroll(PAID_ELSEWHERE)))
-    vi.mocked(confirmPayrollPayment).mockResolvedValue(ok({} as PayrollResponse))
+  it("records a payment, reads the period again and puts focus on the row's new button", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(
+      okResponse(testPeriodList({ periods: [SEP_2026], defaultPeriodId: null }))
+    )
+    const paidAn = testDetail({
+      editors: testDetail().editors.map((e) =>
+        e.userId === "u-an" ? { ...e, paymentStatus: "PAID" as const, payment: testPayment(), payments: [testPayment()] } : e
+      ),
+    })
+    vi.mocked(getPayrollPeriodDetail)
+      .mockResolvedValueOnce(okResponse(testDetail()))
+      .mockResolvedValue(okResponse(paidAn))
+    vi.mocked(recordPayrollPayment).mockResolvedValue(okResponse(testPayment()))
+    render(<SalaryView />)
 
-    const dialog = await openRecordPayment()
+    fireEvent.click(await screen.findByRole("button", { name: "Record payment for An Nguyen" }))
+    const dialog = await screen.findByRole("dialog")
     fireEvent.click(within(dialog).getByRole("button", { name: "Record payment" }))
 
-    await waitFor(() =>
-      expect(toastAdd).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "Payment recorded for Editor One" })
-      )
+    await waitFor(() => expect(recordPayrollPayment).toHaveBeenCalledWith("ws-1", "pp-sep", { userId: "u-an" }))
+    await waitFor(() => expect(getPayrollPeriodDetail).toHaveBeenCalledTimes(2))
+    const paid = await screen.findByRole("button", { name: "Paid: options for An Nguyen" })
+    await waitFor(() => expect(paid).toHaveFocus())
+  })
+
+  it("stays on the period it shows when a Lock, or a period created from the Close dialog, changes the default", async () => {
+    const sepOpen = testPeriod("pp-sep", "OPEN", "September 2026")
+    const octLocked = { ...OCT_2026, status: "LOCKED" as const }
+    const nov = testPeriod("pp-nov", "OPEN", "November 2026")
+    let serverList = testPeriodList({ periods: [OCT_2026, sepOpen], defaultPeriodId: "pp-oct" })
+    let octDetail = OPEN_DETAIL
+    vi.mocked(listPayrollPeriods).mockImplementation(async () => okResponse(serverList))
+    vi.mocked(getPayrollPeriodDetail).mockImplementation(async (_ws, periodId) =>
+      okResponse(periodId === "pp-oct" ? octDetail : testDetail())
     )
-    expect(confirmPayrollPayment).toHaveBeenCalledWith(
-      "ws-1",
-      expect.objectContaining({ userId: "u-ed1", baseSalary: 500000, bonus: 0, totalAmount: 500000 })
+    vi.mocked(lockPayrollPeriod).mockResolvedValue(
+      okResponse({ period: octLocked, snapshotTaskCount: 3, editors: [], bonuses: [] })
     )
+    vi.mocked(createPayrollPeriod).mockResolvedValue(okResponse(nov))
+    render(<SalaryView />)
+    expect(await screen.findByText("October 2026 · Payroll period")).toBeInTheDocument()
+
+    // Lock October: the newest OPEN period (the list's default) becomes September — the page stays on October.
+    serverList = testPeriodList({ periods: [octLocked, sepOpen], defaultPeriodId: "pp-sep" })
+    octDetail = testDetail({
+      period: testPeriodInfo({ id: "pp-oct", name: "October 2026", status: "LOCKED" }),
+      unfinishedTaskCount: 2,
+    })
+    fireEvent.click(await screen.findByRole("button", { name: "Calculate bonuses" }))
+    const lockDialog = await screen.findByRole("dialog")
+    fireEvent.click(within(lockDialog).getByRole("button", { name: "Calculate bonuses" }))
+    await waitFor(() => expect(lockPayrollPeriod).toHaveBeenCalledWith("ws-1", "pp-oct"))
+    fireEvent.click(await screen.findByRole("button", { name: "Close period" }))
+    expect(screen.getByText("October 2026 · Payroll period")).toBeInTheDocument()
+    expect(getPayrollPeriodDetail).not.toHaveBeenCalledWith("ws-1", "pp-sep")
+
+    // Create a period from the Close dialog: it becomes the default, yet the page and the dialog stay put.
+    const closeDialog = await screen.findByRole("dialog", { name: "Close October 2026?" })
+    const target = within(closeDialog).getByRole("combobox", { name: "Move the 2 unfinished tasks to" })
+    await waitFor(() => expect(target).toHaveTextContent("September 2026"))
+    serverList = testPeriodList({ periods: [nov, octLocked, sepOpen], defaultPeriodId: "pp-nov" })
+    fireEvent.click(target)
+    const option = within(await screen.findByRole("listbox")).getByRole("option", { name: "Create period" })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    const createDialog = await screen.findByRole("dialog", { name: "Create period" })
+    expect(within(createDialog).getByLabelText("Name")).toHaveValue("November 2026")
+    fireEvent.click(within(createDialog).getByRole("button", { name: "Create period" }))
+
+    await waitFor(() => expect(createPayrollPeriod).toHaveBeenCalledWith("ws-1", { name: "November 2026" }))
+    await waitFor(() => expect(target).toHaveTextContent("November 2026"))
+    expect(screen.getByRole("dialog", { name: "Close October 2026?" })).toBeInTheDocument()
+    expect(screen.getByText("October 2026 · Payroll period")).toBeInTheDocument()
+    expect(getPayrollPeriodDetail).not.toHaveBeenCalledWith("ws-1", "pp-nov")
+  })
+
+  it("offers to create the first period when the workspace has none", async () => {
+    vi.mocked(listPayrollPeriods)
+      .mockResolvedValueOnce(okResponse({ ...emptyPeriodList(), tasksWithoutPeriodCount: 3 }))
+      .mockResolvedValue(okResponse(testPeriodList({ periods: [OCT_2026] })))
+    vi.mocked(createPayrollPeriod).mockResolvedValue(okResponse(OCT_2026))
+    render(<SalaryView />)
+
+    expect(await screen.findByRole("heading", { name: "No payroll period yet" })).toBeInTheDocument()
+    expect(screen.getByText(/3 tasks are waiting for a period/)).toBeInTheDocument()
+    expect(getPayrollPeriodDetail).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Create your first period" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("October 2026")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create period" }))
+
+    await waitFor(() => expect(createPayrollPeriod).toHaveBeenCalledWith("ws-1", { name: "October 2026" }))
+    await waitFor(() => expect(getPayrollPeriodDetail).toHaveBeenCalledWith("ws-1", "pp-oct"))
+    // The empty state (and its dialog) is gone: focus lands on the period picker that replaced it.
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Payroll period" })).toHaveFocus())
+  })
+
+  it("puts focus on Create your first period once the last period is deleted", async () => {
+    vi.mocked(listPayrollPeriods)
+      .mockResolvedValueOnce(okResponse(testPeriodList({ periods: [OCT_2026] })))
+      .mockResolvedValue(okResponse(emptyPeriodList()))
+    vi.mocked(deletePayrollPeriod).mockResolvedValue({ code: 200, message: "Success", data: null })
+    render(<SalaryView />)
+    expect(await screen.findByText("October 2026 · Payroll period")).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Period options" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete period" }))
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete period" }))
+
+    await waitFor(() => expect(deletePayrollPeriod).toHaveBeenCalledWith("ws-1", "pp-oct"))
+    const create = await screen.findByRole("button", { name: "Create your first period" })
+    await waitFor(() => expect(create).toHaveFocus())
+  })
+
+  it("tells someone who isn't a workspace admin to ask for the first period", async () => {
+    workspace.workspaceRole = "MEMBER"
+    vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
+    render(<SalaryView />)
+    expect(await screen.findByText("Ask a workspace admin to create the first period.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Create your first period" })).not.toBeInTheDocument()
+  })
+
+  it("doesn't read payroll for someone who isn't a team admin", async () => {
+    workspace.profile = { id: "p-1", name: "Velox Studio", role: "USER" }
+    render(<SalaryView />)
+    expect(await screen.findByText("Payroll is for the team's owner and admins")).toBeInTheDocument()
+    expect(getPayrollPeriodDetail).not.toHaveBeenCalled()
+  })
+
+  it("shows a failed read in English with a retry", async () => {
+    vi.mocked(getPayrollPeriodDetail)
+      .mockRejectedValueOnce(new ApiError(403, "Không có quyền", 1103))
+      .mockResolvedValue(okResponse(OPEN_DETAIL))
+    render(<SalaryView />)
+    expect(await screen.findByText("You don't have access to this workspace.")).toBeInTheDocument()
+    expect(screen.queryByText("Không có quyền")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByText("Base salaries")).toBeInTheDocument()
+  })
+
+  it("shows the period list's failure with a retry", async () => {
+    vi.mocked(listPayrollPeriods)
+      .mockRejectedValueOnce(new ApiError(500, "Lỗi", 9999))
+      .mockResolvedValue(okResponse(testPeriodList()))
+    render(<SalaryView />)
+    expect(await screen.findByText("Couldn't load the payroll periods.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByText("October 2026 · Payroll period")).toBeInTheDocument()
   })
 })

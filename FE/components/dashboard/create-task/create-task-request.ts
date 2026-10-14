@@ -15,6 +15,11 @@ export interface SharedTaskFields {
   assigneeId?: string
   /** An OWNER/ADMIN of the workspace (else the server answers 1595); blank = no Manager. */
   managerId?: string
+  /**
+   * Payroll period round C — an OPEN period of the workspace (else 1603 / 1604, nothing created); blank = the server
+   * stamps the newest OPEN one, or none when no period is open.
+   */
+  payrollPeriodId?: string
   /** `yyyy-MM-ddTHH:mm:ss`. */
   deadline?: string
   type?: string
@@ -56,6 +61,7 @@ export function createTaskRequest(title: string, fields: SharedTaskFields): Crea
     clientId: fields.clientId,
     assigneeId: filled(fields.assigneeId),
     managerId: filled(fields.managerId),
+    payrollPeriodId: filled(fields.payrollPeriodId),
     deadline: fields.deadline,
     type: fields.type,
     kind: fields.kind,

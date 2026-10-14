@@ -15,6 +15,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getClientInvoices: vi.fn(),
     getClientPayments: vi.fn(),
     getClientContacts: vi.fn(),
+    // Round C: the Billing history's period filter reads the period list — a workspace without any period here.
+    listPayrollPeriods: vi.fn(async () => ({
+      code: 200,
+      message: "Success",
+      data: { periods: [], defaultPeriodId: null, suggestedName: "October 2026", tasksWithoutPeriodCount: 0 },
+    })),
   }
 })
 

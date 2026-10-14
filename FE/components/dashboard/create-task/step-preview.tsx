@@ -13,6 +13,8 @@ import { taskKindOption } from "@/components/dashboard/create-task/task-kinds"
 interface StepPreviewProps {
   form: CreateTaskFormData
   members: WorkspaceMemberRow[]
+  /** Payroll period round C — the period the task(s) will be created in ("No period" when none is open). */
+  periodLabel?: string
 }
 
 const vndFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
@@ -66,7 +68,7 @@ export function Section({
 /** Nothing picked: the server makes the creator the Manager (QA VQ-16, catalogue [ADD-11] a). */
 const DEFAULT_MANAGER_LABEL = "You (default)"
 
-export default function StepPreview({ form, members }: StepPreviewProps) {
+export default function StepPreview({ form, members, periodLabel }: StepPreviewProps) {
   const assignee = members.find((m) => m.userId === form.assigneeId)
   const manager = form.managerId ? members.find((m) => m.userId === form.managerId) : undefined
   const videoNames = getVideoNames(form.videoNames, form.kind)
@@ -93,6 +95,7 @@ export default function StepPreview({ form, members }: StepPreviewProps) {
             label="Manager"
             value={!form.managerId ? DEFAULT_MANAGER_LABEL : manager ? memberDisplayName(manager) : ""}
           />
+          {periodLabel !== undefined && <PreviewRow label="Period" value={periodLabel} />}
           <PreviewRow label="Editor" value={assignee ? memberDisplayName(assignee) : "Task queue"} />
         </Section>
 

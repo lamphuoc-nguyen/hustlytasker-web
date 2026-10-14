@@ -15,7 +15,8 @@ import TaskManagerField, {
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, updateTask: vi.fn(), getTask: vi.fn() }
+  // listPayrollPeriods: the Instructions panel's Period field (round C) reads the period list — never the network here.
+  return { ...actual, updateTask: vi.fn(), getTask: vi.fn(), listPayrollPeriods: vi.fn(() => new Promise(() => {})) }
 })
 
 function ok<T>(data: T): ApiResponse<T> {

@@ -36,6 +36,8 @@ function invoice(status: string, overrides: Partial<InvoiceResponse> = {}): Invo
     clientDepositDeducted: 50,
     totalDue: 250,
     status,
+    payrollPeriodId: null,
+    payrollPeriodName: null,
     ...overrides,
   }
 }

@@ -64,6 +64,8 @@ export async function createTasksInScope(
     deadline?: string
     /** The picked Manager; absent = the creator (the server default). */
     managerId?: string
+    /** Payroll period round C — an OPEN period; absent = the newest OPEN one (the server default), or none. */
+    payrollPeriodId?: string
     assigneeId?: string
     extras?: TaskExtras
   },
@@ -83,6 +85,7 @@ export async function createTasksInScope(
       type,
       deadline,
       managerId: input.managerId,
+      payrollPeriodId: input.payrollPeriodId,
       assigneeId: input.assigneeId,
       jobPriceUSD: extras.jobPriceUSD,
       wageVND: extras.wageVND,
@@ -178,12 +181,15 @@ export function NewTaskMenu({
   members = [],
   onCreated,
   className,
+  canCreatePeriod = false,
 }: {
   workspaceId: string | null
   scope?: TaskScope
   members?: WorkspaceMemberRow[]
   onCreated: (taskIds: string[]) => void | Promise<void>
   className?: string
+  /** "Several tasks" may offer "Create period" in its Period field (workspace and team admin — `canWritePayroll`). */
+  canCreatePeriod?: boolean
 }) {
   const [pendingKind, setPendingKind] = useState<TaskKind | null>(null)
   const [bulkOpen, setBulkOpen] = useState(false)
@@ -258,6 +264,7 @@ export function NewTaskMenu({
         scope={scope}
         members={members}
         onCreated={onCreated}
+        canCreatePeriod={canCreatePeriod}
       />
     </>
   )

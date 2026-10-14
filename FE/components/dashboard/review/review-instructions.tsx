@@ -10,6 +10,7 @@ import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { Button } from "@/components/ui/button"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
 import TaskManagerField from "@/components/dashboard/task/task-manager-field"
+import TaskPeriodField from "@/components/dashboard/task/task-period-field"
 
 const URL_PATTERN = /(https?:\/\/[^\s|]+)/g
 /** Pause after the last keystroke before saving. */
@@ -81,12 +82,15 @@ type SaveState =
 export default function ReviewInstructions({
   task,
   canEdit,
+  canCreatePeriod = false,
   onTaskSaved,
   members,
   currentUserId,
 }: {
   task: TaskResponse | null
   canEdit: boolean
+  /** The Period field may offer "Create period" (workspace and team admin — `canWritePayroll`). */
+  canCreatePeriod?: boolean
   /** The task as the save returned it — the page keeps its copy (and version) current. */
   onTaskSaved: (task: TaskResponse) => void
   /** The workspace roster — names the Manager and lists who can be picked. */
@@ -190,6 +194,8 @@ export default function ReviewInstructions({
         currentUserId={currentUserId}
         onTaskSaved={onTaskSaved}
       />
+
+      <TaskPeriodField task={task} canEdit={canEdit} canCreatePeriod={canCreatePeriod} onTaskSaved={onTaskSaved} />
 
       {canEdit ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2">

@@ -45,6 +45,7 @@ function settings(overrides: Partial<WorkspaceSettingsResponse> = {}): Workspace
     idleEditorFixDays: 1,
     idleClientEnabled: true,
     idleClientDays: 3,
+    monthlyRankCountsAdjustments: false,
     ...overrides,
   }
 }

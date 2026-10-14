@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 
-import ProjectTaskList, { type ProjectTaskListProps } from "@/components/dashboard/project/project-task-list"
+import ProjectTaskList, {
+  ALL_LIST_COLUMNS,
+  GLOBAL_LIST_COLUMNS,
+  LIST_COLUMN_LABELS,
+  type ProjectTaskListProps,
+} from "@/components/dashboard/project/project-task-list"
 import type { TaskListItemResponse } from "@/lib/api"
 
 function task(id: string, status: string, title = id): TaskListItemResponse {
@@ -16,6 +21,8 @@ function task(id: string, status: string, title = id): TaskListItemResponse {
     clientId: 10,
     projectFolderId: null,
     workspaceId: "ws-1",
+    payrollPeriodId: null,
+    payrollPeriodName: null,
     jobPriceUSD: null,
     profitVND: null,
   wageVND: null,
@@ -25,7 +32,6 @@ function task(id: string, status: string, title = id): TaskListItemResponse {
   editorCurrency: "VND",
   editorAmount: null,
     isArchived: false,
-    isPenalized: false,
     version: 1,
     rawFootageUrl: null,
     createdAt: "2026-09-01T00:00:00Z",
@@ -299,5 +305,32 @@ describe("ProjectTaskList — status automation v2 (spec §10)", () => {
       dataTransfer: { files: [video], types: ["Files"] },
     })
     expect(onDropFiles).toHaveBeenCalledWith("inProgress", [video])
+  })
+})
+
+describe("ProjectTaskList — Period column (payroll period round C)", () => {
+  it("is offered, hidden by default (not in the project or Global View defaults)", () => {
+    expect(ALL_LIST_COLUMNS).toContain("period")
+    expect(GLOBAL_LIST_COLUMNS).toContain("period")
+    expect(LIST_COLUMN_LABELS.period).toBe("Period")
+    render(<ProjectTaskList {...props()} />)
+    expect(screen.queryByLabelText("Resize Period")).not.toBeInTheDocument()
+  })
+
+  it("shows each task's period name, or \"No period\"", () => {
+    render(
+      <ProjectTaskList
+        {...props({
+          columns: ["period", "status"],
+          tasks: [
+            { ...task("t1", IN_PROGRESS, "With a period"), payrollPeriodId: "pp-oct", payrollPeriodName: "October 2026" },
+            task("t2", IN_PROGRESS, "Without one"),
+          ],
+        })}
+      />
+    )
+    expect(screen.getByLabelText("Resize Period")).toBeInTheDocument()
+    expect(stage("In Progress").getByText("October 2026")).toBeInTheDocument()
+    expect(stage("In Progress").getByText("No period")).toBeInTheDocument()
   })
 })

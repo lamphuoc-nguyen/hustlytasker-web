@@ -10,15 +10,16 @@ import {
 
 /**
  * QA VQ-16 — every wizard field to its API field, the same for one task and for a batch (catalogue [ADD-02] a):
- * Manager → `managerId`, Editor → `assigneeId`, Notes → `notesEn`, Collect file → `collectFilesLink`, and the links
- * inside the create call — Raw footage → `links.linkRaw`, B-rolls → `links.linkBroll`, Submit file →
- * `links.submissionFolder`, References → `links.referenceLink`, Script → `links.scriptLink`. Nothing goes to
- * `fileLink`: that is the Delivery folder, empty at creation ([ADD-02] b).
+ * Manager → `managerId`, Period → `payrollPeriodId`, Editor → `assigneeId`, Notes → `notesEn`, Collect file →
+ * `collectFilesLink`, and the links inside the create call — Raw footage → `links.linkRaw`, B-rolls →
+ * `links.linkBroll`, Submit file → `links.submissionFolder`, References → `links.referenceLink`, Script →
+ * `links.scriptLink`. Nothing goes to `fileLink`: that is the Delivery folder, empty at creation ([ADD-02] b).
  */
 export function wizardTaskFields(form: CreateTaskFormData, clientId: number | undefined): SharedTaskFields {
   return {
     clientId,
     managerId: form.managerId,
+    payrollPeriodId: form.payrollPeriodId,
     assigneeId: form.assigneeId,
     deadline: form.deadline ? `${form.deadline}T00:00:00` : undefined,
     type: form.taskType,

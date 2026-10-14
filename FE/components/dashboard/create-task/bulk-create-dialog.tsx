@@ -31,6 +31,7 @@ import type { PriceTemplateResponse, TagCategoryResponse, TaskKind } from "@/lib
 import { canManageWorkspace } from "@/lib/access"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import { useCreateTaskDraft, type CreateTaskDraftControls } from "@/lib/hooks/use-create-task-draft"
 import {
   createTaskDraftContext,
@@ -53,6 +54,7 @@ import {
   type TaskScope,
 } from "@/components/dashboard/create-task/new-task-menu"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
+import CreateTaskPeriodField, { periodToSend } from "@/components/dashboard/create-task/period-field"
 import {
   EMPTY_SEVERAL_TASKS_DRAFT,
   parseSeveralTasksDraft,
@@ -80,6 +82,8 @@ interface BulkCreateProps {
   scope?: TaskScope
   members: WorkspaceMemberRow[]
   onCreated: (taskIds: string[]) => void | Promise<void>
+  /** The Period field may offer "Create period" (workspace and team admin — `canWritePayroll`). */
+  canCreatePeriod?: boolean
 }
 
 const vnd = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
@@ -202,6 +206,7 @@ function BulkCreateForm({
   draftPreset,
   draftRef,
   busyRef,
+  canCreatePeriod = false,
 }: BulkCreateFormProps) {
   const { user: currentUser } = useCurrentUser()
   const { byId } = useClientTree()
@@ -228,6 +233,9 @@ function BulkCreateForm({
   const [deadlineDate, setDeadlineDate] = useState(initial.values.deadlineDate)
   const [deadlineTime, setDeadlineTime] = useState(initial.values.deadlineTime)
   const [managerId, setManagerId] = useState(initial.values.managerId)
+  // Payroll period round C: "" = the newest OPEN period (preselected in the field, the server's default).
+  const [payrollPeriodId, setPayrollPeriodId] = useState(initial.values.payrollPeriodId)
+  const periods = usePayrollPeriods(workspaceId)
   const [assigneeId, setAssigneeId] = useState(initial.values.assigneeId)
   // Finance
   const [usdText, setUsdText] = useState(initial.values.usdText)
@@ -255,6 +263,7 @@ function BulkCreateForm({
       deadlineDate,
       deadlineTime,
       managerId,
+      payrollPeriodId,
       assigneeId,
       usdText,
       wage,
@@ -275,6 +284,7 @@ function BulkCreateForm({
       deadlineDate,
       deadlineTime,
       managerId,
+      payrollPeriodId,
       assigneeId,
       usdText,
       wage,
@@ -306,6 +316,7 @@ function BulkCreateForm({
     setDeadlineDate(empty.deadlineDate)
     setDeadlineTime(empty.deadlineTime)
     setManagerId(empty.managerId)
+    setPayrollPeriodId(empty.payrollPeriodId)
     setAssigneeId(empty.assigneeId)
     setUsdText(empty.usdText)
     setWage(empty.wage)
@@ -360,6 +371,8 @@ function BulkCreateForm({
         type,
         deadline: deadlineDate ? `${deadlineDate}T${deadlineTime || "00:00"}:00` : undefined,
         managerId: managerId || undefined,
+        // A period picked earlier that is no longer OPEN (a restored draft) goes as the default instead.
+        payrollPeriodId: periodToSend(payrollPeriodId, periods) || undefined,
         assigneeId: assigneeId || undefined,
         extras: {
           jobPriceUSD: usd > 0 ? usd : undefined,
@@ -480,6 +493,13 @@ function BulkCreateForm({
                 triggerClassName="w-full"
               />
             </Field>
+            <CreateTaskPeriodField
+              workspaceId={workspaceId}
+              value={payrollPeriodId}
+              onChange={setPayrollPeriodId}
+              plural
+              canCreate={canCreatePeriod}
+            />
             <Field label="Editor">
               <AssigneePicker
                 members={members}

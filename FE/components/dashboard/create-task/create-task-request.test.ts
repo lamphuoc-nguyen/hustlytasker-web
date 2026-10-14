@@ -252,6 +252,8 @@ describe("the create-task wizard → API round trip (QA VQ-16)", () => {
   it("leaves out what wasn't filled in — blank Manager/editor, no links — and trims the links", () => {
     const bare = createTaskRequest("QA-one", wizardTaskFields({ ...emptyCreateTaskForm, videoNames: "QA-one" }, undefined))
     expect(bare.managerId).toBeUndefined()
+    // Payroll period round C: nothing picked = nothing sent — the server stamps the newest OPEN period (or none).
+    expect(bare.payrollPeriodId).toBeUndefined()
     expect(bare.assigneeId).toBeUndefined()
     expect(bare.links).toBeUndefined()
     expect(bare.collectFilesLink).toBeUndefined()
@@ -373,5 +375,14 @@ describe("createTasksInScope — the New Task menu and \"Several tasks\" (QA VQ-
       error: "The chosen manager isn't an owner or admin of this workspace any more. Pick another manager.",
     })
     expect(bulkUpdateTasks).not.toHaveBeenCalled()
+  })
+})
+
+describe("payroll period on create (round C)", () => {
+  it("sends the picked period on the single call and on every batch row", () => {
+    const fields = wizardTaskFields({ ...FULL_FORM, payrollPeriodId: "pp-oct" }, 42)
+    expect(fields.payrollPeriodId).toBe("pp-oct")
+    expect(createTaskRequest("QA-one", fields).payrollPeriodId).toBe("pp-oct")
+    expect(createTaskRequest("QA-one", { payrollPeriodId: "  " }).payrollPeriodId).toBeUndefined()
   })
 })

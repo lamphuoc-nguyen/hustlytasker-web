@@ -23,7 +23,6 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
 
   // Assigning (or creating a task with an assignee)
   1131: "That person isn't in this workspace.",
-  1132: "That person can't take new tasks while they're on rank D.",
   1256: "That person isn't available at this task's deadline. Check their working hours and time off on the Availability page.",
 
   // The task's Manager, on create or on the task (QA VQ-16)
@@ -77,6 +76,41 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1600: "This payment was already submitted with different details. Check the payments list, then try again.",
   1601: "Value and wage are the same amount. Enter it once, or enter the same number in both.",
   1602: "One of these tasks was cancelled or archived, so it can't be billed. Reload the list.",
+
+  // Payroll periods (contract ka-api-contract.md §7). Codes whose meaning depends on the action (1197, 1199, 1200,
+  // 1348, 1355, 1357, 1594, 1604) have a general text here; lib/payroll-errors.ts words them per action.
+  1596: "Bonus tiers aren't valid. Use ranks 1 to 10, each once, with a percent from 0 to 100.",
+  1603: "This payroll period wasn't found in this workspace. Reload and pick another one.",
+  1604: "This payroll period isn't open. Only an open period takes tasks or adjustments.",
+  1605: "This period still has unfinished or unpaid tasks. Choose an open period to move them to.",
+  1606: "A payroll period with this name already exists. Pick another name.",
+  1607: "The base differs from the computed one. Add a reason for the change.",
+  1608: "Some of these tasks aren't in the payroll period chosen for this invoice. Reload the list for that period.",
+  1609: "Only an open period with no tasks, payments or invoices can be deleted.",
+  1197: "This payroll period doesn't allow this change. If it's locked, revert its bonuses first. If it's closed, move the task to an open period first.",
+  1199: "There's nothing to pay in this period yet: no completed task with an editor.",
+  1200: "That amount isn't valid for this payroll.",
+  1201: "There's no recorded payment to revert.",
+  1202: "Someone else just changed this payroll period. Reload and try again.",
+  1203: "This workspace isn't linked to a team, so it has no payroll.",
+  1348: "This task's editor was already paid in its period, so its money can't change.",
+  1355: "Calculate bonuses first. That locks the period.",
+  1357: "This period has recorded payments, or another period's adjustment points at it. Revert those first.",
+  1512: "Payouts can't be made in this currency. Pick VND, USD, AUD, CAD, SGD, HKD, NZD, EUR, GBP or CNY.",
+
+  // Access and limits the payroll and task-period screens can now meet
+  1102: "Only the team's owner or admins can do this.",
+  1103: "You don't have access to this workspace.",
+  1109: "This workspace isn't active.",
+  1117: "That person isn't a member of this workspace.",
+  1125: "This task wasn't found. It may have been deleted.",
+  // Also what an editor gets for changing a task's payroll period (owners and admins only)
+  1126: "You don't have access to this task.",
+  // The plan gates the payroll routes check (PAYROLL_FULL; writes are refused while a lapsed plan is in grace)
+  1270: "Your team's plan is in its grace period, so changes are paused. Renew the plan to make changes again.",
+  1271: "Your team's plan is locked. Renew it to use this again.",
+  1272: "Your team's plan doesn't include this feature.",
+  429: "Too many changes in a short time. Wait a few minutes and try again.",
 }
 
 /**

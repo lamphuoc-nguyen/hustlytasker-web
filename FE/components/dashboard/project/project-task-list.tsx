@@ -99,6 +99,8 @@ export type ListColumn =
   | "due"
   | "assignee"
   | "pricing"
+  /** Payroll period round C — the task's payroll period; offered, hidden by default. */
+  | "period"
   | "status"
   | "revisions"
   | "raw"
@@ -112,6 +114,7 @@ export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
   due: "Deadline",
   assignee: "Assignees",
   pricing: "Pricing",
+  period: "Period",
   status: "Status",
   revisions: "Revisions",
   raw: "Raw footage",
@@ -125,6 +128,7 @@ export const ALL_LIST_COLUMNS: ListColumn[] = [
   "due",
   "assignee",
   "pricing",
+  "period",
   "status",
   "revisions",
   "raw",
@@ -140,6 +144,7 @@ export const GLOBAL_LIST_COLUMNS: ListColumn[] = [
   "due",
   "assignee",
   "pricing",
+  "period",
   "status",
   "revisions",
 ]
@@ -153,6 +158,7 @@ const COLUMN_WIDTHS: Record<ListColumn, number> = {
   due: 96,
   assignee: 168,
   pricing: 150,
+  period: 140,
   status: 168,
   revisions: 112,
   raw: 160,
@@ -895,6 +901,18 @@ function TaskRow({
     }
     if (column === "type") {
       return <span className="truncate text-xs text-muted-foreground">{task.type || "—"}</span>
+    }
+    if (column === "period") {
+      // Read-only here: the task's Period field and the bulk bar's "Move to period" change it.
+      return task.payrollPeriodName ? (
+        <span className="truncate text-sm" title={task.payrollPeriodName}>
+          {task.payrollPeriodName}
+        </span>
+      ) : task.payrollPeriodId ? (
+        <span className="text-xs text-muted-foreground">Unknown period</span>
+      ) : (
+        <span className="text-xs text-muted-foreground">No period</span>
+      )
     }
     if (column === "revisions") {
       // The latest delivered cut and the review notes still open on it — "V3 · ⚠ 2".

@@ -48,7 +48,7 @@ import { cn, getInitials } from "@/lib/utils"
 import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { guidedReviewAction } from "@/lib/review-send"
-import { canManageWorkspace } from "@/lib/access"
+import { canManageWorkspace, canWritePayroll } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
@@ -673,6 +673,7 @@ export default function DocumentReviewView({
           <ReviewInstructions
             task={task}
             canEdit={isWorkspaceAdmin}
+            canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
             onTaskSaved={setTask}
             members={members}
             currentUserId={currentUser?.id}

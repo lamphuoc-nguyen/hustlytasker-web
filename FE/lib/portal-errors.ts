@@ -17,7 +17,8 @@ export const PORTAL_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1177: "Write something first.",
   1178: "This can be rated once it's approved.",
   1179: "This work has already been rated.",
-  1180: "Pick a valid project and period.",
+  // Round B/C: a request is filed under one of the link's workspaces (never a payroll period).
+  1180: "Pick a valid brand and workspace.",
   1181: "Couldn't send your request. Please try again.",
   1182: "That code isn't right, or it has expired.",
   1183: "Too many wrong tries. Ask for a new code.",

@@ -6,7 +6,7 @@ import { assigneeErrorMessage } from "@/lib/task-errors"
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
 const LISTED_CODES = [
-  1131, 1132, 1256, // assignee (lib/task-errors.ts)
+  1131, 1256, // assignee (lib/task-errors.ts)
   1127, 1128, 1129, 1130, 1136, 1158, 1287, // manual status moves
   1520,
   1530, 1531,
@@ -18,6 +18,10 @@ const LISTED_CODES = [
   1002, // QA VQ-35: signup with an email or username already taken
   1600, 1601, 1602, // QA R3 money: payment key reused, value/wage disagree, task not billable
   1252, // impersonation: an action that is the other user's to take (r3-final: sign out everywhere)
+  // Payroll periods (round C, contract ka-api-contract.md §7)
+  1596, ...range(1603, 1609),
+  1197, 1199, 1200, 1201, 1202, 1203, 1348, 1355, 1357, 1512,
+  1102, 1103, 1109, 1117, 1125, 1126, 429,
 ]
 
 describe("apiErrorMessage", () => {
@@ -123,12 +127,48 @@ describe("apiErrorCode", () => {
 
 describe("assigneeErrorMessage (lib/task-errors.ts)", () => {
   it("keeps the assignee messages", () => {
-    expect(assigneeErrorMessage(new ApiError(400, "x", 1132), "fallback")).toBe(
-      "That person can't take new tasks while they're on rank D.",
-    )
+    expect(assigneeErrorMessage(new ApiError(400, "x", 1131), "fallback")).toBe("That person isn't in this workspace.")
   })
 
   it("falls back instead of showing the Vietnamese message", () => {
     expect(assigneeErrorMessage(new ApiError(400, "Không thể giao", 4242), "Couldn't assign.")).toBe("Couldn't assign.")
+  })
+})
+
+describe("the payroll period codes (round C)", () => {
+  it("matches the contract's wording for the new codes 1596 and 1603-1609", () => {
+    expect(apiErrorMessage(new ApiError(400, "Bậc thưởng không hợp lệ", 1596), "x")).toBe(
+      "Bonus tiers aren't valid. Use ranks 1 to 10, each once, with a percent from 0 to 100.",
+    )
+    expect(apiErrorMessage(new ApiError(400, "Workspace đã có kỳ lương trùng tên này", 1606), "x")).toBe(
+      "A payroll period with this name already exists. Pick another name.",
+    )
+    expect(apiErrorMessage(new ApiError(400, "Lương cơ bản khác số hệ thống tính", 1607), "x")).toBe(
+      "The base differs from the computed one. Add a reason for the change.",
+    )
+    expect(apiErrorMessage(new ApiError(400, "Một số task không thuộc kỳ lương đã chọn", 1608), "x")).toBe(
+      "Some of these tasks aren't in the payroll period chosen for this invoice. Reload the list for that period.",
+    )
+  })
+
+  it("words the plan gates the payroll routes check (1270-1272)", () => {
+    expect(apiErrorMessage(new ApiError(403, "Gói đang trong thời gian ân hạn", 1270), "x")).toMatch(/grace period/)
+    expect(apiErrorMessage(new ApiError(403, "Gói đã bị khoá", 1271), "x")).toBe(
+      "Your team's plan is locked. Renew it to use this again.",
+    )
+    expect(apiErrorMessage(new ApiError(403, "Gói không có tính năng", 1272), "x")).toBe(
+      "Your team's plan doesn't include this feature.",
+    )
+  })
+
+  it("round E: has no text for 1610 any more (a task on a client invoice changes period freely)", () => {
+    expect(API_ERROR_MESSAGES[1610]).toBeUndefined()
+    expect(apiErrorMessage(new ApiError(400, "Task đang nằm trên hoá đơn", 1610), "Couldn't move it.")).toBe("Couldn't move it.")
+  })
+
+  it("translates by code even when the server appends a detail (1605 ends with ': 3 task')", () => {
+    expect(apiErrorMessage(new ApiError(400, "Kỳ lương còn task chưa hoàn tất: 3 task", 1605), "x")).toBe(
+      "This period still has unfinished or unpaid tasks. Choose an open period to move them to.",
+    )
   })
 })

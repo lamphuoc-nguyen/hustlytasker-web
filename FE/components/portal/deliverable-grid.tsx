@@ -15,11 +15,14 @@ export default function DeliverableGrid({
   tasks,
   onOpen,
   emptyText,
+  periodNameOf,
 }: {
   tasks: PortalTask[]
   /** Opens the task's review. The live portal follows `productLink`; the preview shows a sample instead. */
   onOpen: (task: PortalTask) => void
   emptyText: string
+  /** Round C — the task's payroll period name (the snapshot's `periods`); a card without one shows none. */
+  periodNameOf?: (task: PortalTask) => string | null
 }) {
   if (tasks.length === 0) {
     return <p className="py-10 text-center text-sm text-muted-foreground">{emptyText}</p>
@@ -36,6 +39,7 @@ export default function DeliverableGrid({
           .filter(Boolean)
           .join(" · ")
         const openable = task.status !== "IN_PROGRESS"
+        const periodName = periodNameOf?.(task) ?? null
         return (
           <li key={task.id}>
             <button
@@ -53,6 +57,7 @@ export default function DeliverableGrid({
               />
               <div className="flex flex-col gap-2 px-1 pb-1">
                 <p className="line-clamp-2 text-sm font-semibold text-foreground">{task.title}</p>
+                {periodName && <p className="-mt-1 truncate text-xs text-muted-foreground">Period: {periodName}</p>}
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={cn(

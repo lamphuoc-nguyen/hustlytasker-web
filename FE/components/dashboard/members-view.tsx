@@ -19,7 +19,6 @@ import {
   getInvitationHistory,
   getProfileMembers,
   getWorkspaceMembers,
-  removeMember,
 } from "@/lib/api"
 import type { ProfileMemberResponse, WorkspaceMemberResponse, WorkspaceRole } from "@/lib/api"
 import { formatDateLabel, formatRole } from "@/lib/format-invitation"
@@ -64,6 +63,7 @@ import {
 } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import InviteDialog from "@/components/dashboard/invite-dialog"
+import RemoveMemberDialog from "@/components/dashboard/remove-member-dialog"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 
 const ROLES: WorkspaceRole[] = ["OWNER", "ADMIN", "MEMBER"]
@@ -198,6 +198,7 @@ function RowActions({
 export default function MembersView() {
   const {
     profile,
+    workspaces,
     workspaceId,
     workspaceRole,
     loading: workspaceLoading,
@@ -205,6 +206,8 @@ export default function MembersView() {
     reload: reloadWorkspace,
   } = useActiveWorkspace()
   const canManageMembers = canManageWorkspace(workspaceRole)
+  // Round C: Remove member asks first, with the member's unpaid pay (RemoveMemberDialog).
+  const [removingUserId, setRemovingUserId] = useState<string | null>(null)
 
   const [rows, setRows] = useState<MemberRow[]>([])
   const [pendingInviteCount, setPendingInviteCount] = useState(0)
@@ -307,20 +310,22 @@ export default function MembersView() {
     }
   }
 
-  async function removeOne(userId: string) {
-    if (!workspaceId) return
-    try {
-      await removeMember(workspaceId, userId)
-      reload()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to remove member.")
-    }
+  // The confirm dialog does the removal (after the unpaid-pay pre-check); a state setter, so the memoised row actions
+  // never hold a stale workspace.
+  function removeOne(userId: string) {
+    setRemovingUserId(userId)
+  }
+
+  function handleRemoved(userId: string) {
+    reload()
     setRowSelection((prev) => {
       const next = { ...prev }
       delete next[userId]
       return next
     })
   }
+
+  const removingRow = removingUserId ? rows.find((row) => row.userId === removingUserId) : undefined
 
   const columns = useMemo<ColumnDef<DataGridFeatures, MemberRow>[]>(() => {
     const cols: ColumnDef<DataGridFeatures, MemberRow>[] = []
@@ -527,6 +532,14 @@ export default function MembersView() {
           </FrameFooter>
         </Frame>
       </DataGrid>
+
+      <RemoveMemberDialog
+        workspaceId={workspaceId}
+        workspaceName={workspaces.find((w) => w.id === workspaceId)?.name ?? "this workspace"}
+        member={removingRow ? { userId: removingRow.userId, name: rowName(removingRow) } : null}
+        onOpenChange={(open) => !open && setRemovingUserId(null)}
+        onRemoved={handleRemoved}
+      />
 
       {pendingInviteCount > 0 && (
         <p className="text-xs text-muted-foreground">

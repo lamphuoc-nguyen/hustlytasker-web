@@ -24,7 +24,7 @@ import {
   UsersRound,
 } from "lucide-react"
 
-import { canManageWorkspace } from "@/lib/access"
+import { canManageWorkspace, canWritePayroll } from "@/lib/access"
 import {
   ApiError,
   assignTask,
@@ -70,6 +70,7 @@ import { useLastProject } from "@/lib/hooks/use-last-project"
 import { useSidebarMinimized } from "@/lib/hooks/use-sidebar-minimized"
 import { useStoredPreference } from "@/lib/hooks/use-stored-preference"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
+import { payrollErrorMessage } from "@/lib/payroll-errors"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
@@ -319,6 +320,8 @@ export default function ProjectView({
         size: TASKS_PAGE_SIZE,
         assigneeIds: [...filters.assignees],
         kinds: [...filters.kinds],
+        // Payroll period round C: one period id, "none" (tasks without a period), or any.
+        periodId: filters.period ?? undefined,
       })
       setTasks(res.data.content)
     } catch (err) {
@@ -328,7 +331,7 @@ export default function ProjectView({
         description: err instanceof ApiError ? err.message : undefined,
       })
     }
-  }, [workspaceId, clientId, filters.assignees, filters.kinds])
+  }, [workspaceId, clientId, filters.assignees, filters.kinds, filters.period])
 
   // Same wrapper as TaskBoardView: the fetch's setState lands after the await, not synchronously in the effect.
   useEffect(() => {
@@ -739,7 +742,8 @@ export default function ProjectView({
         await loadTasks()
         return "Changed by someone else — reloaded. Save again to keep your prices."
       }
-      return err instanceof ApiError ? err.message : "Couldn't save the prices."
+      // A task in a locked or closed payroll period (1197), or whose editor is paid there (1348): English, by action.
+      return payrollErrorMessage(err, "taskMoney", "Couldn't save the prices.")
     }
   }
 
@@ -1046,6 +1050,7 @@ export default function ProjectView({
             scope={taskScope}
             members={members}
             onCreated={() => loadTasks()}
+            canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
           />
         )}
         <ToolbarSearch value={query} onChange={setQuery} />
@@ -1055,6 +1060,7 @@ export default function ProjectView({
           people={members.map((m) => ({ id: m.userId, name: memberDisplayName(m) }))}
           formats={taskTypes}
           showPeople={isWorkspaceAdmin}
+          periodWorkspaceId={workspaceId}
         />
         <SortPopover value={sort} onChange={setSort} />
         <DropdownMenu>

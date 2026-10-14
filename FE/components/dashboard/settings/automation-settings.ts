@@ -180,6 +180,8 @@ export const WORKSPACE_SETTING_NAMES: Readonly<Record<string, string>> = {
   idleEditorFixDays: "Reminder · Waiting for editor to fix, days",
   idleClientEnabled: "Reminder · Waiting for client",
   idleClientDays: "Reminder · Waiting for client, days",
+  // Payroll round E2 — General › Payroll.
+  monthlyRankCountsAdjustments: "Count adjustments in the Monthly rank",
 }
 
 const DOWNLOAD_POLICY_LABELS: Record<ClientDownloadPolicy, string> = {

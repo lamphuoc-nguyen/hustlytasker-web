@@ -35,7 +35,8 @@ const STATUS_COPY: Record<
  * Fetched here rather than from the portal snapshot: it's its own endpoint, and only this page needs it.
  */
 export default function PortalRequestsView() {
-  const { token, tasks, brands, periods, acceptsRequests } = usePortal()
+  // Round B/C: requests are filed under `workspaces` (the snapshot's `periods` are payroll periods now).
+  const { token, tasks, brands, workspaces, acceptsRequests } = usePortal()
   const [reloadToken, setReloadToken] = useState(0)
   const [requests, setRequests] = useState<PortalRequestSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -63,9 +64,9 @@ export default function PortalRequestsView() {
   }, [token, reloadToken])
 
   const base = `/share/${encodeURIComponent(token)}`
-  // Same condition the Action Tray uses: with no period to file under, or the team's switch off, the wizard
+  // Same condition the Action Tray uses: with no workspace to file under, or the team's switch off, the wizard
   // can't submit anything.
-  const canRequest = periods.length > 0 && acceptsRequests
+  const canRequest = workspaces.length > 0 && acceptsRequests
 
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -157,13 +158,15 @@ export default function PortalRequestsView() {
         {requests.map((request) => {
           const copy = STATUS_COPY[request.status]
           const StatusIcon = copy.icon
-          // Only worth naming when the link actually spans more than one brand / period.
+          // Only worth naming when the link actually spans more than one brand / workspace.
           const brandName =
             brands.length > 1 ? brands.find((brand) => brand.id === request.clientId)?.name : undefined
-          const periodName =
-            periods.length > 1 ? periods.find((period) => period.id === request.workspaceId)?.name : undefined
+          const workspaceName =
+            workspaces.length > 1
+              ? workspaces.find((workspace) => workspace.id === request.workspaceId)?.name
+              : undefined
           const neededBy = request.desiredDeadline ? `Needed by ${formatPortalDate(request.desiredDeadline)}` : null
-          const meta = [brandName, periodName, request.desiredType, neededBy].filter((value): value is string =>
+          const meta = [brandName, workspaceName, request.desiredType, neededBy].filter((value): value is string =>
             Boolean(value)
           )
           const acceptedTask = request.taskId ? tasks.find((task) => task.id === request.taskId) : undefined

@@ -17,6 +17,8 @@ import { looksLikeVideoLink } from "@/lib/video-preview"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
 import {
+  PAYROLL_PERIOD_ALL,
+  PAYROLL_PERIOD_NONE,
   generateInvoicePdf,
   getClientInvoices,
   getTask,
@@ -25,6 +27,7 @@ import {
   voidInvoice,
 } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
+import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import type {
   ClientResponse,
   InvoiceResponse,
@@ -39,6 +42,7 @@ import {
   type InvoicePdfSource,
 } from "@/components/dashboard/client/create-invoice-dialog"
 import { ShareClientLinkDialog } from "@/components/dashboard/client/share-client-link-dialog"
+import PeriodSelect from "@/components/dashboard/payroll/period-select"
 import { ClientContactsSection } from "@/components/dashboard/client-contacts/client-contacts-section"
 import { EmptyInvoicesIllustration } from "@/components/dashboard/empty-invoices-illustration"
 import { EmptyRecentTasksIllustration } from "@/components/dashboard/empty-recent-tasks-illustration"
@@ -114,6 +118,16 @@ interface ClientDetailSheetProps {
 
 const TASKS_PAGE_SIZE = 200
 
+/**
+ * Payroll period round C — the Billing history's period filter: "all", "none" (invoices without a period) or a period
+ * id. Applied here, over the client's whole invoice list, because the payments panel below needs every invoice.
+ */
+export function invoicesInPeriod<T extends Pick<InvoiceResponse, "payrollPeriodId">>(invoices: T[], period: string): T[] {
+  if (period === PAYROLL_PERIOD_ALL) return invoices
+  if (period === PAYROLL_PERIOD_NONE) return invoices.filter((invoice) => !invoice.payrollPeriodId)
+  return invoices.filter((invoice) => invoice.payrollPeriodId === period)
+}
+
 export default function ClientDetailSheet({
   client,
   onOpenChange,
@@ -138,6 +152,9 @@ export default function ClientDetailSheet({
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [pdfSources, setPdfSources] = useState<Record<string, InvoicePdfSource>>({})
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null)
+  // Payroll period round C — which period's invoices the Billing history lists.
+  const [invoicePeriod, setInvoicePeriod] = useState<string>(PAYROLL_PERIOD_ALL)
+  const periods = usePayrollPeriods(workspaceId, { enabled: client !== null })
 
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState("")
@@ -166,6 +183,7 @@ export default function ClientDetailSheet({
     setInvoices(null)
     setInvoicesError(null)
     setConfirmVoidId(null)
+    setInvoicePeriod(PAYROLL_PERIOD_ALL)
     setInvoiceDialogOpen(false)
     setShareDialogOpen(false)
     setPdfSources({})
@@ -207,6 +225,18 @@ export default function ClientDetailSheet({
         : null,
     [invoices]
   )
+  const shownInvoices = useMemo(
+    () => (sortedInvoices ? invoicesInPeriod(sortedInvoices, invoicePeriod) : null),
+    [sortedInvoices, invoicePeriod]
+  )
+  // The filter shows once the workspace has a period and the client has an invoice (or a filter is on).
+  const showInvoicePeriodFilter =
+    periods.periods.length > 0 &&
+    ((sortedInvoices?.length ?? 0) > 0 || invoicePeriod !== PAYROLL_PERIOD_ALL)
+  const invoicePeriodLabel =
+    invoicePeriod === PAYROLL_PERIOD_NONE
+      ? "without a period"
+      : `in ${periods.findPeriod(invoicePeriod)?.name ?? "this period"}`
 
   // The client the sheet shows now, for reads that finish after it moved on (effects and handlers only).
   const shownClientId = useRef<number | null>(null)
@@ -516,7 +546,24 @@ export default function ClientDetailSheet({
                 defaultProjectId={client.parentId == null ? null : client.id}
               />
 
-              <Panel title="Billing history">
+              <Panel
+                title="Billing history"
+                action={
+                  showInvoicePeriodFilter && (
+                    <PeriodSelect
+                      workspaceId={workspaceId}
+                      value={invoicePeriod}
+                      onValueChange={setInvoicePeriod}
+                      allPeriodsOption
+                      noPeriodOption="Without a period"
+                      ariaLabel="Show invoices of payroll period"
+                      size="sm"
+                      className="w-auto"
+                      triggerClassName="h-7 min-w-0 max-w-48 text-xs"
+                    />
+                  )
+                }
+              >
                 {invoicesError && !sortedInvoices ? (
                   <p className="py-4 text-center text-sm text-destructive">{invoicesError}</p>
                 ) : !sortedInvoices ? (
@@ -533,9 +580,13 @@ export default function ClientDetailSheet({
                       </EmptyDescription>
                     </EmptyHeader>
                   </Empty>
+                ) : shownInvoices && shownInvoices.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-muted-foreground">
+                    No invoices for {client.name} {invoicePeriodLabel}.
+                  </p>
                 ) : (
                   <div className="flex flex-col divide-y divide-border">
-                    {sortedInvoices.map((invoice) => {
+                    {(shownInvoices ?? []).map((invoice) => {
                       const voided = /void/i.test(invoice.status)
                       const confirming = confirmVoidId === invoice.id
                       const voiding = voidingId === invoice.id
@@ -559,6 +610,8 @@ export default function ClientDetailSheet({
                               <p className="text-xs text-muted-foreground">
                                 Issued {formatDateLabel(invoice.issueDate)}
                                 {invoice.dueDate ? ` · Due ${formatDateLabel(invoice.dueDate)}` : ""}
+                                {/* Round C: the payroll period the invoice bills (its current name). */}
+                                {invoice.payrollPeriodName ? ` · ${invoice.payrollPeriodName}` : ""}
                               </p>
                             </div>
                           </div>

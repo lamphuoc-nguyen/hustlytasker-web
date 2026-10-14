@@ -3,6 +3,10 @@
  * and /leaderboard (P4). Every endpoint here is gated by the profile's plan
  * including the `ANALYTICS` feature; without it the backend answers
  * `BILLING_FEATURE_NOT_IN_PLAN` (see ./billing).
+ *
+ * Round B — every read takes an optional payroll `periodId`: a period id, or `"all"` for the whole workspace. Absent =
+ * the server's default: the newest OPEN period, else the newest LOCKED/CLOSED one, else (no period at all) the whole
+ * workspace. An unknown or foreign id is 404 / 1603; `"none"` is not a report scope (1603). Figures are live task values.
  */
 
 import { apiFetch } from "./client";
@@ -10,8 +14,7 @@ import type {
   AnalyticsEntryResponse,
   ApiResponse,
   LeaderboardEntryResponse,
-  StaffErrorTaskResponse,
-  UserErrorDetailResponse,
+  PayrollReportPeriod,
   UserPerformanceResponse,
 } from "./types";
 
@@ -19,69 +22,55 @@ function workspacePath(workspaceId: string): string {
   return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`;
 }
 
-/** Top 10 by completed revenue, already sorted. Any workspace member. */
-export async function getLeaderboard(
-  workspaceId: string,
-): Promise<ApiResponse<LeaderboardEntryResponse[]>> {
-  return apiFetch<LeaderboardEntryResponse[]>(`${workspacePath(workspaceId)}/leaderboard`);
+/** `?periodId=…`, or nothing for the server's default period. */
+function periodQuery(periodId?: PayrollReportPeriod): string {
+  return periodId ? `?periodId=${encodeURIComponent(periodId)}` : "";
 }
 
 /**
- * Clears the workspace's cached leaderboard (kept for 24 hours otherwise); the
- * next `getLeaderboard` recomputes it. Any workspace member, once per 30 seconds
+ * Top 10 by completed revenue in the period scope, already sorted. Any workspace member. Cached 24 h per workspace
+ * and period.
+ */
+export async function getLeaderboard(
+  workspaceId: string,
+  periodId?: PayrollReportPeriod,
+): Promise<ApiResponse<LeaderboardEntryResponse[]>> {
+  return apiFetch<LeaderboardEntryResponse[]>(`${workspacePath(workspaceId)}/leaderboard${periodQuery(periodId)}`);
+}
+
+/**
+ * Clears the workspace's cached leaderboards — every period's and the whole workspace's (kept for 24 hours otherwise);
+ * the next `getLeaderboard` recomputes it. Any workspace member, once per 30 seconds
  * per workspace — sooner answers `LEADERBOARD_REFRESH_COOLDOWN` (1245).
  */
 export async function refreshLeaderboard(workspaceId: string): Promise<ApiResponse<null>> {
   return apiFetch<null>(`${workspacePath(workspaceId)}/leaderboard/refresh`, { method: "POST" });
 }
 
-/** Completed tasks and penalty points per person, sorted by penalty. Workspace ADMIN. */
+/**
+ * Completed tasks per person in the period scope — only people with at least one Completed task there — sorted by
+ * completed tasks (most first), then name. Workspace ADMIN. A plain array: it does not say which period it covers.
+ */
 export async function getTeamAnalytics(
   workspaceId: string,
+  periodId?: PayrollReportPeriod,
 ): Promise<ApiResponse<AnalyticsEntryResponse[]>> {
-  return apiFetch<AnalyticsEntryResponse[]>(`${workspacePath(workspaceId)}/analytics`);
-}
-
-/** One person's headline numbers. Workspace ADMIN, or that user themselves. */
-export async function getUserPerformance(
-  workspaceId: string,
-  userId: string,
-): Promise<ApiResponse<UserPerformanceResponse>> {
-  return apiFetch<UserPerformanceResponse>(
-    `${workspacePath(workspaceId)}/analytics/users/${encodeURIComponent(userId)}/performance`,
-  );
-}
-
-/** One person's violations grouped by error code. Workspace ADMIN, or that user themselves. */
-export async function getUserErrorDetails(
-  workspaceId: string,
-  userId: string,
-): Promise<ApiResponse<UserErrorDetailResponse[]>> {
-  return apiFetch<UserErrorDetailResponse[]>(
-    `${workspacePath(workspaceId)}/analytics/users/${encodeURIComponent(userId)}/error-details`,
-  );
+  return apiFetch<AnalyticsEntryResponse[]>(`${workspacePath(workspaceId)}/analytics${periodQuery(periodId)}`);
 }
 
 /**
- * Hard-deletes one error-log entry (`errors[].id` from `getUserErrorLogs`). Workspace ADMIN.
- * The row is gone for good; the removal is recorded in the audit log.
+ * One person's completed-task count in the period scope, with the period it covers (`periodId`, `periodName`,
+ * `periodStatus`, `periodDefaulted`). Workspace ADMIN, or that user themselves.
  */
-export async function deleteErrorLog(
+export async function getUserPerformance(
   workspaceId: string,
-  errorLogId: string,
-): Promise<ApiResponse<null>> {
-  return apiFetch<null>(
-    `${workspacePath(workspaceId)}/analytics/error-logs/${encodeURIComponent(errorLogId)}`,
-    { method: "DELETE" },
+  userId: string,
+  periodId?: PayrollReportPeriod,
+): Promise<ApiResponse<UserPerformanceResponse>> {
+  return apiFetch<UserPerformanceResponse>(
+    `${workspacePath(workspaceId)}/analytics/users/${encodeURIComponent(userId)}/performance${periodQuery(periodId)}`,
   );
 }
 
-/** One person's violations grouped by task. Workspace ADMIN, or that user themselves. */
-export async function getUserErrorLogs(
-  workspaceId: string,
-  userId: string,
-): Promise<ApiResponse<StaffErrorTaskResponse[]>> {
-  return apiFetch<StaffErrorTaskResponse[]>(
-    `${workspacePath(workspaceId)}/analytics/users/${encodeURIComponent(userId)}/error-logs`,
-  );
-}
+// Penalty points and error logs were removed from Velox (round A2): the error-details, error-logs and
+// DELETE error-log routes are gone (404), so they have no client here.

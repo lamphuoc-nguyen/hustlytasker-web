@@ -32,6 +32,7 @@ const ALL = "__all__"
 
 /** The backend stores free-form `module.event` strings with no label of its own. */
 const ACTION_LABELS: Record<string, string> = {
+  // History only: error logs were removed in round A2, so nothing writes this action any more, but older entries keep it.
   "analytics.error_log_removed": "Removed an error log entry",
   "billing.cancel_requested": "Cancelled the subscription",
   "billing.checkout_started": "Started checkout",
@@ -97,7 +98,7 @@ const TARGET_LABELS: Record<string, string> = {
   ClientContact: "Client contact",
   ClientInvite: "Client invite",
   ClientShareLink: "Share link",
-  ErrorLog: "Error log",
+  ErrorLog: "Error log", // history only, like "analytics.error_log_removed" above
   Payment: "Payment",
   Payroll: "Payroll",
   PayrollLock: "Payroll",

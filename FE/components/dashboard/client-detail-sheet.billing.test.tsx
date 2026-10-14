@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type {
   ApiResponse,
@@ -9,9 +9,18 @@ import type {
   PaymentResponse,
   TaskListItemResponse,
 } from "@/lib/api"
-import { getClientContacts, getClientInvoices, getClientPayments, getTasks, recordPayment } from "@/lib/api"
+import {
+  getClientContacts,
+  getClientInvoices,
+  getClientPayments,
+  getTasks,
+  listPayrollPeriods,
+  recordPayment,
+} from "@/lib/api"
+import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
+import { emptyPeriodList, okResponse, testPeriodList } from "@/lib/test-fixtures/payroll-periods"
 import { toast } from "@/components/ui/toast"
-import ClientDetailSheet from "./client-detail-sheet"
+import ClientDetailSheet, { invoicesInPeriod } from "./client-detail-sheet"
 
 // Only the calls the sheet makes are replaced; types and everything else in the API module stay real.
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -24,6 +33,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getClientPayments: vi.fn(),
     getClientContacts: vi.fn(),
     recordPayment: vi.fn(),
+    listPayrollPeriods: vi.fn(),
   }
 })
 
@@ -82,6 +92,8 @@ function invoice(status: string): InvoiceResponse {
     clientDepositDeducted: 50,
     totalDue: 250,
     status,
+    payrollPeriodId: null,
+    payrollPeriodName: null,
   }
 }
 
@@ -100,6 +112,8 @@ const PART_PAYMENT: PaymentResponse = {
 let toastAdd: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
+  resetPayrollPeriodsCache()
+  vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(emptyPeriodList()))
   vi.mocked(getTasks).mockReset().mockResolvedValue(ok(page<TaskListItemResponse>([])))
   vi.mocked(getClientPayments).mockReset().mockResolvedValue(ok([]))
   vi.mocked(getClientContacts).mockReset().mockResolvedValue(ok([]))
@@ -153,5 +167,82 @@ describe("ClientDetailSheet — billing (QA VQ-01, VQ-02)", () => {
 
     expect(await screen.findByText("Paid")).toBeInTheDocument()
     expect(screen.queryByText("Sent")).not.toBeInTheDocument()
+  })
+})
+
+describe("ClientDetailSheet — invoices by payroll period (round C)", () => {
+  const OCT_INVOICE = { ...invoice("SENT"), payrollPeriodId: "pp-oct", payrollPeriodName: "October 2026" }
+  const SEP_INVOICE = {
+    ...invoice("PAID"),
+    id: "inv-2",
+    invoiceNumber: "INV-2026-SEP1",
+    payrollPeriodId: "pp-sep",
+    payrollPeriodName: "September 2026",
+  }
+  const LOOSE_INVOICE = { ...invoice("SENT"), id: "inv-3", invoiceNumber: "INV-2026-NONE" }
+
+  function billingHistory() {
+    const heading = screen.getByRole("heading", { name: "Billing history" })
+    return within(heading.parentElement?.parentElement as HTMLElement)
+  }
+
+  it("names each invoice's period and filters the list by period (all / one / without)", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(testPeriodList()))
+    vi.mocked(getClientInvoices).mockResolvedValue(ok([OCT_INVOICE, SEP_INVOICE, LOOSE_INVOICE]))
+    render(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+
+    expect(await screen.findByText(/Invoice INV-2026-SEP1/)).toBeInTheDocument()
+    expect(screen.getByText(/· October 2026/)).toBeInTheDocument()
+    expect(screen.getByText(/· September 2026/)).toBeInTheDocument()
+
+    async function pick(name: string | RegExp) {
+      const trigger = billingHistory().getByRole("combobox", { name: "Show invoices of payroll period" })
+      await waitFor(() => expect(trigger).toBeEnabled())
+      fireEvent.click(trigger)
+      const option = within(await screen.findByRole("listbox")).getByRole("option", { name })
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
+    }
+
+    await pick(/September 2026/)
+    await waitFor(() => expect(screen.queryByText(/Invoice INV-2026-AB12/)).not.toBeInTheDocument())
+    expect(screen.getByText(/Invoice INV-2026-SEP1/)).toBeInTheDocument()
+
+    await pick("Without a period")
+    expect(await screen.findByText(/Invoice INV-2026-NONE/)).toBeInTheDocument()
+    expect(screen.queryByText(/Invoice INV-2026-SEP1/)).not.toBeInTheDocument()
+
+    // The list itself is read once, unfiltered: the payments panel needs every invoice.
+    expect(getClientInvoices).toHaveBeenCalledWith("ws-1", 2)
+  })
+
+  it("says so when a period has no invoice for this client", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(testPeriodList()))
+    vi.mocked(getClientInvoices).mockResolvedValue(ok([SEP_INVOICE]))
+    render(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+    await screen.findByText(/Invoice INV-2026-SEP1/)
+
+    const trigger = billingHistory().getByRole("combobox", { name: "Show invoices of payroll period" })
+    await waitFor(() => expect(trigger).toBeEnabled())
+    fireEvent.click(trigger)
+    const option = within(await screen.findByRole("listbox")).getByRole("option", { name: /October 2026/ })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    expect(await screen.findByText("No invoices for Northwind in October 2026.")).toBeInTheDocument()
+  })
+
+  it("has no period filter while the workspace has no period", async () => {
+    vi.mocked(getClientInvoices).mockResolvedValue(ok([invoice("SENT")]))
+    render(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+    await screen.findByText(/Invoice INV-2026-AB12/)
+    await waitFor(() => expect(listPayrollPeriods).toHaveBeenCalled())
+    expect(screen.queryByRole("combobox", { name: "Show invoices of payroll period" })).not.toBeInTheDocument()
+  })
+
+  it("invoicesInPeriod keeps all, one period's, or the ones without a period", () => {
+    const all = [OCT_INVOICE, SEP_INVOICE, LOOSE_INVOICE]
+    expect(invoicesInPeriod(all, "all")).toHaveLength(3)
+    expect(invoicesInPeriod(all, "pp-oct").map((i) => i.id)).toEqual(["inv-1"])
+    expect(invoicesInPeriod(all, "none").map((i) => i.id)).toEqual(["inv-3"])
   })
 })
