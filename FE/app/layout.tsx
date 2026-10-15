@@ -42,7 +42,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Velox",
+  title: "HustlyTasker",
   description: "Manage your tasks, track your hustle, and stay on top of everything that matters.",
 };
 

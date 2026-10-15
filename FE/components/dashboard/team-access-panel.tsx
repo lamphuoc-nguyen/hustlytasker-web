@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Check, Copy, Inbox, KeyRound, UserMinus, UserPlus } from "lucide-react"
 
 import { getInitials } from "@/lib/utils"
@@ -10,6 +10,7 @@ import {
   approveCrossTeamRequest,
   getPendingCrossTeamRequests,
   getProfileMembers,
+  getProfileWorkspaces,
   rejectCrossTeamRequest,
   removeCrossTeamAccess,
   requestCrossTeamAccess,
@@ -31,6 +32,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import {
+  UnpaidPayWarning,
+  checkMemberUnpaidPay,
+  type UnpaidPayCheck,
+} from "@/components/dashboard/payroll/unpaid-pay-warning"
 
 /** Cross-team error codes (ErrorCode 1116–1124) plus the seat cap an approval can hit. */
 const ACCESS_ERROR_MESSAGES: Record<number, string> = {
@@ -76,6 +82,11 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null)
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
+  // Round C: removing someone from the team removes every workspace membership too (no warning server-side), so their
+  // unpaid pay is checked in each of the team's workspaces before the confirm.
+  const [removalCheck, setRemovalCheck] = useState<{ userId: string; result: UnpaidPayCheck } | null>(null)
+  /** The latest unpaid-pay check asked for — an earlier one that answers later is dropped. */
+  const removalCheckSeq = useRef(0)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -147,6 +158,25 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
     } finally {
       setBusyRequestId(null)
     }
+  }
+
+  async function askRemove(member: ProfileMemberResponse) {
+    const seq = ++removalCheckSeq.current
+    setConfirmRemoveId(member.userId)
+    setRemovalCheck(null)
+    let result: UnpaidPayCheck
+    try {
+      const { data: workspaces } = await getProfileWorkspaces(profile.id)
+      result = await checkMemberUnpaidPay(
+        workspaces.map((ws) => ({ id: ws.id, name: ws.name })),
+        member.userId
+      )
+    } catch {
+      result = { owed: [], unchecked: [`${profile.name}'s workspaces`] }
+    }
+    // Remove was pressed on someone else meanwhile: their check is the one on screen.
+    if (seq !== removalCheckSeq.current) return
+    setRemovalCheck({ userId: member.userId, result })
   }
 
   async function handleRemove(member: ProfileMemberResponse) {
@@ -277,6 +307,8 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
                     {sortedMembers.map((member) => {
                       const confirming = confirmRemoveId === member.userId
                       const removing = removingId === member.userId
+                      const check = removalCheck?.userId === member.userId ? removalCheck.result : null
+                      const checking = confirming && check === null
                       return (
                         <div key={member.userId} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
                           <Avatar className="size-9">
@@ -311,11 +343,11 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
                                 <Button
                                   variant="destructive"
                                   size="sm"
-                                  disabled={removing}
+                                  disabled={removing || checking}
                                   onClick={() => handleRemove(member)}
                                 >
-                                  {removing && <Spinner className="size-3.5" />}
-                                  Remove
+                                  {(removing || checking) && <Spinner className="size-3.5" />}
+                                  {check && check.owed.length > 0 ? "Remove anyway" : "Remove"}
                                 </Button>
                               </div>
                             ) : (
@@ -323,12 +355,21 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
                                 variant="ghost"
                                 size="sm"
                                 className="shrink-0 gap-1.5 text-muted-foreground"
-                                onClick={() => setConfirmRemoveId(member.userId)}
+                                onClick={() => void askRemove(member)}
                               >
                                 <UserMinus className="size-3.5" />
                                 Remove
                               </Button>
                             ))}
+                          {confirming && (
+                            <div className="basis-full" aria-live="polite">
+                              {checking ? (
+                                <p className="text-xs text-muted-foreground">Checking unpaid pay...</p>
+                              ) : (
+                                check && <UnpaidPayWarning name={personName(member)} check={check} showWorkspaces />
+                              )}
+                            </div>
+                          )}
                         </div>
                       )
                     })}

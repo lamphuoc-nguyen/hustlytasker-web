@@ -221,7 +221,7 @@ export default function ForgotPasswordClient() {
 
             <CardContent>
               {step === "email" && (
-                <form onSubmit={onSubmitEmail} noValidate className="space-y-4">
+                <form method="post" onSubmit={onSubmitEmail} noValidate className="space-y-4">
                   <Alert className="border-border bg-muted/50 text-foreground">
                     <AlertDescription>
                       Enter the email address associated with your account. We&apos;ll send you a
@@ -270,7 +270,7 @@ export default function ForgotPasswordClient() {
               )}
 
               {step === "otp" && (
-                <form onSubmit={onSubmitOtp} noValidate className="space-y-4">
+                <form method="post" onSubmit={onSubmitOtp} noValidate className="space-y-4">
                   <Alert className="border-border bg-muted/50 text-foreground">
                     <AlertDescription>
                       We&apos;ve sent a 6-digit verification code to{" "}
@@ -355,7 +355,7 @@ export default function ForgotPasswordClient() {
               )}
 
               {step === "password" && (
-                <form onSubmit={onSubmitPassword} noValidate className="space-y-4">
+                <form method="post" onSubmit={onSubmitPassword} noValidate className="space-y-4">
                   <div className="mb-4 text-sm text-muted-foreground">
                     Create a strong password with a mix of letters, numbers, and symbols.
                   </div>

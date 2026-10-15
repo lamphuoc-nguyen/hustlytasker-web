@@ -10,11 +10,41 @@ import {
   storeUnlockToken,
   unlockPortal,
 } from "@/lib/api"
-import type { PortalAccess, PortalAppearance, PortalBrand, PortalInvoice, PortalPeriod, PortalTask } from "@/lib/api"
+import type {
+  PortalAccess,
+  PortalAppearance,
+  PortalBrand,
+  PortalInvoice,
+  PortalPeriod,
+  PortalSnapshotResponse,
+  PortalTask,
+  PortalWorkspace,
+} from "@/lib/api"
 import { DEFAULT_PORTAL_APPEARANCE } from "@/lib/portal-appearance"
+import { portalErrorMessage } from "@/lib/portal-errors"
 
 /** Every link before VX-D28 could comment and approve — and an older API build sends no `access`. */
 const FULL_ACCESS: PortalAccess = { canComment: true, canApprove: true }
+
+/**
+ * Round B (breaking): `workspaces` is the new-request picker and `periods` the payroll periods named by the tasks and
+ * invoices. An API build older than `workspaces` sent the workspaces as `periods` — read that the old way.
+ */
+export function portalLists(data: Pick<PortalSnapshotResponse, "periods" | "workspaces">): {
+  periods: PortalPeriod[]
+  workspaces: PortalWorkspace[]
+} {
+  if (data.workspaces === undefined) {
+    return { periods: [], workspaces: (data.periods ?? []).map(({ id, name }) => ({ id, name })) }
+  }
+  return { periods: data.periods ?? [], workspaces: data.workspaces ?? [] }
+}
+
+/** The payroll period name of a task or invoice (`periods` of the snapshot); null when it has none or it's unknown. */
+export function portalPeriodName(periods: readonly PortalPeriod[], periodId: string | null | undefined): string | null {
+  if (!periodId) return null
+  return periods.find((p) => p.id === periodId)?.name ?? null
+}
 
 /**
  * Why the portal has one snapshot for the whole section rather than a fetch
@@ -27,7 +57,9 @@ interface PortalContextValue {
   token: string
   tasks: PortalTask[]
   invoices: PortalInvoice[]
-  /** Workspaces a new request can be filed under, newest first. */
+  /** Workspaces a new request can be filed under, newest first (round B: the snapshot's `workspaces`). */
+  workspaces: PortalWorkspace[]
+  /** Round B: the payroll periods named by `tasks` / `invoices` — labels only (`portalPeriodName`). */
   periods: PortalPeriod[]
   /** The link's client plus its sub-clients — the brands a request can be for. */
   brands: PortalBrand[]
@@ -66,6 +98,7 @@ export function PortalProvider({
   const [tasks, setTasks] = useState<PortalTask[]>([])
   const [invoices, setInvoices] = useState<PortalInvoice[]>([])
   const [periods, setPeriods] = useState<PortalPeriod[]>([])
+  const [workspaces, setWorkspaces] = useState<PortalWorkspace[]>([])
   const [brands, setBrands] = useState<PortalBrand[]>([])
   const [appearance, setAppearance] = useState<PortalAppearance>(DEFAULT_PORTAL_APPEARANCE)
   const [access, setAccess] = useState<PortalAccess>(FULL_ACCESS)
@@ -86,7 +119,9 @@ export function PortalProvider({
         if (cancelled) return
         setTasks(data.tasks ?? [])
         setInvoices(data.invoices ?? [])
-        setPeriods(data.periods ?? [])
+        const lists = portalLists(data)
+        setPeriods(lists.periods)
+        setWorkspaces(lists.workspaces)
         setBrands(data.brands ?? [])
         setAppearance(data.appearance ?? DEFAULT_PORTAL_APPEARANCE)
         setAccess(data.access ?? FULL_ACCESS)
@@ -108,6 +143,7 @@ export function PortalProvider({
         setTasks([])
         setInvoices([])
         setPeriods([])
+        setWorkspaces([])
         setBrands([])
       } finally {
         if (!cancelled) setLoading(false)
@@ -136,9 +172,8 @@ export function PortalProvider({
         setUnlockError(
           code === PORTAL_PASSPHRASE_INCORRECT
             ? "That password doesn't match this link."
-            : err instanceof ApiError
-              ? err.message
-              : "Couldn't unlock this link. Please try again.",
+            : // English only — never the server's (Vietnamese) message.
+              portalErrorMessage(err, "Couldn't unlock this link. Please try again."),
         )
         return false
       } finally {
@@ -157,6 +192,7 @@ export function PortalProvider({
       token,
       tasks,
       invoices,
+      workspaces,
       periods,
       brands,
       acceptsRequests,
@@ -174,6 +210,7 @@ export function PortalProvider({
       token,
       tasks,
       invoices,
+      workspaces,
       periods,
       brands,
       acceptsRequests,

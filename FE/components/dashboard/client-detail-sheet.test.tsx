@@ -15,12 +15,18 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getClientInvoices: vi.fn(),
     getClientPayments: vi.fn(),
     getClientContacts: vi.fn(),
+    // Round C: the Billing history's period filter reads the period list — a workspace without any period here.
+    listPayrollPeriods: vi.fn(async () => ({
+      code: 200,
+      message: "Success",
+      data: { periods: [], defaultPeriodId: null, suggestedName: "October 2026", tasksWithoutPeriodCount: 0 },
+    })),
   }
 })
 
 // A workspace owner: the contacts section only renders for workspace admins.
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
-  useActiveWorkspace: () => ({ profile: { role: "OWNER" }, workspaceRole: "OWNER" }),
+  useActiveWorkspace: () => ({ profile: { role: "OWNER" }, workspaceRole: "OWNER", access: { permissions: { VIEW_MONEY: { mode: "WORKSPACE", clientIds: [] } } } }),
 }))
 
 const tree = vi.hoisted(() => ({ byId: new Map<number, unknown>() }))

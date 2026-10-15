@@ -40,7 +40,7 @@ import PlanSharingCard from "@/components/dashboard/plan-sharing-card"
 
 /** Display names for the plan feature keys the backend seeds (V17). Unknown keys fall back to the key itself. */
 const FEATURE_LABELS: Record<string, string> = {
-  VELOX: "Velox folder scanning",
+  VELOX: "HustlyTasker folder scanning",
   MARKETPLACE_PUBLISH: "Task marketplace",
   SHARE_LINK_PROTECTION: "Protected review links",
   PAYROLL_FULL: "Full payroll",

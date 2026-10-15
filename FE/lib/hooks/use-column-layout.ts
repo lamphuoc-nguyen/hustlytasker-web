@@ -62,6 +62,7 @@ interface StoredLayout {
   order?: string[]
   widths?: Record<string, number>
   hidden?: string[]
+  visibilityVersion?: number
 }
 
 const MIN_WIDTH_FALLBACK = 72
@@ -71,7 +72,7 @@ function parse(raw: string | null): StoredLayout {
   try {
     const value = JSON.parse(raw) as unknown
     if (!value || typeof value !== "object") return {}
-    const { order, widths, hidden } = value as StoredLayout
+    const { order, widths, hidden, visibilityVersion } = value as StoredLayout
     return {
       order: Array.isArray(order) ? order.filter((id): id is string => typeof id === "string") : undefined,
       widths:
@@ -81,6 +82,7 @@ function parse(raw: string | null): StoredLayout {
             )
           : undefined,
       hidden: Array.isArray(hidden) ? hidden.filter((id): id is string => typeof id === "string") : undefined,
+      visibilityVersion: typeof visibilityVersion === "number" ? visibilityVersion : undefined,
     }
   } catch {
     // A layout written by an older version, or something else entirely — fall back to the default.
@@ -97,7 +99,7 @@ function parse(raw: string | null): StoredLayout {
  * <p>Stored by id rather than by position, so adding or renaming a column in the code doesn't scramble a
  * layout someone already arranged: ids it doesn't recognise are dropped and new ones appear at the end.
  */
-export function useColumnLayout(storageKey: string, specs: ColumnSpec[]): ColumnLayout {
+export function useColumnLayout(storageKey: string, specs: ColumnSpec[], visibilityVersion = 0): ColumnLayout {
   const [raw, setRaw] = useStoredString(storageKey)
   const stored = useMemo(() => parse(raw), [raw])
 
@@ -108,12 +110,17 @@ export function useColumnLayout(storageKey: string, specs: ColumnSpec[]): Column
   const write = useCallback(
     (change: (current: StoredLayout) => StoredLayout) => {
       setRaw((previous) => {
-        const next = change(parse(previous))
+        const current = parse(previous)
+        // A new default visibility policy must not inherit old hidden fields, even when the first
+        // action after upgrading is a resize/reorder. Keep the rest of the user's layout intact.
+        const next = change((current.visibilityVersion ?? 0) === visibilityVersion
+          ? current
+          : { ...current, hidden: [], visibilityVersion })
         const empty = !next.order?.length && !next.hidden?.length && !Object.keys(next.widths ?? {}).length
         return empty ? null : JSON.stringify(next)
       })
     },
-    [setRaw]
+    [setRaw, visibilityVersion]
   )
 
   const layout = useMemo(() => {
@@ -132,7 +139,7 @@ export function useColumnLayout(storageKey: string, specs: ColumnSpec[]): Column
     // columns are dragged about, and adding a column to the list can't push the menu off the end.
     const middle = ordered.filter((s) => !s.fixed && !s.spacer)
 
-    const hiddenIds = new Set(stored.hidden ?? [])
+    const hiddenIds = new Set((stored.visibilityVersion ?? 0) === visibilityVersion ? stored.hidden ?? [] : [])
     const widthOf = (spec: ColumnSpec) => stored.widths?.[spec.id] ?? spec.width
 
     const resolve = (spec: ColumnSpec): ResolvedColumn => ({ ...spec, width: widthOf(spec) })
@@ -165,7 +172,7 @@ export function useColumnLayout(storageKey: string, specs: ColumnSpec[]): Column
       minTableWidth: visible.reduce((sum, spec) => sum + (spec.spacer ? 0 : spec.width), 0),
       middle,
     }
-  }, [specs, stored])
+  }, [specs, stored, visibilityVersion])
 
   const setWidth = useCallback(
     (id: string, width: number) => {

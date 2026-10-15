@@ -11,6 +11,7 @@ export class ApiError extends Error {
     public readonly status: number,
     message: string,
     public readonly code?: number,
+    public readonly data?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -199,6 +200,15 @@ function parseApiJson(text: string): unknown {
   return JSON.parse(text, reviveServerMoment);
 }
 
+/** A scoped response invalidated the current access snapshot, including file downloads and financial reads. */
+export const ACCESS_DENIED_EVENT = "hustlytasker:access-denied";
+
+function notifyAccessDenied(path: string, code?: number) {
+  if (code !== 1615 || typeof window === "undefined" || path.endsWith("/me/access")) return;
+  const workspaceId = path.match(/\/workspaces\/([^/?]+)/)?.[1] ?? null;
+  window.dispatchEvent(new CustomEvent(ACCESS_DENIED_EVENT, { detail: { workspaceId } }));
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
@@ -215,10 +225,12 @@ export async function apiFetch<T>(
   }
 
   if (!response.ok) {
+    notifyAccessDenied(path, body?.code);
     throw new ApiError(
       response.status,
       body?.message ?? response.statusText,
       body?.code,
+      body?.data,
     );
   }
 
@@ -248,6 +260,7 @@ export async function apiFetchBare<T>(path: string, init: RequestInit = {}): Pro
 
   if (!response.ok) {
     const envelope = body as { message?: string; code?: number } | null;
+    notifyAccessDenied(path, envelope?.code);
     throw new ApiError(response.status, envelope?.message ?? response.statusText, envelope?.code);
   }
   return body as T | null;
@@ -266,6 +279,7 @@ export async function apiFetchBlob(path: string, init: RequestInit = {}): Promis
     } catch {
       envelope = null;
     }
+    notifyAccessDenied(path, envelope?.code);
     throw new ApiError(response.status, envelope?.message ?? response.statusText, envelope?.code);
   }
   return response.blob();

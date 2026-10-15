@@ -3,7 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { ApiResponse } from "@/lib/api"
-import { getMyTags, getPriceTemplates } from "@/lib/api"
+import { getMyTags, getPriceTemplates, listPayrollPeriods } from "@/lib/api"
+import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
+import {
+  emptyPeriodList,
+  okResponse,
+  testPeriod,
+  testPeriodList,
+  OCT_2026,
+  SEP_2026,
+} from "@/lib/test-fixtures/payroll-periods"
 import {
   CREATE_TASK_DRAFT_TTL_MS,
   createTaskDraftKey,
@@ -23,7 +32,7 @@ const session = vi.hoisted(() => ({ userId: "u-1" }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, getMyTags: vi.fn(), getPriceTemplates: vi.fn() }
+  return { ...actual, getMyTags: vi.fn(), getPriceTemplates: vi.fn(), listPayrollPeriods: vi.fn() }
 })
 
 vi.mock("@/components/dashboard/create-task/new-task-menu", async (importOriginal) => {
@@ -149,6 +158,17 @@ beforeEach(() => {
   session.userId = "u-1"
   vi.mocked(getMyTags).mockReset().mockResolvedValue(ok([]))
   vi.mocked(getPriceTemplates).mockReset().mockResolvedValue(ok([]))
+  resetPayrollPeriodsCache()
+  vi.mocked(listPayrollPeriods)
+    .mockReset()
+    .mockResolvedValue(
+      okResponse(
+        testPeriodList({
+          periods: [testPeriod("pp-nov", "OPEN", "November 2026"), OCT_2026, SEP_2026],
+          defaultPeriodId: "pp-nov",
+        }),
+      ),
+    )
   vi.mocked(createTasksInScope).mockReset()
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(T0)
@@ -175,13 +195,34 @@ describe("Several tasks drafts (VQ-20)", () => {
     // Saved by the close itself, while the form is still on screen — not left to a debounce or to the unmount, which
     // in a browser only comes after the closing animation.
     expect(writes).toEqual([{ dialogOnScreen: true }])
-    expect(storedDraft()?.data).toMatchObject({ names: "QA-one\nQA-two", linkRaw: "https://example.invalid/QA-raw" })
+    expect(storedDraft()?.data).toMatchObject({ names: "QA-one\nQA-two", resourceLinkDrafts: { RAW_FOOTAGE: "https://example.invalid/QA-raw" } })
     await waitClosed()
 
     dialog = await openSeveral()
     expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
     expect(namesBox(dialog)).toHaveValue("QA-one\nQA-two")
     expect(field(dialog, "Raw footage")).toHaveValue("https://example.invalid/QA-raw")
+  })
+
+  it("creates with free text from both added items and unfinished resource inputs", async () => {
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one\nQA-two" } })
+    fireEvent.change(field(dialog, "Raw footage"), { target: { value: "Cảnh quay khách gửi" } })
+    fireEvent.click(within(within(dialog).getByRole("region", { name: "Raw footage" })).getByRole("button", { name: "Add" }))
+    await waitFor(() => expect(field(dialog, "Raw footage")).toHaveValue(""))
+    const fields = [["B-rolls", "BROLLS", "Thêm cảnh phòng khám"], ["Collect files", "COLLECT_FILES", "drive.google.com/example"], ["Submission folder", "SUBMISSION_FOLDER", "Bàn giao tại đây"], ["References", "REFERENCES", "Giữ phong cách cũ | màu xanh"]]
+    for (const [label, , value] of fields) fireEvent.change(field(dialog, label), { target: { value } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    expect(createTasksInScope).toHaveBeenCalledWith("ws-1", PROJECT_12, expect.objectContaining({
+      titles: ["QA-one", "QA-two"],
+      extras: expect.objectContaining({ resourceItems: [
+        { slot: "RAW_FOOTAGE", kind: "URL", url: "Cảnh quay khách gửi" },
+        ...fields.map(([, slot, url]) => ({ slot, kind: "URL", url })),
+      ] }),
+    }))
   })
 
   it("restores every field of the form", async () => {
@@ -191,11 +232,11 @@ describe("Several tasks drafts (VQ-20)", () => {
     const dialog = await openSeveral()
     expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
     expect(namesBox(dialog)).toHaveValue("QA-one\nQA-two")
-    expect(field(dialog, "Raw footage")).toHaveValue("https://example.invalid/QA-raw")
-    expect(field(dialog, "B-rolls")).toHaveValue("https://example.invalid/QA-broll")
-    expect(field(dialog, "Sample project / Collect files")).toHaveValue("https://example.invalid/QA-collect")
-    expect(field(dialog, "Submission folder")).toHaveValue("https://example.invalid/QA-submit")
-    expect(field(dialog, "References")).toHaveValue("https://example.invalid/QA-ref")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-raw" })).toHaveAttribute("href", "https://example.invalid/QA-raw")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-broll" })).toHaveAttribute("href", "https://example.invalid/QA-broll")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-collect" })).toHaveAttribute("href", "https://example.invalid/QA-collect")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-submit" })).toHaveAttribute("href", "https://example.invalid/QA-submit")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-ref" })).toHaveAttribute("href", "https://example.invalid/QA-ref")
     expect(field(dialog, "Job price (USD)")).toHaveValue("120.5")
     expect(field(dialog, "Editor reward (VND)")).toHaveValue("750.000")
     expect(within(dialog).getByLabelText("Deadline time")).toHaveValue("09:30")
@@ -377,5 +418,87 @@ describe("Several tasks Manager (QA VQ-16)", () => {
     expect(picker(dialog, "Manager")).toHaveTextContent("QA Manager")
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }))
     expect(picker(dialog, "Manager")).toHaveTextContent("You (default)")
+  })
+})
+
+describe("Several tasks Period (payroll period round C)", () => {
+  function periodTrigger(dialog: HTMLElement) {
+    return within(dialog).getByRole("combobox", { name: "Period" })
+  }
+
+  it("preselects the newest open period and sends nothing when it is kept (the server's default)", async () => {
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("November 2026"))
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 1 task" }))
+    await waitClosed()
+    expect(vi.mocked(createTasksInScope).mock.calls[0][2].payrollPeriodId).toBeUndefined()
+  })
+
+  it("sends the picked open period with every task, and keeps it in the draft", async () => {
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    await waitFor(() => expect(periodTrigger(dialog)).toBeEnabled())
+    fireEvent.click(periodTrigger(dialog))
+    const list = await screen.findByRole("listbox")
+    expect(within(list).queryByRole("option", { name: /September 2026/ })).not.toBeInTheDocument()
+    const october = within(list).getByRole("option", { name: /October 2026/ })
+    fireEvent.pointerDown(october)
+    fireEvent.click(october)
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("October 2026"))
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one\nQA-two" } })
+    await waitFor(() => expect(storedDraft()?.data.payrollPeriodId).toBe("pp-oct"))
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    expect(createTasksInScope).toHaveBeenCalledWith(
+      "ws-1",
+      PROJECT_12,
+      expect.objectContaining({ titles: ["QA-one", "QA-two"], payrollPeriodId: "pp-oct" }),
+    )
+  })
+
+  it("a restored period that is no longer open goes as the default", async () => {
+    writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, payrollPeriodId: "pp-sep" }, "project:12", Date.now())
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("November 2026"))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    expect(vi.mocked(createTasksInScope).mock.calls[0][2].payrollPeriodId).toBeUndefined()
+  })
+
+  it("a workspace without any period still creates, and says the tasks get none", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    expect(await within(dialog).findByText("No periods yet")).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        "The tasks are created without a period and show under Tasks without a period on the Salary page."
+      )
+    ).toBeInTheDocument()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 1 task" }))
+    await waitClosed()
+    expect(vi.mocked(createTasksInScope).mock.calls[0][2].payrollPeriodId).toBeUndefined()
+  })
+
+  it("Discard goes back to the default period", async () => {
+    writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, payrollPeriodId: "pp-oct" }, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("October 2026"))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }))
+    await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("November 2026"))
   })
 })

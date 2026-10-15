@@ -9,7 +9,9 @@
  */
 
 import { abortReviewUpload, completeReviewUpload, initiateReviewUpload, initiateTaskUpload } from "@/lib/api"
-import type { CompleteUploadRequestPart, InitiateUploadResponse } from "@/lib/api"
+import type { CompleteUploadRequestPart, InitiateUploadResponse, ReviewUploadIntent } from "@/lib/api"
+import { ApiError } from "@/lib/api/client"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 
 export interface UploadProgress {
   loadedBytes: number
@@ -20,6 +22,17 @@ export interface UploadOptions {
   signal?: AbortSignal
   /** Fires as soon as the session exists, so a caller can wire up cancel (`abortReviewUpload`) before any bytes are sent. */
   onSessionReady?: (uploadSessionId: string) => void
+  /**
+   * Video-review R6 (V14): the Idempotency-Key, made ONCE per queued file and passed again by Retry — the server then
+   * re-signs the same session instead of opening a second one, so a lost response never turns into a duplicate file or
+   * version. Omitted = a fresh key per call (the behaviour before R6).
+   */
+  idempotencyKey?: string
+  /**
+   * Keep the server session open when the upload fails (instead of aborting it), so a Retry with the same
+   * `idempotencyKey` can resume it. The caller then owns the cleanup (`abortReviewUpload`) when the user gives up.
+   */
+  keepSessionOnFailure?: boolean
 }
 
 /** Thrown when a caller-supplied `AbortSignal` cancels the upload — distinguishes a deliberate cancel from a real failure. */
@@ -250,7 +263,7 @@ async function sendPartsAndComplete(
     if (failure !== null) throw failure
     await completeReviewUpload(initiated.uploadSessionId, { parts: multipart ? uploadedParts : [] })
   } catch (err) {
-    releaseFailedSession(initiated.uploadSessionId)
+    if (!options?.keepSessionOnFailure) releaseFailedSession(initiated.uploadSessionId)
     throw err
   }
   return initiated
@@ -283,7 +296,11 @@ function releaseFailedSession(uploadSessionId: string) {
  */
 export async function uploadFileForTaskReview(
   file: File,
-  target: { workspaceId: string; taskId: string },
+  /**
+   * `assetId` (video-review R6): the task's own output this file is the next version of — the review page's
+   * "New version" — so a different file name still stacks onto it. Omitted = the task folder's usual name match.
+   */
+  target: { workspaceId: string; taskId: string; assetId?: string | null },
   onProgress?: (progress: UploadProgress) => void,
   options?: UploadOptions,
 ): Promise<InitiateUploadResponse> {
@@ -295,24 +312,27 @@ export async function uploadFileForTaskReview(
     {
       workspaceId: target.workspaceId,
       taskId: target.taskId,
+      ...(target.assetId ? { assetId: target.assetId } : {}),
       fileName: file.name,
       mimeType: file.type,
       sizeBytes: file.size,
     },
-    crypto.randomUUID(),
+    options?.idempotencyKey ?? crypto.randomUUID(),
   )
   return sendPartsAndComplete(file, initiated, onProgress, options)
 }
 
 /**
- * Same sequence as `uploadFileForTaskReview`, but a plain library upload (F06 C1)
- * for the Files page. The asset always lands in the workspace root folder —
- * move it with `moveReviewItems` afterwards to file it elsewhere. Uploading a
- * file whose name already exists in the root adds a new version to that asset.
+ * Same sequence as `uploadFileForTaskReview`, but a plain library upload (F06 C1) for the Files page.
+ *
+ * Video-review R6 (V14) — the target and the intent are explicit:
+ * - `intent: "NEW_ASSET"` (+ `folderId`, or none for the root) is always a new file there; a taken name gets " (n)".
+ * - `intent: "NEW_VERSION"` + `assetId` adds a version to that file whatever the new file is called.
+ * - No intent and no target keeps the old behaviour: the workspace root, where a same-named file gets a new version.
  */
 export async function uploadFileToReviewLibrary(
   file: File,
-  target: { workspaceId: string },
+  target: { workspaceId: string; folderId?: string | null; assetId?: string | null; intent?: ReviewUploadIntent },
   onProgress?: (progress: UploadProgress) => void,
   options?: UploadOptions,
 ): Promise<InitiateUploadResponse> {
@@ -323,11 +343,38 @@ export async function uploadFileToReviewLibrary(
   const { data: initiated } = await initiateReviewUpload(
     {
       workspaceId: target.workspaceId,
+      ...(target.folderId ? { folderId: target.folderId } : {}),
+      ...(target.assetId ? { assetId: target.assetId } : {}),
+      ...(target.intent ? { intent: target.intent } : {}),
       fileName: file.name,
       mimeType: file.type,
       sizeBytes: file.size,
     },
-    crypto.randomUUID(),
+    options?.idempotencyKey ?? crypto.randomUUID(),
   )
   return sendPartsAndComplete(file, initiated, onProgress, options)
+}
+
+/** English text for what the task review page's "New version" upload can be refused with (the backend writes Vietnamese). */
+const TASK_UPLOAD_ERROR_MESSAGES: Readonly<Record<number, string>> = {
+  1146: "Another upload changed this file at the same moment. Try again.",
+  1147: "The upload session expired. Please upload the file again.",
+  1148: "This file is too large to store.",
+  1149: "That file isn't a video, image or PDF that can be reviewed.",
+  1153: "Only the person assigned to this task can upload its versions.",
+  // Video-review R6: the upload names the task's own file — gone from the task (binned, moved) since the page loaded.
+  1327: "This file can't take a new version here. Reload the page and try again.",
+  1328: "A new version has to be the same kind of file (video, image or PDF).",
+}
+
+/**
+ * What the task review page shows for a failed upload: English for every API refusal (never the backend's own text),
+ * and this module's own English messages (wrong file type, a failed part) as they are.
+ */
+export function describeTaskUploadError(err: unknown): string {
+  if (err instanceof ApiError) {
+    const known = err.code !== undefined ? TASK_UPLOAD_ERROR_MESSAGES[err.code] : undefined
+    return known ?? apiErrorMessage(err, "Upload failed. Try again.")
+  }
+  return err instanceof Error && err.message ? err.message : "Upload failed. Try again."
 }

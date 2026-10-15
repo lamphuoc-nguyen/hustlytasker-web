@@ -73,6 +73,7 @@ export function ProjectPageSheet({
   page,
   onOpenChange,
   workspaceId,
+  folderId,
   canEdit,
   onSaved,
   onDeleted,
@@ -80,6 +81,7 @@ export function ProjectPageSheet({
   page: ClientPageResponse | null
   onOpenChange: (open: boolean) => void
   workspaceId: string
+  folderId?: string | null
   canEdit: boolean
   onSaved: (page: ClientPageResponse) => void
   onDeleted: (pageId: string) => void
@@ -93,6 +95,7 @@ export function ProjectPageSheet({
             key={page.id + page.updatedAt}
             page={page}
             workspaceId={workspaceId}
+            folderId={folderId}
             canEdit={canEdit}
             onClose={() => onOpenChange(false)}
             onSaved={onSaved}
@@ -107,6 +110,7 @@ export function ProjectPageSheet({
 function PageEditor({
   page,
   workspaceId,
+  folderId,
   canEdit,
   onClose,
   onSaved,
@@ -114,6 +118,7 @@ function PageEditor({
 }: {
   page: ClientPageResponse
   workspaceId: string
+  folderId?: string | null
   canEdit: boolean
   onClose: () => void
   onSaved: (page: ClientPageResponse) => void
@@ -141,7 +146,7 @@ function PageEditor({
         ...(page.kind === "DOCUMENT"
           ? { content }
           : { links: links.filter((l) => l.url.trim()).map((l) => ({ label: l.label.trim(), url: l.url.trim() })) }),
-      })
+      }, folderId)
       onSaved(data)
       toast.add({ type: "success", title: "Page saved" })
     } catch (err) {
@@ -154,7 +159,7 @@ function PageEditor({
   async function remove() {
     setSaving(true)
     try {
-      await deleteClientPage(workspaceId, page.clientId, page.id)
+      await deleteClientPage(workspaceId, page.clientId, page.id, folderId)
       onDeleted(page.id)
       onClose()
     } catch (err) {

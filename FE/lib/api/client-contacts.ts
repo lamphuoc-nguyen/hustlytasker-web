@@ -1,3 +1,4 @@
+import { projectResourcePath } from "./resource-scope"
 /**
  * Client contacts and personal invites (status automation v2, W5-C).
  *
@@ -19,8 +20,8 @@ import type {
   CreateClientInvitesRequest,
 } from "./types";
 
-function contactsPath(workspaceId: string, clientId: number): string {
-  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/crm/clients/${clientId}/contacts`;
+function contactsPath(workspaceId: string, clientId: number, folderId?: string | null): string {
+  return projectResourcePath(workspaceId, clientId, "contacts", folderId);
 }
 
 function invitesPath(taskId: string): string {
@@ -31,21 +32,22 @@ function invitesPath(taskId: string): string {
 export async function getClientContacts(
   workspaceId: string,
   clientId: number,
-  options: { projectId?: number | null; includeArchived?: boolean } = {},
+  options: { projectId?: number | null; includeArchived?: boolean; folderId?: string | null } = {},
 ): Promise<ApiResponse<ClientContactResponse[]>> {
   const params = new URLSearchParams();
   if (options.projectId != null) params.set("projectId", String(options.projectId));
   if (options.includeArchived) params.set("includeArchived", "true");
   const query = params.toString();
-  return apiFetch<ClientContactResponse[]>(`${contactsPath(workspaceId, clientId)}${query ? `?${query}` : ""}`);
+  return apiFetch<ClientContactResponse[]>(`${contactsPath(workspaceId, clientId, options.folderId)}${query ? `?${query}` : ""}`);
 }
 
 export async function createClientContact(
   workspaceId: string,
   clientId: number,
   payload: ClientContactRequest,
+  folderId?: string | null,
 ): Promise<ApiResponse<ClientContactResponse>> {
-  return apiFetch<ClientContactResponse>(contactsPath(workspaceId, clientId), {
+  return apiFetch<ClientContactResponse>(contactsPath(workspaceId, clientId, folderId), {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -57,9 +59,10 @@ export async function updateClientContact(
   clientId: number,
   contactId: string,
   payload: ClientContactRequest,
+  folderId?: string | null,
 ): Promise<ApiResponse<ClientContactResponse>> {
   return apiFetch<ClientContactResponse>(
-    `${contactsPath(workspaceId, clientId)}/${encodeURIComponent(contactId)}`,
+    `${contactsPath(workspaceId, clientId, folderId)}/${encodeURIComponent(contactId)}`,
     { method: "PUT", body: JSON.stringify(payload) },
   );
 }
@@ -69,8 +72,9 @@ export async function archiveClientContact(
   workspaceId: string,
   clientId: number,
   contactId: string,
+  folderId?: string | null,
 ): Promise<ApiResponse<null>> {
-  return apiFetch<null>(`${contactsPath(workspaceId, clientId)}/${encodeURIComponent(contactId)}`, {
+  return apiFetch<null>(`${contactsPath(workspaceId, clientId, folderId)}/${encodeURIComponent(contactId)}`, {
     method: "DELETE",
   });
 }

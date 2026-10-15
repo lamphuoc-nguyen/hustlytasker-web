@@ -10,15 +10,7 @@ import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
 import { CurrencySelect } from "@/components/dashboard/currency-select"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-
-export interface TaskPricing {
-  /** The currency the client is billed in, and what they pay in it — agency revenue, admin-only. */
-  clientCurrency: string
-  clientPrice: number
-  /** The currency the editor is paid in, and their pay in it — converted to dong for payroll by the server. */
-  editorCurrency: string
-  editorAmount: number
-}
+import type { TaskPricing, TaskPricingFields } from "@/lib/task-pricing"
 
 interface PricingCellProps {
   /** Null for a non-admin: the client's price is the agency's revenue (HustlyTasker's rule). */
@@ -34,18 +26,30 @@ interface PricingCellProps {
   editorVND: number | null
   /** Workspace ADMIN+ edit; everyone else reads what they're allowed to see. */
   canEdit: boolean
+  /** Only visible, selected tasks are included; editing an unselected row still edits one task. */
+  taskCount?: number
   /** Resolves to an error message, or null once saved. */
-  onSave: (pricing: TaskPricing) => Promise<string | null>
+  onSave: (pricing: TaskPricing, fields: TaskPricingFields) => Promise<string | null>
 }
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null)
 const RATE = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
 
-/** Re-writes a typed amount for another currency: same number, the new currency's grouping (dong drops cents). */
-function regroup(text: string, from: string, to: string): string {
-  const amount = parseAmount(text, from)
-  if (!amount) return ""
-  return groupAmount(String(to === "VND" ? Math.round(amount) : amount), to)
+// A currency-only edit must preserve the numeric amount, including cents when switching to dong.
+// Dong uses dots for grouping and a comma for decimals; the other billing currencies use the reverse.
+function displayAmount(amount: number, code: string): string {
+  if (!amount || !Number.isFinite(amount)) return ""
+  return new Intl.NumberFormat(code === "VND" ? "vi-VN" : "en-US", { maximumFractionDigits: 2 }).format(amount)
+}
+
+function groupPricingAmount(text: string, code: string): string {
+  if (code !== "VND") return groupAmount(text, code)
+  return groupAmount(text.replaceAll(".", "").replace(",", "."), "USD")
+    .replaceAll(",", "_").replace(".", ",").replaceAll("_", ".")
+}
+
+function readPricingAmount(text: string, code: string): number | null {
+  return code === "VND" ? parseAmount(text.replaceAll(".", "").replace(",", "."), "USD") : parseAmount(text, code)
 }
 
 /** One amount with its currency: the picker (dong, dollars, the rest) and the field, grouped as you type. */
@@ -69,17 +73,20 @@ function MoneyField({
   const symbol = billingCurrency(currency).symbol
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>{label}</span>
+      </div>
       <div className="flex gap-2">
         <CurrencySelect value={currency} onValueChange={onCurrencyChange} ariaLabel={`${label} currency`} />
         <label className="relative flex min-w-0 flex-1 items-center">
           <span className="sr-only">{label}</span>
           <span className="pointer-events-none absolute left-2 text-sm text-muted-foreground">{symbol}</span>
           <input
+            aria-label={label}
             autoFocus={autoFocus}
-            inputMode={currency === "VND" ? "numeric" : "decimal"}
+            inputMode="decimal"
             value={value}
-            onChange={(e) => onValueChange(groupAmount(e.target.value, currency))}
+            onChange={(e) => onValueChange(groupPricingAmount(e.target.value, currency))}
             placeholder="0"
             style={{ paddingLeft: `${symbol.length * 0.55 + 0.75}rem` }}
             className="h-8 w-full rounded-md border bg-background pr-2 text-sm tabular-nums outline-none focus-visible:border-ring"
@@ -106,6 +113,7 @@ export default function PricingCell({
   editorCurrency,
   editorVND,
   canEdit,
+  taskCount = 1,
   onSave,
 }: PricingCellProps) {
   const [open, setOpen] = useState(false)
@@ -115,6 +123,17 @@ export default function PricingCell({
   const [pay, setPay] = useState("")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [priceValue, setPriceValue] = useState(clientPrice ?? 0)
+  const [payValue, setPayValue] = useState(editorAmount ?? 0)
+  const [initial, setInitial] = useState({ clientCurrency, clientPrice: clientPrice ?? 0, editorCurrency, editorAmount: editorAmount ?? 0 })
+  const fields: TaskPricingFields = {
+    clientCurrency: currency !== initial.clientCurrency,
+    clientPrice: priceValue !== initial.clientPrice,
+    editorCurrency: payCurrency !== initial.editorCurrency,
+    editorAmount: payValue !== initial.editorAmount,
+  }
+  const changed = Object.values(fields).some(Boolean)
+  const bulk = taskCount > 1
   const rates = useExchangeRates(open)
 
   // What the client pays in VND as stored (the rate it was converted at), and the editor's share of it.
@@ -154,8 +173,8 @@ export default function PricingCell({
   if (!canEdit) return summary
 
   // ---- the edit popover: the same arithmetic the server does, so the preview is what gets saved ----
-  const draftPrice = parseAmount(price, currency)
-  const draftPay = parseAmount(pay, payCurrency)
+  const draftPrice = priceValue
+  const draftPay = payValue
   const usdLive = vndPerUnit(rates, "USD")
   const clientRate = vndPerUnit(rates, currency)
   const payRate = vndPerUnit(rates, payCurrency)
@@ -185,23 +204,29 @@ export default function PricingCell({
   const overBudget = draftProfit != null && draftProfit < 0
 
   function openWith(next: boolean) {
+    if (saving) return
     if (next) {
       setCurrency(clientCurrency)
-      setPrice(clientPrice ? groupAmount(String(clientPrice), clientCurrency) : "")
+      setPrice(displayAmount(clientPrice ?? 0, clientCurrency))
       setPayCurrency(editorCurrency)
-      setPay(editorAmount ? groupAmount(String(editorAmount), editorCurrency) : "")
+      setPay(displayAmount(editorAmount ?? 0, editorCurrency))
       setError(null)
+      setPriceValue(clientPrice ?? 0)
+      setPayValue(editorAmount ?? 0)
+      setInitial({ clientCurrency, clientPrice: clientPrice ?? 0, editorCurrency, editorAmount: editorAmount ?? 0 })
     }
     setOpen(next)
   }
 
   async function save() {
     if (saving) return
-    if (draftPrice === null || draftPay === null) {
-      setError("Numbers only — dong is a whole amount, other currencies may have cents.")
+    if (!changed) return
+    if (!Number.isFinite(draftPrice) || !Number.isFinite(draftPay)) {
+      setError("Enter a valid amount with up to two decimal places.")
       return
     }
     if (
+      !bulk &&
       currency === clientCurrency &&
       draftPrice === (clientPrice ?? 0) &&
       payCurrency === editorCurrency &&
@@ -211,18 +236,23 @@ export default function PricingCell({
       return
     }
     setSaving(true)
-    const failure = await onSave({
-      clientCurrency: currency,
-      clientPrice: draftPrice,
-      editorCurrency: payCurrency,
-      editorAmount: draftPay,
-    })
-    setSaving(false)
-    if (failure) {
-      setError(failure)
-      return
+    try {
+      const failure = await onSave({
+        clientCurrency: currency,
+        clientPrice: draftPrice ?? 0,
+        editorCurrency: payCurrency,
+        editorAmount: draftPay ?? 0,
+      }, fields)
+      if (failure) {
+        setError(failure)
+        return
+      }
+      setOpen(false)
+    } catch {
+      setError("Couldn't finish saving. Reload the tasks to check their prices before trying again.")
+    } finally {
+      setSaving(false)
     }
-    setOpen(false)
   }
 
   // Today's rates for the currencies in play (dong needs none), or nothing to say when both sides are dong.
@@ -257,13 +287,14 @@ export default function PricingCell({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80">
         <form
-          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault()
             void save()
           }}
         >
+          <fieldset disabled={saving} className="flex min-w-0 flex-col gap-3">
           <p className="text-sm font-semibold">Pricing</p>
+          {bulk && <p className="text-xs text-muted-foreground">Editing {taskCount} selected tasks. Only the fields you change will be saved. The preview shows this task.</p>}
 
           <MoneyField
             label="Client"
@@ -271,10 +302,11 @@ export default function PricingCell({
             currency={currency}
             value={price}
             onCurrencyChange={(c) => {
-              setPrice(regroup(price, currency, c))
+              setPrice(displayAmount(priceValue, c))
               setCurrency(c)
             }}
             onValueChange={(t) => {
+              setPriceValue(readPricingAmount(t, currency) ?? NaN)
               setPrice(t)
               if (error) setError(null)
             }}
@@ -285,10 +317,11 @@ export default function PricingCell({
             currency={payCurrency}
             value={pay}
             onCurrencyChange={(c) => {
-              setPay(regroup(pay, payCurrency, c))
+              setPay(displayAmount(payValue, c))
               setPayCurrency(c)
             }}
             onValueChange={(t) => {
+              setPayValue(readPricingAmount(t, payCurrency) ?? NaN)
               setPay(t)
               if (error) setError(null)
             }}
@@ -356,11 +389,12 @@ export default function PricingCell({
             <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={saving}>
+            <Button type="submit" size="sm" disabled={saving || !changed}>
               {saving && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
-              Save
+              {bulk ? `Save ${taskCount} tasks` : "Save"}
             </Button>
           </div>
+          </fieldset>
         </form>
       </PopoverContent>
     </Popover>

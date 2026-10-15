@@ -8,8 +8,18 @@ import {
   readCreateTaskDraft,
   writeCreateTaskDraft,
 } from "@/lib/create-task-draft"
+import { listPayrollPeriods } from "@/lib/api"
 import type { ClientResponse } from "@/lib/api"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
+import {
+  emptyPeriodList,
+  okResponse,
+  testPeriod,
+  testPeriodList,
+  OCT_2026,
+  SEP_2026,
+} from "@/lib/test-fixtures/payroll-periods"
 import CreateTaskDialog from "@/components/dashboard/create-task/create-task-dialog"
 import { parseWizardDraft, type WizardDraft } from "@/components/dashboard/create-task/draft-data"
 import {
@@ -17,6 +27,15 @@ import {
   type CreateTaskFormData,
   type OnClientCreated,
 } from "@/components/dashboard/create-task/types"
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return { ...actual, listPayrollPeriods: vi.fn() }
+})
+
+/** Newest first: November and October open (November = the default of new tasks), September locked. */
+const NOV_2026 = testPeriod("pp-nov", "OPEN", "November 2026")
+const PERIODS = testPeriodList({ periods: [NOV_2026, OCT_2026, SEP_2026], defaultPeriodId: "pp-nov" })
 
 // Who is signed in, and where — changed per test to prove a draft never crosses users or workspaces.
 const session = vi.hoisted(() => ({ userId: "u-1", workspaceId: "ws-1" }))
@@ -138,6 +157,8 @@ async function closeWith(how: "x" | "escape", dialog: HTMLElement) {
 
 beforeEach(() => {
   localStorage.clear()
+  resetPayrollPeriodsCache()
+  vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(PERIODS))
   session.userId = "u-1"
   session.workspaceId = "ws-1"
   // Only the clock is faked: the drafts' 3 minutes are read from Date.now().
@@ -403,5 +424,104 @@ describe("CreateTaskDialog drafts (VQ-20)", () => {
     const dialog = await openWizard()
     expect(within(dialog).queryByText("Draft restored")).not.toBeInTheDocument()
     expect(localStorage.getItem(wizardKey())).toBeNull()
+  })
+})
+
+describe("CreateTaskDialog — Period (payroll period round C)", () => {
+  function periodSection(dialog: HTMLElement) {
+    return within(dialog).getByText("Period", { selector: "label" }).parentElement as HTMLElement
+  }
+
+  /** Next through steps 2-4 (the seeded form passes every step's rules) to the Preview. */
+  function goToPreview(dialog: HTMLElement) {
+    for (let i = 0; i < 4; i++) fireEvent.click(within(dialog).getByRole("button", { name: /Next/ }))
+    expect(within(dialog).getByText("Step 5. Preview:")).toBeInTheDocument()
+  }
+
+  async function pickPeriod(dialog: HTMLElement, name: RegExp) {
+    const trigger = within(periodSection(dialog)).getByRole("combobox", { name: "Period" })
+    await waitFor(() => expect(trigger).toBeEnabled())
+    fireEvent.click(trigger)
+    const option = within(await screen.findByRole("listbox")).getByRole("option", { name })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+  }
+
+  it("preselects the newest open period and lists the open ones only; nothing picked sends nothing", async () => {
+    const onCreate = vi.fn(async () => null)
+    seed({ form: FULL_FORM, step: 1 })
+    render(<Harness onCreate={onCreate} />)
+    const dialog = await openWizard()
+
+    const trigger = within(periodSection(dialog)).getByRole("combobox", { name: "Period" })
+    await waitFor(() => expect(trigger).toHaveTextContent("November 2026"))
+    fireEvent.click(trigger)
+    const list = await screen.findByRole("listbox")
+    expect(within(list).getByRole("option", { name: /October 2026/ })).toBeInTheDocument()
+    expect(within(list).queryByRole("option", { name: /September 2026/ })).not.toBeInTheDocument()
+    fireEvent.keyDown(list, { key: "Escape" })
+
+    // Straight to the preview, which names the period, then create: the form keeps "" = the server's default.
+    goToPreview(dialog)
+    expect(within(dialog).getByText("Period", { selector: "span" }).parentElement).toHaveTextContent("November 2026")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add task" }))
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ ...FULL_FORM, payrollPeriodId: "" }))
+  })
+
+  it("sends the period picked, and keeps it in the draft like the Manager", async () => {
+    const onCreate = vi.fn(async () => null)
+    seed({ form: FULL_FORM, step: 1 })
+    render(<Harness onCreate={onCreate} />)
+    let dialog = await openWizard()
+
+    await pickPeriod(dialog, /October 2026/)
+    await closeWith("x", dialog)
+    expect(storedDraft()?.data.form.payrollPeriodId).toBe("pp-oct")
+
+    dialog = await openWizard()
+    await waitFor(() =>
+      expect(within(periodSection(dialog)).getByRole("combobox", { name: "Period" })).toHaveTextContent("October 2026")
+    )
+    goToPreview(dialog)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add task" }))
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ ...FULL_FORM, payrollPeriodId: "pp-oct" }))
+  })
+
+  it("a restored draft whose period is no longer open goes with the default instead", async () => {
+    const onCreate = vi.fn(async () => null)
+    seed({ form: { ...FULL_FORM, payrollPeriodId: "pp-sep" }, step: 1 })
+    render(<Harness onCreate={onCreate} />)
+    const dialog = await openWizard()
+
+    expect(
+      await within(dialog).findByText("The period picked earlier isn't open any more, so the newest open period is used.")
+    ).toBeInTheDocument()
+    expect(within(periodSection(dialog)).getByRole("combobox", { name: "Period" })).toHaveTextContent("November 2026")
+    goToPreview(dialog)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add task" }))
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith({ ...FULL_FORM, payrollPeriodId: "" })
+    )
+  })
+
+  it("never assumes a period exists: says so, and the task is still created (without one)", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
+    const onCreate = vi.fn(async () => null)
+    seed({ form: FULL_FORM, step: 1 })
+    render(<Harness onCreate={onCreate} />)
+    const dialog = await openWizard()
+
+    expect(await within(dialog).findByText("No periods yet")).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Create your first period" })).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        "The task is created without a period and shows under Tasks without a period on the Salary page."
+      )
+    ).toBeInTheDocument()
+
+    goToPreview(dialog)
+    expect(within(dialog).getByText("Period", { selector: "span" }).parentElement).toHaveTextContent("No period")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add task" }))
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ ...FULL_FORM, payrollPeriodId: "" }))
   })
 })

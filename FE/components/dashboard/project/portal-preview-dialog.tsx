@@ -9,6 +9,7 @@ import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { DEFAULT_PORTAL_APPEARANCE, accentVariables, appearanceFromSettings } from "@/lib/portal-appearance"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { cn, getInitials } from "@/lib/utils"
+import { ProductLogo } from "@/components/brand/product-logo"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
@@ -382,9 +383,12 @@ function SampleRow({
 export function PortalMark({ appearance }: { appearance: PortalAppearance }) {
   if (!appearance.showAgencyBranding || !appearance.agencyName) {
     // VX-R03 — white label: no HustlyTasker mark anywhere the client looks, the neutral one included.
-    return (
-      <span className="font-heading text-lg font-bold tracking-tight">
-        {appearance.hideProductMark ? (appearance.agencyName ?? "Projects") : "velox."}
+    return appearance.hideProductMark ? (
+      <span className="font-heading text-lg font-bold tracking-tight">{appearance.agencyName ?? "Projects"}</span>
+    ) : (
+      <span className="flex items-center gap-2 font-heading text-lg font-bold tracking-tight">
+        <ProductLogo height={20} decorative />
+        hustlytasker.
       </span>
     )
   }

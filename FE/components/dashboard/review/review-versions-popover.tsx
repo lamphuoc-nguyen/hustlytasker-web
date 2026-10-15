@@ -101,8 +101,15 @@ export default function ReviewVersionsPopover({
                           </span>
                         ))}
                     </span>
+                    {/* R6 (V14): each version keeps its own original file name, uploader, date and comments. */}
+                    <span className="truncate text-xs text-foreground/80" title={v.fileName}>
+                      {v.fileName}
+                    </span>
                     {who && <span className="truncate text-xs text-muted-foreground">{who}</span>}
-                    <span className="text-xs text-muted-foreground">{uploadedAt(v.createdAt)}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {uploadedAt(v.createdAt)}
+                      {v.commentCount ? ` · ${v.commentCount} ${v.commentCount === 1 ? "comment" : "comments"}` : ""}
+                    </span>
                   </span>
                   {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
                 </button>

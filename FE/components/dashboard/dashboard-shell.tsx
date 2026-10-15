@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 
-import { canManageWorkspace, hasFullAccess } from "@/lib/access"
+import { canManageWorkspace, canSeeView, hasFullAccess } from "@/lib/access"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePresence } from "@/lib/hooks/use-presence"
 import { ActiveWorkspaceProvider, useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
@@ -24,6 +24,8 @@ import ImpersonationBanner from "@/components/dashboard/impersonation-banner"
 import { IDENTITY_CHANGED_KEY } from "@/lib/identity-events"
 import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
 import { clearCreateTaskDrafts, pruneExpiredCreateTaskDrafts } from "@/lib/create-task-draft"
+import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
+import { clearBriefDrafts } from "@/components/dashboard/project/brief-autosave"
 import TaskViewOverlay from "@/components/dashboard/task-view/task-view-overlay"
 import { ChatDock, ChatDockProvider } from "@/components/dashboard/chat/chat-dock"
 
@@ -58,6 +60,7 @@ function DashboardShellContent({
     workspaces,
     workspaceId,
     workspaceRole,
+    access,
     loading: workspacesLoading,
     selectWorkspace,
     addWorkspace,
@@ -124,6 +127,9 @@ function DashboardShellContent({
       clearDiscussionDrafts()
       // VQ-20: this user's unsent create-task forms go too (without a loaded user, every one of them).
       clearCreateTaskDrafts(user?.id)
+      clearBriefDrafts(user?.id)
+      // The cached period lists carry admin-only totals: the next account must not see them.
+      resetPayrollPeriodsCache()
       router.push("/login")
     }
   }
@@ -134,7 +140,7 @@ function DashboardShellContent({
   return (
     // Every member gets the Projects tree — an editor's is cut server-side to the projects their tasks are in, and
     // only admins (canManage) can change it.
-    <ClientTreeProvider workspaceId={workspaceId} enabled={workspaceRole !== null} canManage={canManage}>
+    <ClientTreeProvider workspaceId={workspaceId} enabled={workspaceRole !== null} canManage={canManage} accessKey={JSON.stringify(access?.permissions)}>
       <ChatDockProvider>
       <AppShell
         bottomBar
@@ -157,6 +163,7 @@ function DashboardShellContent({
                 onLogout={handleLogout}
                 presenceStatus={presenceStatus}
                 onPresenceStatusChange={setPresenceStatus}
+                canSeeReports={canSeeView(access, "ANALYTICS") || (canManage && access?.permissions.VIEW_MONEY.mode === "WORKSPACE")}
                 canImpersonate={canImpersonate}
                 onImpersonate={() => setImpersonateOpen(true)}
               />

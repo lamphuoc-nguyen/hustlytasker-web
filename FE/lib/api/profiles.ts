@@ -176,6 +176,9 @@ export async function getPendingCrossTeamRequests(
 /**
  * Revoke a previously granted cross-team ProfileAccess.
  * Requires OWNER/ADMIN role on the Profile.
+ *
+ * It also removes every workspace membership of that person in the profile WITHOUT the unpaid-pay warning of
+ * `removeMember`: call `getMemberUnpaidPay` for each of their workspaces before the confirm dialog (contract §4.6).
  */
 export async function removeCrossTeamAccess(
   profileId: string,
@@ -188,8 +191,8 @@ export async function removeCrossTeamAccess(
 }
 
 /**
- * F13 — the Profile's top-1/2/3 monthly bonus percentages, shared by every
- * Workspace under it. Guarded Profile-ADMIN+ server-side.
+ * The Profile's top-N bonus tiers (up to `maxTiers` = 10; `tiers: []` = no bonus), shared by every Workspace under it
+ * and applied when a period is locked ("Calculate bonuses"). Profile ADMIN (1102 otherwise).
  */
 export async function getBonusConfig(profileId: string): Promise<ApiResponse<BonusConfigResponse>> {
   return apiFetch<BonusConfigResponse>(
@@ -197,7 +200,10 @@ export async function getBonusConfig(profileId: string): Promise<ApiResponse<Bon
   );
 }
 
-/** Full upsert, not a partial patch — send all six fields. Guarded Profile-ADMIN+ server-side. */
+/**
+ * Replaces the WHOLE tier list (`{ tiers }`; gaps allowed, `[]` = no bonus). 1596 when a rule is broken: ranks 1..10
+ * each once, `enabled` and `percent` (0..100) on every tier, at most 10. Profile ADMIN, plan with payroll. Rate limited.
+ */
 export async function updateBonusConfig(
   profileId: string,
   payload: UpdateBonusConfigRequest,

@@ -1,5 +1,9 @@
 "use client"
 
+import ResourceSlotEditor from "@/components/dashboard/task-resources/resource-slot-editor"
+import { RESOURCE_SLOTS, type ResourceInput, type ResourceSlot } from "@/lib/api/task-resources"
+import { TASK_PROPERTY_LABELS } from "@/lib/task-properties"
+
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react"
 import {
   Bookmark,
@@ -31,6 +35,7 @@ import type { PriceTemplateResponse, TagCategoryResponse, TaskKind } from "@/lib
 import { canManageWorkspace } from "@/lib/access"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import { useCreateTaskDraft, type CreateTaskDraftControls } from "@/lib/hooks/use-create-task-draft"
 import {
   createTaskDraftContext,
@@ -49,10 +54,10 @@ import { Field, inputClassName } from "@/components/dashboard/create-task/field"
 import {
   createTasksInScope,
   ProjectFields,
-  type TaskExtras,
   type TaskScope,
 } from "@/components/dashboard/create-task/new-task-menu"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
+import CreateTaskPeriodField, { periodToSend } from "@/components/dashboard/create-task/period-field"
 import {
   EMPTY_SEVERAL_TASKS_DRAFT,
   parseSeveralTasksDraft,
@@ -80,6 +85,8 @@ interface BulkCreateProps {
   scope?: TaskScope
   members: WorkspaceMemberRow[]
   onCreated: (taskIds: string[]) => void | Promise<void>
+  /** The Period field may offer "Create period" (workspace and team admin — `canWritePayroll`). */
+  canCreatePeriod?: boolean
 }
 
 const vnd = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
@@ -88,7 +95,6 @@ const usdFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 })
 const selectTriggerClassName =
   "h-10 w-full justify-between rounded-lg border-border px-3 text-sm font-normal text-foreground data-placeholder:text-muted-foreground"
 
-const EMPTY_DRAFT_JSON = JSON.stringify(EMPTY_SEVERAL_TASKS_DRAFT)
 
 interface BulkCreateFormProps extends BulkCreateProps {
   /** VQ-20 — see createTaskDraftKey; null while the user isn't loaded (nothing saved then). */
@@ -202,6 +208,7 @@ function BulkCreateForm({
   draftPreset,
   draftRef,
   busyRef,
+  canCreatePeriod = false,
 }: BulkCreateFormProps) {
   const { user: currentUser } = useCurrentUser()
   const { byId } = useClientTree()
@@ -228,16 +235,23 @@ function BulkCreateForm({
   const [deadlineDate, setDeadlineDate] = useState(initial.values.deadlineDate)
   const [deadlineTime, setDeadlineTime] = useState(initial.values.deadlineTime)
   const [managerId, setManagerId] = useState(initial.values.managerId)
+  // Payroll period round C: "" = the newest OPEN period (preselected in the field, the server's default).
+  const [payrollPeriodId, setPayrollPeriodId] = useState(initial.values.payrollPeriodId)
+  const periods = usePayrollPeriods(workspaceId)
   const [assigneeId, setAssigneeId] = useState(initial.values.assigneeId)
   // Finance
   const [usdText, setUsdText] = useState(initial.values.usdText)
   const [wage, setWage] = useState(initial.values.wage)
   // Resources & notes
-  const [linkRaw, setLinkRaw] = useState(initial.values.linkRaw)
-  const [linkBroll, setLinkBroll] = useState(initial.values.linkBroll)
-  const [collectFiles, setCollectFiles] = useState(initial.values.collectFiles)
-  const [submissionFolder, setSubmissionFolder] = useState(initial.values.submissionFolder)
-  const [references, setReferences] = useState(initial.values.references)
+  const [resourceItems, setResourceItems] = useState<ResourceInput[]>(() => {
+    const items = [...(initial.values.resourceItems ?? [])]
+    const legacy: [ResourceSlot, string][] = [["RAW_FOOTAGE", initial.values.linkRaw], ["BROLLS", initial.values.linkBroll], ["COLLECT_FILES", initial.values.collectFiles], ["SUBMISSION_FOLDER", initial.values.submissionFolder], ["REFERENCES", initial.values.references]]
+    for (const [slot, url] of legacy) if (url.trim() && !items.some(i => i.slot === slot && i.url === url.trim())) items.push({ slot, kind: "URL", url: url.trim() })
+    return items
+  })
+  const [resourceLinkDrafts, setResourceLinkDrafts] = useState<Partial<Record<ResourceSlot, string>>>(initial.values.resourceLinkDrafts ?? {})
+  const [resourceBusy, setResourceBusy] = useState<Partial<Record<ResourceSlot, boolean>>>({})
+  const resourcesBusy = Object.values(resourceBusy).some(Boolean)
   const [notes, setNotes] = useState(initial.values.notes)
   const [tagIds, setTagIds] = useState<string[]>(initial.values.tagIds)
   // Task list
@@ -255,14 +269,13 @@ function BulkCreateForm({
       deadlineDate,
       deadlineTime,
       managerId,
+      payrollPeriodId,
       assigneeId,
       usdText,
       wage,
-      linkRaw,
-      linkBroll,
-      collectFiles,
-      submissionFolder,
-      references,
+      resourceItems,
+      resourceLinkDrafts,
+      linkRaw: "", linkBroll: "", collectFiles: "", submissionFolder: "", references: "",
       notes,
       tagIds,
       names,
@@ -275,14 +288,12 @@ function BulkCreateForm({
       deadlineDate,
       deadlineTime,
       managerId,
+      payrollPeriodId,
       assigneeId,
       usdText,
       wage,
-      linkRaw,
-      linkBroll,
-      collectFiles,
-      submissionFolder,
-      references,
+      resourceItems,
+      resourceLinkDrafts,
       notes,
       tagIds,
       names,
@@ -292,7 +303,7 @@ function BulkCreateForm({
     key: draftKey,
     value: draftValue,
     preset: draftPreset,
-    isPristine: (value) => JSON.stringify(value) === EMPTY_DRAFT_JSON,
+    isPristine: (value) => Object.entries(EMPTY_SEVERAL_TASKS_DRAFT).every(([key, empty]) => JSON.stringify(value[key as keyof SeveralTasksDraft]) === JSON.stringify(empty)),
   })
   useImperativeHandle(draftRef, () => draft, [draft])
 
@@ -306,14 +317,12 @@ function BulkCreateForm({
     setDeadlineDate(empty.deadlineDate)
     setDeadlineTime(empty.deadlineTime)
     setManagerId(empty.managerId)
+    setPayrollPeriodId(empty.payrollPeriodId)
     setAssigneeId(empty.assigneeId)
     setUsdText(empty.usdText)
     setWage(empty.wage)
-    setLinkRaw(empty.linkRaw)
-    setLinkBroll(empty.linkBroll)
-    setCollectFiles(empty.collectFiles)
-    setSubmissionFolder(empty.submissionFolder)
-    setReferences(empty.references)
+    setResourceItems([])
+    setResourceLinkDrafts({})
     setNotes(empty.notes)
     setTagIds(empty.tagIds)
     setNames(empty.names)
@@ -341,32 +350,33 @@ function BulkCreateForm({
   }, [scope, byId])
 
   async function submit() {
-    if (!workspaceId || !target || titles.length === 0) return
+    if (!workspaceId || !target || titles.length === 0 || resourcesBusy) return
+    const submittedResources = [...resourceItems]
+    for (const [slot, raw] of Object.entries(resourceLinkDrafts)) if (raw?.trim()) {
+      submittedResources.push({ slot: slot as ResourceSlot, kind: "URL", url: raw.trim() })
+    }
+    if (RESOURCE_SLOTS.some(slot => submittedResources.filter(item => item.slot === slot).length > 20)) { setError("Each resource field can hold up to 20 items."); return }
     busyRef.current = true
     setSubmitting(true)
     setError(null)
-    const links: NonNullable<TaskExtras["links"]> = {
-      ...(linkRaw.trim() ? { linkRaw: linkRaw.trim() } : {}),
-      ...(linkBroll.trim() ? { linkBroll: linkBroll.trim() } : {}),
-      ...(submissionFolder.trim() ? { submissionFolder: submissionFolder.trim() } : {}),
-      ...(references.trim() ? { referenceLink: references.trim() } : {}),
-    }
     const note = plainText(notes) ? sanitizeNotesHtml(notes) : undefined
     let result: Awaited<ReturnType<typeof createTasksInScope>>
     try {
       result = await createTasksInScope(workspaceId, target, {
+        propertySet: "FULL",
         kind,
         titles,
         type,
         deadline: deadlineDate ? `${deadlineDate}T${deadlineTime || "00:00"}:00` : undefined,
         managerId: managerId || undefined,
+        // A period picked earlier that is no longer OPEN (a restored draft) goes as the default instead.
+        payrollPeriodId: periodToSend(payrollPeriodId, periods) || undefined,
         assigneeId: assigneeId || undefined,
         extras: {
           jobPriceUSD: usd > 0 ? usd : undefined,
           wageVND: wage > 0 ? wage : undefined,
           notesEn: note,
-          collectFilesLink: collectFiles.trim() || undefined,
-          links,
+          resourceItems: submittedResources,
           tagIds,
         },
       })
@@ -480,6 +490,13 @@ function BulkCreateForm({
                 triggerClassName="w-full"
               />
             </Field>
+            <CreateTaskPeriodField
+              workspaceId={workspaceId}
+              value={payrollPeriodId}
+              onChange={setPayrollPeriodId}
+              plural
+              canCreate={canCreatePeriod}
+            />
             <Field label="Editor">
               <AssigneePicker
                 members={members}
@@ -494,7 +511,7 @@ function BulkCreateForm({
 
           <Section
             icon={Wallet}
-            title="Finance"
+            title="Pricing"
             action={
               <PriceTemplatesMenu
                 workspaceId={workspaceId}
@@ -550,36 +567,14 @@ function BulkCreateForm({
         <Section icon={Link2} title="Resources & notes" hint="Copied onto every task">
           <TagChips workspaceId={workspaceId} selected={tagIds} onChange={setTagIds} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Raw footage">
-              <input value={linkRaw} onChange={(e) => setLinkRaw(e.target.value)} placeholder="https://..." className={inputClassName} />
-            </Field>
-            <Field label="B-rolls">
-              <input value={linkBroll} onChange={(e) => setLinkBroll(e.target.value)} placeholder="https://..." className={inputClassName} />
-            </Field>
-            <Field label="Sample project / Collect files">
-              <input
-                value={collectFiles}
-                onChange={(e) => setCollectFiles(e.target.value)}
-                placeholder="https://..."
-                className={inputClassName}
-              />
-            </Field>
-            <Field label="Submission folder">
-              <input
-                value={submissionFolder}
-                onChange={(e) => setSubmissionFolder(e.target.value)}
-                placeholder="https://..."
-                className={inputClassName}
-              />
-            </Field>
-            <Field label="References" className="sm:col-span-2">
-              <input
-                value={references}
-                onChange={(e) => setReferences(e.target.value)}
-                placeholder="https://..."
-                className={inputClassName}
-              />
-            </Field>
+            {RESOURCE_SLOTS.map(slot => <ResourceSlotEditor key={slot} slot={slot} label={TASK_PROPERTY_LABELS[slot]}
+              workspaceId={workspaceId ?? ""} canEdit={!submitting && !!workspaceId} project={target ? byId.get(target.clientId) ?? null : null}
+              brand={target && byId.get(target.clientId)?.parentId ? byId.get(byId.get(target.clientId)!.parentId!) ?? null : null}
+              items={resourceItems.filter(item => item.slot === slot)}
+              linkDraft={resourceLinkDrafts[slot] ?? ""} onLinkDraftChange={value => setResourceLinkDrafts(current => { const next = { ...current }; if (value) next[slot] = value; else delete next[slot]; return next })}
+              onAdd={async item => { setResourceItems(current => [...current, item]) }}
+              onRemove={async index => { setResourceItems(current => { let seen = -1; return current.filter(item => item.slot !== slot || ++seen !== index) }) }}
+              onBusyChange={busy => setResourceBusy(current => current[slot] === busy ? current : { ...current, [slot]: busy })} />)}
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
@@ -644,7 +639,7 @@ function BulkCreateForm({
           <Button
             type="button"
             className="gap-1.5 font-semibold"
-            disabled={submitting || !target || titles.length === 0}
+            disabled={submitting || resourcesBusy || !target || titles.length === 0}
             onClick={() => void submit()}
           >
             <Rocket className="size-4" />

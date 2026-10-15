@@ -77,3 +77,17 @@ describe("PortalGlancePanel — outstanding total", () => {
     expect(screen.getByText("Paid").nextElementSibling?.textContent).toBe("$100.00")
   })
 })
+
+describe("PortalBillingView — payroll period (round C)", () => {
+  it("names the period an invoice bills, and nothing for one without", () => {
+    givenInvoices([
+      invoice({ id: "a", payrollPeriodId: "pp-oct", payrollPeriodName: "October 2026" }),
+      invoice({ id: "b", invoiceNumber: "INV-2026-NONE", issueDate: "2026-09-01T00:00:00" }),
+    ])
+
+    render(<PortalBillingView />)
+
+    expect(screen.getByText(/Period: October 2026/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Period:/)).toHaveLength(1)
+  })
+})

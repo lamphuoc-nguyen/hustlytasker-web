@@ -46,7 +46,8 @@ function brandLabel(brand: PortalBrand, brands: PortalBrand[]): string {
 
 interface FormState {
   title: string
-  periodId: string
+  /** Round B/C: the workspace the request is filed under — one of the snapshot's `workspaces` (never a payroll period). */
+  workspaceId: string
   /** "" = the link's own client. */
   brandId: string
   taskType: string
@@ -61,10 +62,10 @@ interface FormState {
   notes: string
 }
 
-function emptyForm(defaultPeriodId: string): FormState {
+function emptyForm(defaultWorkspaceId: string): FormState {
   return {
     title: "",
-    periodId: defaultPeriodId,
+    workspaceId: defaultWorkspaceId,
     brandId: "",
     taskType: TASK_TYPES[0],
     deadline: "",
@@ -100,17 +101,18 @@ export default function NewRequestDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { token, periods, brands, refresh } = usePortal()
+  // Round B/C: `workspaces` is the request's picker now — the snapshot's `periods` are payroll periods (labels only).
+  const { token, workspaces, brands, refresh } = usePortal()
   // A sub-brand the team switched off would only be rejected on send, so it isn't offered.
   const requestableBrands = brands.filter((b) => b.acceptsRequests !== false)
-  const defaultPeriodId = periods[0]?.id ?? ""
+  const defaultWorkspaceId = workspaces[0]?.id ?? ""
   const [step, setStep] = useState(1)
-  const [form, setForm] = useState<FormState>(() => emptyForm(defaultPeriodId))
+  const [form, setForm] = useState<FormState>(() => emptyForm(defaultWorkspaceId))
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // The snapshot can resolve (or refresh) after the dialog's state was made.
-  const periodId = periods.some((p) => p.id === form.periodId) ? form.periodId : defaultPeriodId
+  const workspaceId = workspaces.some((w) => w.id === form.workspaceId) ? form.workspaceId : defaultWorkspaceId
 
   function patch(fields: Partial<FormState>) {
     setForm((prev) => ({ ...prev, ...fields }))
@@ -118,7 +120,7 @@ export default function NewRequestDialog({
 
   function reset() {
     setStep(1)
-    setForm(emptyForm(defaultPeriodId))
+    setForm(emptyForm(defaultWorkspaceId))
     setError(null)
   }
 
@@ -129,18 +131,18 @@ export default function NewRequestDialog({
   }
 
   function canAdvance() {
-    if (step === 1) return !!form.title.trim() && !!periodId
+    if (step === 1) return !!form.title.trim() && !!workspaceId
     return true
   }
 
   async function handleSubmit() {
-    if (!form.title.trim() || !periodId) return
+    if (!form.title.trim() || !workspaceId) return
 
     setSubmitting(true)
     setError(null)
     try {
       await submitClientRequest(token, {
-        workspaceId: periodId,
+        workspaceId,
         clientId: form.brandId ? Number(form.brandId) : undefined,
         title: form.title.trim(),
         desiredType: optional(form.taskType),
@@ -174,7 +176,7 @@ export default function NewRequestDialog({
     }
   }
 
-  const periodName = (id: string) => periods.find((p) => p.id === id)?.name ?? ""
+  const workspaceName = (id: string) => workspaces.find((w) => w.id === id)?.name ?? ""
   const brandName = (id: string) => {
     const brand = id
       ? brands.find((b) => String(b.id) === id)
@@ -223,18 +225,18 @@ export default function NewRequestDialog({
                 />
               </Field>
 
-              {(periods.length > 1 || requestableBrands.length > 1) && (
+              {(workspaces.length > 1 || requestableBrands.length > 1) && (
                 <div className="grid grid-cols-2 gap-3">
-                  {periods.length > 1 && (
-                    <Field label="Period">
-                      <Select value={periodId} onValueChange={(v) => v && patch({ periodId: v })}>
-                        <SelectTrigger className={SELECT_TRIGGER_CLASS}>
-                          <SelectValue>{(value: string) => periodName(value)}</SelectValue>
+                  {workspaces.length > 1 && (
+                    <Field label="Workspace">
+                      <Select value={workspaceId} onValueChange={(v) => v && patch({ workspaceId: v })}>
+                        <SelectTrigger aria-label="Workspace" className={SELECT_TRIGGER_CLASS}>
+                          <SelectValue>{(value: string) => workspaceName(value)}</SelectValue>
                         </SelectTrigger>
                         <SelectContent align="start">
-                          {periods.map((period) => (
-                            <SelectItem key={period.id} value={period.id}>
-                              {period.name}
+                          {workspaces.map((workspace) => (
+                            <SelectItem key={workspace.id} value={workspace.id}>
+                              {workspace.name}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -309,7 +311,7 @@ export default function NewRequestDialog({
                     className={inputClassName}
                   />
                 </Field>
-                <Field label="Collect file">
+                <Field label="Collect files">
                   <input
                     maxLength={2000}
                     value={form.collectFile}
@@ -367,7 +369,7 @@ export default function NewRequestDialog({
               <div className="grid grid-cols-2 gap-3">
                 <Section title="General information" defaultOpen>
                   <PreviewRow label="Title" value={form.title.trim()} />
-                  {periods.length > 1 && <PreviewRow label="Period" value={periodName(periodId)} />}
+                  {workspaces.length > 1 && <PreviewRow label="Workspace" value={workspaceName(workspaceId)} />}
                   {requestableBrands.length > 1 && <PreviewRow label="Brand" value={brandName(form.brandId)} />}
                   <PreviewRow label="Task type" value={form.taskType} />
                   <PreviewRow label="Deadline" value={deadlineLabel} />
@@ -384,7 +386,7 @@ export default function NewRequestDialog({
 
               <Section title="Assets" defaultOpen>
                 <PreviewRow label="Raw footage" value={form.rawFootage.trim()} />
-                <PreviewRow label="Collect file" value={form.collectFile.trim()} />
+                <PreviewRow label="Collect files" value={form.collectFile.trim()} />
                 <PreviewRow label="B-rolls" value={form.bRoll.trim()} />
                 <PreviewRow label="References" value={form.refs.trim()} />
                 <PreviewRow label="Script" value={form.script.trim()} />

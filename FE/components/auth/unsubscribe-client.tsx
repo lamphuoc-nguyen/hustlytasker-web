@@ -85,7 +85,7 @@ export default function UnsubscribeClient() {
         icon={<BellOffIcon className="h-6 w-6 text-primary-foreground" />}
         iconClassName="bg-primary"
         title="You're unsubscribed"
-        description="You won't receive notification emails from Velox anymore."
+        description="You won't receive notification emails from HustlyTasker anymore."
       >
         <Link
           href="/dashboard/notifications/preferences"
@@ -102,7 +102,7 @@ export default function UnsubscribeClient() {
     <UnsubscribeLayout
       icon={<BellIcon className="h-6 w-6 text-foreground" />}
       title="Unsubscribe from emails"
-      description="You're currently getting notification emails from Velox. Turn them off below."
+      description="You're currently getting notification emails from HustlyTasker. Turn them off below."
     >
       <Button onClick={handleUnsubscribe} disabled={status === "unsubscribing"} className={cn("w-full", btnPrimary)}>
         {status === "unsubscribing" && <Loader2Icon className="mr-2 h-4 w-4 animate-spin" />}

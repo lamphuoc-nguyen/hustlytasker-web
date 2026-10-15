@@ -7,6 +7,7 @@ import { Check, Download, Lock, MessageCircle, Mic, MoreHorizontal, Pencil, PenL
 
 import { cn, getInitials } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
+import { formatRangeLabel } from "@/lib/review-range"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
 import { ApiError, reviewAttachmentSrc } from "@/lib/api"
 import type { ReviewCommentResponse } from "@/lib/api"
@@ -167,8 +168,9 @@ export function CommentBubble({
                 title="Go to this moment"
                 className="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary-ink transition-colors hover:bg-primary/25"
               >
-                {formatClock(comment.timecodeMs / 1000)}
-                {comment.durationMs ? ` – ${formatClock((comment.timecodeMs + comment.durationMs) / 1000)}` : ""}
+                {comment.durationMs
+                  ? formatRangeLabel({ startMs: comment.timecodeMs, endMs: comment.timecodeMs + comment.durationMs })
+                  : formatClock(comment.timecodeMs / 1000)}
               </button>
             )}
             {comment.pageNumber != null && (

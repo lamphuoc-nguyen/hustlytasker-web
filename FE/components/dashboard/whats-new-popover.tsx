@@ -66,7 +66,7 @@ export default function WhatsNewPopover() {
       <PopoverContent align="end" className="w-96 gap-0 p-0">
         <div className="border-b border-border px-4 py-3">
           <p className="text-sm font-semibold">What&apos;s New</p>
-          <p className="text-xs text-muted-foreground">The latest in Velox.</p>
+          <p className="text-xs text-muted-foreground">The latest in HustlyTasker.</p>
         </div>
         <ul className="flex max-h-[60vh] flex-col overflow-y-auto">
           {WHATS_NEW.map((entry, index) => (

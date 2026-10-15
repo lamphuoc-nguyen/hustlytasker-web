@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { AlertTriangle, ArrowRightLeft, Box, LogOut, RotateCcw, Trash2 } from "lucide-react"
+import { AlertTriangle, Box, LogOut, RotateCcw, Trash2 } from "lucide-react"
 
 import { getInitials } from "@/lib/utils"
 import { formatDateLabel } from "@/lib/format-invitation"
@@ -17,7 +17,6 @@ import {
   getWorkspaceTrash,
   leaveWorkspace,
   restoreWorkspace,
-  rolloverWorkspace,
 } from "@/lib/api"
 import type { WorkspaceResponse } from "@/lib/api"
 import { toast } from "@/components/ui/toast"
@@ -41,9 +40,11 @@ import DownloadPolicyPanel from "@/components/dashboard/settings/download-policy
 import PortalAppearancePanel from "@/components/dashboard/settings/portal-appearance-panel"
 import PlanFeatureRow from "@/components/dashboard/settings/plan-feature-row"
 import TeamPermissionsPanel from "@/components/dashboard/settings/team-permissions-panel"
+import MemberPermissionsPanel from "@/components/dashboard/settings/member-permissions-panel"
 import MediaWorkflowPanel from "@/components/dashboard/settings/media-workflow-panel"
 import WorkloadCapacityPanel from "@/components/dashboard/settings/workload-capacity-panel"
 import NotificationMatrixPanel from "@/components/dashboard/settings/notification-matrix-panel"
+import PayrollSettingsPanel from "@/components/dashboard/settings/payroll-settings-panel"
 import { useEntitlements } from "@/lib/hooks/use-entitlements"
 
 export type WorkspaceSettingsTab = "general" | "team" | "portal" | "media" | "notifications" | "trash"
@@ -68,7 +69,6 @@ export default function WorkspaceSettingsView({
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
-    switchToWorkspace,
   } = useActiveWorkspace()
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const { entitlements, hasFeature } = useEntitlements(profile?.id ?? null)
@@ -97,9 +97,6 @@ export default function WorkspaceSettingsView({
   const [deleteConfirmName, setDeleteConfirmName] = useState("")
   const [submitting, setSubmitting] = useState(false)
 
-  const [rolloverOpen, setRolloverOpen] = useState(false)
-  const [rollingOver, setRollingOver] = useState(false)
-
   const [trash, setTrash] = useState<WorkspaceResponse[]>([])
   const [trashLoading, setTrashLoading] = useState(true)
   const [trashLoaded, setTrashLoaded] = useState(false)
@@ -108,7 +105,6 @@ export default function WorkspaceSettingsView({
   const workspace = workspaces.find((w) => w.id === workspaceId) ?? null
   const isOwner = workspaceRole === "OWNER"
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
-  const canRollover = isWorkspaceAdmin
   // Only the Profile OWNER can see the trash (`getWorkspaceTrash` is OWNER-only server-side).
   const canSeeTrash = profile?.role === "OWNER"
   // Cross-team access: managing it needs ADMIN+ on this team; requesting it needs ADMIN+ on any team.
@@ -179,33 +175,6 @@ export default function WorkspaceSettingsView({
       })
     } finally {
       setSubmitting(false)
-    }
-  }
-
-  async function handleRollover() {
-    if (!workspaceId) return
-    setRollingOver(true)
-    try {
-      const { data } = await rolloverWorkspace(workspaceId)
-      setRolloverOpen(false)
-      toast.add({
-        type: "success",
-        title: `Rolled over to ${data.newWorkspaceName}`,
-        description:
-          data.tasksCopied > 0
-            ? `${data.tasksCopied} task(s) carried over.`
-            : "Task carry-over isn't available yet — anything still in progress needs to be recreated there.",
-      })
-      await switchToWorkspace(data.newWorkspaceId)
-      router.push("/dashboard/tasks")
-    } catch (err) {
-      toast.add({
-        type: "error",
-        title: "Couldn't roll over workspace",
-        description: err instanceof ApiError ? err.message : "Please try again.",
-      })
-    } finally {
-      setRollingOver(false)
     }
   }
 
@@ -283,6 +252,9 @@ export default function WorkspaceSettingsView({
             </div>
           </Card>
 
+          {/* Payroll round E2: whether the Monthly rank (Reports & Analytics) counts adjustments. Off by default. */}
+          <PayrollSettingsPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
+
           {/* VX-E16: shown locked — no plan has workload, and nothing calculates capacity yet. */}
           <WorkloadCapacityPanel
             workspaceId={workspaceId}
@@ -290,21 +262,6 @@ export default function WorkspaceSettingsView({
             canReadTeam={isWorkspaceAdmin}
             available={hasFeature("WORKLOAD")}
           />
-
-          {canRollover && (
-            <Card className="flex items-center justify-between gap-4 p-5">
-              <div>
-                <h2 className="text-sm font-semibold text-foreground">Roll over to next cycle</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Creates a new workspace for next month with the same members. Doesn&apos;t touch this one.
-                </p>
-              </div>
-              <Button variant="outline" className="shrink-0 gap-1.5" onClick={() => setRolloverOpen(true)}>
-                <ArrowRightLeft className="size-4" />
-                Roll over
-              </Button>
-            </Card>
-          )}
 
           <Card className="overflow-hidden border-destructive/30 p-0">
             <div className="border-b border-destructive/30 bg-destructive/5 px-5 py-3">
@@ -360,6 +317,7 @@ export default function WorkspaceSettingsView({
       {tab === "team" && (
         <div className="flex flex-col gap-8">
           <TeamPermissionsPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
+          <MemberPermissionsPanel key={`member-access:${workspaceId}`} workspaceId={workspaceId} />
           {(canManageTeamAccess || canRequestTeamAccess) && (
             <section className="flex flex-col gap-3">
               <div>
@@ -409,7 +367,7 @@ export default function WorkspaceSettingsView({
           />
           <PlanFeatureRow
             title="White label"
-            description="Remove “Powered by Velox” from the portal and from review links."
+            description="Remove “Powered by HustlyTasker” from the portal and from review links."
             available={hasFeature("WHITE_LABEL")}
           />
           <PlanFeatureRow
@@ -572,27 +530,6 @@ export default function WorkspaceSettingsView({
               onClick={handleDelete}
             >
               {submitting ? "Deleting..." : "Delete workspace"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Rollover confirmation */}
-      <Dialog open={rolloverOpen} onOpenChange={setRolloverOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Roll {workspace.name} over?</DialogTitle>
-            <DialogDescription>
-              Creates a new workspace for next month with the same members. You&apos;ll switch to it
-              immediately — this workspace stays exactly as it is.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setRolloverOpen(false)} disabled={rollingOver}>
-              Cancel
-            </Button>
-            <Button onClick={handleRollover} disabled={rollingOver}>
-              {rollingOver ? "Rolling over..." : "Roll over"}
             </Button>
           </DialogFooter>
         </DialogContent>

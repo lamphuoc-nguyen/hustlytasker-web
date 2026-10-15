@@ -56,6 +56,7 @@ export async function createTasksFromFiles({
   const failures: string[] = []
   for (const file of videos) {
     const created = await createTasksInScope(workspaceId, scope, {
+      propertySet: "MINIMAL",
       kind: "MEDIA",
       titles: [titleOf(file)],
       assigneeId,

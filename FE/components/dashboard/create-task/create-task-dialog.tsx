@@ -3,8 +3,10 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react"
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, X } from "lucide-react"
 
+import { canWritePayroll } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useCreateTaskDraft, type CreateTaskDraftControls } from "@/lib/hooks/use-create-task-draft"
 import {
@@ -30,6 +32,7 @@ import StepVideo from "@/components/dashboard/create-task/step-video"
 import StepFinance from "@/components/dashboard/create-task/step-finance"
 import StepAssets from "@/components/dashboard/create-task/step-assets"
 import StepPreview from "@/components/dashboard/create-task/step-preview"
+import { periodToSend } from "@/components/dashboard/create-task/period-field"
 import { DraftRestoredNotice } from "@/components/dashboard/create-task/draft-restored-notice"
 import { parseWizardDraft, type WizardDraft } from "@/components/dashboard/create-task/draft-data"
 import { TASK_KIND_OPTIONS, taskKindOption } from "@/components/dashboard/create-task/task-kinds"
@@ -207,7 +210,7 @@ function CreateTaskWizard({
   busyRef,
   onCreated,
 }: CreateTaskWizardProps) {
-  const { workspaceId } = useActiveWorkspace()
+  const { workspaceId, workspaceRole, profile } = useActiveWorkspace()
   // Frozen for this opening: what "empty" means here, and what Discard goes back to.
   const [launchForm] = useState(() => launchFormFor(defaultClient, launchKind))
   const [initial] = useState(() => {
@@ -240,6 +243,10 @@ function CreateTaskWizard({
   // for a fresh one — a brand added on the Clients page has to show up here — but the list
   // already in hand stays on screen while that lands, instead of an empty dropdown.
   const { clients, loading: clientsLoading, error: clientsError, reload: reloadClients } = useClientTree()
+  // Payroll period round C: what the Period field shows, and what the create sends (a stale pick → the default).
+  const periods = usePayrollPeriods(workspaceId)
+  const periodId = periodToSend(form.payrollPeriodId, periods) || periods.defaultPeriodId
+  const periodLabel = periodId ? (periods.findPeriod(periodId)?.name ?? "") : periods.loaded ? "No period" : ""
 
   useEffect(() => {
     if (workspaceId) reloadClients()
@@ -269,7 +276,9 @@ function CreateTaskWizard({
     setError(null)
     let failureMessage: string | null
     try {
-      failureMessage = await onCreate(form, (client) => {
+      // A period picked earlier that is no longer OPEN (a restored draft) goes as the default instead (contract §4.1).
+      const toCreate = { ...form, payrollPeriodId: periodToSend(form.payrollPeriodId, periods) }
+      failureMessage = await onCreate(toCreate, (client) => {
         patch({ client: { kind: "existing", id: client.id, label: client.name } })
         // The wizard just created it; put it in the shared list so the tree and every other
         // reader see it without another round trip.
@@ -323,6 +332,8 @@ function CreateTaskWizard({
         {restored && <DraftRestoredNotice onDiscard={discardDraft} className="mb-4" />}
         {step === 1 && (
           <StepGeneral
+            workspaceId={workspaceId}
+            canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
             form={form}
             onChange={patch}
             members={members}
@@ -341,7 +352,7 @@ function CreateTaskWizard({
         {step === 2 && <StepVideo form={form} onChange={patch} />}
         {step === 3 && <StepFinance form={form} onChange={patch} />}
         {step === 4 && <StepAssets form={form} onChange={patch} />}
-        {step === 5 && <StepPreview form={form} members={members} />}
+        {step === 5 && <StepPreview form={form} members={members} periodLabel={periodLabel} />}
         {error && (
           <div className="mt-4">
             <FormAlert variant="error">{error}</FormAlert>

@@ -10,7 +10,8 @@ import {
   getProfileWorkspaces,
   getWorkspaceMembers,
 } from "@/lib/api"
-import type { ProfileResponse, WorkspaceResponse, WorkspaceRole } from "@/lib/api"
+import type { MyAccessResponse, ProfileResponse, WorkspaceResponse, WorkspaceRole } from "@/lib/api"
+import { useEffectiveAccess } from "@/lib/hooks/use-effective-access"
 
 interface ActiveWorkspaceState {
   /** Every Profile (company/team) the caller has ProfileAccess to. */
@@ -31,6 +32,16 @@ interface ActiveWorkspaceState {
 }
 
 interface ActiveWorkspaceContextValue extends ActiveWorkspaceState {
+  /**
+   * The caller's effective per-person access in `workspaceId` (video review R0, D1/D6): which views, money and edits they
+   * get, resolved by the server. null while loading. Kept fresh by `useEffectiveAccess` (focus, every 60 s, any 1615).
+   */
+  access: MyAccessResponse | null
+  accessLoading: boolean
+  /** Re-read `access` now. */
+  refreshAccess: () => void
+  /** Pass any error of a scoped request: on a 1615 the access is re-read and `true` comes back (close the view). */
+  handleAccessError: (err: unknown) => boolean
   reload: () => void
   /** Switch the active workspace to one already present in `workspaces` (persisted so it survives a reload). */
   selectWorkspace: (workspaceId: string) => void
@@ -220,9 +231,35 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
     }
   }, [])
 
+  const { access, loading: accessLoading, refresh: refreshAccess, handleAccessError } = useEffectiveAccess(state.workspaceId)
+
   const value = useMemo(
-    () => ({ ...state, reload, selectWorkspace, addWorkspace, addProfile, updateProfile, switchToWorkspace }),
-    [state, reload, selectWorkspace, addWorkspace, addProfile, updateProfile, switchToWorkspace]
+    () => ({
+      ...state,
+      access,
+      accessLoading,
+      refreshAccess,
+      handleAccessError,
+      reload,
+      selectWorkspace,
+      addWorkspace,
+      addProfile,
+      updateProfile,
+      switchToWorkspace,
+    }),
+    [
+      state,
+      access,
+      accessLoading,
+      refreshAccess,
+      handleAccessError,
+      reload,
+      selectWorkspace,
+      addWorkspace,
+      addProfile,
+      updateProfile,
+      switchToWorkspace,
+    ]
   )
 
   return <ActiveWorkspaceContext.Provider value={value}>{children}</ActiveWorkspaceContext.Provider>

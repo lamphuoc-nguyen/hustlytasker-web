@@ -46,7 +46,7 @@ const EXPIRY_LABELS: Record<Exclude<ExpiryChoice, "KEEP">, string> = {
 /** How long a guest's own link works. Remove a guest to cut it off sooner. */
 const GUEST_LINK_DAYS = 30
 
-const WORKSPACE_ROLE_LABELS = { OWNER: "Owner", ADMIN: "Admin", MEMBER: "Member" } as const
+const WORKSPACE_ROLE_LABELS = { OWNER: "Owner", ADMIN: "Supervisor", MEMBER: "Editor" } as const
 
 function isActive(link: ClientShareLinkResponse) {
   return !link.revokedAt && (!link.expiresAt || new Date(link.expiresAt).getTime() > Date.now())

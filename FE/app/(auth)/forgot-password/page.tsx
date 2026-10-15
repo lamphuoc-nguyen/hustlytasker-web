@@ -3,7 +3,7 @@ import ForgotPasswordClient from "@/components/auth/forgot-password-client";
 
 export const metadata: Metadata = {
   title: "Reset Password",
-  description: "Reset your Velox account password.",
+  description: "Reset your HustlyTasker account password.",
 };
 
 export default function ForgotPasswordPage() {

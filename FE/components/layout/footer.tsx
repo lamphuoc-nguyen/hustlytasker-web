@@ -1,6 +1,5 @@
 // Server Component (SSR) — no "use client" directive
 import Link from "next/link";
-import { CheckSquare } from "lucide-react";
 
 import {
   InstagramIcon,
@@ -9,6 +8,7 @@ import {
   LinkedinIcon,
   GithubIcon,
 } from "@/components/icons/brand-icons";
+import { ProductLogo } from "@/components/brand/product-logo";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 
 // Only destinations that exist. Product, company and help pages haven't been built, so they aren't linked.
@@ -47,13 +47,11 @@ export default function Footer() {
             <Link
               href="/"
               className="flex items-center gap-2.5 font-semibold text-foreground"
-              aria-label="Velox home"
+              aria-label="HustlyTasker home"
             >
-              <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <CheckSquare className="size-4.5" />
-              </span>
+              <ProductLogo height={22} decorative />
               <span className="text-base tracking-tight">
-                Velox
+                HustlyTasker
               </span>
             </Link>
             <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
@@ -114,7 +112,7 @@ export default function Footer() {
         {/* Bottom bar */}
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 sm:flex-row">
           <p className="text-sm text-muted-foreground">
-            &copy; {currentYear} Velox. All rights reserved.
+            &copy; {currentYear} HustlyTasker. All rights reserved.
           </p>
           <div className="flex items-center gap-6">
             {LEGAL_LINKS.map(({ label, href }) => (

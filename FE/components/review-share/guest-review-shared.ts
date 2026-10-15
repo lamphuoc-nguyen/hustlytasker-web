@@ -10,7 +10,7 @@ import {
   SHARE_PASSWORD_REQUIRED,
   SHARE_UNAVAILABLE,
 } from "@/lib/api"
-import type { DrawingStroke } from "@/lib/review-drawing"
+import type { DrawingShape } from "@/lib/review-drawing"
 
 const GUEST_ERROR_MESSAGES: Record<number, string> = {
   1152: "This version is still processing. Try again in a few minutes.",
@@ -60,7 +60,9 @@ export interface Section {
 }
 export interface PendingDrawing {
   atMs: number
-  strokes: DrawingStroke[]
+  /** Video-review R6: v2 shapes (pen, line, arrow, rectangle) — and the undone ones Redo puts back. */
+  shapes: DrawingShape[]
+  redo: DrawingShape[]
   /** Pen down on the paused frame. */
   editing: boolean
 }

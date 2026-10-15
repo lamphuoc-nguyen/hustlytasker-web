@@ -3,6 +3,7 @@
 import { LinkIcon } from "lucide-react"
 
 import type { ShareContentBrand } from "@/lib/api"
+import { ProductLogo } from "@/components/brand/product-logo"
 import { accentVariables } from "@/lib/portal-appearance"
 import { ThemeToggleTabs } from "@/components/shell/app-navbar"
 import { Button } from "@/components/ui/button"
@@ -27,9 +28,12 @@ export function GuestFrame({ brand, children }: { brand?: ShareContentBrand | nu
             )}
             <span className="truncate font-heading text-xl tracking-tight text-foreground">{brand?.agencyName}</span>
           </span>
+        ) : brand?.hideProductMark ? (
+          <span className="font-heading text-xl tracking-tight text-foreground">{brand.agencyName ?? "Review"}</span>
         ) : (
-          <span className="font-heading text-xl tracking-tight text-foreground">
-            {brand?.hideProductMark ? (brand.agencyName ?? "Review") : "velox."}
+          <span className="flex items-center gap-2 font-heading text-xl tracking-tight text-foreground">
+            <ProductLogo height={22} decorative />
+            hustlytasker.
           </span>
         )}
         <ThemeToggleTabs className="w-28" />

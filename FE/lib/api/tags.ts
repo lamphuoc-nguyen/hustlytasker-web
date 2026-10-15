@@ -59,6 +59,13 @@ export async function getTaskTags(taskId: string): Promise<ApiResponse<TagCatego
   return apiFetch<TagCategoryResponse[]>(taskTagsPath(taskId));
 }
 
+/** Add/remove just one owned tag. Other tags remain, including tags added by other people. */
+export async function changeTaskTag(taskId: string, tagId: string, present: boolean): Promise<ApiResponse<TagCategoryResponse[]>> {
+  return apiFetch<TagCategoryResponse[]>(`${taskTagsPath(taskId)}/${encodeURIComponent(tagId)}`, {
+    method: "PATCH", body: JSON.stringify({ present }),
+  });
+}
+
 /**
  * Replace a task's whole tag set (an empty list removes them all). Every id must
  * be one of your own tags, so saving also drops tags other admins added.

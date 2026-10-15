@@ -4,7 +4,7 @@ import VerifyEmailClient from "@/components/auth/verify-email-client";
 
 export const metadata: Metadata = {
   title: "Verify Email",
-  description: "Verify your email address to finish setting up your Velox account.",
+  description: "Verify your email address to finish setting up your HustlyTasker account.",
 };
 
 export default function VerifyEmailPage() {

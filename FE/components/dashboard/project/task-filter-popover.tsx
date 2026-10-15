@@ -1,21 +1,27 @@
 "use client"
 
 import { useState } from "react"
-import { ListFilter } from "lucide-react"
+import { ListFilter, RotateCcw } from "lucide-react"
 
+import { PAYROLL_PERIOD_NONE } from "@/lib/api"
 import type { ReviewMediaKind, TaskKind, TaskListItemResponse, TaskMediaSummaryResponse } from "@/lib/api"
+import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { TASK_KIND_OPTIONS } from "@/components/dashboard/create-task/task-kinds"
+import { PeriodStatusBadge } from "@/components/dashboard/payroll/period-select"
 import { ToolbarCount } from "@/components/dashboard/task-toolbar"
 
 /** The assignee filter's "nobody holds it" choice — the same token the task list endpoint takes. */
 export const UNASSIGNED = "UNASSIGNED"
 
+/** The period filter's "tasks without a period" choice — the task list endpoint's `periodId=none`. */
+export const NO_PERIOD = PAYROLL_PERIOD_NONE
+
 /**
- * VX-D27 — what the task list is narrowed to. Empty sets mean "any". Assignees and task kinds are filtered by the
- * server (right for a project of any size); the rest by the page, over the tasks and media it has
+ * VX-D27 — what the task list is narrowed to. Empty sets mean "any". Assignees, task kinds and the payroll period are
+ * filtered by the server (right for a project of any size); the rest by the page, over the tasks and media it has
  * (see `matchesTaskFilters`).
  */
 export interface TaskFilters {
@@ -34,6 +40,11 @@ export interface TaskFilters {
   versions: Set<string>
   /** When the task was made (see CREATED_OPTIONS). */
   created: Set<string>
+  /**
+   * Payroll period round C — one payroll period id, NO_PERIOD ("Tasks without a period"), or null = any period. One
+   * value, as the task list endpoint takes one (`periodId`).
+   */
+  period: string | null
 }
 
 export const EMPTY_TASK_FILTERS: TaskFilters = {
@@ -45,6 +56,16 @@ export const EMPTY_TASK_FILTERS: TaskFilters = {
   lengths: new Set(),
   versions: new Set(),
   created: new Set(),
+  period: null,
+}
+
+/**
+ * The filters a workspace switch keeps: a payroll period and the people belong to one workspace — sent to another, they
+ * match nothing and the list goes silently empty — so they start afresh. The rest (kinds, formats…) carry over.
+ */
+export function filtersForAnotherWorkspace(f: TaskFilters): TaskFilters {
+  if (f.period === null && f.assignees.size === 0) return f
+  return { ...f, period: null, assignees: new Set() }
 }
 
 export function taskFilterCount(f: TaskFilters) {
@@ -56,7 +77,8 @@ export function taskFilterCount(f: TaskFilters) {
     f.aspects.size +
     f.lengths.size +
     f.versions.size +
-    f.created.size
+    f.created.size +
+    (f.period ? 1 : 0)
   )
 }
 
@@ -162,6 +184,7 @@ export default function TaskFilterPopover({
   people,
   formats,
   showPeople = true,
+  periodWorkspaceId,
 }: {
   value: TaskFilters
   onApply: (next: TaskFilters) => void
@@ -170,10 +193,66 @@ export default function TaskFilterPopover({
   showPeople?: boolean
   /** The formats present on this project's tasks. */
   formats: string[]
+  /** The workspace whose payroll periods the "Period" column lists; absent = no Period column. */
+  periodWorkspaceId?: string | null
 }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<TaskFilters>(value)
   const count = taskFilterCount(value)
+  // Read when the panel opens (the shared, cached list — usually there already).
+  const periodList = usePayrollPeriods(periodWorkspaceId, { enabled: open })
+
+  // One choice, so radios: "Any period", "No period", then each period (newest first) with its status.
+  function periodColumn() {
+    const choices: { value: string | null; label: string; status?: string }[] = [
+      { value: null, label: "Any period" },
+      { value: NO_PERIOD, label: "No period" },
+      ...periodList.periods.map((p) => ({ value: p.id, label: p.name, status: p.status })),
+    ]
+    return (
+      <fieldset className="flex min-w-0 flex-col gap-1" aria-busy={periodList.loading || undefined}>
+        <legend className="mb-1.5 text-xs font-semibold text-foreground">Period</legend>
+        <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto pr-1">
+          {choices.map((choice) => (
+            <label
+              key={choice.value ?? "any"}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted"
+            >
+              <input
+                type="radio"
+                name="task-filter-period"
+                className="size-3.5 shrink-0 cursor-pointer accent-primary"
+                checked={draft.period === choice.value}
+                onChange={() => setDraft({ ...draft, period: choice.value })}
+              />
+              <span className="truncate">{choice.label}</span>
+              {choice.status && (
+                <>
+                  <span className="sr-only">, </span>
+                  <PeriodStatusBadge status={choice.status} />
+                </>
+              )}
+            </label>
+          ))}
+          {periodList.loading && <p className="px-1 py-1 text-xs text-muted-foreground">Loading periods...</p>}
+          {periodList.loaded && periodList.periods.length === 0 && (
+            <p className="px-1 py-1 text-xs text-muted-foreground">No periods yet</p>
+          )}
+          {periodList.error && !periodList.loaded && (
+            <div className="flex flex-wrap items-center gap-1 px-1 py-1">
+              <p role="alert" className="text-xs text-destructive">
+                {periodList.error}
+              </p>
+              <Button type="button" variant="ghost" size="xs" className="gap-1" onClick={() => void periodList.refresh()}>
+                <RotateCcw aria-hidden="true" />
+                Retry
+              </Button>
+            </div>
+          )}
+        </div>
+      </fieldset>
+    )
+  }
 
   function column<T extends string>(
     title: string,
@@ -260,6 +339,7 @@ export default function TaskFilterPopover({
           {column("Task creation date", "All time", CREATED_OPTIONS, draft.created, (created) =>
             setDraft({ ...draft, created })
           )}
+          {periodWorkspaceId && periodColumn()}
         </div>
         <p className="text-xs text-muted-foreground">
           File type, aspect ratio, length and versions come from what was uploaded (storage holds video and images);

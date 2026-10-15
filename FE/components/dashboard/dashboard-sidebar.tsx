@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
@@ -16,9 +16,11 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { isReviewPageFromStorage } from "@/lib/review-origin"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
 import { usePendingClientRequestCount } from "@/lib/hooks/use-pending-client-request-count"
+import { PRODUCT_WORDMARK } from "@/components/brand/product-logo"
 import { BrandMark, NavLink, type ShellNavSection } from "@/components/shell/app-sidebar"
 import {
   FILES_HREF,
@@ -52,7 +54,7 @@ const MY_INVITATIONS_NAV_ITEM: NavItem = {
   icon: MailCheck,
 }
 
-const BRAND = "velox."
+const BRAND = PRODUCT_WORDMARK
 
 const TRASH_HREF = "/dashboard/trash"
 
@@ -61,7 +63,10 @@ const EXPAND_BUTTON_ID = "dashboard-side-panel-expand"
 
 type RailSection = "projects" | "hq" | "discussion" | "storage" | "trash"
 
-function sectionFor(pathname: string): RailSection {
+export function sectionFor(pathname: string, search = ""): RailSection {
+  // Video review R1 (V11): a review page opened from Storage (`?from=files`) stays in Storage — not the Projects tree of
+  // some unrelated project.
+  if (isReviewPageFromStorage(pathname, search)) return "storage"
   // A brand folder's page is part of the project tree too — opening one must not swap the tree for the pages list.
   if (
     pathname === "/dashboard/tasks" ||
@@ -75,6 +80,22 @@ function sectionFor(pathname: string): RailSection {
   if (pathname.startsWith(FILES_HREF)) return "storage"
   if (pathname.startsWith(TRASH_HREF)) return "trash"
   return "hq"
+}
+
+// The address's query, read without useSearchParams (which would need a Suspense boundary around the whole sidebar). A
+// navigation re-renders the sidebar through usePathname, and the snapshot is re-read on every render; Back/Forward are
+// heard directly. The server has no query: the section follows the path until hydration.
+function subscribeToHistory(onChange: () => void) {
+  window.addEventListener("popstate", onChange)
+  return () => window.removeEventListener("popstate", onChange)
+}
+
+function useLocationSearch(): string {
+  return useSyncExternalStore(
+    subscribeToHistory,
+    () => window.location.search,
+    () => ""
+  )
 }
 
 interface DashboardSidebarProps {
@@ -144,7 +165,7 @@ export default function DashboardSidebar({
 
   const isVisible = (item: NavItem) => isNavVisible(item, { hasFullAccess, canManageWorkspace, isTeamAdmin })
 
-  const section = sectionFor(pathname)
+  const section = sectionFor(pathname, useLocationSearch())
   const lastProject = useLastProject()
   const { byId: clientsById, loading: clientsLoading, enabled: clientsEnabled } = useClientTree()
   // Trust the remembered project only once the tree says it's still there (deleted, moved agency, lost access).

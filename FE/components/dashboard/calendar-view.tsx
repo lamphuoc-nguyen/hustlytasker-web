@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar"
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content"
 import {
@@ -19,8 +19,9 @@ import { addMinutes } from "date-fns"
 
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
-import { ApiError, getTasks } from "@/lib/api"
-import type { TaskListItemResponse } from "@/lib/api"
+import { getCalendarTasks, type CalendarTaskItem } from "@/lib/api/calendar"
+import type { ViewLocation } from "@/lib/api/view-scope"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import {
@@ -68,7 +69,6 @@ const RESOURCE_COLORS = [
   "var(--color-sky-500)",
 ]
 
-const TASKS_PAGE_SIZE = 500
 
 /** A task's `deadline` is a single instant, not a range — rendered as a
  *  fixed-length block ending at the deadline so it still reads as "due at". */
@@ -76,11 +76,12 @@ const DEADLINE_EVENT_MINUTES = 30
 
 /** Unassigned tasks still show up on the calendar, just without a resource color. */
 const UNASSIGNED_EVENT_COLOR = "var(--color-muted-foreground)"
+const NO_TASKS: CalendarTaskItem[] = []
 
 function taskToEvent(
-  task: TaskListItemResponse,
+  task: CalendarTaskItem,
   resourceColor: string | undefined
-): CalendarEvent<TaskListItemResponse> | null {
+): CalendarEvent<CalendarTaskItem> | null {
   if (!task.deadline) return null
   const start = new Date(task.deadline)
   const end = addMinutes(start, DEADLINE_EVENT_MINUTES)
@@ -190,10 +191,12 @@ function SettingsSelect({
   )
 }
 
-export default function CalendarView() {
+export default function CalendarView({ clientId, projectFolderId }: ViewLocation = {}) {
   const {
     profile,
     workspaceId,
+    access,
+    handleAccessError,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
@@ -202,7 +205,11 @@ export default function CalendarView() {
   // A task clicked on the calendar opens in the full task view, over the calendar.
   const openTask = useOpenTask()
 
-  const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
+  const [result, setResult] = useState<{ key: string; tasks: CalendarTaskItem[]; truncated: boolean } | null>(null)
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null)
+  const requestSeq = useRef(0)
+  const requestKey = JSON.stringify([workspaceId, clientId, projectFolderId, range, access?.permissions.VIEW_CALENDAR])
+  const tasks = result?.key === requestKey ? result.tasks : NO_TASKS
   const [error, setError] = useState<string | null>(null)
 
   const [settings, setSettings] = useState<CalendarSettings>(DEFAULT_SETTINGS)
@@ -229,39 +236,39 @@ export default function CalendarView() {
     [resources]
   )
 
-  const loadTasks = async () => {
-    if (!workspaceId) return
-    setError(null)
+  const loadTasks = useCallback(async () => {
+    if (!workspaceId || !range) return
+    const seq = ++requestSeq.current
     try {
-      const res = await getTasks(workspaceId, { size: TASKS_PAGE_SIZE })
-      setTasks(res.data.content)
+      const { data } = await getCalendarTasks(workspaceId, { clientId, projectFolderId, ...range })
+      if (seq === requestSeq.current) {
+        setResult({ key: requestKey, tasks: data.items, truncated: data.truncated })
+        setError(null)
+      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load tasks.")
+      if (seq !== requestSeq.current) return
+      handleAccessError?.(err)
+      setResult(null)
+      setError(apiErrorMessage(err, "Couldn't load the calendar."))
     }
-  }
+  }, [workspaceId, range, clientId, projectFolderId, requestKey, handleAccessError])
 
   useEffect(() => {
-    async function run() {
-      if (!workspaceId) return
-      await loadTasks()
-    }
-    run()
+    // HTTP completion updates state asynchronously; the loader has no synchronous state write.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadTasks()
+    const changed = () => { void loadTasks() }
+    window.addEventListener(TASKS_CHANGED_EVENT, changed)
+    // This counter invalidates HTTP responses, not a DOM ref; increment its current value on cleanup.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, workspaceLoading])
-
-  // A task opened from the calendar is edited in the task view; closing it re-reads the dates here.
-  useEffect(() => {
-    const onTasksChanged = () => void loadTasks()
-    window.addEventListener(TASKS_CHANGED_EVENT, onTasksChanged)
-    return () => window.removeEventListener(TASKS_CHANGED_EVENT, onTasksChanged)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId])
+    return () => { ++requestSeq.current; window.removeEventListener(TASKS_CHANGED_EVENT, changed) }
+  }, [loadTasks])
 
   const events = useMemo(
     () =>
       tasks
         .map((task) => taskToEvent(task, task.assigneeId ? resourceColorById.get(task.assigneeId) : undefined))
-        .filter((event): event is CalendarEvent<TaskListItemResponse> => event !== null),
+        .filter((event): event is CalendarEvent<CalendarTaskItem> => event !== null),
     [tasks, resourceColorById]
   )
 
@@ -276,12 +283,13 @@ export default function CalendarView() {
         <div>
           <h1 className="font-heading text-2xl font-semibold text-foreground">Calendar</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Task deadlines across your team, colored by assignee.
+            Task deadlines within your access, colored by assignee.
           </p>
         </div>
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
+      {result?.key === requestKey && result.truncated && <p role="status">Showing the first 1,000 tasks. Choose a smaller date range.</p>}
 
       <Card className="w-full py-0">
         <CardContent className="p-0">
@@ -289,8 +297,13 @@ export default function CalendarView() {
             events={events}
             defaultView="month"
             onViewChange={setView}
+            onRangeChange={({ range }) => {
+              const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+              const next = { from: iso(range.start), to: iso(new Date(range.end.getTime() - 1)) }
+              setRange((old) => old?.from === next.from && old.to === next.to ? old : next)
+            }}
             resources={resources}
-            onEventClick={(occurrence: EventCalendarOccurrence<TaskListItemResponse>) =>
+            onEventClick={(occurrence: EventCalendarOccurrence<CalendarTaskItem>) =>
               openTask(occurrence.eventId)
             }
             viewSettings={settings.viewSettings}

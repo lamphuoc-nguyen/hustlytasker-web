@@ -92,6 +92,11 @@ import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 
 
 export default function ClientsView() {
+  const { workspaceId, access } = useActiveWorkspace()
+  return <ClientsContent key={`${workspaceId}:${JSON.stringify(access?.permissions)}`} />
+}
+
+function ClientsContent() {
   const router = useRouter()
   const {
     profile,
@@ -460,7 +465,7 @@ export default function ClientsView() {
         cell: ({ row }: { row: TableRow<DataGridFeatures, ClientTableRow> }) => (
           <DraggableCell {...dragPropsFor(row.original)}>
             <span className="font-semibold text-foreground">
-              {USD_FORMATTER.format(row.original.depositBalance)}
+              {row.original.depositBalance == null ? "—" : USD_FORMATTER.format(row.original.depositBalance)}
             </span>
           </DraggableCell>
         ),

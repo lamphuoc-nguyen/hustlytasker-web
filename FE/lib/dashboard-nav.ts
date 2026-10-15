@@ -75,7 +75,7 @@ export const workspaceNav: NavItem[] = [
     icon: Wallet,
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
-    hint: "Payroll by month",
+    hint: "Payroll by period",
   },
   {
     label: "Brands",
@@ -99,7 +99,7 @@ export const workspaceNav: NavItem[] = [
     icon: BarChart3,
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
-    hint: "Production and finance numbers",
+    hint: "Production, finance and the monthly rank",
   },
 ]
 

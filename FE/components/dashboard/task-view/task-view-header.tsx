@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   ExternalLink,
   History,
@@ -25,6 +26,8 @@ import { cn } from "@/lib/utils"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useTheme } from "@/lib/hooks/use-theme"
+import { reviewPageHref } from "@/lib/review-origin"
+import { notifyTasksChanged } from "@/lib/task-events"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import {
@@ -97,6 +100,7 @@ export default function TaskViewHeader({
   const [historyOpen, setHistoryOpen] = useState(false)
   const { user: currentUser } = useCurrentUser()
   const { workspaceRole } = useActiveWorkspace()
+  const router = useRouter()
   const viewer = { userId: currentUser?.id ?? null, isAdmin: canManageWorkspace(workspaceRole) }
   const pendingPayNote = showsPendingPayNote(task, viewer)
   const taskChanged = onTaskChanged ?? onRenamed
@@ -158,6 +162,9 @@ export default function TaskViewHeader({
     setSaving(true)
     try {
       const { data } = await updateTask(task.id, { title, version: task.version })
+      // The overlay can close while this write is in flight. Refresh after persistence as well as on close, so the
+      // board cannot keep a response fetched before the rename committed.
+      notifyTasksChanged()
       onRenamed(data)
       setEditing(false)
     } catch (err) {
@@ -254,7 +261,8 @@ export default function TaskViewHeader({
             {task && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem render={<Link href={`/dashboard/tasks/${task.id}/review`} />}>
+                {/* Video review R1 (V11): from Storage, the page keeps that origin (breadcrumb, sidebar) — read at click time. */}
+                <DropdownMenuItem onClick={() => router.push(reviewPageHref(task.id, window.location.href))}>
                   <ExternalLink />
                   Open as a page
                 </DropdownMenuItem>

@@ -9,6 +9,9 @@ import {
   ApiError,
   BILLING_FEATURE_NOT_IN_PLAN,
   FINANCE_TASK_NOT_BILLABLE,
+  FINANCE_TASK_PERIOD_MISMATCH,
+  PAYROLL_PERIOD_ALL,
+  PAYROLL_PERIOD_NONE,
   createBillingProfile,
   createInvoice,
   getBillingProfiles,
@@ -21,10 +24,13 @@ import type {
   InvoicePreviewItem,
   InvoicePreviewResponse,
   InvoiceResponse,
+  PayrollPeriodFilter,
   UnbilledTaskResponse,
 } from "@/lib/api"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
+import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import BillingProfilesManager from "@/components/dashboard/billing-profiles-manager"
+import PeriodSelect from "@/components/dashboard/payroll/period-select"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -42,8 +48,16 @@ import { DateField } from "@/components/ui/date-field"
 const invoiceInputClass =
   "h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 
-/** The selection no longer matches the server's unbilled tasks: the list is read again (QA VQ-06). */
-const STALE_LIST_CODES: ReadonlySet<number> = new Set([1204, 1205, FINANCE_TASK_NOT_BILLABLE])
+/**
+ * The selection no longer matches the server's unbilled tasks: the list is read again (QA VQ-06). Round C: 1608 = a
+ * selected task moved to another payroll period than the one this invoice bills.
+ */
+const STALE_LIST_CODES: ReadonlySet<number> = new Set([
+  1204,
+  1205,
+  FINANCE_TASK_NOT_BILLABLE,
+  FINANCE_TASK_PERIOD_MISMATCH,
+])
 
 // Backend messages are Vietnamese. These are the codes the invoice and bank-details routes answer with that the shared
 // map (lib/api-error-messages.ts) doesn't word for this dialog.
@@ -58,6 +72,32 @@ const INVOICE_ERROR_MESSAGES: Record<number, string> = {
   1275: "You've reached your plan's invoice limit for this month.",
   [FINANCE_TASK_NOT_BILLABLE]:
     "A task was cancelled or archived since this list loaded, so it was taken off. Check the total and try again.",
+  [FINANCE_TASK_PERIOD_MISMATCH]:
+    "Some of these tasks moved to another payroll period, so they were taken off the list. Check the total and try again.",
+}
+
+/**
+ * Payroll period round C — the period an invoice's unbilled list is read for: what was picked, else the workspace's
+ * newest OPEN period (`defaultPeriodId`, plan §2.5), else every period (no period open, or none at all). Null while the
+ * period list is still being read (the unbilled list waits for it).
+ */
+export function invoicePeriodFilter(
+  picked: PayrollPeriodFilter | null,
+  periods: { loaded: boolean; error: string | null; defaultPeriodId: string | null },
+): PayrollPeriodFilter | null {
+  if (picked) return picked
+  if (periods.loaded) return periods.defaultPeriodId ?? PAYROLL_PERIOD_ALL
+  return periods.error ? PAYROLL_PERIOD_ALL : null
+}
+
+/** The body's `payrollPeriodId`: a period id only — "All periods" / "Without a period" send nothing (contract §9.2). */
+function periodBodyField(filter: PayrollPeriodFilter | null): string | undefined {
+  return filter && filter !== PAYROLL_PERIOD_ALL && filter !== PAYROLL_PERIOD_NONE ? filter : undefined
+}
+
+/** The unbilled list's `periodId`: "all" is the same as sending nothing. */
+function periodQueryParam(filter: PayrollPeriodFilter): PayrollPeriodFilter | undefined {
+  return filter === PAYROLL_PERIOD_ALL ? undefined : filter
 }
 
 /** English only: the codes above, then the shared map, then `fallback` — never the backend's `err.message`. */
@@ -205,6 +245,14 @@ export function CreateInvoiceDialog({
   const [managingProfiles, setManagingProfiles] = useState(false)
   const [profiles, setProfiles] = useState<BillingProfileResponse[] | null>(null)
   const [loadError, setLoadError] = useState<{ message: string; notInPlan: boolean } | null>(null)
+  // Payroll period round C: the unbilled list is filtered by client AND period (plan §2.5).
+  const periods = usePayrollPeriods(workspaceId, { enabled: open })
+  const [pickedPeriod, setPickedPeriod] = useState<PayrollPeriodFilter | null>(null)
+  const periodFilter = invoicePeriodFilter(pickedPeriod, periods)
+  const payrollPeriodId = periodBodyField(periodFilter)
+  // The list read for which period — a list of another period is never shown or billed as this one.
+  const [tasksFor, setTasksFor] = useState<PayrollPeriodFilter | null>(null)
+  const [tasksError, setTasksError] = useState<{ message: string; notInPlan: boolean } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [billingProfileId, setBillingProfileId] = useState("")
   const [deduction, setDeduction] = useState("")
@@ -223,14 +271,9 @@ export function CreateInvoiceDialog({
 
     async function load() {
       try {
-        const [tasksRes, profilesRes] = await Promise.all([
-          getUnbilledTasks(workspaceId, client.id),
-          getBillingProfiles(workspaceId),
-        ])
+        const profilesRes = await getBillingProfiles(workspaceId)
         if (cancelled) return
-        setTasks(tasksRes.data)
         setProfiles(profilesRes.data)
-        setSelected(new Set(tasksRes.data.filter((t) => t.jobPriceUSD != null).map((t) => t.id)))
         const preferred = profilesRes.data.find((p) => p.isDefault) ?? profilesRes.data[0]
         setBillingProfileId(preferred?.id ?? "")
       } catch (err) {
@@ -244,9 +287,36 @@ export function CreateInvoiceDialog({
     }
   }, [open, workspaceId, client.id])
 
+  // The client's unbilled tasks of the chosen period — read again whenever the period changes.
+  useEffect(() => {
+    if (!open || periodFilter === null) return
+    let cancelled = false
+
+    async function load(filter: PayrollPeriodFilter) {
+      try {
+        const { data } = await getUnbilledTasks(workspaceId, client.id, periodQueryParam(filter))
+        if (cancelled) return
+        setTasks(data)
+        setTasksFor(filter)
+        setTasksError(null)
+        setSelected(new Set(data.filter((t) => t.jobPriceUSD != null).map((t) => t.id)))
+      } catch (err) {
+        if (cancelled) return
+        setTasks(null)
+        setTasksFor(filter)
+        setTasksError(describeFinanceError(err, "Couldn't load billable tasks."))
+      }
+    }
+
+    void load(periodFilter)
+    return () => {
+      cancelled = true
+    }
+  }, [open, workspaceId, client.id, periodFilter])
+
   const selectedIds = useMemo(() => [...selected].sort(), [selected])
   const deductionAmount = Math.max(0, Number(deduction) || 0)
-  const maxDeduction = Math.max(0, client.depositBalance)
+  const maxDeduction = Math.max(0, client.depositBalance ?? 0)
 
   /**
    * A task in the selection was cancelled or archived (1602), or invoiced elsewhere (1204/1205), since the list loaded:
@@ -257,20 +327,25 @@ export function CreateInvoiceDialog({
       const code = apiErrorCode(err)
       if (code === undefined || !STALE_LIST_CODES.has(code)) return false
       setListNotice(invoiceErrorMessage(err, "Some tasks can't be billed any more."))
-      getUnbilledTasks(workspaceId, client.id)
+      const filter = periodFilter ?? PAYROLL_PERIOD_ALL
+      getUnbilledTasks(workspaceId, client.id, periodQueryParam(filter))
         .then(({ data }) => {
           setTasks(data)
+          setTasksFor(filter)
           setSelected((prev) => new Set([...prev].filter((id) => data.some((task) => task.id === id))))
         })
         .catch(() => undefined)
       return true
     },
-    [workspaceId, client.id]
+    [workspaceId, client.id, periodFilter]
   )
+
+  // The list on screen belongs to the chosen period (a period switch clears the totals until it is read).
+  const listReady = tasks !== null && tasksFor === periodFilter
 
   // Debounced so typing a deposit amount doesn't fire a request per keystroke.
   useEffect(() => {
-    if (!open || selectedIds.length === 0 || !billingProfileId) return
+    if (!open || !listReady || selectedIds.length === 0 || !billingProfileId) return
     let cancelled = false
     const timer = setTimeout(async () => {
       try {
@@ -279,6 +354,7 @@ export function CreateInvoiceDialog({
           taskIds: selectedIds,
           billingProfileId,
           requestedDepositDeduction: deductionAmount,
+          payrollPeriodId,
         })
         if (cancelled) return
         setPreview(data)
@@ -297,7 +373,27 @@ export function CreateInvoiceDialog({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [open, workspaceId, client.id, selectedIds, billingProfileId, deductionAmount, handleStaleList])
+  }, [
+    open,
+    listReady,
+    workspaceId,
+    client.id,
+    selectedIds,
+    billingProfileId,
+    deductionAmount,
+    payrollPeriodId,
+    handleStaleList,
+  ])
+
+  function changePeriod(next: string) {
+    if (next === periodFilter) return
+    setPickedPeriod(next)
+    setSelected(new Set())
+    setPreview(null)
+    setPreviewError(null)
+    setCreateError(null)
+    setListNotice(null)
+  }
 
   function toggle(id: string, checked: boolean) {
     setSelected((prev) => {
@@ -311,6 +407,9 @@ export function CreateInvoiceDialog({
   function handleOpenChange(next: boolean) {
     if (!next) {
       setTasks(null)
+      setTasksFor(null)
+      setTasksError(null)
+      setPickedPeriod(null)
       setProfiles(null)
       setLoadError(null)
       setSelected(new Set())
@@ -328,7 +427,7 @@ export function CreateInvoiceDialog({
   }
 
   async function handleCreate() {
-    if (selectedIds.length === 0 || !billingProfileId) return
+    if (!listReady || selectedIds.length === 0 || !billingProfileId) return
     setCreating(true)
     setCreateError(null)
     setListNotice(null)
@@ -340,6 +439,7 @@ export function CreateInvoiceDialog({
         requestedDepositDeduction: deductionAmount,
         dueDate: dueDate ? `${dueDate}T00:00:00` : undefined,
         clientEmail: clientEmail.trim() || undefined,
+        payrollPeriodId,
       })
       // Keep what the PDF needs, but only if the preview on screen matches what was just invoiced.
       const profile = profiles?.find((p) => p.id === billingProfileId)
@@ -361,15 +461,24 @@ export function CreateInvoiceDialog({
     }
   }
 
-  const notInPlan = Boolean(loadError?.notInPlan || createError?.notInPlan)
+  const notInPlan = Boolean(loadError?.notInPlan || tasksError?.notInPlan || createError?.notInPlan)
   const canCreate =
     !creating &&
+    listReady &&
     Boolean(tasks && tasks.length > 0) &&
     selectedIds.length > 0 &&
     Boolean(billingProfileId) &&
     deductionAmount <= maxDeduction
   // Over the balance already shows its own error under the deposit field.
   const depositNote = preview && deductionAmount <= maxDeduction ? depositCapNote(preview) : null
+  // The picker shows once the workspace has a period (they are created by hand: none = every task, as before).
+  const showPeriodPicker = periods.loaded ? periods.periods.length > 0 : periods.error !== null
+  const nothingLeft =
+    !showPeriodPicker || periodFilter === PAYROLL_PERIOD_ALL
+      ? `Nothing left to invoice for ${client.name}.`
+      : periodFilter === PAYROLL_PERIOD_NONE
+        ? `Nothing left to invoice for ${client.name} without a period.`
+        : `Nothing left to invoice for ${client.name} in ${periods.findPeriod(periodFilter)?.name ?? "this period"}.`
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -400,160 +509,201 @@ export function CreateInvoiceDialog({
           </p>
         ) : loadError ? (
           <p className="py-4 text-sm text-destructive">{loadError.message}</p>
-        ) : !tasks || !profiles ? (
-          <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-            <Spinner className="size-4" />
-            Loading billable tasks...
-          </div>
-        ) : tasks.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            Nothing left to invoice for {client.name}.
-          </p>
         ) : (
-          <div className="flex flex-col gap-4">
-            <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
-              {tasks.map((task) => (
-                <label
-                  key={task.id}
-                  className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-muted/60"
-                >
-                  <Checkbox
-                    checked={selected.has(task.id)}
-                    onCheckedChange={(v) => toggle(task.id, !!v)}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-sm text-foreground">{task.title}</span>
-                  <span className="shrink-0 text-sm font-medium text-foreground">
-                    {task.jobPriceUSD != null ? (
-                      formatUsd(task.jobPriceUSD)
-                    ) : (
-                      <span className="text-muted-foreground">No price</span>
-                    )}
-                  </span>
+          <>
+            {showPeriodPicker && (
+              <div className="flex flex-col gap-1">
+                <label htmlFor="invoice-payroll-period" className="text-xs font-medium text-muted-foreground">
+                  Payroll period
                 </label>
-              ))}
-            </div>
-
-            <Separator />
-
-            {profiles.length === 0 ? (
-              <BillingProfileForm
-                workspaceId={workspaceId}
-                onCreated={(profile) => {
-                  setProfiles([profile])
-                  setBillingProfileId(profile.id)
-                }}
-              />
-            ) : managingProfiles ? (
-              <BillingProfilesManager
-                workspaceId={workspaceId}
-                profiles={profiles}
-                onChange={(next) => {
-                  setProfiles(next)
-                  if (!next.some((p) => p.id === billingProfileId)) {
-                    setBillingProfileId((next.find((p) => p.isDefault) ?? next[0])?.id ?? "")
-                  }
-                  if (next.length === 0) setManagingProfiles(false)
-                }}
-                onDone={() => setManagingProfiles(false)}
-              />
+                <PeriodSelect
+                  id="invoice-payroll-period"
+                  workspaceId={workspaceId}
+                  value={periodFilter}
+                  onValueChange={changePeriod}
+                  allPeriodsOption
+                  noPeriodOption="Without a period"
+                  disabled={creating}
+                  triggerClassName="h-9 w-full rounded-lg"
+                  className="w-full"
+                />
+              </div>
+            )}
+            {tasksError ? (
+              <p className="py-4 text-sm text-destructive">{tasksError.message}</p>
+            ) : !listReady || !profiles ? (
+              <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+                <Spinner className="size-4" />
+                Loading billable tasks...
+              </div>
+            ) : !tasks || tasks.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                {nothingLeft}
+              </p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1 sm:col-span-2">
-                  <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-                    <label htmlFor="invoice-bank-details">Bank details</label>
-                    <button
-                      type="button"
-                      onClick={() => setManagingProfiles(true)}
-                      className="font-medium text-foreground underline-offset-2 hover:underline"
+              <div className="flex flex-col gap-4">
+                <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+                  {tasks.map((task) => (
+                    <label
+                      key={task.id}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-muted/60"
                     >
-                      Manage
-                    </button>
-                  </div>
-                  <select
-                    id="invoice-bank-details"
-                    value={billingProfileId}
-                    onChange={(e) => setBillingProfileId(e.target.value)}
-                    className={invoiceInputClass}
-                  >
-                    {profiles.map((profile) => (
-                      <option key={profile.id} value={profile.id}>
-                        {profile.profileName} — {profile.bankName} {profile.accountNumber}
-                      </option>
-                    ))}
-                  </select>
+                      <Checkbox
+                        checked={selected.has(task.id)}
+                        onCheckedChange={(v) => toggle(task.id, !!v)}
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-sm text-foreground">{task.title}</span>
+                        {/* Across periods, say which one each task is paid (and billed) in. */}
+                        {showPeriodPicker && periodFilter === PAYROLL_PERIOD_ALL && (
+                          <span className="truncate text-xs text-muted-foreground">
+                            {task.payrollPeriodName ?? "No period"}
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-sm font-medium text-foreground">
+                        {task.jobPriceUSD != null ? (
+                          formatUsd(task.jobPriceUSD)
+                        ) : (
+                          <span className="text-muted-foreground">No price</span>
+                        )}
+                      </span>
+                    </label>
+                  ))}
                 </div>
-                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-                  Use deposit (balance {formatUsd(maxDeduction)})
-                  <input
-                    type="number"
-                    min={0}
-                    max={maxDeduction}
-                    step="0.01"
-                    value={deduction}
-                    placeholder="0"
-                    onChange={(e) => setDeduction(e.target.value)}
-                    className={invoiceInputClass}
+
+                <Separator />
+
+                {profiles.length === 0 ? (
+                  <BillingProfileForm
+                    workspaceId={workspaceId}
+                    onCreated={(profile) => {
+                      setProfiles([profile])
+                      setBillingProfileId(profile.id)
+                    }}
                   />
-                </label>
-                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-                  Due date (optional)
-                  <DateField value={dueDate} onChange={setDueDate} clearable />
-                </label>
-                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground sm:col-span-2">
-                  Email the invoice to (optional)
-                  <input
-                    type="email"
-                    value={clientEmail}
-                    placeholder="client@example.com"
-                    onChange={(e) => setClientEmail(e.target.value)}
-                    className={invoiceInputClass}
+                ) : managingProfiles ? (
+                  <BillingProfilesManager
+                    workspaceId={workspaceId}
+                    profiles={profiles}
+                    onChange={(next) => {
+                      setProfiles(next)
+                      if (!next.some((p) => p.id === billingProfileId)) {
+                        setBillingProfileId((next.find((p) => p.isDefault) ?? next[0])?.id ?? "")
+                      }
+                      if (next.length === 0) setManagingProfiles(false)
+                    }}
+                    onDone={() => setManagingProfiles(false)}
                   />
-                </label>
-                {deductionAmount > maxDeduction && (
-                  <p className="text-xs text-destructive sm:col-span-2">
-                    That&apos;s more than the client&apos;s deposit balance.
-                  </p>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1 sm:col-span-2">
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                        <label htmlFor="invoice-bank-details">Bank details</label>
+                        <button
+                          type="button"
+                          onClick={() => setManagingProfiles(true)}
+                          className="font-medium text-foreground underline-offset-2 hover:underline"
+                        >
+                          Manage
+                        </button>
+                      </div>
+                      <select
+                        id="invoice-bank-details"
+                        value={billingProfileId}
+                        onChange={(e) => setBillingProfileId(e.target.value)}
+                        className={invoiceInputClass}
+                      >
+                        {profiles.map((profile) => (
+                          <option key={profile.id} value={profile.id}>
+                            {profile.profileName} — {profile.bankName} {profile.accountNumber}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                      Use deposit (balance {formatUsd(maxDeduction)})
+                      <input
+                        type="number"
+                        min={0}
+                        max={maxDeduction}
+                        step="0.01"
+                        value={deduction}
+                        placeholder="0"
+                        onChange={(e) => setDeduction(e.target.value)}
+                        className={invoiceInputClass}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                      Due date (optional)
+                      <DateField value={dueDate} onChange={setDueDate} clearable />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground sm:col-span-2">
+                      Email the invoice to (optional)
+                      <input
+                        type="email"
+                        value={clientEmail}
+                        placeholder="client@example.com"
+                        onChange={(e) => setClientEmail(e.target.value)}
+                        className={invoiceInputClass}
+                      />
+                    </label>
+                    {deductionAmount > maxDeduction && (
+                      <p className="text-xs text-destructive sm:col-span-2">
+                        That&apos;s more than the client&apos;s deposit balance.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {selectedIds.length > 0 && billingProfileId && (preview || previewError) && (
+                  <>
+                    <Separator />
+                    {previewError ? (
+                      <p className="text-sm text-destructive">{previewError}</p>
+                    ) : (
+                      preview && (
+                        <div className="flex flex-col gap-1 text-sm">
+                          <div className="flex justify-between text-muted-foreground">
+                            <span>Subtotal</span>
+                            <span className="tabular-nums">{formatUsd(preview.subtotalAmount)}</span>
+                          </div>
+                          {/* QA VQ-01: the deposit the server will actually use, not the amount typed in — and the
+                              total is the server's, already net of it. Nothing here subtracts the deposit again. */}
+                          {preview.expectedDepositDeduction > 0 && (
+                            <div className="flex justify-between text-muted-foreground">
+                              <span>Deposit used</span>
+                              <span className="tabular-nums">−{formatUsd(preview.expectedDepositDeduction)}</span>
+                            </div>
+                          )}
+                          {depositNote && <p className="text-xs text-muted-foreground">{depositNote}</p>}
+                          {/* The period the server will stamp on the invoice (it never changes afterwards). */}
+                          {showPeriodPicker && (
+                            <div className="flex justify-between gap-3 text-muted-foreground">
+                              <span>This invoice bills</span>
+                              <span className="truncate text-right text-foreground">
+                                {preview.payrollPeriodName ?? "No single payroll period"}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium text-muted-foreground">Total due</span>
+                            <span className="text-lg font-bold text-foreground tabular-nums">
+                              {formatUsd(preview.totalDue)}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    )}
+                  </>
+                )}
+
+                {createError && !createError.notInPlan && (
+                  <p className="text-sm text-destructive">{createError.message}</p>
                 )}
               </div>
             )}
-
-            {selectedIds.length > 0 && billingProfileId && (preview || previewError) && (
-              <>
-                <Separator />
-                {previewError ? (
-                  <p className="text-sm text-destructive">{previewError}</p>
-                ) : (
-                  preview && (
-                    <div className="flex flex-col gap-1 text-sm">
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>Subtotal</span>
-                        <span className="tabular-nums">{formatUsd(preview.subtotalAmount)}</span>
-                      </div>
-                      {/* QA VQ-01: the deposit the server will actually use, not the amount typed in — and the
-                          total is the server's, already net of it. Nothing here subtracts the deposit again. */}
-                      {preview.expectedDepositDeduction > 0 && (
-                        <div className="flex justify-between text-muted-foreground">
-                          <span>Deposit used</span>
-                          <span className="tabular-nums">−{formatUsd(preview.expectedDepositDeduction)}</span>
-                        </div>
-                      )}
-                      {depositNote && <p className="text-xs text-muted-foreground">{depositNote}</p>}
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-muted-foreground">Total due</span>
-                        <span className="text-lg font-bold text-foreground tabular-nums">
-                          {formatUsd(preview.totalDue)}
-                        </span>
-                      </div>
-                    </div>
-                  )
-                )}
-              </>
-            )}
-
-            {createError && !createError.notInPlan && (
-              <p className="text-sm text-destructive">{createError.message}</p>
-            )}
-          </div>
+          </>
         )}
 
         <DialogFooter>

@@ -15,6 +15,7 @@ import type {
   InvoicePreviewResponse,
   InvoiceResponse,
   PaymentResponse,
+  PayrollPeriodFilter,
   RecordPaymentRequest,
   UnbilledTaskResponse,
 } from "./types";
@@ -31,16 +32,36 @@ export const FINANCE_PAYMENT_KEY_REUSED = 1600;
 /** `previewInvoice` / `createInvoice` with a task that was cancelled or archived (QA VQ-06): nothing is billed. */
 export const FINANCE_TASK_NOT_BILLABLE = 1602;
 
+/**
+ * `previewInvoice` / `createInvoice` with `payrollPeriodId` while a selected task is in another period or in none
+ * (round B): nothing is billed — reload the unbilled list for that period.
+ */
+export const FINANCE_TASK_PERIOD_MISMATCH = 1608;
+
 function financePath(workspaceId: string): string {
   return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/finance`;
 }
 
-/** Tasks not on any invoice yet, across the client and its sub-clients. `jobPriceUSD` can be null. */
+/** `?clientId=…[&periodId=…]` — `periodId` left out when not given (= every period). */
+function clientQuery(clientId: number, periodId?: PayrollPeriodFilter): string {
+  const search = new URLSearchParams({ clientId: String(clientId) });
+  if (periodId) search.set("periodId", periodId);
+  return `?${search.toString()}`;
+}
+
+/**
+ * Tasks not on any invoice yet, across the client and its sub-clients. `jobPriceUSD` can be null. Round B `periodId`:
+ * a period id of this workspace (any status), `"none"` (tasks without a period) or `"all"` / absent (every period);
+ * an unknown or foreign id is 404 / 1603.
+ */
 export async function getUnbilledTasks(
   workspaceId: string,
   clientId: number,
+  periodId?: PayrollPeriodFilter,
 ): Promise<ApiResponse<UnbilledTaskResponse[]>> {
-  return apiFetch<UnbilledTaskResponse[]>(`${financePath(workspaceId)}/unbilled-tasks?clientId=${clientId}`);
+  return apiFetch<UnbilledTaskResponse[]>(
+    `${financePath(workspaceId)}/unbilled-tasks${clientQuery(clientId, periodId)}`,
+  );
 }
 
 /**
@@ -71,11 +92,16 @@ export async function createInvoice(
   });
 }
 
+/**
+ * A client's invoices, newest issue date first. Round B `periodId`: the same filter as `getUnbilledTasks` (`"none"` =
+ * invoices without a period); rows carry `payrollPeriodId` / `payrollPeriodName`.
+ */
 export async function getClientInvoices(
   workspaceId: string,
   clientId: number,
+  periodId?: PayrollPeriodFilter,
 ): Promise<ApiResponse<InvoiceResponse[]>> {
-  return apiFetch<InvoiceResponse[]>(`${financePath(workspaceId)}/invoices?clientId=${clientId}`);
+  return apiFetch<InvoiceResponse[]>(`${financePath(workspaceId)}/invoices${clientQuery(clientId, periodId)}`);
 }
 
 /**

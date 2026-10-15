@@ -4,9 +4,23 @@ import { useState } from "react"
 import { Trash2, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { bulkAssignTasks, bulkSetTaskFolder, bulkUpdateTaskStatus, bulkUpdateTasks } from "@/lib/api"
-import type { ProjectFolderResponse, TaskBulkResultResponse, TaskListItemResponse, TaskStatusValue } from "@/lib/api"
+import {
+  bulkAssignTasks,
+  bulkSetTaskFolder,
+  bulkSetTaskPeriod,
+  bulkUpdateTaskStatus,
+  bulkUpdateTasks,
+} from "@/lib/api"
+import type {
+  PayrollPeriod,
+  ProjectFolderResponse,
+  TaskBulkResultResponse,
+  TaskListItemResponse,
+  TaskStatusValue,
+} from "@/lib/api"
 import { apiCodeMessage, apiErrorMessage } from "@/lib/api-error-messages"
+import { refreshPayrollPeriods } from "@/lib/hooks/use-payroll-periods"
+import { payrollCodeMessage, payrollErrorMessage } from "@/lib/payroll-errors"
 import { STATUS_ITEMS } from "@/lib/constants/task"
 import { CLIENT_REVIEW_STATUSES, isClosedTask, returnsToQueue } from "@/lib/task-transition-rules"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
@@ -22,6 +36,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "@/components/ui/toast"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
+import PeriodSelect from "@/components/dashboard/payroll/period-select"
 import { DateField } from "@/components/ui/date-field"
 
 // Cancelling has its own confirmed button below — not a quiet option in the status list. The client's statuses aren't
@@ -37,6 +52,28 @@ const TOP_LEVEL = "__top__"
 
 /** The bulk routes are workspace ADMIN only, so whoever holds this bar moves as an admin. */
 const BULK_ACTOR = { isAdmin: true }
+
+/** "Move to period" lists the OPEN periods only — the only ones that take tasks (1604 otherwise). */
+const isOpenPeriod = (period: PayrollPeriod) => period.status === "OPEN"
+
+/** How a failed row's code, or a whole-request failure, reads in the result toast. */
+interface ResultWords {
+  code: (code: number | null | undefined, fallback: string) => string
+  error: (err: unknown, fallback: string) => string
+}
+
+const DEFAULT_WORDS: ResultWords = { code: apiCodeMessage, error: apiErrorMessage }
+
+/** Status moves (cancel included): 1197 = a task of a LOCKED period can't enter or leave Completed / cancelled. */
+const STATUS_WORDS: ResultWords = {
+  code: (code, fallback) => payrollCodeMessage(code, "taskStatus", fallback),
+  error: (err, fallback) => payrollErrorMessage(err, "taskStatus", fallback),
+}
+
+const PERIOD_WORDS: ResultWords = {
+  code: (code, fallback) => payrollCodeMessage(code, "taskPeriod", fallback),
+  error: (err, fallback) => payrollErrorMessage(err, "taskPeriod", fallback),
+}
 
 /**
  * Actions for the selected rows, through the backend's bulk routes: each task still goes through the
@@ -81,7 +118,12 @@ export default function ProjectBulkBar({
   const returning = returningTasks.length
   const returningHaveEditors = returningTasks.some((t) => t.assigneeId)
 
-  async function run(action: string, call: () => Promise<{ data: TaskBulkResultResponse }>) {
+  async function run(
+    action: string,
+    call: () => Promise<{ data: TaskBulkResultResponse }>,
+    // Payroll codes are worded per action.
+    words: ResultWords = DEFAULT_WORDS,
+  ) {
     setBusy(true)
     try {
       const { data } = await call()
@@ -93,13 +135,13 @@ export default function ProjectBulkBar({
             ? `${action}: ${data.succeeded} task${data.succeeded === 1 ? "" : "s"}`
             : `${action}: ${data.succeeded} done, ${data.failed} failed`,
         // Row messages are the backend's (Vietnamese) — show the English text for the row's code.
-        description: firstFailure ? apiCodeMessage(firstFailure.code, "Some tasks couldn't be changed.") : undefined,
+        description: firstFailure ? words.code(firstFailure.code, "Some tasks couldn't be changed.") : undefined,
       })
     } catch (err) {
       toast.add({
         type: "error",
         title: `${action} failed`,
-        description: apiErrorMessage(err, "Please try again."),
+        description: words.error(err, "Please try again."),
       })
     } finally {
       setBusy(false)
@@ -108,7 +150,14 @@ export default function ProjectBulkBar({
   }
 
   function setBulkStatus(status: TaskStatusValue) {
-    void run("Status changed", () => bulkUpdateTaskStatus(workspaceId, { items, status }))
+    void run("Status changed", () => bulkUpdateTaskStatus(workspaceId, { items, status }), STATUS_WORDS)
+  }
+
+  function moveToPeriod(payrollPeriodId: string) {
+    // The periods' task counts changed: read the shared list again once the moves are in.
+    void run("Moved to period", () => bulkSetTaskPeriod(workspaceId, { items, payrollPeriodId }), PERIOD_WORDS).then(
+      () => refreshPayrollPeriods(workspaceId),
+    )
   }
 
   return (
@@ -174,6 +223,22 @@ export default function ProjectBulkBar({
         </SelectContent>
       </Select>
       )}
+      {/* Payroll period round C (plan §2.2) — "Move to period": an OPEN period of this workspace. A task in a LOCKED or
+          CLOSED period stays there and comes back as failed with the reason (1604). */}
+      <PeriodSelect
+        workspaceId={workspaceId}
+        value={null}
+        onValueChange={moveToPeriod}
+        include={isOpenPeriod}
+        placeholder="Move to period..."
+        // Starts with the visible words, so "click Move to period" works by voice (WCAG 2.5.3 Label in Name).
+        ariaLabel={`Move to period: ${tasks.length} selected task${tasks.length === 1 ? "" : "s"}`}
+        showStatus={false}
+        disabled={busy}
+        size="sm"
+        className="w-auto"
+        triggerClassName="h-8 w-44 min-w-0 text-xs"
+      />
       {/* VX-TASK-MULTISELECT-001 — "Set deadline". The bulk route already took a deadline; nothing asked for one.
           A date input rather than a menu: there is no list of sensible dates, and each task keeps everything else. */}
       <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -229,7 +294,11 @@ export default function ProjectBulkBar({
               disabled={busy}
               onClick={() => {
                 setConfirmCancel(false)
-                void run("Cancelled", () => bulkUpdateTaskStatus(workspaceId, { items, status: "Đã huỷ" }))
+                void run(
+                  "Cancelled",
+                  () => bulkUpdateTaskStatus(workspaceId, { items, status: "Đã huỷ" }),
+                  STATUS_WORDS,
+                )
               }}
             >
               Cancel tasks

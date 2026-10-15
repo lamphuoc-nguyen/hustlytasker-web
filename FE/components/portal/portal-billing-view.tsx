@@ -112,7 +112,10 @@ function InvoiceCard({ invoice }: { invoice: PortalInvoice }) {
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            {[issued && `Issued ${issued}`, due && `Due ${due}`].filter(Boolean).join(" · ")}
+            {/* Round C: the payroll period the invoice bills (owner decision: clients see period names). */}
+            {[issued && `Issued ${issued}`, due && `Due ${due}`, invoice.payrollPeriodName && `Period: ${invoice.payrollPeriodName}`]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
 

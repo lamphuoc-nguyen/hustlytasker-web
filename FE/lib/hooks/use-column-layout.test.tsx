@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { act, render } from "@testing-library/react"
+import { act, render, renderHook } from "@testing-library/react"
 
 import { useColumnLayout, type ColumnLayout, type ColumnSpec } from "@/lib/hooks/use-column-layout"
 
@@ -31,6 +31,33 @@ const widthOf = (layout: ColumnLayout, id: string) => layout.visible.find((c) =>
 describe("useColumnLayout", () => {
   beforeEach(() => {
     localStorage.clear()
+  })
+
+  it("shows previously hidden columns under a new visibility policy while preserving widths and order", () => {
+    localStorage.setItem(KEY, JSON.stringify({
+      hidden: ["amount"], order: ["amount", "status", "task"], widths: { amount: 220 },
+    }))
+    const { result } = renderHook(() => useColumnLayout(KEY, SPECS, 1))
+    expect(result.current.hidden).toEqual([])
+    expect(ids(result.current)).toEqual(["select", "amount", "status", "task", "filler", "actions"])
+    expect(widthOf(result.current, "amount")).toBe(220)
+    // A resize must not write the obsolete hidden list back into the current policy.
+    act(() => result.current.setWidth("status", 240))
+    expect(result.current.hidden).toEqual([])
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toMatchObject({ hidden: [], visibilityVersion: 1 })
+  })
+
+  it("remembers an explicit hide made after the visibility policy update", () => {
+    localStorage.setItem(KEY, JSON.stringify({ hidden: ["amount"], widths: { amount: 220 } }))
+    const { result, unmount } = renderHook(() => useColumnLayout(KEY, SPECS, 1))
+    act(() => result.current.setHidden("status", true))
+    expect(result.current.hidden.map((column) => column.id)).toEqual(["status"])
+    expect(widthOf(result.current, "amount")).toBe(220)
+    unmount()
+    const reloaded = renderHook(() => useColumnLayout(KEY, SPECS, 1))
+    expect(reloaded.result.current.hidden.map((column) => column.id)).toEqual(["status"])
+    act(() => reloaded.result.current.reset())
+    expect(reloaded.result.current.hidden).toEqual([])
   })
 
   it("starts in the factory order at the factory widths", () => {

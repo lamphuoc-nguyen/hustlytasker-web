@@ -40,6 +40,7 @@ export default function ProjectLinksSheet({
   onOpenChange,
   workspaceId,
   clientId,
+  folderId,
   projectName,
   links,
   onLinksChange,
@@ -49,6 +50,7 @@ export default function ProjectLinksSheet({
   onOpenChange: (open: boolean) => void
   workspaceId: string
   clientId: number
+  folderId?: string | null
   projectName: string
   links: ClientLinkResponse[]
   onLinksChange: (links: ClientLinkResponse[]) => void
@@ -76,10 +78,10 @@ export default function ProjectLinksSheet({
     const payload = { url: draft.url.trim(), label: draft.label.trim(), access: draft.access }
     try {
       if (draft.id) {
-        const res = await updateClientLink(workspaceId, clientId, draft.id, payload)
+        const res = await updateClientLink(workspaceId, clientId, draft.id, payload, folderId)
         onLinksChange(links.map((l) => (l.id === draft.id ? res.data : l)))
       } else {
-        const res = await createClientLink(workspaceId, clientId, payload)
+        const res = await createClientLink(workspaceId, clientId, payload, folderId)
         onLinksChange([...links, res.data])
       }
       setDraft(null)
@@ -92,7 +94,7 @@ export default function ProjectLinksSheet({
 
   async function remove(link: ClientLinkResponse) {
     try {
-      await deleteClientLink(workspaceId, clientId, link.id)
+      await deleteClientLink(workspaceId, clientId, link.id, folderId)
       onLinksChange(links.filter((l) => l.id !== link.id))
     } catch (err) {
       toast.add({

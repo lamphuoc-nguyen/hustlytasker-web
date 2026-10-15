@@ -23,8 +23,9 @@ import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, isKnownTaskStatus } from "@/lib/constants/task"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
-import { ApiError, getProfileMembers, getTasks } from "@/lib/api"
-import type { TaskListItemResponse } from "@/lib/api"
+import { PAYROLL_PERIOD_ALL, getProfileMembers, getTasks } from "@/lib/api"
+import type { PayrollReportPeriod, TaskListItemResponse } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -43,6 +44,7 @@ import {
   WorkspaceError,
   WorkspaceLoading,
 } from "@/components/dashboard/workspace-gate"
+import { ReportPeriodPicker, ReportScopeNote, useReportPeriod } from "@/components/dashboard/payroll/report-period"
 
 type Scope = "team" | "individual"
 type SortField = "name" | "deadline" | "revenue"
@@ -68,10 +70,12 @@ function statusGroup(status: string): StatusGroup {
   return "in_progress"
 }
 
-async function fetchAllTasks(workspaceId: string) {
+/** Every task of the report's payroll period scope — one period's (`periodId`), or the whole workspace ("all"). */
+async function fetchAllTasks(workspaceId: string, period: PayrollReportPeriod) {
+  const periodId = period === PAYROLL_PERIOD_ALL ? undefined : period
   const tasks: TaskListItemResponse[] = []
   for (let page = 0; page < MAX_TASK_PAGES; page++) {
-    const { data } = await getTasks(workspaceId, { page, size: TASK_PAGE_SIZE })
+    const { data } = await getTasks(workspaceId, { page, size: TASK_PAGE_SIZE, periodId })
     tasks.push(...data.content)
     if (data.last) return { tasks, truncated: false }
   }
@@ -242,9 +246,13 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
     reload: reloadWorkspace,
   } = useActiveWorkspace()
   const { user } = useCurrentUser()
+  // Payroll period round C: the report covers one period (default: the newest open one) or all of them. The tasks are
+  // read here, so the default comes from the period list (the server's rule, `reportDefaultPeriodId`).
+  const period = useReportPeriod(workspaceId)
+  const periodFilter = period.effective
 
   const [data, setData] = useState<{
-    workspaceId: string
+    key: string
     tasks: TaskListItemResponse[]
     truncated: boolean
     names: Record<string, string>
@@ -261,16 +269,20 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
 
   const profileId = profile?.id ?? null
 
+  const dataKey = `${workspaceId ?? ""}|${periodFilter ?? ""}`
+
   useEffect(() => {
-    if (!workspaceId || !profileId) return
+    if (!workspaceId || !profileId || periodFilter === null) return
     const id = workspaceId
     const pid = profileId
+    const filter = periodFilter
+    const key = `${id}|${filter}`
     let cancelled = false
 
     async function load() {
       try {
         const [taskResult, membersResult] = await Promise.all([
-          fetchAllTasks(id),
+          fetchAllTasks(id, filter),
           // Names are a nicety — a member-list failure shouldn't sink the report.
           getProfileMembers(pid).catch(() => null),
         ])
@@ -279,10 +291,10 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
         for (const member of membersResult?.data ?? []) {
           names[member.userId] = member.displayName || member.username
         }
-        setData({ workspaceId: id, tasks: taskResult.tasks, truncated: taskResult.truncated, names })
+        setData({ key, tasks: taskResult.tasks, truncated: taskResult.truncated, names })
         setError(null)
       } catch (err) {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : "Couldn't load the report.")
+        if (!cancelled) setError(apiErrorMessage(err, "Couldn't load the report."))
       }
     }
 
@@ -290,9 +302,9 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
     return () => {
       cancelled = true
     }
-  }, [workspaceId, profileId, reloadToken])
+  }, [workspaceId, profileId, reloadToken, periodFilter])
 
-  const current = data?.workspaceId === workspaceId ? data : null
+  const current = data?.key === dataKey ? data : null
 
   const scoped = useMemo(() => {
     if (!current) return []
@@ -383,6 +395,7 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
             </span>
             <h1 className="font-heading text-2xl font-semibold text-foreground">Financial Report</h1>
           </div>
+          <ReportScopeNote scope={period.scope} className="mt-2 text-xs text-muted-foreground" />
           {current && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground">
@@ -399,6 +412,17 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ReportPeriodPicker
+            workspaceId={workspaceId}
+            state={{
+              ...period,
+              pick: (value) => {
+                period.pick(value)
+                setPage(1)
+              },
+            }}
+            triggerClassName="h-9"
+          />
           <SegmentedToggle
             value={scope}
             onChange={(next) => {
@@ -523,7 +547,11 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
                   {pageRows.length === 0 && (
                     <tr>
                       <td colSpan={4} className="px-5 py-10 text-center text-sm text-muted-foreground">
-                        {scoped.length === 0 ? "No tasks yet." : "No matching tasks."}
+                        {scoped.length === 0
+                          ? period.scope?.periodId
+                            ? "No tasks in this period yet."
+                            : "No tasks yet."
+                          : "No matching tasks."}
                       </td>
                     </tr>
                   )}

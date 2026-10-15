@@ -21,6 +21,7 @@ import { FormAlert } from "@/components/ui/form-alert"
 import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 
 // ─── Usage summary ───
 
@@ -463,6 +464,8 @@ export function StorageFinder({
 }
 
 function FileTile({ file, onOpenFolder }: { file: StorageFile; onOpenFolder: (folderId: string) => void }) {
+  const openTask = useOpenTask()
+  const taskId = file.taskId
   const Icon = file.mediaKind === "VIDEO" ? Film : ImageIcon
   const origin = [file.category === "DELIVERABLE" ? "Deliverable" : "Raw source", file.clientName].filter(Boolean).join(" · ")
   return (
@@ -485,14 +488,16 @@ function FileTile({ file, onOpenFolder }: { file: StorageFile; onOpenFolder: (fo
           </span>
         )}
       </p>
-      {file.taskTitle && file.taskId && (
-        <Link
-          href={`/dashboard/tasks/${encodeURIComponent(file.taskId)}/review`}
-          className="truncate text-[11px] text-primary-ink hover:underline"
+      {file.taskTitle && taskId && (
+        // Video review R1 (V11): the task view over Storage, on this file — closing it comes back to these results.
+        <button
+          type="button"
+          onClick={() => openTask(taskId, { assetId: file.assetId })}
+          className="truncate text-left text-[11px] text-primary-ink hover:underline"
           title={file.taskTitle}
         >
           Task: {file.taskTitle}
-        </Link>
+        </button>
       )}
       <div className="mt-auto flex items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
         <span>Updated {formatRelativeTime(file.updatedAt)}</span>

@@ -1,15 +1,17 @@
 "use client"
 
-import { useState } from "react"
-import { FileText, Pencil, X } from "lucide-react"
+import { useEffect, useState, useSyncExternalStore } from "react"
+import { FileText, X } from "lucide-react"
 
-import { ApiError, setClientBrief } from "@/lib/api"
+import { setClientBrief } from "@/lib/api"
 import type { ClientBriefResponse } from "@/lib/api"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
+import { BriefAutosave } from "./brief-autosave"
+import { useCurrentUser } from "@/lib/hooks/use-current-user"
 
 const updatedFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" })
 
@@ -23,64 +25,65 @@ function isBlankHtml(html: string) {
  * separate from each task's Instructions — tasks inherit it as context and keep their own asks. Same
  * editor and sanitizer as task notes, both on save and on render.
  */
-export default function ProjectBriefSheet({
+export default function ProjectBriefSheet(props: ProjectBriefSheetProps) {
+  const { user } = useCurrentUser()
+  return <BriefEditor key={`${user?.id}:${props.workspaceId}:${props.folderId ?? "project"}:${props.clientId}`} {...props}
+    draftKey={`ht:brief:${user?.id}:${props.workspaceId}:${props.folderId ?? "project"}:${props.clientId}`} />
+}
+
+interface ProjectBriefSheetProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  workspaceId: string
+  clientId: number
+  folderId?: string | null
+  projectName: string
+  brief: ClientBriefResponse | null
+  onBriefChange: (brief: ClientBriefResponse) => void
+  canEdit: boolean
+  updatedByName: string | null
+}
+
+function BriefEditor({
   open,
   onOpenChange,
   workspaceId,
   clientId,
+  folderId,
   projectName,
   brief,
   onBriefChange,
   canEdit,
   updatedByName,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  workspaceId: string
-  clientId: number
-  projectName: string
-  brief: ClientBriefResponse | null
-  onBriefChange: (brief: ClientBriefResponse) => void
-  /** Profile ADMIN+ server-side; without it the brief is read-only. */
-  canEdit: boolean
-  updatedByName: string | null
-}) {
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState("")
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  draftKey,
+}: ProjectBriefSheetProps & { draftKey: string }) {
+  const [autosave] = useState(() => new BriefAutosave(
+    brief ?? { clientId, brief: null, revision: 0, updatedAt: null, updatedById: null },
+    async (draft, revision, keepalive) => (await setClientBrief(workspaceId, clientId,
+      draft == null || isBlankHtml(draft) ? null : sanitizeNotesHtml(draft), revision, keepalive, folderId)).data,
+    onBriefChange, draftKey,
+  ))
+  const { draft, status, error, conflict } = useSyncExternalStore(autosave.subscribe, autosave.snapshot, autosave.snapshot)
+  useEffect(() => { autosave.setAllowed(canEdit) }, [autosave, canEdit])
+  useEffect(() => { if (brief) autosave.receive(brief) }, [autosave, brief])
+  useEffect(() => {
+    if (open) autosave.restore()
+  }, [autosave, open])
+  useEffect(() => {
+    autosave.resume()
+    const leave = () => { void autosave.flush(true) }
+    window.addEventListener("pagehide", leave)
+    return () => { window.removeEventListener("pagehide", leave); void autosave.flush(true); autosave.dispose() }
+  }, [autosave])
 
   const html = brief?.brief ?? null
 
-  // Opening with no brief goes straight to writing one — the only useful action there.
-  const [seenOpen, setSeenOpen] = useState(open)
-  if (open !== seenOpen) {
-    setSeenOpen(open)
-    setEditing(open && !html && canEdit)
-    setDraft(html ?? "")
-    setError(null)
-  }
-
-  async function save() {
-    setSaving(true)
-    setError(null)
-    try {
-      const res = await setClientBrief(workspaceId, clientId, isBlankHtml(draft) ? null : sanitizeNotesHtml(draft))
-      onBriefChange(res.data)
-      setEditing(false)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't save the brief.")
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={(next) => { if (!next) void autosave.flush(); onOpenChange(next) }}>
       <SheetContent showCloseButton={false} className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-xl">
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <div className="min-w-0">
-            <SheetTitle className="font-heading text-lg font-semibold">Project brief</SheetTitle>
+            <SheetTitle className="font-heading text-lg font-semibold">{folderId ? "Folder brief" : "Project brief"}</SheetTitle>
             <p className="truncate text-xs text-muted-foreground">
               {projectName}
               {brief?.updatedAt &&
@@ -88,20 +91,6 @@ export default function ProjectBriefSheet({
             </p>
           </div>
           <div className="flex items-center gap-1">
-            {canEdit && !editing && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                onClick={() => {
-                  setDraft(html ?? "")
-                  setEditing(true)
-                }}
-              >
-                <Pencil className="size-3.5" />
-                Edit
-              </Button>
-            )}
             <SheetClose
               aria-label="Close"
               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -112,22 +101,28 @@ export default function ProjectBriefSheet({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
-          {editing ? (
+          {canEdit || status !== "saved" ? (
             <>
               <p className="text-xs text-muted-foreground">
-                Shared requirements for every task in this project. Task-specific asks stay in each task&apos;s
+                Shared requirements for every task in this {folderId ? "folder" : "project"}. Task-specific asks stay in each task&apos;s
                 Instructions.
               </p>
-              <NotesEditor value={draft} onChange={setDraft} autoFocus disabled={saving} className="min-h-72" />
-              {error && <FormAlert variant="error">{error}</FormAlert>}
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setEditing(false)} disabled={saving}>
-                  Cancel
-                </Button>
-                <Button size="sm" onClick={() => void save()} disabled={saving}>
-                  {saving ? "Saving..." : "Save brief"}
-                </Button>
+              <div onBlur={() => void autosave.flush()}>
+                <NotesEditor value={draft} onChange={(value) => autosave.edit(value)} autoFocus disabled={!canEdit} className="min-h-72" />
               </div>
+              <p role="status" className="text-xs text-muted-foreground">
+                {status === "saved" ? "Saved" : status === "saving" ? "Saving…" : status === "pending" ? "Unsaved changes" : "Draft kept on this device"}
+              </p>
+              {error && <FormAlert variant="error">{error}</FormAlert>}
+              {conflict && <div className="rounded-lg border p-3 text-sm">
+                <p>A newer version exists. Your draft has not overwritten it.</p>
+                <div className="my-3 max-h-40 overflow-auto" dangerouslySetInnerHTML={{ __html: sanitizeNotesHtml(conflict.brief ?? "") }} />
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={!canEdit} onClick={() => autosave.resolveConflict(true)}>Keep mine</Button>
+                  <Button size="sm" variant="outline" onClick={() => autosave.resolveConflict(false)}>Use theirs</Button>
+                </div>
+              </div>}
+              {status === "error" && <Button size="sm" disabled={!canEdit} onClick={() => void autosave.flush()}>Retry save</Button>}
             </>
           ) : html ? (
             <div

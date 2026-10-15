@@ -22,6 +22,8 @@ export interface WizardDraft {
 
 /** "Several tasks": every field of the form, exactly as typed (the task list one name per line). */
 export interface SeveralTasksDraft {
+  resourceLinkDrafts?: Partial<Record<import("@/lib/api/task-resources").ResourceSlot, string>>
+  resourceItems?: import("@/lib/api/task-resources").ResourceInput[]
   kind: TaskKind
   type: string
   brandId: number | null
@@ -30,6 +32,8 @@ export interface SeveralTasksDraft {
   deadlineTime: string
   /** "" = nobody picked: the creator manages the tasks (the server default). */
   managerId: string
+  /** Payroll period round C — "" = nothing picked: the newest OPEN period (the server default). */
+  payrollPeriodId: string
   assigneeId: string
   usdText: string
   wage: number
@@ -45,12 +49,15 @@ export interface SeveralTasksDraft {
 
 export const EMPTY_SEVERAL_TASKS_DRAFT: SeveralTasksDraft = {
   kind: "MEDIA",
+  resourceItems: [],
+  resourceLinkDrafts: {},
   type: taskKindOption("MEDIA").types[0],
   brandId: null,
   projectId: null,
   deadlineDate: "",
   deadlineTime: "",
   managerId: "",
+  payrollPeriodId: "",
   assigneeId: "",
   usdText: "",
   wage: 0,
@@ -134,6 +141,13 @@ export function parseSeveralTasksDraft(value: unknown): SeveralTasksDraft | null
       if (stored !== null && !isId(stored)) return null
     } else if (field === "wage") {
       if (typeof stored !== "number" || !Number.isFinite(stored) || stored < 0) return null
+    } else if (field === "resourceLinkDrafts") {
+      if (!isRecord(stored) || !Object.entries(stored).every(([key, val]) => ["RAW_FOOTAGE","BROLLS","COLLECT_FILES","SUBMISSION_FOLDER","REFERENCES","SCRIPT"].includes(key) && typeof val === "string")) return null
+    } else if (field === "resourceItems") {
+      if (!Array.isArray(stored) || stored.length > 120 || !stored.every(item => isRecord(item) &&
+        ["RAW_FOOTAGE","BROLLS","COLLECT_FILES","SUBMISSION_FOLDER","REFERENCES","SCRIPT"].includes(String(item.slot)) &&
+        ["URL","FILE","LIBRARY_ASSET","LIBRARY_FOLDER"].includes(String(item.kind)) &&
+        ["url","resourceFileId","libraryAssetId","libraryFolderId","label"].every(key => item[key] == null || typeof item[key] === "string"))) return null
     } else if (field === "tagIds") {
       if (!Array.isArray(stored) || !stored.every((id) => typeof id === "string")) return null
     }

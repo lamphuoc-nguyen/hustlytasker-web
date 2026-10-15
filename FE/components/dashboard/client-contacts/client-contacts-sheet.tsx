@@ -12,6 +12,7 @@ export function ClientContactsSheet({
   onOpenChange,
   workspaceId,
   clientId,
+  folderId,
   pageName,
   brandName,
   projects,
@@ -22,6 +23,7 @@ export function ClientContactsSheet({
   workspaceId: string
   /** The brand, or the project the page shows. */
   clientId: number
+  folderId?: string | null
   pageName: string
   brandName: string
   projects: ContactProjectOption[]
@@ -48,6 +50,7 @@ export function ClientContactsSheet({
             <ClientContactsSection
               workspaceId={workspaceId}
               clientId={clientId}
+              folderId={folderId}
               brandName={brandName}
               projects={projects}
               defaultProjectId={defaultProjectId}

@@ -11,7 +11,8 @@ import type {
   InviteToWorkspaceResponse,
   LandingResponse,
   MarketplaceStatusResponse,
-  RolloverResponse,
+  MemberUnpaidPayResponse,
+  RemoveMemberResponse,
   ToggleMarketplaceRequest,
   UpdateWorkspaceSettingsRequest,
   WorkspaceMemberResponse,
@@ -66,18 +67,8 @@ export async function restoreWorkspace(
   );
 }
 
-/**
- * Roll a Workspace over to next month's cycle. Requires ADMIN+.
- * Task copying is not implemented yet — `tasksCopied` is always 0.
- */
-export async function rolloverWorkspace(
-  workspaceId: string,
-): Promise<ApiResponse<RolloverResponse>> {
-  return apiFetch<RolloverResponse>(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/rollover`,
-    { method: "POST" },
-  );
-}
+// Roll over (POST /workspaces/{id}/rollover) was removed with payroll periods (404 now): pay goes by period, and a
+// new period is created on the Salary page (`createPayrollPeriod` in ./payroll).
 
 /**
  * Invite a user (by email or username) to a Workspace. Requires ADMIN+.
@@ -130,15 +121,30 @@ export async function changeMemberRole(
 
 /**
  * Remove a member from a Workspace. Requires ADMIN+.
- * Blocked if the target is the last remaining OWNER.
+ * Blocked if the target is the last remaining OWNER. Never refused because of unpaid pay: `data.unpaidPay` says what
+ * they were still owed (they stay payable from the period). Call `getMemberUnpaidPay` before the confirm dialog.
  */
 export async function removeMember(
   workspaceId: string,
   userId: string,
-): Promise<ApiResponse<null>> {
-  return apiFetch<null>(
+): Promise<ApiResponse<RemoveMemberResponse>> {
+  return apiFetch<RemoveMemberResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
     { method: "DELETE" },
+  );
+}
+
+/**
+ * The pre-check before Remove member: the member's Completed work not paid yet, per period (bonuses not counted).
+ * Show "X has N completed tasks not paid yet (amount)…" when `hasUnpaidPay`. Workspace ADMIN+ (also while the plan is
+ * locked); 1117 when the user is not a member.
+ */
+export async function getMemberUnpaidPay(
+  workspaceId: string,
+  userId: string,
+): Promise<ApiResponse<MemberUnpaidPayResponse>> {
+  return apiFetch<MemberUnpaidPayResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}/unpaid-pay`,
   );
 }
 

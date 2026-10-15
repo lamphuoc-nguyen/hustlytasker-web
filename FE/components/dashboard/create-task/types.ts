@@ -18,6 +18,8 @@ export interface CreateTaskFormData {
   kind: TaskKind
   client: ClientSelection | null
   managerId: string
+  /** Payroll period round C — the picked OPEN period; "" = the workspace's newest OPEN one (the server default). */
+  payrollPeriodId: string
   taskType: string
   deadline: string
   assigneeId: string
@@ -37,6 +39,7 @@ export const emptyCreateTaskForm: CreateTaskFormData = {
   kind: "MEDIA",
   client: null,
   managerId: "",
+  payrollPeriodId: "",
   taskType: "Short form",
   deadline: "",
   assigneeId: "",
