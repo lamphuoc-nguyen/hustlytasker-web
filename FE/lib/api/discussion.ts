@@ -14,7 +14,11 @@ import type {
 } from "./types";
 
 const base = (profileId: string) => `/api/v1/profiles/${encodeURIComponent(profileId)}/discussions`;
-const channelPath = (profileId: string, key: string) => `${base(profileId)}/channels/${encodeURIComponent(key)}`;
+const channelPath = (profileId: string, key: string) => {
+  const folder = /^folder:([^:]+):([^:]+)$/.exec(key)
+  return folder ? `/api/v1/workspaces/${encodeURIComponent(folder[1])}/project-folders/${encodeURIComponent(folder[2])}/discussion`
+    : `${base(profileId)}/channels/${encodeURIComponent(key)}`
+};
 
 function query(params: Record<string, string | undefined>) {
   const q = new URLSearchParams();
@@ -85,4 +89,8 @@ export async function getProjectDiscussionUnread(
   return apiFetch<{ count: number }>(
     `/api/v1/profiles/${encodeURIComponent(profileId)}/projects/${projectId}/discussion/unread`,
   );
+}
+
+export function getFolderDiscussionUnread(workspaceId: string, folderId: string) {
+  return apiFetch<{ count: number }>(`${channelPath("", `folder:${workspaceId}:${folderId}`)}/unread`)
 }

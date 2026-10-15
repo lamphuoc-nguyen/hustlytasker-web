@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/select"
 
 const ROLES: WorkspaceRole[] = ["MEMBER", "ADMIN", "OWNER"]
-// Handed to the Select so the closed trigger shows "Member", not the raw "MEMBER" value.
+// Handed to the Select so the closed trigger shows "Editor", not the raw "MEMBER" value.
 const ROLE_ITEMS = ROLES.map((r) => ({ value: r, label: formatRole(r) }))
 
 interface InviteDialogProps {

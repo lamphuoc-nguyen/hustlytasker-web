@@ -78,11 +78,13 @@ export function ClientTreeProvider({
   workspaceId,
   enabled,
   canManage,
+  accessKey = "",
   children,
 }: {
   workspaceId: string | null
   enabled: boolean
   canManage: boolean
+  accessKey?: string
   children: React.ReactNode
 }) {
   const [reloadKey, setReloadKey] = useState(0)
@@ -90,10 +92,11 @@ export function ClientTreeProvider({
   // than showing the wrong clients, but a reload of the same workspace keeps the list it has until the new one
   // lands: blanking it made every reader (the project page) drop to its loading state and unmount what it held
   // open — the create-task dialog then reopened, reloaded again, and looped.
-  const requestKey = workspaceId && enabled ? `${workspaceId}#${reloadKey}` : null
+  const accessPrefix = `${workspaceId}#${accessKey}#`
+  const requestKey = workspaceId && enabled ? `${accessPrefix}${reloadKey}` : null
   const [result, setResult] = useState<{ key: string; clients: ClientResponse[]; error: string | null } | null>(null)
   const current =
-    result && requestKey && workspaceId && result.key.startsWith(`${workspaceId}#`) ? result : null
+    result && requestKey && workspaceId && result.key.startsWith(accessPrefix) ? result : null
   const clients = useMemo(() => current?.clients ?? [], [current])
   const error = current?.error ?? null
   const loading = requestKey !== null && current === null
@@ -120,10 +123,10 @@ export function ClientTreeProvider({
 
   // Folders: same keyed-result pattern as the clients above, with their own reload counter.
   const [folderReloadKey, setFolderReloadKey] = useState(0)
-  const folderKey = workspaceId && enabled ? `${workspaceId}#${folderReloadKey}` : null
+  const folderKey = workspaceId && enabled ? `${accessPrefix}${folderReloadKey}` : null
   const [folderResult, setFolderResult] = useState<{ key: string; folders: ProjectFolderResponse[] } | null>(null)
   // A reload keeps showing the previous list until the new one lands (no flicker in the tree); another workspace doesn't.
-  const folderResultHere = folderResult && workspaceId && folderResult.key.startsWith(`${workspaceId}#`) ? folderResult : null
+  const folderResultHere = folderResult && workspaceId && folderResult.key.startsWith(accessPrefix) ? folderResult : null
   const folders = folderResultHere?.folders ?? NO_FOLDERS
   const foldersLoaded = folderResultHere !== null
 
@@ -148,11 +151,11 @@ export function ClientTreeProvider({
   // V57 — brand folders, the same keyed-result pattern again: a heading list is small, and it changes only when
   // someone edits it, so it is fetched once per workspace and re-read on demand.
   const [brandFolderReloadKey, setBrandFolderReloadKey] = useState(0)
-  const brandFolderKey = workspaceId && enabled ? `${workspaceId}#${brandFolderReloadKey}` : null
+  const brandFolderKey = workspaceId && enabled ? `${accessPrefix}${brandFolderReloadKey}` : null
   const [brandFolderResult, setBrandFolderResult] =
     useState<{ key: string; folders: BrandFolderResponse[] } | null>(null)
   const brandFolderResultHere =
-    brandFolderResult && workspaceId && brandFolderResult.key.startsWith(`${workspaceId}#`)
+    brandFolderResult && workspaceId && brandFolderResult.key.startsWith(accessPrefix)
       ? brandFolderResult
       : null
   const brandFoldersHere = brandFolderResultHere?.folders ?? NO_BRAND_FOLDERS

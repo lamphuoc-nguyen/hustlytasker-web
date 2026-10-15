@@ -37,8 +37,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
   }
 })
 
+const moneyAccess = vi.hoisted(() => ({ mode: "WORKSPACE" }))
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
-  useActiveWorkspace: () => ({ profile: { role: "OWNER" }, workspaceRole: "OWNER" }),
+  useActiveWorkspace: () => ({ profile: { role: "OWNER" }, workspaceRole: "OWNER", access: { permissions: { VIEW_MONEY: { mode: moneyAccess.mode, clientIds: [] } } } }),
 }))
 
 vi.mock("@/lib/hooks/use-client-tree", async (importOriginal) => {
@@ -112,6 +113,7 @@ const PART_PAYMENT: PaymentResponse = {
 let toastAdd: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
+  moneyAccess.mode = "WORKSPACE"
   resetPayrollPeriodsCache()
   vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(emptyPeriodList()))
   vi.mocked(getTasks).mockReset().mockResolvedValue(ok(page<TaskListItemResponse>([])))
@@ -127,6 +129,19 @@ afterEach(() => {
 })
 
 describe("ClientDetailSheet — billing (QA VQ-01, VQ-02)", () => {
+  it("hides invoice amounts and stops billing reads after money access is revoked", async () => {
+    vi.mocked(getClientInvoices).mockResolvedValue(ok([invoice("SENT")]))
+    const view = render(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+    await screen.findByText(/Invoice INV-2026-AB12/)
+    const previousReads = vi.mocked(getClientInvoices).mock.calls.length
+    moneyAccess.mode = "OFF"
+    view.rerender(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+    expect(screen.queryByText(/Invoice INV-2026-AB12/)).not.toBeInTheDocument()
+    expect(screen.queryByText("Billing history")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Create invoice" })).not.toBeInTheDocument()
+    await waitFor(() => expect(getClientInvoices).toHaveBeenCalledTimes(previousReads))
+  })
+
   it("shows the invoice's net total and keeps it Sent after a part payment, as the server reports", async () => {
     // The server keeps the invoice SENT: $100 doesn't cover the $250 due.
     vi.mocked(getClientInvoices).mockResolvedValue(ok([invoice("SENT")]))

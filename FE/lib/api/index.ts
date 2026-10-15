@@ -619,6 +619,7 @@ export type {
   ReviewState,
   TaskReviewAssetResponse,
   InitiateUploadRequest,
+  ReviewUploadIntent,
   PresignedPart,
   InitiateUploadResponse,
   CompleteUploadRequestPart,
@@ -932,6 +933,7 @@ export {
   getDiscussionMentions,
   getDiscussionThread,
   getProjectDiscussionUnread,
+  getFolderDiscussionUnread,
   markDiscussionRead,
   postDiscussionMessage,
   searchDiscussions,
@@ -1046,3 +1048,30 @@ export type {
   ClientInviteLandingStatus,
   ClientContactUnsubscribeResponse,
 } from "./types";
+
+// Video review 2026-10-14, round R0 — member access (D1, D6)
+export {
+  getMyAccess,
+  getMembersAccess,
+  setMemberAccess,
+  resetMemberAccess,
+  setManagedProjects,
+  setDelegation,
+  revokeDelegation,
+} from "./access";
+export type {
+  AccessDelegation,
+  AccessGrantRow,
+  AccessMode,
+  AccessPermission,
+  AccessPermissionView,
+  AccessSource,
+  BusinessRole,
+  MemberAccessResponse,
+  MemberPermissionView,
+  MyAccessResponse,
+  SetDelegationRequest,
+  SetMemberAccessRequest,
+} from "./types";
+
+export * from "./project-folder-resources"

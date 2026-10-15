@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -24,7 +24,7 @@ import {
   UsersRound,
 } from "lucide-react"
 
-import { canManageWorkspace, canWritePayroll } from "@/lib/access"
+import { canEdit, canManageWorkspace, canSeeView, canWritePayroll } from "@/lib/access"
 import {
   ApiError,
   assignTask,
@@ -34,17 +34,14 @@ import {
   renameProjectFolder,
   bulkUpdateTasks,
   ensureProjectFolder,
-  getClientBrief,
   getProjectProgress,
-  getClientLinks,
-  getClientPages,
   createClientPage,
   getTaskMediaSummary,
-  getTasks,
   unassignTask,
-  updateTaskPricing,
   updateTask,
   getProjectDiscussionUnread,
+  getFolderDiscussionUnread,
+  ensureFolderStorage,
   getUserPreferences,
   getTaskColumns,
   createTaskColumn,
@@ -54,8 +51,6 @@ import {
 } from "@/lib/api"
 import type { ProjectProgressResponse, TaskColumnType, TaskColumnView } from "@/lib/api"
 import type {
-  ClientBriefResponse,
-  ClientLinkResponse,
   ClientPageKind,
   ClientPageResponse,
   ProjectFolderResponse,
@@ -63,14 +58,18 @@ import type {
   TaskMediaSummaryResponse,
 } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useProjectResources } from "@/lib/hooks/use-project-resources"
+import { FolderContentSetupDialog, FolderPendingList } from "@/components/dashboard/project/folder-content-setup-dialog"
+import { ProjectFilesDialog } from "@/components/dashboard/project/project-files-dialog"
+import { useScopedTaskList } from "@/lib/hooks/use-scoped-task-list"
 import { projectFolderHref, projectTrail, taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
+import { leaveFolderHref, projectFolderScope, projectViewHref } from "@/components/dashboard/project/project-scope"
+import { useAddressView } from "@/components/dashboard/project/use-address-view"
 import { useCommentUnreadCounts } from "@/lib/hooks/use-comment-unread-counts"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useLastProject } from "@/lib/hooks/use-last-project"
-import { useSidebarMinimized } from "@/lib/hooks/use-sidebar-minimized"
 import { useStoredPreference } from "@/lib/hooks/use-stored-preference"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
-import { payrollErrorMessage } from "@/lib/payroll-errors"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
@@ -122,7 +121,9 @@ import ProjectLinksSheet from "@/components/dashboard/project/project-links-shee
 import { ClientContactsSheet } from "@/components/dashboard/client-contacts/client-contacts-sheet"
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
-import RawFilesPicker from "@/components/dashboard/project/raw-files-picker"
+import { apiErrorMessage } from "@/lib/api-error-messages"
+import { addTaskResource } from "@/lib/api/task-resources"
+import RawFilesPicker, { readRawLink } from "@/components/dashboard/project/raw-files-picker"
 import ProjectsOverview from "@/components/dashboard/projects-overview"
 import TaskColumnDialog, {
   TASK_COLUMN_TYPES,
@@ -145,10 +146,16 @@ import ProjectTaskList, {
   projectListLayoutKey,
   type ListColumn,
 } from "@/components/dashboard/project/project-task-list"
-import type { TaskPricing } from "@/components/dashboard/project/pricing-cell"
+import { useTaskListColumns } from "@/components/dashboard/project/use-task-list-columns"
+import { saveTaskPricing, type TaskPricing, type TaskPricingFields } from "@/lib/task-pricing"
 import SampleProjectBanner from "@/components/dashboard/project/sample-project-banner"
 import ProjectProgress from "@/components/dashboard/project/project-progress"
 import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
+import TeamPerformanceView from "@/components/dashboard/team-performance-view"
+import CalendarView from "@/components/dashboard/calendar-view"
+import ProductionAnalyticsView from "@/components/dashboard/reports/production-analytics-view"
+import ScopedViewGate from "@/components/dashboard/scoped-view-gate"
+import type { ProjectViewName } from "./project-scope"
 
 const TASKS_PAGE_SIZE = 200
 const RESOURCE_LAYOUTS = ["cards", "compact"] as const
@@ -157,10 +164,8 @@ const DISCUSSION_UNREAD_POLL_MS = 30_000
 /** Backend TASK_VERSION_CONFLICT — the task changed after this page loaded it. */
 const TASK_VERSION_CONFLICT = 1128
 const NO_FOLDERS: ProjectFolderResponse[] = []
-const DEFAULT_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "pricing", "status", "raw"]
-const WIDE_LIST_COLUMNS: ListColumn[] = ["chat", "subfolder", "due", "assignee", "pricing", "status", "revisions", "raw"]
 
-type View = "list" | "kanban" | "folders"
+type View = ProjectViewName
 
 /** First ~140 characters of the brief as plain text, for the card. */
 function briefPreview(html: string | null) {
@@ -184,10 +189,13 @@ export default function ProjectView({
 }: {
   clientId: number
   /** `?view=kanban` / `?view=list` — the view in the address, so a reload or a shared link opens on it. */
-  initialView?: "list" | "kanban"
-  /** Open on the Folders view (`?view=folders`, or any `?folder=`). */
+  initialView?: ProjectViewName
+  /** Open on the Folders view (`?view=folders`). */
   folderView?: boolean
-  /** The subfolder in the URL (`?folder=`) — the Folders view shows it; null = the project's top level. */
+  /**
+   * The subfolder in the URL (`?folder=`) — the page's task SCOPE, whatever the view (video review R1, V08): List, Kanban
+   * and Folders all show only its tasks, and a new task is created in it. null = the project's top level.
+   */
   folderId?: string | null
   /** `?discussion=1` — a mention notification lands here with the discussion dock open. */
   openDiscussion?: boolean
@@ -196,6 +204,7 @@ export default function ProjectView({
     profile,
     workspaceId,
     workspaceRole,
+    access,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
@@ -219,6 +228,10 @@ export default function ProjectView({
   // Brief and link writes are profile ADMIN+ server-side, same as every other client-tree write — and a workspace
   // admin's: an editor reads a project (its brief, links and pages), never edits it.
   const canEditProject = isWorkspaceAdmin && (profile?.role === "OWNER" || profile?.role === "ADMIN")
+  const canEditBrief = canEdit(access, "BRIEF", clientId)
+  const canEditLinks = canEdit(access, "LINKS", clientId)
+  const canEditContacts = canEdit(access, "CONTACTS", clientId)
+  const canReadContacts = isWorkspaceAdmin || canEdit(access, "CONTACTS", clientId)
 
   const trail = projectTrail(byId, clientId, brandFolders)
   const project = trail.nodes.at(-1)
@@ -251,27 +264,24 @@ export default function ProjectView({
     // Once per mount: a later change of `viewTouched` must not refetch or re-apply.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // Following a folder link (the tree, back/forward) switches to the Folders view — adjusted during render.
-  const [urlFolderId, setUrlFolderId] = useState(folderId)
-  if (folderId !== urlFolderId) {
-    setUrlFolderId(folderId)
-    if (folderId) {
-      setView("folders")
-      setViewTouched(true)
-    }
-  }
+  // Video review R1 (V08): the folder no longer forces a view. A link that NAMES a view (the tree's folder links say
+  // `?view=folders`, back/forward replays `?view=kanban`) is followed — adjusted during render; one that names only a
+  // folder keeps the view on screen.
+  const requestedView: View | undefined = folderView ? "folders" : initialView
+  useAddressView(requestedView, (requested) => {
+    setView(requested)
+    setViewTouched(true)
+  })
   const [query, setQuery] = useState("")
   const [sort, setSort] = useState<TaskSort>(NO_SORT)
   // VX-D27 — assignees and task kinds go to the server; media type and format are applied here.
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS)
-  // Until someone picks columns, the list follows the sidebar: collapsed to the rail, the wider page also shows Revisions.
-  const [columnChoice, setColumnChoice] = useState<ListColumn[] | null>(null)
-  const [sidebarMinimized] = useSidebarMinimized()
   // A brand's page lists the tasks of all its projects, so it can also say which project each is in.
   const columnOptions: ListColumn[] = isBrandPage ? ["chat", "project", ...ALL_LIST_COLUMNS.slice(1)] : ALL_LIST_COLUMNS
-  const defaultColumns = sidebarMinimized ? WIDE_LIST_COLUMNS : DEFAULT_LIST_COLUMNS
-  const columns =
-    columnChoice ?? (isBrandPage ? ["chat", "project", ...defaultColumns.filter((c) => c !== "chat")] : defaultColumns)
+  const { columns, setColumnVisible } = useTaskListColumns(
+    JSON.stringify([workspaceId, clientId, folderId]),
+    columnOptions
+  )
   const [cardFields, setCardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   // Remembered per browser: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
@@ -300,46 +310,40 @@ export default function ProjectView({
   const [portalPreviewOpen, setPortalPreviewOpen] = useState(false)
 
   const router = useRouter()
-  const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
   const [media, setMedia] = useState<Record<string, TaskMediaSummaryResponse>>({})
   const [openingFolder, setOpeningFolder] = useState(false)
-  const [links, setLinks] = useState<ClientLinkResponse[]>([])
+  const [filesDialogId, setFilesDialogId] = useState<string | null>(null)
+  const [setupFolder, setSetupFolder] = useState<ProjectFolderResponse | null>(null)
   // "+ New page" — the project's extra document and link-list cards.
-  const [pages, setPages] = useState<ClientPageResponse[]>([])
   const [newPageOpen, setNewPageOpen] = useState(false)
   const [openPage, setOpenPage] = useState<ClientPageResponse | null>(null)
-  const [brief, setBrief] = useState<ClientBriefResponse | null>(null)
+  const resourceScopeKey = `${workspaceId}:${clientId}:${folderId}:${JSON.stringify(access?.permissions)}`
+  const [resourceWorkspaceId, setResourceWorkspaceId] = useState(resourceScopeKey)
+  if (resourceWorkspaceId !== resourceScopeKey) {
+    setResourceWorkspaceId(resourceScopeKey)
+    setOpenPage(null)
+    setFilesDialogId(null)
+    setSetupFolder(null)
+    setDiscussionUnread(0)
+    setDiscussionOpen(false)
+    setBriefOpen(false)
+    setLinksOpen(false)
+    setContactsOpen(false)
+  }
   // VX-E10 — the project's progress, from the server (every task, whatever the list's filters show).
   const [progress, setProgress] = useState<ProjectProgressResponse | null>(null)
 
-  const loadTasks = useCallback(async () => {
-    if (!workspaceId) return
-    try {
-      const res = await getTasks(workspaceId, {
-        clientId,
-        size: TASKS_PAGE_SIZE,
-        assigneeIds: [...filters.assignees],
-        kinds: [...filters.kinds],
-        // Payroll period round C: one period id, "none" (tasks without a period), or any.
-        periodId: filters.period ?? undefined,
-      })
-      setTasks(res.data.content)
-    } catch (err) {
-      toast.add({
-        type: "error",
-        title: "Couldn't load tasks",
-        description: err instanceof ApiError ? err.message : undefined,
-      })
-    }
-  }, [workspaceId, clientId, filters.assignees, filters.kinds, filters.period])
-
-  // Same wrapper as TaskBoardView: the fetch's setState lands after the await, not synchronously in the effect.
+  const { tasks, reload: loadTasks, error: taskError } = useScopedTaskList(workspaceId, access, {
+    clientId,
+    size: TASKS_PAGE_SIZE,
+    assigneeIds: [...filters.assignees],
+    kinds: [...filters.kinds],
+    periodId: filters.period ?? undefined,
+    projectFolderId: folderId ?? undefined,
+  })
   useEffect(() => {
-    async function run() {
-      await loadTasks()
-    }
-    run()
-  }, [loadTasks])
+    if (taskError) toast.add({ type: "error", title: "Couldn't load tasks", description: taskError })
+  }, [taskError])
 
   // VX-E10: re-read whenever the list does (a status change, a new task), so the figure never lags the rows.
   useEffect(() => {
@@ -362,12 +366,25 @@ export default function ProjectView({
   // VX-D31: this project (and subfolder) is where the Projects rail brings you back to. Only once it's known to exist.
   const { remember: rememberProject } = useLastProject()
   const projectExists = project != null
+  // A `?folder=` that names no folder of this project (deleted, or another project's) scopes nothing: a notice and
+  // "Back to project" instead of an empty list, New Task files at the top level, and the rail never comes back to it.
+  const folderScope = projectFolderScope(folderId, foldersLoaded, projectFolders)
+  const folderGone = folderScope === "gone"
+  // The folder list may be older than the link (a folder made in another tab): read it again once before saying "gone".
+  const recheckedFolder = useRef<string | null>(null)
   useEffect(() => {
-    if (projectExists) rememberProject(clientId, view === "folders" ? folderId : null)
-  }, [projectExists, clientId, folderId, view, rememberProject])
+    if (folderGone && folderId && recheckedFolder.current !== folderId) {
+      recheckedFolder.current = folderId
+      reloadFolders()
+    }
+  }, [folderGone, folderId, reloadFolders])
+  const rememberedFolderId = folderGone ? null : folderId
+  useEffect(() => {
+    if (projectExists) rememberProject(clientId, rememberedFolderId)
+  }, [projectExists, clientId, rememberedFolderId, rememberProject])
 
-  // The sidebar tree highlights the subfolder being shown; nothing once the Folders view (or this page) closes.
-  const shownFolderId = view === "folders" ? folderId : null
+  // The sidebar tree highlights the subfolder being shown — in every view (V08); nothing once this page closes.
+  const shownFolderId = folderGone ? null : folderId
   /** VX-NAV-SUBFOLDER-001 — the sub-folder on screen, when the page is scoped to one. */
   const openFolder = shownFolderId ? projectFolders.find((f) => f.id === shownFolderId) ?? null : null
   // VX-R11: what the sharer is looking at when they press Share — the dialog says the link covers the project anyway.
@@ -415,39 +432,24 @@ export default function ProjectView({
     return () => window.removeEventListener(TASKS_CHANGED_EVENT, onChanged)
   }, [loadTasks])
 
-  // Editors read these too (the server allows the projects their tasks are in), so they load for every member.
-  useEffect(() => {
-    if (!workspaceId) return
-    let cancelled = false
-    // Either card just shows its empty state if its read fails; opening the sheet still works.
-    getClientLinks(workspaceId, clientId)
-      .then((res) => {
-        if (!cancelled) setLinks(res.data)
-      })
-      .catch(() => {})
-    getClientPages(workspaceId, clientId)
-      .then((res) => {
-        if (!cancelled) setPages(res.data)
-      })
-      .catch(() => {})
-    getClientBrief(workspaceId, clientId)
-      .then((res) => {
-        if (!cancelled) setBrief(res.data)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [workspaceId, clientId])
+  const resourceAccessKey = JSON.stringify(access?.permissions)
+  const { brief, links, pages, folder: folderResources, loading: resourcesLoading, error: resourcesError,
+    setBrief, setLinks, setPages, reload: reloadResources } = useProjectResources(workspaceId, clientId, shownFolderId, resourceAccessKey)
+  const contentFolderId = folderResources?.mode === "INDEPENDENT" ? shownFolderId : null
+  const contentReady = !shownFolderId || (!resourcesLoading && !!folderResources)
+  const pendingFolder = !!shownFolderId && folderResources?.mode === "PENDING"
+  const canSetUpFolder = isWorkspaceAdmin && canEditBrief && canEditLinks && canEditContacts
+  const canDiscussHere = !shownFolderId || (contentReady && !!folderResources?.pagesVisible)
 
   // The Discussion button's unread count, while the dock is closed (the dock itself clears it when it reads).
   const profileId = profile?.id ?? null
   useEffect(() => {
-    if (!profileId || discussionOpen) return
+    if (!profileId || discussionOpen || !canDiscussHere) return
     let cancelled = false
     const check = () => {
       if (document.hidden) return
-      getProjectDiscussionUnread(profileId, clientId)
+      const request = contentFolderId && workspaceId ? getFolderDiscussionUnread(workspaceId, contentFolderId) : getProjectDiscussionUnread(profileId, clientId)
+      request
         .then(({ data }) => {
           if (!cancelled) setDiscussionUnread(data.count)
         })
@@ -459,7 +461,7 @@ export default function ProjectView({
       cancelled = true
       clearInterval(timer)
     }
-  }, [profileId, clientId, discussionOpen])
+  }, [profileId, clientId, discussionOpen, contentFolderId, workspaceId, canDiscussHere])
 
   const briefText = useMemo(() => briefPreview(brief?.brief ?? null), [brief])
   const briefAuthor = brief?.updatedById ? membersById.get(brief.updatedById) : undefined
@@ -520,13 +522,14 @@ export default function ProjectView({
   // A reload can drop tasks (cancelled, moved to another project) — keep only ids still on screen.
   const selectedTasks = visibleTasks.filter((t) => selected.has(t.id))
 
-  // Where "New Task" puts a task: this project, and the sub-folder open in the Folders view.
+  // Where "New Task" puts a task: this project, and the sub-folder in scope — whatever the view (V08). The server files it
+  // inside the create (one transaction), so it never shows up at the project's top level.
   const taskScope = { clientId, folderId: shownFolderId }
 
   // A board column's "Add task": an Untitled task of the default kind, moved into that column's status.
   async function addTaskToColumn(column: TaskColumn) {
     if (!workspaceId) return
-    const result = await createTasksInScope(workspaceId, taskScope, { kind: "MEDIA", titles: [UNTITLED_TASK] })
+    const result = await createTasksInScope(workspaceId, taskScope, { kind: "MEDIA", titles: [UNTITLED_TASK], propertySet: "MINIMAL" })
     if ("error" in result) {
       toast.add({ type: "error", title: result.error })
       return
@@ -577,16 +580,19 @@ export default function ProjectView({
     }
   }
 
-  // The view goes in the address (`?view=kanban`), so a reload or a shared link opens on it. Leaving the Folders view
-  // drops `?folder=` too, so a reload doesn't land back in the subfolder.
+  // The view goes in the address (`?view=kanban`), so a reload or a shared link opens on it. Video review R1 (V08): the
+  // subfolder (`?folder=`) stays — switching List / Kanban / Folders never widens the scope to the whole project.
   function changeView(next: View) {
     setView(next)
     // A choice made here wins over this account's default landing view, which may still be loading.
     setViewTouched(true)
-    const url = new URL(window.location.href)
-    if (next !== "folders") url.searchParams.delete("folder")
-    url.searchParams.set("view", next)
-    router.replace(`${url.pathname}${url.search}`, { scroll: false })
+    router.replace(projectViewHref(window.location.href, next), { scroll: false })
+  }
+
+  // "Back to project": the only way out of the subfolder — the same view at the project's top level. A push, so the
+  // browser's Back returns to the subfolder.
+  function leaveFolder() {
+    router.push(leaveFolderHref(window.location.href), { scroll: false })
   }
 
   async function createFolder(name: string) {
@@ -660,8 +666,10 @@ export default function ProjectView({
     if (!workspaceId || !project) return
     setOpeningFolder(true)
     try {
-      const res = await ensureProjectFolder(workspaceId, project.id, project.name)
-      router.push(`/dashboard/files?folder=${encodeURIComponent(res.data.id)}`)
+      const res = contentFolderId ? await ensureFolderStorage(workspaceId, contentFolderId)
+        : await ensureProjectFolder(workspaceId, project.id, project.name)
+      setFilesDialogId(res.data.id)
+      setOpeningFolder(false)
     } catch (err) {
       setOpeningFolder(false)
       toast.add({
@@ -711,7 +719,7 @@ export default function ProjectView({
         kind,
         section: "MANAGEMENT",
         title: kind === "DOCUMENT" ? "Untitled page" : "Links",
-      })
+      }, contentFolderId)
       setPages((prev) => [...prev, data])
       setOpenPage(data)
     } catch (err) {
@@ -726,25 +734,8 @@ export default function ProjectView({
   /** Pricing: the client's price and the editor's pay, each in its own currency. The server converts both at its live
    * rate, writes the pay in dong to value and wageVND (payroll counts value), recomputes profit, and locks money once
    * payroll closes. */
-  async function setPricing(task: TaskListItemResponse, pricing: TaskPricing) {
-    try {
-      await updateTaskPricing(task.id, {
-        clientCurrency: pricing.clientCurrency,
-        clientPrice: pricing.clientPrice,
-        editorCurrency: pricing.editorCurrency,
-        editorAmount: pricing.editorAmount,
-        version: task.version,
-      })
-      await loadTasks()
-      return null
-    } catch (err) {
-      if (err instanceof ApiError && err.code === TASK_VERSION_CONFLICT) {
-        await loadTasks()
-        return "Changed by someone else — reloaded. Save again to keep your prices."
-      }
-      // A task in a locked or closed payroll period (1197), or whose editor is paid there (1348): English, by action.
-      return payrollErrorMessage(err, "taskMoney", "Couldn't save the prices.")
-    }
+  async function setPricing(tasks: readonly TaskListItemResponse[], pricing: TaskPricing, fields: TaskPricingFields) {
+    return saveTaskPricing(tasks, pricing, fields, loadTasks)
   }
 
   async function renameTask(task: TaskListItemResponse, title: string) {
@@ -868,8 +859,8 @@ export default function ProjectView({
             </p>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {openFolder && (
-              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => changeView("list")}>
+            {(openFolder || folderGone) && (
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={leaveFolder}>
                 <ArrowLeft className="size-4" />
                 Back to project
               </Button>
@@ -878,7 +869,7 @@ export default function ProjectView({
               variant={discussionOpen ? "secondary" : "outline"}
               size="sm"
               className="gap-1.5"
-              disabled={!profile}
+              disabled={!profile || !canDiscussHere}
               aria-pressed={discussionOpen}
               onClick={() => setDiscussionOpen((open) => !open)}
             >
@@ -945,22 +936,33 @@ export default function ProjectView({
           </div>
         </div>
 
-        {!resourcesCompact && (
+        {shownFolderId && resourcesLoading && <p className="px-4 py-3 text-sm text-muted-foreground">Loading folder content…</p>}
+        {resourcesError && <p role="alert" className="px-4 py-3 text-sm text-destructive">{resourcesError} <button onClick={reloadResources}>Retry</button></p>}
+        {pendingFolder && <div className="flex flex-wrap items-center gap-3 border-t p-4 text-sm">
+          <p className="flex-1">Shared from project — this folder has no own content yet.</p>
+          {canSetUpFolder && <Button size="sm" onClick={() => setSetupFolder(openFolder)}>Set up folder content</Button>}
+        </div>}
+        {contentFolderId && <div className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-xs text-muted-foreground">
+          <p className="flex-1">This folder has its own content. Empty sections stay empty.</p>
+          {folderResources?.parentReadable && <button className="underline" onClick={leaveFolder}>Open project</button>}
+          {(canEditBrief || canEditLinks || canEditContacts || isWorkspaceAdmin) && <button className="underline" onClick={() => setSetupFolder(openFolder)}>Copy from project</button>}
+        </div>}
+        {!resourcesCompact && contentReady && (
           <div className="flex gap-3 overflow-x-auto border-t border-border px-3 py-3 sm:px-4">
             <ResourceGroupLabel icon={FolderOpen}>Production</ResourceGroupLabel>
-            <ResourceCard
+            {(!shownFolderId || folderResources?.briefVisible) && <ResourceCard
               icon={FileText}
               title="Brief"
               description={briefText ?? "Campaign goals, audience and deliverables"}
               onClick={() => setBriefOpen(true)}
-            />
-            <ResourceCard
+            />}
+            {(!shownFolderId || folderResources?.filesVisible) && <ResourceCard
               icon={FolderOpen}
               title="Raw files & Assets"
               description={openingFolder ? "Opening folder..." : "Uploads go to storage — they don't create tasks"}
               onClick={!openingFolder ? () => void openProjectFolder() : undefined}
               extra={<WhereFilesGo />}
-            />
+            />}
             {pages
               .filter((p) => p.section === "PRODUCTION")
               .map((page) => (
@@ -973,7 +975,7 @@ export default function ProjectView({
                 />
               ))}
             <ResourceGroupLabel icon={Link2}>Management</ResourceGroupLabel>
-            <ResourceCard
+            {(!shownFolderId || folderResources?.linksVisible) && <ResourceCard
               icon={Link2}
               title="Links"
               description={
@@ -985,9 +987,9 @@ export default function ProjectView({
                       .join(" · ") + (links.length > 3 ? ` · +${links.length - 3}` : "")
               }
               onClick={() => setLinksOpen(true)}
-            />
+            />}
             {/* Status automation v2 (W5-C) — the client's contact directory; admins only (personal data). */}
-            {isWorkspaceAdmin && !isInternal && (
+            {canReadContacts && (!shownFolderId || folderResources?.contactsVisible) && !isInternal && (
               <ResourceCard
                 icon={UsersRound}
                 title="Client contacts"
@@ -1020,12 +1022,19 @@ export default function ProjectView({
         )}
       </section>
 
+      <ProjectFilesDialog folderId={filesDialogId} name={openFolder?.name ?? project.name} onClose={() => setFilesDialogId(null)} />
+      {workspaceId && setupFolder && <FolderContentSetupDialog key={setupFolder.id} workspaceId={workspaceId} folder={setupFolder}
+        isOwner={workspaceRole === "OWNER"} canActivate={canSetUpFolder} onClose={() => setSetupFolder(null)} onChanged={() => { reloadFolders(); reloadResources() }} />}
+      {workspaceId && !shownFolderId && canSetUpFolder && <FolderPendingList workspaceId={workspaceId} folders={projectFolders}
+        onSetUp={setSetupFolder} onChanged={() => { reloadFolders(); reloadResources() }} />}
+
       <NewPageDialog open={newPageOpen} onOpenChange={setNewPageOpen} onPick={(kind) => void createPage(kind)} />
       {workspaceId && (
         <ProjectPageSheet
           page={openPage}
           onOpenChange={(open) => !open && setOpenPage(null)}
           workspaceId={workspaceId}
+          folderId={contentFolderId}
           canEdit={canEditProject}
           onSaved={(saved) => {
             setPages((prev) => prev.map((p) => (p.id === saved.id ? saved : p)))
@@ -1075,10 +1084,7 @@ export default function ProjectView({
                 <DropdownMenuCheckboxItem
                   key={column}
                   checked={columns.includes(column)}
-                  // Kept in the options' order, whatever order they're toggled in.
-                  onCheckedChange={(on) =>
-                    setColumnChoice(columnOptions.filter((c) => (c === column ? on : columns.includes(c))))
-                  }
+                  onCheckedChange={(on) => setColumnVisible(column, on)}
                 >
                   {LIST_COLUMN_LABELS[column]}
                 </DropdownMenuCheckboxItem>
@@ -1147,9 +1153,9 @@ export default function ProjectView({
               active={view === "folders"}
               onClick={() => changeView("folders")}
             />
-            {isWorkspaceAdmin && <ViewIconButton label="Workload" icon={Users} href="/dashboard/team-performance" />}
-            <ViewIconButton label="Calendar" icon={CalendarDays} href="/dashboard/calendar" />
-            {isWorkspaceAdmin && <ViewIconButton label="Analytics" icon={BarChart3} href="/dashboard/reports" />}
+            {canSeeView(access, "WORKLOAD") && <ViewIconButton label="Workload" icon={Users} active={view === "workload"} onClick={() => changeView("workload")} />}
+            {canSeeView(access, "CALENDAR") && <ViewIconButton label="Calendar" icon={CalendarDays} active={view === "calendar"} onClick={() => changeView("calendar")} />}
+            {canSeeView(access, "ANALYTICS") && <ViewIconButton label="Analytics" icon={BarChart3} active={view === "analytics"} onClick={() => changeView("analytics")} />}
           </ViewIcons>
         </div>
       </div>
@@ -1170,7 +1176,17 @@ export default function ProjectView({
         />
       )}
 
-      {view === "folders" ? (
+      {folderGone && view !== "folders" ? (
+        <p className="text-sm text-muted-foreground">
+          This folder no longer exists — its tasks are back at the project&apos;s top level.
+        </p>
+      ) : view === "workload" ? (
+        <ScopedViewGate view="WORKLOAD"><TeamPerformanceView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
+      ) : view === "calendar" ? (
+        <ScopedViewGate view="CALENDAR"><CalendarView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
+      ) : view === "analytics" ? (
+        <ScopedViewGate view="ANALYTICS"><ProductionAnalyticsView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
+      ) : view === "folders" ? (
         <ProjectFoldersView
           tasks={visibleTasks}
           folders={projectFolders}
@@ -1270,10 +1286,11 @@ export default function ProjectView({
           onOpenChange={setBriefOpen}
           workspaceId={workspaceId}
           clientId={clientId}
-          projectName={project.name}
+          folderId={contentFolderId}
+          projectName={contentFolderId ? openFolder?.name ?? project.name : project.name}
           brief={brief}
           onBriefChange={setBrief}
-          canEdit={canEditProject}
+          canEdit={canEditBrief}
           updatedByName={briefAuthor ? memberDisplayName(briefAuthor) : null}
         />
       )}
@@ -1284,20 +1301,22 @@ export default function ProjectView({
           onOpenChange={setLinksOpen}
           workspaceId={workspaceId}
           clientId={clientId}
-          projectName={project.name}
+          folderId={contentFolderId}
+          projectName={contentFolderId ? openFolder?.name ?? project.name : project.name}
           links={links}
           onLinksChange={setLinks}
-          canEdit={canEditProject}
+          canEdit={canEditLinks}
         />
       )}
 
-      {workspaceId && isWorkspaceAdmin && !isInternal && (
+      {workspaceId && canReadContacts && !isInternal && (
         <ClientContactsSheet
           open={contactsOpen}
           onOpenChange={setContactsOpen}
           workspaceId={workspaceId}
           clientId={project.id}
-          pageName={project.name}
+          folderId={contentFolderId}
+          pageName={contentFolderId ? openFolder?.name ?? project.name : project.name}
           brandName={brandNode?.name ?? project.name}
           projects={(brandNode?.children ?? []).map((c) => ({ id: c.id, name: c.name }))}
           defaultProjectId={project.parentId != null ? project.id : null}
@@ -1308,11 +1327,14 @@ export default function ProjectView({
         <PortalPreviewDialog open onOpenChange={setPortalPreviewOpen} defaultClientId={project.id} />
       )}
 
-      {discussionOpen && profile && (
+      {discussionOpen && profile && canDiscussHere && (
         <DiscussionDock
           profileId={profile.id}
           projectId={project.id}
-          projectName={project.name}
+          channelKey={contentFolderId && workspaceId ? `folder:${workspaceId}:${contentFolderId}` : undefined}
+          projectName={contentFolderId ? openFolder?.name ?? project.name : project.name}
+          subtitle={pendingFolder ? "Shared project discussion" : contentFolderId ? "Folder discussion" : "Team discussion"}
+          emptyHint={contentFolderId ? "Discuss this folder with your team." : "Discuss this project with your team."}
           members={members}
           currentUserId={currentUser?.id ?? null}
           tasks={tasks}
@@ -1339,10 +1361,16 @@ export default function ProjectView({
             const column = rawPicker.columnId
               ? customColumns.find((c) => c.id === rawPicker.columnId)
               : undefined
-            const failure = column
-              ? await setColumnValue(rawPicker.task, column, url)
-              : await setRawFootage(rawPicker.task, url)
-            return failure?.message ?? null
+            if (column) return (await setColumnValue(rawPicker.task, column, url))?.message ?? null
+            const chosen = readRawLink(url)
+            if (!chosen) return "This storage item could not be selected."
+            try {
+              await addTaskResource(rawPicker.task.id, chosen.assetId
+                ? { slot: "RAW_FOOTAGE", kind: "LIBRARY_ASSET", libraryAssetId: chosen.assetId, label: chosen.label }
+                : { slot: "RAW_FOOTAGE", kind: "LIBRARY_FOLDER", libraryFolderId: chosen.folderId, label: chosen.label })
+              await loadTasks()
+              return null
+            } catch (error) { return apiErrorMessage(error, "Could not attach this storage item. Please retry.") }
           }}
         />
       )}

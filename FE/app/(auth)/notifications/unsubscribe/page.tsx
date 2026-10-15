@@ -4,7 +4,7 @@ import UnsubscribeClient from "@/components/auth/unsubscribe-client";
 
 export const metadata: Metadata = {
   title: "Unsubscribe",
-  description: "Turn off notification emails from Velox.",
+  description: "Turn off notification emails from HustlyTasker.",
 };
 
 export default function UnsubscribePage() {

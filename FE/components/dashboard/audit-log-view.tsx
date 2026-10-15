@@ -67,6 +67,7 @@ const ACTION_LABELS: Record<string, string> = {
   "finance.billing_profile_updated": "Updated a billing profile",
   "finance.payment_deleted": "Deleted a client payment",
   "finance.payment_recorded": "Recorded a client payment",
+  "member.access_changed": "Changed a member's access",
   "payroll.bonus_calculated": "Calculated monthly bonuses",
   "payroll.bonus_config_updated": "Changed bonus percentages",
   "payroll.bonus_reverted": "Reverted monthly bonuses",
@@ -83,7 +84,7 @@ const ACTION_LABELS: Record<string, string> = {
   "workspace.setting_changed": "Changed a workspace setting",
 }
 
-function actionLabel(action: string): string {
+export function actionLabel(action: string): string {
   const known = ACTION_LABELS[action]
   if (known) return known
   // Something newer than this map: "module.some_event" → "Some event".
@@ -99,6 +100,7 @@ const TARGET_LABELS: Record<string, string> = {
   ClientInvite: "Client invite",
   ClientShareLink: "Share link",
   ErrorLog: "Error log", // history only, like "analytics.error_log_removed" above
+  MemberAccess: "Member access",
   Payment: "Payment",
   Payroll: "Payroll",
   PayrollLock: "Payroll",
@@ -107,6 +109,10 @@ const TARGET_LABELS: Record<string, string> = {
   Task: "Task",
   Workspace: "Workspace",
   WorkspaceSettings: "Workspace settings",
+}
+
+export function targetLabel(targetType: string): string {
+  return TARGET_LABELS[targetType] ?? targetType
 }
 
 const AUDIT_ERROR_MESSAGES: Record<number, string> = {
@@ -427,7 +433,7 @@ function AuditLog({
                     </p>
                   )}
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    <Badge variant="outline">{TARGET_LABELS[entry.targetType] ?? entry.targetType}</Badge>
+                    <Badge variant="outline">{targetLabel(entry.targetType)}</Badge>
                     {workspaceName && <span>in {workspaceName}</span>}
                     {viaSupport(entry) && <Badge variant="secondary">via support access</Badge>}
                   </div>

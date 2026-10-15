@@ -26,7 +26,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 // A workspace owner: the contacts section only renders for workspace admins.
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
-  useActiveWorkspace: () => ({ profile: { role: "OWNER" }, workspaceRole: "OWNER" }),
+  useActiveWorkspace: () => ({ profile: { role: "OWNER" }, workspaceRole: "OWNER", access: { permissions: { VIEW_MONEY: { mode: "WORKSPACE", clientIds: [] } } } }),
 }))
 
 const tree = vi.hoisted(() => ({ byId: new Map<number, unknown>() }))

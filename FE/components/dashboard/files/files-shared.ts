@@ -11,16 +11,7 @@ import type { ReviewItemType, ReviewPipelineStatus } from "@/lib/api"
 /** Children key for the workspace root, which has no folder id of its own. */
 export const ROOT_ALIAS = "root"
 
-export interface UploadItem {
-  id: string
-  /** Path relative to the drop, e.g. "Shoot/Day 1/clip.mp4" for a dropped folder. */
-  name: string
-  loadedBytes: number
-  totalBytes: number
-  /** Children key (`"root"` or a folder id) of the view the upload was started from — where its card shows. */
-  folderKey: string
-  error: string | null
-}
+// An upload in flight is an `UploadQueueItem` (./upload-queue.ts — video-review R6's explicit state machine).
 
 /** A folder/file being moved — by drag, or through the "Move to" dialog. */
 export interface MovableItem {
@@ -38,6 +29,7 @@ export type DragSourceHandlers = Pick<HTMLAttributes<HTMLElement>, "draggable" |
 
 // Backend messages are Vietnamese; map the codes this page can hit to English copy.
 const REVIEW_ERROR_MESSAGES: Record<number, string> = {
+  1146: "Another upload changed this file at the same moment. Retry to try again.",
   1147: "The upload session expired. Please upload the file again.",
   1149: "Only image and video files can be uploaded.",
   1230: "Can't restore: an item with the same name already exists in its original location.",
@@ -54,6 +46,7 @@ const REVIEW_ERROR_MESSAGES: Record<number, string> = {
   1324: "This folder is part of a share link, so it can't be ungrouped.",
   1325: "Only the person who created this folder or a workspace admin can ungroup it.",
   1326: "Select at least 2 files from the same folder to group them.",
+  1327: "Choose one destination for the upload: a folder or a file.",
   1152: "That version hasn't finished processing yet.",
   1328: "A new version has to be the same kind (video or image) as the file.",
   1329: "That's too many folders to create at once (max 250).",

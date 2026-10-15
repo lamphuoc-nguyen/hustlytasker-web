@@ -5,7 +5,6 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { ApiError } from "@/lib/api/client"
 import { listPayrollPeriods, setTaskPayrollPeriod } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
-import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import {
   emptyPeriodList,
@@ -22,6 +21,10 @@ import TaskPeriodField, {
   LOCKED_PERIOD_HINT,
   NO_PERIOD_HINT,
 } from "@/components/dashboard/task/task-period-field"
+
+vi.mock("@/lib/hooks/use-client-tree", () => ({ useClientTree: () => ({ byId: new Map() }) }))
+vi.mock("@/lib/api/tasks", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api/tasks")>()), getTaskColumns: vi.fn(async () => ({ data: { columns: [], values: [] }, code: 200, message: "OK" })) }))
+vi.mock("@/lib/api/tags", () => ({ getMyTags: vi.fn(async () => ({ data: [] })), getTaskTags: vi.fn(async () => ({ data: [] })), setTaskTags: vi.fn() }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -211,16 +214,14 @@ describe("TaskPeriodField", () => {
   })
 })
 
-describe("the task detail's Instructions panel shows the Period next to the Manager", () => {
-  it("for a reader", async () => {
-    const members = [
-      { userId: "u-owner", role: "OWNER", username: "qa-owner", displayName: "QA Owner", avatarUrl: null },
-    ] as WorkspaceMemberRow[]
-    render(
-      <ReviewInstructions task={task({ managerId: "u-owner" })} canEdit={false} onTaskSaved={() => {}} members={members} />,
-    )
-    expect(screen.getByRole("region", { name: "Manager" })).toBeInTheDocument()
-    const section = screen.getByRole("region", { name: "Period" })
-    expect(await within(section).findByText("October 2026")).toBeInTheDocument()
+describe("the Instructions panel does not duplicate table properties", () => {
+  it("keeps notes without period, manager, pricing, or delivery fields", () => {
+    render(<ReviewInstructions task={task({ managerId: "u-owner", notesEn: "<p>Review this edit carefully</p>", fileLink: "https://example.com/delivery" })} canEdit={false} onTaskSaved={() => {}} />)
+    expect(screen.getByText("Review this edit carefully")).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Manager" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Period" })).not.toBeInTheDocument()
+    expect(screen.queryByText("Pricing")).not.toBeInTheDocument()
+    expect(screen.queryByText("Delivery folder")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 })

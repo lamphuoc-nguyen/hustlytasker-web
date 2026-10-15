@@ -316,7 +316,7 @@ export function CreateInvoiceDialog({
 
   const selectedIds = useMemo(() => [...selected].sort(), [selected])
   const deductionAmount = Math.max(0, Number(deduction) || 0)
-  const maxDeduction = Math.max(0, client.depositBalance)
+  const maxDeduction = Math.max(0, client.depositBalance ?? 0)
 
   /**
    * A task in the selection was cancelled or archived (1602), or invoiced elsewhere (1204/1205), since the list loaded:

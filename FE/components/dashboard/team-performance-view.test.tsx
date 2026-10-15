@@ -55,7 +55,7 @@ describe("TeamPerformanceView — round A2 (penalty points, error logs and grade
     expect(items[1]).toHaveTextContent("Binh")
     expect(items[1]).toHaveTextContent("1 completed task")
     expect(screen.getByText(/6 completed tasks across 2 people/)).toBeInTheDocument()
-    expect(getTeamAnalytics).toHaveBeenCalledWith("ws-1")
+    expect(getTeamAnalytics).toHaveBeenCalledWith("ws-1", undefined, { clientId: undefined, projectFolderId: undefined })
 
     // Nothing to expand any more: the rows are not buttons and nothing mentions penalties, errors or ranks.
     expect(screen.queryByRole("button")).not.toBeInTheDocument()
@@ -110,7 +110,7 @@ describe("TeamPerformanceView — by payroll period (round C)", () => {
 
     expect(await screen.findByText("Showing October 2026 · Open (default)")).toBeInTheDocument()
     expect(screen.getByRole("combobox", { name: "Report period" })).toHaveTextContent("October 2026")
-    expect(getTeamAnalytics).toHaveBeenCalledWith("ws-1")
+    expect(getTeamAnalytics).toHaveBeenCalledWith("ws-1", undefined, { clientId: undefined, projectFolderId: undefined })
     expect(await screen.findByRole("heading", { name: "October 2026" })).toBeInTheDocument()
   })
 
@@ -120,11 +120,11 @@ describe("TeamPerformanceView — by payroll period (round C)", () => {
     await screen.findByText("Showing October 2026 · Open (default)")
 
     await pick(/September 2026/)
-    await waitFor(() => expect(getTeamAnalytics).toHaveBeenLastCalledWith("ws-1", "pp-sep"))
+    await waitFor(() => expect(getTeamAnalytics).toHaveBeenLastCalledWith("ws-1", "pp-sep", { clientId: undefined, projectFolderId: undefined }))
     expect(await screen.findByText("Showing September 2026 · Locked")).toBeInTheDocument()
 
     await pick("All periods")
-    await waitFor(() => expect(getTeamAnalytics).toHaveBeenLastCalledWith("ws-1", "all"))
+    await waitFor(() => expect(getTeamAnalytics).toHaveBeenLastCalledWith("ws-1", "all", { clientId: undefined, projectFolderId: undefined }))
     expect(await screen.findByText("Showing All periods")).toBeInTheDocument()
     expect(await screen.findByRole("heading", { name: "This workspace" })).toBeInTheDocument()
   })

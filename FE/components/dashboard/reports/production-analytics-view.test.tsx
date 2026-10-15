@@ -79,7 +79,7 @@ describe("ProductionAnalyticsView — by payroll period (round C)", () => {
     expect(vi.mocked(getProductionAnalytics).mock.calls[0][1]).toMatchObject({ periodId: undefined })
   })
 
-  it("All periods sends periodId=all and covers the whole workspace", async () => {
+  it("All periods sends periodId=all and describes the current authorized scope", async () => {
     vi.mocked(getProductionAnalytics).mockImplementation(async (_ws, params) =>
       okResponse(
         analytics(
@@ -95,7 +95,7 @@ describe("ProductionAnalyticsView — by payroll period (round C)", () => {
     await pick("All periods")
     expect(await screen.findByText("Showing All periods")).toBeInTheDocument()
     expect(vi.mocked(getProductionAnalytics).mock.lastCall?.[1]).toMatchObject({ periodId: "all" })
-    expect(screen.getByText(/Every task in this workspace\./)).toBeInTheDocument()
+    expect(screen.getByText(/Every task in your current scope\./)).toBeInTheDocument()
   })
 
   it("a picked period goes as its id", async () => {

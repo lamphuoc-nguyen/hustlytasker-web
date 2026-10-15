@@ -29,6 +29,8 @@ import {
   Upload,
 } from "lucide-react"
 
+import { getTaskColumns, setTaskColumnValue } from "@/lib/api/tasks"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { cn, getInitials } from "@/lib/utils"
 import type {
   TaskColumnType,
@@ -75,8 +77,12 @@ import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
-import FootageCell, { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
-import PricingCell, { type TaskPricing } from "@/components/dashboard/project/pricing-cell"
+import { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
+import TaskPropertyCell, { type PropertyColumn } from "@/components/dashboard/project/task-property-cell"
+import { editTaskSelection, patchTaskSelection } from "@/lib/task-table-edit"
+import { assignTask, unassignTask } from "@/lib/api/tasks"
+import PricingCell from "@/components/dashboard/project/pricing-cell"
+import type { TaskPricing, TaskPricingFields } from "@/lib/task-pricing"
 import { DeadlineCell } from "@/components/dashboard/project/deadline-cell"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 import { toast } from "@/components/ui/toast"
@@ -99,11 +105,12 @@ export type ListColumn =
   | "due"
   | "assignee"
   | "pricing"
-  /** Payroll period round C — the task's payroll period; offered, hidden by default. */
+  /** The task's payroll period, shown with the other task properties by default. */
   | "period"
   | "status"
   | "revisions"
   | "raw"
+  | "manager" | "tags" | "notes" | "delivery" | "brolls" | "collect" | "submission" | "references" | "script"
 
 export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
   chat: "Chat",
@@ -118,6 +125,7 @@ export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
   status: "Status",
   revisions: "Revisions",
   raw: "Raw footage",
+  manager: "Manager", tags: "Tags", notes: "Notes", delivery: "Delivery folder", brolls: "B-rolls", collect: "Collect files", submission: "Submission folder", references: "References", script: "Script",
 }
 
 /** A project's own list: every task is in this project, so where it sits is only its sub-folder. */
@@ -131,23 +139,11 @@ export const ALL_LIST_COLUMNS: ListColumn[] = [
   "period",
   "status",
   "revisions",
-  "raw",
+  "raw", "manager", "tags", "notes", "brolls", "collect", "submission", "references", "script", "delivery",
 ]
 
 /** Global View spans every brand and project, so it can also say whose work each task is. */
-export const GLOBAL_LIST_COLUMNS: ListColumn[] = [
-  "chat",
-  "brand",
-  "project",
-  "subfolder",
-  "type",
-  "due",
-  "assignee",
-  "pricing",
-  "period",
-  "status",
-  "revisions",
-]
+export const GLOBAL_LIST_COLUMNS: ListColumn[] = ["chat", "brand", "project", ...ALL_LIST_COLUMNS.slice(1)]
 
 const COLUMN_WIDTHS: Record<ListColumn, number> = {
   chat: 72,
@@ -161,7 +157,8 @@ const COLUMN_WIDTHS: Record<ListColumn, number> = {
   period: 140,
   status: 168,
   revisions: 112,
-  raw: 160,
+  raw: 180,
+  manager: 168, tags: 160, notes: 240, delivery: 180, brolls: 180, collect: 180, submission: 180, references: 180, script: 180,
 }
 
 
@@ -206,7 +203,7 @@ export interface ProjectTaskListProps {
   onSetAssignee: (task: TaskListItemResponse, assigneeId: string | null) => void
   onCancel: (task: TaskListItemResponse) => void
   /** Pricing: what the client pays and what the editor earns. Resolves to an error message, or null once saved. */
-  onSetPricing?: (task: TaskListItemResponse, pricing: TaskPricing) => Promise<string | null>
+  onSetPricing?: (tasks: readonly TaskListItemResponse[], pricing: TaskPricing, fields: TaskPricingFields) => Promise<string | null>
   /** Deadline: an ISO date-time, or null to clear it. Resolves to an error message, or null once saved. */
   onSetDeadline?: (task: TaskListItemResponse, deadline: string | null) => Promise<string | null>
   /** Resolves to what went wrong, or null once saved. Without it the Raw footage column only reads. */
@@ -277,12 +274,44 @@ function groupOf(groups: Groups, id: string): TaskColumn | null {
 
 export default function ProjectTaskList(props: ProjectTaskListProps) {
   const { tasks, members, columns, canManage, selected, onSelectedChange } = props
+  const pricingSelection = tasks.filter((task) => selected.has(task.id))
   const actor: TransitionActor = props.moveActor ?? {
     isAdmin: canManage,
     userId: props.currentUserId,
     editorsLocked: false,
   }
-  const customColumns = props.customColumns ?? NO_CUSTOM_COLUMNS
+  const [extraColumns, setExtraColumns] = useState<{ key: string; columns: TaskColumnView[]; values: Map<string, Map<string, string>> } | null>(null)
+  const projectIds = [...new Set(tasks.flatMap(t => {
+    const place = props.placeOf?.(t)
+    return place ? [place.project?.id, place.brand?.id].filter((id): id is number => id != null) : []
+  }))].sort((a,b) => a-b).join(",")
+  const revision = tasks.map(t => `${t.id}:${t.version}`).join(",")
+  const extraKey = `${props.workspaceId}:${projectIds}`
+  useEffect(() => {
+    if (!props.workspaceId || !projectIds) return
+    let active = true
+    void Promise.all(projectIds.split(",").map(id => getTaskColumns(props.workspaceId!, Number(id)))).then(results => {
+      if (!active) return
+      const values = new Map<string, Map<string, string>>()
+      for (const result of results) for (const value of result.data.values) {
+        if (!values.has(value.taskId)) values.set(value.taskId, new Map())
+        values.get(value.taskId)!.set(value.columnId, value.value)
+      }
+      setExtraColumns({ key: extraKey, columns: results.flatMap(r => r.data.columns), values })
+    }).catch(() => { if (active) toast.add({ type: "error", title: "Could not load custom task columns" }) })
+    return () => { active = false }
+  }, [props.workspaceId, projectIds, extraKey, revision])
+  const extra = extraColumns?.key === extraKey ? extraColumns : null
+  const customColumns = useMemo(() => [...new Map([...(extra?.columns ?? []), ...(props.customColumns ?? NO_CUSTOM_COLUMNS)].map(c => [c.id,c])).values()], [extra, props.customColumns])
+  const customValues = useMemo(() => {
+    const values = new Map(extra?.values ?? NO_CUSTOM_VALUES)
+    for (const [id, row] of props.customValues ?? NO_CUSTOM_VALUES) values.set(id, new Map([...(values.get(id) ?? []), ...row]))
+    return values
+  }, [extra, props.customValues])
+  const saveColumn = props.onSetColumnValue ?? (async (task: TaskListItemResponse, column: TaskColumnView, value: string) => {
+    try { await setTaskColumnValue(task.id, column.id, value); return null }
+    catch(e) { return { message: apiErrorMessage(e, "Could not save this change.") } }
+  })
   // What the viewer opened or closed by hand; anything untouched follows the default — a stage with work is open, and
   // so is an empty one you can add to (it shows where to drop files); one you can't add to sits closed as a heading.
   const [toggled, setToggled] = useState<Map<TaskColumn, boolean>>(new Map())
@@ -373,7 +402,8 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
     ],
     [canManage, columns, customColumns]
   )
-  const layout = useColumnLayout(props.layoutKey, specs)
+  // Start the full task-property layout visible, while retaining existing widths and column order.
+  const layout = useColumnLayout(props.layoutKey, specs, 1)
   const customById = useMemo(() => new Map(customColumns.map((c) => [`custom:${c.id}`, c])), [customColumns])
 
   // VX-E11, widened: every stage of the pipeline gets its own list and stays on it whether or not it
@@ -572,7 +602,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                         disabled={!canDragTask(task, actor)}
                         className="rounded-lg outline-none"
                       >
-                        <TaskRow {...props} actor={actor} membersById={membersById} task={task} layout={layout} />
+                        <TaskRow {...props} customColumns={customColumns} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} actor={actor} membersById={membersById} task={task} layout={layout} />
                       </KanbanItem>
                     ))}
                 </KanbanColumnContent>
@@ -594,7 +624,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         {({ value }) => {
           const task = tasks.find((t) => t.id === value)
           return task ? (
-            <TaskRow {...props} actor={actor} membersById={membersById} task={task} layout={layout} />
+            <TaskRow {...props} customColumns={customColumns} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} actor={actor} membersById={membersById} task={task} layout={layout} />
           ) : null
         }}
       </KanbanOverlay>
@@ -726,6 +756,7 @@ function Cell({ children }: { children: React.ReactNode }) {
 
 function TaskRow({
   task,
+  pricingSelection,
   layout,
   members,
   currentUserId,
@@ -756,13 +787,14 @@ function TaskRow({
   actor,
 }: ProjectTaskListProps & {
   task: TaskListItemResponse
+  pricingSelection: TaskListItemResponse[]
   layout: ColumnLayout
   membersById: Map<string, WorkspaceMemberRow>
   actor: TransitionActor
 }) {
   const [editing, setEditing] = useState(false)
   // VX-TASK-FOOTAGE-URL-001: the cell owns the address form; the row only says when to open it.
-  const [rawEditing, setRawEditing] = useState(false)
+
   const [draft, setDraft] = useState(task.title)
   const [saving, setSaving] = useState(false)
   // Esc removes the focused input, and Chrome fires blur on removal — that blur must not save the draft just discarded.
@@ -782,6 +814,7 @@ function TaskRow({
   const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
   const assigneeName = assignee ? memberDisplayName(assignee) : null
   const isSelected = selected.has(task.id)
+  const pricingTargets = isSelected ? pricingSelection : [task]
   const summary = media[task.id]
   // VX-E10: a parent's outputs, each with its own saved decision. Open by default once the parent is with the client —
   // that's when "which one still needs approval" is the question.
@@ -835,7 +868,7 @@ function TaskRow({
       return
     }
     setSaving(true)
-    const failure = await onRename(task, title)
+    const failure = pricingTargets.length > 1 ? await patchTaskSelection(pricingTargets, { title }, onReloadTasks) : await onRename(task, title)
     setSaving(false)
     if (failure) {
       setError(failure)
@@ -846,6 +879,11 @@ function TaskRow({
   }
 
   function renderColumn(column: ListColumn) {
+    if (["manager", "type", "period", "tags", "notes", "delivery", "raw", "brolls", "collect", "submission", "references", "script"].includes(column)) {
+      return <Cell><TaskPropertyCell column={column as PropertyColumn} label={LIST_COLUMN_LABELS[column]} task={task}
+        targets={pricingTargets} members={members} canEdit={canManage} onReload={onReloadTasks} project={placeOf?.(task).project} brand={placeOf?.(task).brand} /></Cell>
+    }
+
     if (column === "chat") {
       const unread = unreadComments[task.id] ?? 0
       return (
@@ -899,21 +937,6 @@ function TaskRow({
         </Cell>
       )
     }
-    if (column === "type") {
-      return <span className="truncate text-xs text-muted-foreground">{task.type || "—"}</span>
-    }
-    if (column === "period") {
-      // Read-only here: the task's Period field and the bulk bar's "Move to period" change it.
-      return task.payrollPeriodName ? (
-        <span className="truncate text-sm" title={task.payrollPeriodName}>
-          {task.payrollPeriodName}
-        </span>
-      ) : task.payrollPeriodId ? (
-        <span className="text-xs text-muted-foreground">Unknown period</span>
-      ) : (
-        <span className="text-xs text-muted-foreground">No period</span>
-      )
-    }
     if (column === "revisions") {
       // The latest delivered cut and the review notes still open on it — "V3 · ⚠ 2".
       return summary?.latestVersion ? (
@@ -923,23 +946,6 @@ function TaskRow({
         </span>
       ) : (
         <span className="text-xs text-muted-foreground">—</span>
-      )
-    }
-    if (column === "raw") {
-      return (
-        <Cell>
-          <FootageCell
-            label="Raw footage"
-            value={task.rawFootageUrl || null}
-            canManage={canManage && !!onSetRawFootage}
-            onSave={(url) => onSetRawFootage?.(task, url) ?? Promise.resolve(null)}
-            onPickRawFiles={(link) => onPickRawFiles?.(task, undefined, link)}
-            workspaceId={workspaceId}
-            onReload={onReloadTasks}
-            editing={rawEditing}
-            onEditingChange={setRawEditing}
-          />
-        </Cell>
       )
     }
     if (column === "pricing") {
@@ -954,7 +960,16 @@ function TaskRow({
             editorCurrency={task.editorCurrency}
             editorVND={task.wageVND}
             canEdit={canManage && !!onSetPricing}
-            onSave={(pricing) => onSetPricing?.(task, pricing) ?? Promise.resolve(null)}
+            taskCount={pricingTargets.length}
+            onSave={async (pricing, fields) => {
+              const failure = await onSetPricing?.(pricingTargets, pricing, fields) ?? null
+              if (pricingTargets.length > 1) toast.add({
+                type: failure ? "error" : "success",
+                title: failure ? "Some prices couldn't be saved" : `Pricing saved for ${pricingTargets.length} tasks`,
+                description: failure ?? undefined,
+              })
+              return failure
+            }}
           />
         </Cell>
       )
@@ -965,7 +980,7 @@ function TaskRow({
           <DeadlineCell
             deadline={task.deadline}
             canEdit={canManage && !!onSetDeadline}
-            onSave={(deadline) => onSetDeadline?.(task, deadline) ?? Promise.resolve(null)}
+            onSave={(deadline) => pricingTargets.length > 1 ? patchTaskSelection(pricingTargets, deadline ? { deadline } : { clearDeadline: true }, onReloadTasks) : onSetDeadline?.(task, deadline) ?? Promise.resolve(null)}
           />
         </Cell>
       )
@@ -977,7 +992,11 @@ function TaskRow({
             <AssigneePicker
               members={members}
               value={task.assigneeId}
-              onValueChange={(userId) => onSetAssignee(task, userId)}
+              onValueChange={(userId) => {
+                if (pricingTargets.length === 1) { onSetAssignee(task, userId); return }
+                void editTaskSelection(pricingTargets, t => userId ? assignTask(t.id, { assigneeId: userId, version: t.version }) : unassignTask(t.id, t.version), onReloadTasks)
+                  .then(failure => toast.add({ type: failure ? "error" : "success", title: failure ? "Some tasks could not be assigned" : `Assignee updated for ${pricingTargets.length} tasks`, description: failure ?? undefined }))
+              }}
               currentUserId={currentUserId}
               triggerClassName="h-7 w-full rounded-full px-2 text-xs"
             />
@@ -1115,6 +1134,10 @@ function TaskRow({
               type="button"
               title="Rename"
               aria-label={`Rename ${task.title}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()
                 startRename()
@@ -1150,6 +1173,7 @@ function TaskRow({
   // but the thumbnail, it drags to another stage (the KanbanItem around it).
   const row = (
     <div
+      data-task-row={task.id}
       style={{ gridTemplateColumns: layout.gridTemplateColumns }}
       className={cn(
         "group/row grid items-stretch overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-accent/40",
@@ -1180,13 +1204,21 @@ function TaskRow({
               </Cell>
             ) : spec.id === "task" ? (
               taskCell
+            ) : custom && custom.clientId !== task.clientId && custom.clientId !== placeOf?.(task).brand?.id ? (
+              <span className="text-xs text-muted-foreground">—</span>
             ) : custom ? (
               <Cell>
                 <TaskColumnCell
                   column={custom}
                   value={customValues.get(task.id)?.get(custom.id) ?? null}
                   canManage={canManage && !!onSetColumnValue}
-                  onSave={(next) => onSetColumnValue?.(task, custom, next) ?? Promise.resolve(null)}
+                  onSave={async next => {
+                    const failure = await editTaskSelection(pricingTargets.filter(t => custom.clientId === t.clientId || custom.clientId === placeOf?.(t).brand?.id), async t => {
+                      const error = await onSetColumnValue?.(t, custom, next)
+                      if (error) throw new Error(error.message)
+                    }, onReloadTasks)
+                    return failure ? { message: failure } : null
+                  }}
                   onPickRawFiles={(link) => onPickRawFiles?.(task, custom.id, link)}
                   workspaceId={workspaceId}
                   onReload={onReloadTasks}
@@ -1238,7 +1270,7 @@ function TaskRow({
               </ContextMenuItem>
             )}
             {onSetRawFootage && (
-              <ContextMenuItem onClick={() => setRawEditing(true)}>
+              <ContextMenuItem onClick={() => document.querySelector<HTMLButtonElement>(`[data-task-row="${task.id}"] button[aria-label="Edit Raw footage"]`)?.click()}>
                 <Link2 />
                 {task.rawFootageUrl ? "Change raw footage link" : "Add raw footage link"}
               </ContextMenuItem>

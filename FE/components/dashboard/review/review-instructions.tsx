@@ -1,18 +1,14 @@
 "use client"
 
-import { Fragment, useEffect, useEffectEvent, useState } from "react"
+import { useEffect, useEffectEvent, useState } from "react"
 import { Loader2 } from "lucide-react"
 
 import { ApiError, getTask, updateTask } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
-import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { Button } from "@/components/ui/button"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
-import TaskManagerField from "@/components/dashboard/task/task-manager-field"
-import TaskPeriodField from "@/components/dashboard/task/task-period-field"
 
-const URL_PATTERN = /(https?:\/\/[^\s|]+)/g
 /** Pause after the last keystroke before saving. */
 const AUTOSAVE_DELAY_MS = 1500
 /** Backend TASK_VERSION_CONFLICT — the task changed after this page loaded it. */
@@ -48,23 +44,6 @@ function savedLabel(savedAt: number, now: number) {
   return `Saved at ${new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
 }
 
-/** Free text (the packed "RAW: … | BROLL: …" fields included) with its URLs as links. */
-function Linkified({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(URL_PATTERN).map((part, i) =>
-        i % 2 === 1 ? (
-          <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-2">
-            {part}
-          </a>
-        ) : (
-          <Fragment key={i}>{part}</Fragment>
-        )
-      )}
-    </>
-  )
-}
-
 type SaveState =
   | { kind: "idle" }
   | { kind: "saving" }
@@ -77,25 +56,17 @@ type SaveState =
  * This video's own instructions — the task's notes, not the shared project brief — beside the player, so the editor
  * checks the cut against them without leaving the review. Workspace admins edit in place: formatting toolbar and
  * templates, sanitized on every change, saved on their own a moment after typing stops. Everyone else reads.
- * QA VQ-16: the task's Manager sits above them — admins change it here too.
+ * Task properties are edited in the main table; this panel contains only the task notes.
  */
 export default function ReviewInstructions({
   task,
   canEdit,
-  canCreatePeriod = false,
   onTaskSaved,
-  members,
-  currentUserId,
 }: {
   task: TaskResponse | null
   canEdit: boolean
-  /** The Period field may offer "Create period" (workspace and team admin — `canWritePayroll`). */
-  canCreatePeriod?: boolean
   /** The task as the save returned it — the page keeps its copy (and version) current. */
   onTaskSaved: (task: TaskResponse) => void
-  /** The workspace roster — names the Manager and lists who can be picked. */
-  members: WorkspaceMemberRow[]
-  currentUserId?: string | null
 }) {
   const serverNotes = task ? notesOf(task) : ""
   // `base` is the server copy the draft started from; draft !== base means unsaved edits.
@@ -146,7 +117,7 @@ export default function ReviewInstructions({
   }
 
   async function save(version?: number) {
-    if (!task || !dirty || state.kind === "saving") return
+    if (!task || !canEdit || !dirty || state.kind === "saving") return
     await write(task, version ?? task.version)
   }
 
@@ -173,29 +144,13 @@ export default function ReviewInstructions({
   }, [state.kind])
 
   if (!task) return null
-  const links = [
-    { label: "References", value: task.references },
-    { label: "Resources", value: task.resources },
-    { label: "Delivery folder", value: task.fileLink },
-    { label: "Collect files", value: task.collectFilesLink },
-  ].filter((l) => l.value?.trim())
 
   return (
     <div className="flex h-full flex-col gap-4 px-4 py-4 text-sm">
       <div className="flex flex-col gap-0.5">
         <h3 className="font-heading text-base font-semibold">Task instructions</h3>
-        <p className="text-xs text-muted-foreground">For this video only — the project brief is on the project page.</p>
+        <p className="text-xs text-muted-foreground">Notes for this task.</p>
       </div>
-
-      <TaskManagerField
-        task={task}
-        members={members}
-        canEdit={canEdit}
-        currentUserId={currentUserId}
-        onTaskSaved={onTaskSaved}
-      />
-
-      <TaskPeriodField task={task} canEdit={canEdit} canCreatePeriod={canCreatePeriod} onTaskSaved={onTaskSaved} />
 
       {canEdit ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -272,17 +227,10 @@ export default function ReviewInstructions({
           dangerouslySetInnerHTML={{ __html: serverNotes }}
         />
       ) : (
-        <p className="text-muted-foreground">No instructions on this video yet.</p>
+        <p className="text-muted-foreground">No notes for this task yet.</p>
       )}
 
-      {links.map(({ label, value }) => (
-        <section key={label} className="flex flex-col gap-1">
-          <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{label}</h4>
-          <p className="whitespace-pre-wrap text-foreground">
-            <Linkified text={value!} />
-          </p>
-        </section>
-      ))}
+
     </div>
   )
 }

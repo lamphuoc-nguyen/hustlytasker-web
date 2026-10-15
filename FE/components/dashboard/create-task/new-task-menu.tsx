@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react"
 import { ListPlus, Plus } from "lucide-react"
 
-import { bulkSetTaskFolder, bulkUpdateTaskStatus, createClient, getTask, setTaskTags } from "@/lib/api"
+import { bulkUpdateTaskStatus, createClient, getTask, setTaskTags } from "@/lib/api"
 import type { BulkTaskLinks, TaskKind } from "@/lib/api"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { COLUMN_TITLES, type TaskColumn } from "@/lib/task-status"
@@ -38,6 +38,7 @@ export const UNTITLED_TASK = "Untitled task"
 
 /** What the "Several tasks" form adds on top of a name: price, note, links and tags, the same on every task. */
 export interface TaskExtras {
+  resourceItems?: import("@/lib/api/task-resources").ResourceInput[]
   jobPriceUSD?: number
   wageVND?: number
   notesEn?: string
@@ -49,15 +50,16 @@ export interface TaskExtras {
 
 /**
  * Creates tasks of one kind in a scope — one call for a single task, the batch route for several, every field and link
- * inside that call (the shared mapper `createTasks`) — then tags them and files them into the scope's sub-folder.
- * Returns the new ids (with a `warning` when the tasks exist but a follow-up write — tags, filing — failed), or an
- * error message.
+ * inside that call (the shared mapper `createTasks`), the scope's sub-folder included (video review R1, V08: filed by
+ * the server in the same transaction, so a task made in a subfolder never lands at the project's top level) — then tags
+ * them. Returns the new ids (with a `warning` when the tasks exist but the tags failed), or an error message.
  */
 export async function createTasksInScope(
   workspaceId: string,
   scope: TaskScope,
   input: {
     kind: TaskKind
+    propertySet?: "FULL" | "MINIMAL" | string[]
     titles: string[]
     type?: string
     /** "yyyy-MM-dd" (midnight) or a full "yyyy-MM-ddTHH:mm:ss". */
@@ -81,6 +83,7 @@ export async function createTasksInScope(
   try {
     ids = await createTasks(workspaceId, input.titles, {
       clientId: scope.clientId,
+      propertySet: input.propertySet,
       kind: input.kind,
       type,
       deadline,
@@ -92,6 +95,8 @@ export async function createTasksInScope(
       notesEn: extras.notesEn,
       collectFilesLink: extras.collectFilesLink,
       links: extras.links,
+      resourceItems: extras.resourceItems,
+      projectFolderId: scope.folderId ?? undefined,
     })
   } catch (err) {
     return { error: assigneeErrorMessage(err, "Couldn't create the task.") }
@@ -104,26 +109,10 @@ export async function createTasksInScope(
     const results = await Promise.allSettled(ids.map((id) => setTaskTags(id, tagIds)))
     if (results.some((r) => r.status === "rejected")) problems.push("tags")
   }
-  let warning =
+  const warning =
     problems.length > 0
       ? `Created, but the ${problems.join(" and ")} weren't saved on every task — add them on the task.`
       : undefined
-
-  try {
-    if (scope.folderId && ids.length > 0) {
-      // Filing needs each task's current version; a fresh task is 0 unless creating it also assigned it.
-      const created = await Promise.all(ids.map((id) => getTask(id)))
-      await bulkSetTaskFolder(workspaceId, {
-        items: created.map((r) => ({
-          taskId: r.data.id,
-          version: r.data.version,
-        })),
-        projectFolderId: scope.folderId,
-      })
-    }
-  } catch {
-    warning = warning ?? "Created, but couldn't file the tasks into this folder."
-  }
   return { ids, warning }
 }
 
@@ -201,6 +190,7 @@ export function NewTaskMenu({
     const result = await createTasksInScope(workspaceId, target, {
       kind,
       titles: [UNTITLED_TASK],
+      propertySet: "MINIMAL",
     })
     setBusy(false)
     if ("error" in result) {

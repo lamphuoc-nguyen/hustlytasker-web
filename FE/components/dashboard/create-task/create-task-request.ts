@@ -10,6 +10,8 @@ import type { BulkTaskLinks, CreateTaskRequest, TaskKind } from "@/lib/api"
  * "Submission" is `links.submissionFolder`.
  */
 export interface SharedTaskFields {
+  resourceItems?: import("@/lib/api/task-resources").ResourceInput[]
+  propertySet?: "FULL" | "MINIMAL" | string[]
   clientId?: number
   /** The editor; blank = the task waits in the queue. */
   assigneeId?: string
@@ -31,6 +33,8 @@ export interface SharedTaskFields {
   collectFilesLink?: string
   /** Raw footage, B-rolls, submission, reference and script — written by the server inside the create itself. */
   links?: BulkTaskLinks
+  /** Video review R1 (V08) — the project subfolder; filed by the server inside the create itself. */
+  projectFolderId?: string | null
 }
 
 const LINK_KEYS = ["linkRaw", "linkBroll", "submissionFolder", "referenceLink", "scriptLink"] as const
@@ -58,6 +62,8 @@ function filledLinks(links: BulkTaskLinks | undefined): BulkTaskLinks | undefine
 export function createTaskRequest(title: string, fields: SharedTaskFields): CreateTaskRequest {
   return {
     title,
+    propertySet: fields.propertySet,
+    resourceItems: fields.resourceItems,
     clientId: fields.clientId,
     assigneeId: filled(fields.assigneeId),
     managerId: filled(fields.managerId),
@@ -70,6 +76,7 @@ export function createTaskRequest(title: string, fields: SharedTaskFields): Crea
     notesEn: fields.notesEn || undefined,
     collectFilesLink: filled(fields.collectFilesLink),
     links: filledLinks(fields.links),
+    projectFolderId: filled(fields.projectFolderId ?? undefined),
   }
 }
 

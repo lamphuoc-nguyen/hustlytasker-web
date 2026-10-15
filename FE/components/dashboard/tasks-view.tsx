@@ -26,9 +26,9 @@ import { formatBytes } from "@/lib/format-bytes"
 import { formatUsd } from "@/lib/format-money"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
-import { payrollErrorMessage } from "@/lib/payroll-errors"
-import { canManageWorkspace, canWritePayroll } from "@/lib/access"
+import { canManageWorkspace, canSeeView, canWritePayroll } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useScopedTaskList } from "@/lib/hooks/use-scoped-task-list"
 import { taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useCommentUnreadCounts } from "@/lib/hooks/use-comment-unread-counts"
@@ -41,13 +41,10 @@ import { NO_SORT, sortTasks, type TaskSort } from "@/lib/task-sort"
 import {
   assignTask,
   claimTask,
-  getMarketplaceTasks,
   getTaskMediaSummary,
-  getTasks,
   getUsage,
   returnTask,
   unassignTask,
-  updateTaskPricing,
   updateTask,
 } from "@/lib/api"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, UsageResponse } from "@/lib/api"
@@ -98,9 +95,9 @@ import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import ProjectTaskList, {
   GLOBAL_LIST_COLUMNS,
   LIST_COLUMN_LABELS,
-  type ListColumn,
 } from "@/components/dashboard/project/project-task-list"
-import type { TaskPricing } from "@/components/dashboard/project/pricing-cell"
+import { useTaskListColumns } from "@/components/dashboard/project/use-task-list-columns"
+import { saveTaskPricing, type TaskPricing, type TaskPricingFields } from "@/lib/task-pricing"
 import TaskFilterPopover, {
   EMPTY_TASK_FILTERS,
   filtersForAnotherWorkspace,
@@ -117,24 +114,14 @@ const TASKS_PAGE_SIZE = 200
 
 const TASKS_PATH = "/dashboard/tasks"
 const GLOBAL_LAYOUT_KEY = "velox-global-task-columns"
-const DEFAULT_COLUMNS: ListColumn[] = [
-  "chat",
-  "brand",
-  "project",
-  "subfolder",
-  "due",
-  "assignee",
-  "pricing",
-  "status",
-  "revisions",
-]
+
 const VIEWS = ["list", "kanban", "folders", "workload", "calendar", "analytics"] as const
 type View = (typeof VIEWS)[number]
 /** Views that show the workspace's own pages in place, as the reference does, rather than the task list. */
 const PAGE_VIEWS = new Set<View>(["workload", "calendar", "analytics"])
 /** Workspace admins only — the pages behind them are guarded the same way. */
 // "folders" (the project folders) is open to editors too: the server lists only the folders holding their tasks.
-const ADMIN_VIEWS = new Set<View>(["workload", "analytics"])
+const VIEW_KEYS = { workload: "WORKLOAD", calendar: "CALENDAR", analytics: "ANALYTICS" } as const
 
 // Loaded only when their view is picked: each is a whole page of its own.
 const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"))
@@ -173,6 +160,7 @@ export default function TasksView({
     profile,
     workspaceId,
     workspaceRole,
+    access,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
@@ -188,15 +176,13 @@ export default function TasksView({
     if (initialTaskId) router.replace(`${TASKS_PATH}?${TASK_PARAM}=${encodeURIComponent(initialTaskId)}`)
   }, [initialTaskId, router])
 
-  const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
-  const [tasksLoading, setTasksLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [actionError, setError] = useState<string | null>(null)
   const [media, setMedia] = useState<Record<string, TaskMediaSummaryResponse>>({})
   const [usage, setUsage] = useState<UsageResponse | null>(null)
 
   const [storedView, setView] = useStoredPreference<View>("velox-global-view", "list", VIEWS)
   // A view remembered from an admin session falls back to the list for anyone who can't open it.
-  const view: View = ADMIN_VIEWS.has(storedView) && !isWorkspaceAdmin ? "list" : storedView
+  const view: View = storedView in VIEW_KEYS && !canSeeView(access, VIEW_KEYS[storedView as keyof typeof VIEW_KEYS]) ? "list" : storedView
   const pageView = PAGE_VIEWS.has(view)
   const [showCancelled, setShowCancelled] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
@@ -213,7 +199,7 @@ export default function TasksView({
     setFilters(filtersForAnotherWorkspace)
   }
   const [overdueOnly, setOverdueOnly] = useState(false)
-  const [columns, setColumns] = useState<ListColumn[]>(DEFAULT_COLUMNS)
+  const { columns, setColumnVisible } = useTaskListColumns(`global:${workspaceId}`, GLOBAL_LIST_COLUMNS)
   const [cardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   // Shared with the project board: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
@@ -222,40 +208,20 @@ export default function TasksView({
   const [addToStage, setAddToStage] = useState<{ column: TaskColumn; files?: File[] } | null>(null)
 
   const { open: marketplaceOpen, toggle: toggleMarketplaceOpen } = useMarketplaceStatus(workspaceId)
-  const [poolTasks, setPoolTasks] = useState<TaskListItemResponse[]>([])
-  const [poolLoading, setPoolLoading] = useState(false)
   const [dismissedPoolIds, setDismissedPoolIds] = useState<Set<string>>(new Set())
   const [claimingId, setClaimingId] = useState<string | null>(null)
 
+  const { tasks, loading: tasksLoading, error: taskError, reload: reloadTasks } = useScopedTaskList(workspaceId, access, {
+    size: TASKS_PAGE_SIZE,
+    assigneeIds: [...filters.assignees],
+    kinds: [...filters.kinds],
+    periodId: filters.period ?? undefined,
+  })
+  const error = actionError ?? taskError
   const loadTasks = useCallback(async () => {
-    if (!workspaceId) return
     setError(null)
-    try {
-      const res = await getTasks(workspaceId, {
-        size: TASKS_PAGE_SIZE,
-        assigneeIds: [...filters.assignees],
-        kinds: [...filters.kinds],
-        // Payroll period round C: one period id, "none" (tasks without a period), or any.
-        periodId: filters.period ?? undefined,
-      })
-      setTasks(res.data.content)
-    } catch (err) {
-      setError(apiErrorMessage(err, "Failed to load tasks."))
-    } finally {
-      setTasksLoading(false)
-    }
-  }, [workspaceId, filters.assignees, filters.kinds, filters.period])
-
-  useEffect(() => {
-    async function run() {
-      if (!workspaceId) {
-        if (!workspaceLoading) setTasksLoading(false)
-        return
-      }
-      await loadTasks()
-    }
-    run()
-  }, [workspaceId, workspaceLoading, loadTasks])
+    await reloadTasks()
+  }, [reloadTasks])
 
   // Tasks changed elsewhere (the task view closing, board widgets) — see lib/task-events.ts.
   useEffect(() => {
@@ -301,26 +267,9 @@ export default function TasksView({
     }
   }, [profileId, isWorkspaceAdmin])
 
-  const loadPool = useCallback(async () => {
-    if (!workspaceId) return
-    setPoolLoading(true)
-    try {
-      const res = await getMarketplaceTasks(workspaceId, { size: 24 })
-      setPoolTasks(res.data.content)
-    } catch {
-      // Non-fatal — the pool section just stays empty until the next refresh.
-    } finally {
-      setPoolLoading(false)
-    }
-  }, [workspaceId])
-
-  useEffect(() => {
-    if (isWorkspaceAdmin || !marketplaceOpen) return
-    async function run() {
-      await loadPool()
-    }
-    run()
-  }, [isWorkspaceAdmin, marketplaceOpen, loadPool])
+  const { tasks: poolTasks, loading: poolLoading, reload: loadPool, removeTask: removePoolTask } = useScopedTaskList(
+    workspaceId, access, { size: 24 }, { marketplace: true, enabled: !isWorkspaceAdmin && marketplaceOpen },
+  )
 
   const visiblePoolTasks = useMemo(
     () => (isWorkspaceAdmin || !marketplaceOpen ? [] : poolTasks.filter((t) => !dismissedPoolIds.has(t.id))),
@@ -331,7 +280,7 @@ export default function TasksView({
     setClaimingId(task.id)
     try {
       const { data: claimed } = await claimTask(task.id, task.version)
-      setPoolTasks((prev) => prev.filter((t) => t.id !== task.id))
+      removePoolTask(task.id)
       await loadTasks()
       toast.add({
         type: "success",
@@ -436,25 +385,8 @@ export default function TasksView({
   /** Pricing: the client's price and the editor's pay, each in its own currency. The server converts both at its live
    * rate, writes the pay in dong to value and wageVND (payroll counts value), recomputes profit, and locks money once
    * payroll closes. */
-  async function setPricing(task: TaskListItemResponse, pricing: TaskPricing) {
-    try {
-      await updateTaskPricing(task.id, {
-        clientCurrency: pricing.clientCurrency,
-        clientPrice: pricing.clientPrice,
-        editorCurrency: pricing.editorCurrency,
-        editorAmount: pricing.editorAmount,
-        version: task.version,
-      })
-      await loadTasks()
-      return null
-    } catch (err) {
-      if (apiErrorCode(err) === 1128) {
-        await loadTasks()
-        return "Changed by someone else — reloaded. Save again to keep your prices."
-      }
-      // A task in a locked or closed payroll period (1197), or whose editor is paid there (1348): English, by action.
-      return payrollErrorMessage(err, "taskMoney", "Couldn't save the prices.")
-    }
+  async function setPricing(tasks: readonly TaskListItemResponse[], pricing: TaskPricing, fields: TaskPricingFields) {
+    return saveTaskPricing(tasks, pricing, fields, loadTasks)
   }
 
   /** Deadline from the list's calendar: an ISO date-time, or null to clear it. */
@@ -664,9 +596,7 @@ export default function TasksView({
                 <DropdownMenuCheckboxItem
                   key={column}
                   checked={columns.includes(column)}
-                  onCheckedChange={(on) =>
-                    setColumns(GLOBAL_LIST_COLUMNS.filter((c) => (c === column ? on : columns.includes(c))))
-                  }
+                  onCheckedChange={(on) => setColumnVisible(column, on)}
                 >
                   {LIST_COLUMN_LABELS[column]}
                 </DropdownMenuCheckboxItem>
@@ -724,7 +654,7 @@ export default function TasksView({
                 onClick={() => pickView("folders")}
               />
             )}
-            {isWorkspaceAdmin && (
+            {canSeeView(access, "WORKLOAD") && (
               <ViewIconButton
                 label="Workload"
                 icon={Users}
@@ -732,13 +662,13 @@ export default function TasksView({
                 onClick={() => pickView("workload")}
               />
             )}
-            <ViewIconButton
+            {canSeeView(access, "CALENDAR") && <ViewIconButton
               label="Calendar"
               icon={CalendarDays}
               active={!showCancelled && view === "calendar"}
               onClick={() => pickView("calendar")}
-            />
-            {isWorkspaceAdmin && (
+            />}
+            {canSeeView(access, "ANALYTICS") && (
               <ViewIconButton
                 label="Analytics"
                 icon={BarChart3}

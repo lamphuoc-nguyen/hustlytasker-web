@@ -303,16 +303,16 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
               draft.showAgencyBranding
                 ? "Your logo and name in the top bar of the portal and of every review link."
                 : whiteLabel
-                  ? "Off — a neutral mark instead. Your plan removes ours, so clients see no Velox name."
-                  : "Off — clients see the Velox mark instead of your logo."
+                  ? "Off — a neutral mark instead. Your plan removes ours, so clients see no HustlyTasker name."
+                  : "Off — clients see the HustlyTasker mark instead of your logo."
             }
             checked={draft.showAgencyBranding}
             onChange={(v) => set("showAgencyBranding", v)}
           />
           <p className="text-[11px] text-muted-foreground">
             {whiteLabel
-              ? "White label is on for your plan: no “Powered by Velox” anywhere a client looks."
-              : "“Powered by Velox” stays on client pages. Removing it is the White label plan feature."}
+              ? "White label is on for your plan: no “Powered by HustlyTasker” anywhere a client looks."
+              : "“Powered by HustlyTasker” stays on client pages. Removing it is the White label plan feature."}
           </p>
         </fieldset>
 

@@ -13,6 +13,10 @@ import TaskManagerField, {
   NO_MANAGER_HINT,
 } from "@/components/dashboard/task/task-manager-field"
 
+vi.mock("@/lib/hooks/use-client-tree", () => ({ useClientTree: () => ({ byId: new Map() }) }))
+vi.mock("@/lib/api/tasks", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api/tasks")>()), getTaskColumns: vi.fn(async () => ({ data: { columns: [], values: [] }, code: 200, message: "OK" })) }))
+vi.mock("@/lib/api/tags", () => ({ getMyTags: vi.fn(async () => ({ data: [] })), getTaskTags: vi.fn(async () => ({ data: [] })), setTaskTags: vi.fn() }))
+
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   // listPayrollPeriods: the Instructions panel's Period field (round C) reads the period list — never the network here.
@@ -170,18 +174,16 @@ describe("managedByLabel", () => {
   })
 })
 
-describe("the task detail's Instructions panel shows the Manager", () => {
+describe("the Instructions panel keeps notes without task properties", () => {
   it("for a reader, with the name", () => {
     render(
       <ReviewInstructions
         task={task({ managerId: "u-owner", notesEn: "<p>QA notes</p>" })}
         canEdit={false}
         onTaskSaved={() => {}}
-        members={MEMBERS}
       />,
     )
-    const section = screen.getByRole("region", { name: "Manager" })
-    expect(within(section).getByText("QA Owner")).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Manager" })).not.toBeInTheDocument()
     expect(screen.getByText("QA notes")).toBeInTheDocument()
   })
 })

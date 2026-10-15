@@ -53,6 +53,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 const workspace = {
   profile: { id: "p-1", name: "Velox Studio", role: "OWNER" as string | null },
   workspaceRole: "OWNER" as string,
+  moneyMode: "WORKSPACE",
 }
 
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
@@ -60,6 +61,7 @@ vi.mock("@/lib/hooks/use-active-workspace", () => ({
     profile: workspace.profile,
     workspaceId: "ws-1",
     workspaceRole: workspace.workspaceRole,
+    access: { permissions: { VIEW_MONEY: { mode: workspace.moneyMode, clientIds: [] } } },
     workspaces: [],
     loading: false,
     error: null,
@@ -81,6 +83,7 @@ beforeEach(() => {
   resetPayrollPeriodsCache()
   workspace.profile = { id: "p-1", name: "Velox Studio", role: "OWNER" }
   workspace.workspaceRole = "OWNER"
+  workspace.moneyMode = "WORKSPACE"
   vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(testPeriodList()))
   vi.mocked(createPayrollPeriod).mockReset()
   vi.mocked(deletePayrollPeriod).mockReset()
@@ -272,6 +275,15 @@ describe("SalaryView", () => {
     render(<SalaryView />)
     expect(await screen.findByText("Payroll is for the team's owner and admins")).toBeInTheDocument()
     expect(getPayrollPeriodDetail).not.toHaveBeenCalled()
+  })
+
+  it("removes cached payroll immediately when workspace money access is revoked", async () => {
+    const view = render(<SalaryView />)
+    expect(await screen.findByText("Base salaries")).toBeInTheDocument()
+    workspace.moneyMode = "OFF"
+    view.rerender(<SalaryView />)
+    expect(screen.getByRole("alert")).toHaveTextContent("Workspace money access is required")
+    expect(screen.queryByText("Base salaries")).not.toBeInTheDocument()
   })
 
   it("shows a failed read in English with a retry", async () => {

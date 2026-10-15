@@ -8,7 +8,10 @@ const replace = vi.fn()
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, push: vi.fn() }) }))
 
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
-  useActiveWorkspace: () => ({ workspaces: [{ id: "ws-1", name: "Velox Studio" }], workspaceId: "ws-1" }),
+  useActiveWorkspace: () => ({ workspaces: [{ id: "ws-1", name: "Velox Studio" }], workspaceId: "ws-1", workspaceRole: "OWNER",
+    profile: { role: "OWNER" }, access: { role: "OWNER", permissions: {
+      VIEW_ANALYTICS: { mode: "WORKSPACE", clientIds: [] }, VIEW_MONEY: { mode: "WORKSPACE", clientIds: [] },
+    } }, accessLoading: false }),
 }))
 
 // The tabs' own content has its own tests; here only which one shows and how the switch moves.

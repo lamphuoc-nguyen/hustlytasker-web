@@ -12,7 +12,7 @@ import type {
   PayrollPeriodItem,
   ProfileResponse,
 } from "@/lib/api"
-import { canWritePayroll } from "@/lib/access"
+import { canSeeMoney, canWritePayroll } from "@/lib/access"
 import { payrollErrorMessage } from "@/lib/payroll-errors"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { refreshPayrollPeriods, usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
@@ -47,15 +47,18 @@ export default function SalaryView() {
     profile,
     workspaceId,
     workspaceRole,
+    access,
+    accessLoading,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
   } = useActiveWorkspace()
 
-  if (workspaceLoading) return <WorkspaceLoading />
+  if (workspaceLoading || accessLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
+  if (!canSeeMoney(access)) return <p role="alert" className="p-5 text-sm text-muted-foreground">Workspace money access is required to view payroll. Your own pay remains available from your account.</p>
 
   const isTeamAdmin = profile.role === "OWNER" || profile.role === "ADMIN"
   // `role` is only unknown outside "my profiles"; then the server decides.

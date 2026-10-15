@@ -1,10 +1,10 @@
-import AdminOnlyGate from "@/components/dashboard/admin-only-gate"
+import ScopedViewGate from "@/components/dashboard/scoped-view-gate"
 import TeamPerformanceView from "@/components/dashboard/team-performance-view"
 
 export default function TeamPerformancePage() {
   return (
-    <AdminOnlyGate allowWorkspaceManager>
+    <ScopedViewGate view="WORKLOAD">
       <TeamPerformanceView />
-    </AdminOnlyGate>
+    </ScopedViewGate>
   )
 }

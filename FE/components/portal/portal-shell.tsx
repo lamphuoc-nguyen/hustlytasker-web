@@ -10,6 +10,7 @@ import AppSidebar from "@/components/shell/app-sidebar"
 import AppNavbar, { NavbarSearch, ThemeToggleTabs } from "@/components/shell/app-navbar"
 import { Skeleton } from "@/components/ui/skeleton"
 import BreathingText from "@/components/fancy/text/breathing-text"
+import { ProductLogo } from "@/components/brand/product-logo"
 import PortalGate from "@/components/portal/portal-gate"
 import { useTheme } from "@/lib/hooks/use-theme"
 import { THEME_STORAGE_KEY } from "@/lib/theme"
@@ -106,15 +107,16 @@ export default function PortalShell({ children }: { children: React.ReactNode })
             // 200–800 weight axis and no slant axis, so the breath is weight only.
             <Link
               href={base}
-              aria-label="velox — Projects"
-              className="font-heading text-xl tracking-tight text-foreground"
+              aria-label="HustlyTasker — Projects"
+              className="flex items-center gap-2 font-heading text-xl tracking-tight text-foreground"
             >
+              <ProductLogo height={22} decorative />
               <BreathingText
                 staggerDuration={0.08}
                 fromFontVariationSettings="'wght' 200"
                 toFontVariationSettings="'wght' 800"
               >
-                velox.
+                hustlytasker.
               </BreathingText>
             </Link>
             )

@@ -1,7 +1,6 @@
 "use client"
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
 import {
   AlertCircle,
   ChevronRight,
@@ -35,8 +34,16 @@ import {
   type DragSourceHandlers,
   type DropZoneHandlers,
   type MovableItem,
-  type UploadItem,
 } from "@/components/dashboard/files/files-shared"
+import {
+  newUploadItem,
+  nextToStart,
+  phaseFromPipeline,
+  retryPlan,
+  createUploadRuntime,
+  type UploadQueueAction,
+  type UploadQueueItem,
+} from "@/components/dashboard/files/upload-queue"
 import {
   CenteredSpinner,
   EmptyState,
@@ -52,6 +59,8 @@ import {
 } from "@/components/dashboard/files/files-panels"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import {
+  abortReviewUpload,
+  getReviewUploadStatus,
   copyReviewItems,
   createReviewFolder,
   createReviewFolderBatch,
@@ -76,7 +85,7 @@ import {
   type ReviewTrashItemResponse,
   type ReviewTreeNode,
 } from "@/lib/api"
-import { isReviewUploadable, uploadFileToReviewLibrary } from "@/lib/review-upload"
+import { UploadAbortedError, isReviewUploadable, uploadFileToReviewLibrary } from "@/lib/review-upload"
 import { downloadReviewFolder, startBrowserDownload } from "@/lib/review-folder-download"
 import { Button } from "@/components/ui/button"
 import {
@@ -99,6 +108,9 @@ import { toast } from "@/components/ui/toast"
 import { Tree, TreeItem, TreeItemLabel } from "@/components/reui/tree"
 import AssetVersionsDialog from "@/components/dashboard/asset-versions-dialog"
 import StackAssetDialog from "@/components/dashboard/stack-asset-dialog"
+import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
+import { filesPlaceHref, type FilesPlace } from "@/components/dashboard/files/files-url"
+import { useAddressPlace, useAdoptAddressPlace } from "@/components/dashboard/files/use-address-place"
 import {
   EMPTY_STORAGE_FILTERS,
   StorageFilterBar,
@@ -125,6 +137,8 @@ const TRASH_PAGE_SIZE = 50
 /** Re-list while any visible asset is still uploading/encoding. */
 const PROCESSING_POLL_MS = 5000
 const MAX_PARALLEL_UPLOADS = 3
+/** How long a finished upload's card stays before the file's own card takes over. */
+const UPLOAD_READY_LINGER_MS = 4000
 
 /** dataTransfer type for an in-page drag, so it can't be confused with files dragged in from the OS. */
 const DRAG_MIME = "application/x-hustlytasker-review-item"
@@ -172,6 +186,8 @@ interface UploadJob {
   displayName: string
   /** null = workspace root. */
   targetFolderId: string | null
+  /** Video-review R6: dropped on this file's card — the upload is its next version, not a new file. */
+  versionOf?: { id: string; name: string }
 }
 
 type NameDialogState =
@@ -186,6 +202,17 @@ type ContextTarget =
 
 function isFolderSection(section: Section): section is { folderId: string } {
   return typeof section === "object"
+}
+
+/** Video review R1 (V11) — the address of a section: a folder, "Recently deleted", or the root (share links too). */
+function placeOfSection(section: Section): FilesPlace {
+  if (isFolderSection(section)) return { kind: "folder", folderId: section.folderId }
+  return section === "recently-deleted" ? { kind: "trash" } : { kind: "root" }
+}
+
+function sectionOfPlace(place: FilesPlace): Section {
+  if (place.kind === "folder") return { folderId: place.folderId }
+  return place.kind === "trash" ? "recently-deleted" : "assets"
 }
 
 function isViewSize(value: unknown): value is ViewSize {
@@ -255,18 +282,15 @@ function useFilesViewSize() {
 }
 
 /**
- * `initialFolderId` opens straight into a folder (the project page's "Raw files & assets" links here with `?folder=`);
- * `initialTrash` opens "Recently deleted" (the Trash page's Files tab, `?section=trash`).
+ * The place comes from the address (files/use-address-place.ts): `?folder=` opens straight into a folder (the project
+ * page's "Raw files & assets" links here), `?section=trash` opens "Recently deleted" (the Trash page's Files tab).
  */
 /** A task folder's name: the task's id, maybe with a " (2)" after it. */
 const TASK_ID_PREFIX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 
-export default function FilesView({
-  initialFolderId,
-  initialAssetId,
-  initialTrash = false,
-}: { initialFolderId?: string; initialAssetId?: string; initialTrash?: boolean } = {}) {
-  const router = useRouter()
+export default function FilesView({ initialAssetId, embeddedRootId }: { initialAssetId?: string; embeddedRootId?: string } = {}) {
+  // V11: a video opens in the task view over Storage (`?task=`), so closing it lands back here, in the same folder.
+  const openTask = useOpenTask()
   const { workspaceId, workspaceRole, profile, loading: workspaceLoading } = useActiveWorkspace()
   // Editors browse read-only: the backend scopes the tree to their projects/tasks and rejects every write, share
   // link, trash and storage-overview call, so none of those controls (or fetches) exist for them here.
@@ -275,17 +299,26 @@ export default function FilesView({
   const { viewSize, setViewSize } = useFilesViewSize()
   // Velox Storage: any filter set turns the listing into a flat, workspace-wide finder (an admin-only search).
   const [storageFilters, setStorageFilters] = useState<StorageFilters>(EMPTY_STORAGE_FILTERS)
-  const finding = !readOnly && storageFiltersActive(storageFilters)
+  const finding = !embeddedRootId && !readOnly && storageFiltersActive(storageFilters)
 
   // Section is remembered per workspace, so switching workspaces never shows a folder id from the old one.
-  const [sectionState, setSectionState] = useState<{ workspaceId: string | null; section: Section }>({
+  const initialPlace = useAddressPlace()
+  const [sectionState, setSectionState] = useState<{ workspaceId: string | null; section: Section }>(() => ({
     workspaceId,
-    section: initialFolderId ? { folderId: initialFolderId } : initialTrash ? "recently-deleted" : "assets",
-  })
+    section: embeddedRootId ? { folderId: embeddedRootId } : sectionOfPlace(initialPlace),
+  }))
   const storedSection: Section = sectionState.workspaceId === workspaceId ? sectionState.section : "assets"
   // Derived rather than reset, so `?section=trash` still opens the trash once an admin's role has loaded.
   const section: Section =
     readOnly && (storedSection === "recently-deleted" || storedSection === "share-links") ? "assets" : storedSection
+  // Video review R1 (V11): the page is no longer remounted per folder (files/page.tsx), so an address that names another
+  // place — a link from elsewhere, Back/Forward, the sidebar's Storage link — is adopted here, during render.
+  useAdoptAddressPlace(
+    placeOfSection(section),
+    (place) => setSectionState({ workspaceId, section: sectionOfPlace(place) }),
+    workspaceId,
+    !embeddedRootId
+  )
 
   const [treeState, setTreeState] = useState<{ workspaceId: string; folders: ReviewTreeNode[] } | null>(null)
   const [listing, setListing] = useState<Listing | null>(null)
@@ -295,7 +328,11 @@ export default function FilesView({
   const [trashError, setTrashError] = useState<{ key: string; message: string } | null>(null)
   const [loadingMoreTrash, setLoadingMoreTrash] = useState(false)
   const [restoringId, setRestoringId] = useState<string | null>(null)
-  const [uploads, setUploads] = useState<UploadItem[]>([])
+  // Video-review R6 (V14): the upload queue (files/upload-queue.ts) — mirrored for the runner, with each queued
+  // file's bytes and workspace beside it, and the abort handle of each upload in flight.
+  const [uploads, setUploads] = useState<UploadQueueItem[]>([])
+  // The runner's own bookkeeping (files/upload-queue.ts `createUploadRuntime`) — one per page, outside render.
+  const [uploadRuntime] = useState(createUploadRuntime)
   // Live /r/ links (revoked ones drop out). Keyed by workspace, like the tree, so a switch never shows the old list.
   const [shareLinksState, setShareLinksState] = useState<{
     workspaceId: string
@@ -320,7 +357,7 @@ export default function FilesView({
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!workspaceId || readOnly) return
+    if (!workspaceId || readOnly || embeddedRootId) return
     const id = workspaceId
     let cancelled = false
 
@@ -339,7 +376,7 @@ export default function FilesView({
     return () => {
       cancelled = true
     }
-  }, [workspaceId, readOnly, shareLinksToken])
+  }, [workspaceId, readOnly, shareLinksToken, embeddedRootId])
   const [nameDialog, setNameDialog] = useState<NameDialogState | null>(null)
   const [moveRequest, setMoveRequest] = useState<MovableItem | null>(null)
   const [copyRequest, setCopyRequest] = useState<MovableItem | null>(null)
@@ -371,7 +408,14 @@ export default function FilesView({
 
   // ─── Folder tree ───
 
-  const folders = treeState && treeState.workspaceId === workspaceId ? treeState.folders : EMPTY_FOLDERS
+  const allFolders = treeState && treeState.workspaceId === workspaceId ? treeState.folders : EMPTY_FOLDERS
+  const folders = useMemo(() => {
+    if (!embeddedRootId) return allFolders
+    const within = new Set([embeddedRootId])
+    let grew = true
+    while (grew) { grew = false; for (const f of allFolders) if (f.parentId && within.has(f.parentId) && !within.has(f.id)) { within.add(f.id); grew = true } }
+    return allFolders.filter(f => within.has(f.id)).map(f => f.id === embeddedRootId ? { ...f, parentId: null } : f)
+  }, [allFolders, embeddedRootId])
 
   useEffect(() => {
     if (!workspaceId) return
@@ -415,9 +459,14 @@ export default function FilesView({
   }, [rootFolder, childIds, folderById])
 
   function setSection(next: Section) {
-    const normalized = isFolderSection(next) && next.folderId === rootFolder?.id ? "assets" : next
+    if (embeddedRootId && next !== "assets" && (!isFolderSection(next) || !folderById.has(next.folderId))) return
+    const normalized = embeddedRootId && next === "assets" ? { folderId: embeddedRootId }
+      : !embeddedRootId && isFolderSection(next) && next.folderId === rootFolder?.id ? "assets" : next
     setSectionState({ workspaceId, section: normalized })
     setQuery("")
+    // V11: the place goes into the address (replaced, not pushed — a folder click is not a page), so opening a video
+    // and closing it, Back from the task view, or a reload come back to this folder. Next keeps useSearchParams in step.
+    if (!embeddedRootId) window.history.replaceState(null, "", filesPlaceHref(window.location.href, placeOfSection(normalized)))
   }
 
   const folderKey = isFolderSection(section) ? section.folderId : section === "assets" ? ROOT_ALIAS : null
@@ -582,9 +631,9 @@ export default function FilesView({
     return {
       [ROOT_ID]: {
         name: "Files",
-        children: readOnly ? ["assets", COLLECTIONS_ID] : ["assets", COLLECTIONS_ID, "recently-deleted", SHARE_LINKS_ID],
+        children: readOnly || embeddedRootId ? ["assets", COLLECTIONS_ID] : ["assets", COLLECTIONS_ID, "recently-deleted", SHARE_LINKS_ID],
       },
-      assets: { name: "Assets", icon: FolderOpen },
+      assets: { name: embeddedRootId ? "This folder" : "Assets", icon: FolderOpen },
       [COLLECTIONS_ID]: {
         name: "Collections",
         children: rootFolder ? (childIds.get(rootFolder.id) ?? []).map(railId) : [],
@@ -595,7 +644,7 @@ export default function FilesView({
       "all-share-links": { name: "All Share Links", icon: List, count: shareLinks?.length },
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- folderName reads taskTitles, listed here
-  }, [folders, childIds, rootFolder, shareLinks, taskTitles, readOnly])
+  }, [folders, childIds, rootFolder, shareLinks, taskTitles, readOnly, embeddedRootId])
 
   const tree = useTree<RailItem>({
     initialState: { expandedItems: [COLLECTIONS_ID, SHARE_LINKS_ID] },
@@ -824,7 +873,9 @@ export default function FilesView({
 
   async function openAsset(asset: ReviewExplorerAssetResponse) {
     if (asset.mediaKind === "VIDEO" && asset.taskId) {
-      router.push(`/dashboard/tasks/${asset.taskId}/review`)
+      // V11: the task view over Storage, on THIS file — not the standalone review page, which switched the sidebar to
+      // Projects and lost the folder. The asset↔task link is untouched; nothing is copied.
+      openTask(asset.taskId, { assetId: asset.id })
       return
     }
     if (asset.mediaKind === "IMAGE" && asset.currentVersionId) {
@@ -847,7 +898,24 @@ export default function FilesView({
 
   // ─── Upload ───
 
-  async function startUploads(jobs: UploadJob[]) {
+  // Video-review R6 (V14): every file is one item of the queue state machine (files/upload-queue.ts). The queue array
+  // lives in the runtime as well as in state, so the runner below always reads the latest phase without waiting for a render.
+  function dispatchUpload(action: UploadQueueAction): boolean {
+    const next = uploadRuntime.apply(action)
+    if (!next) return false
+    setUploads(next)
+    return true
+  }
+
+  /** A same-named file already in the folder on screen — the upload then waits for "new file" or "new version". */
+  function sameNameInView(job: UploadJob): { id: string; name: string } | null {
+    if (job.versionOf || job.displayName.includes("/") || (job.targetFolderId ?? null) !== currentFolderId) return null
+    const name = job.file.name.toLowerCase()
+    const match = (currentListing?.assets ?? []).find((asset) => asset.name.toLowerCase() === name)
+    return match ? { id: match.id, name: match.name } : null
+  }
+
+  function startUploads(jobs: UploadJob[]) {
     if (!workspaceId || jobs.length === 0) return
     const rejected = jobs.filter((job) => !isReviewUploadable(job.file))
     if (rejected.length) {
@@ -861,76 +929,124 @@ export default function FilesView({
     const accepted = jobs.filter((job) => isReviewUploadable(job.file))
     if (accepted.length === 0) return
 
-    const targetWorkspaceId = workspaceId
     const viewKey = folderKey ?? ROOT_ALIAS
-    const queued = accepted.map((job) => ({ ...job, id: crypto.randomUUID() }))
-    setUploads((prev) => [
-      ...prev,
-      ...queued.map((job) => ({
-        id: job.id,
+    const items = accepted.map((job) => {
+      const id = crypto.randomUUID()
+      uploadRuntime.setJob(id, { file: job.file, workspaceId })
+      return newUploadItem({
+        id,
+        // Once per file: Retry sends the same key, so a lost answer never becomes a second file or version.
+        idempotencyKey: crypto.randomUUID(),
         name: job.displayName,
-        loadedBytes: 0,
         totalBytes: job.file.size,
         folderKey: viewKey,
-        error: null,
-      })),
-    ])
+        targetFolderId: job.targetFolderId,
+        intent: job.versionOf ? "NEW_VERSION" : "NEW_ASSET",
+        targetAsset: job.versionOf ?? null,
+        conflict: sameNameInView(job),
+      })
+    })
+    dispatchUpload({ type: "enqueue", items })
+    pumpUploads()
+  }
 
-    const runJob = async (job: (typeof queued)[number]) => {
-      try {
-        // Library uploads always land in the workspace root; file them into their target folder afterwards.
-        const initiated = await uploadFileToReviewLibrary(job.file, { workspaceId: targetWorkspaceId }, (progress) => {
-          setUploads((prev) => prev.map((u) => (u.id === job.id ? { ...u, loadedBytes: progress.loadedBytes } : u)))
-        })
-        if (initiated.versionNumber > 1) {
-          // Same name already existed in the root — the backend stacked a new version onto that asset, so leave it there.
-          toast.add({
-            type: "info",
-            title: `Added version ${initiated.versionNumber} of “${job.file.name}”`,
-            description: job.targetFolderId
-              ? "A file with this name already exists in Assets, so the new version stays there."
-              : undefined,
-          })
-        } else if (job.targetFolderId) {
-          try {
-            await moveReviewItems({
-              workspaceId: targetWorkspaceId,
-              targetFolderId: job.targetFolderId,
-              items: [{ type: "ASSET", id: initiated.assetId }],
-            })
-          } catch (err) {
-            const targetName = folderById.get(job.targetFolderId)?.name ?? "its folder"
-            toast.add({
-              type: "error",
-              title: `“${job.file.name}” was uploaded to Assets`,
-              description: `Couldn't move it into “${targetName}”: ${describeError(err)}`,
-            })
-          }
+  /** Starts queued files while fewer than MAX_PARALLEL_UPLOADS are uploading. */
+  function pumpUploads() {
+    for (const item of nextToStart(uploadRuntime.items(), MAX_PARALLEL_UPLOADS)) void runUpload(item.id)
+  }
+
+  async function runUpload(id: string) {
+    const job = uploadRuntime.job(id)
+    if (!job || !dispatchUpload({ type: "start", id })) return
+    const item = uploadRuntime.items().find((u) => u.id === id)
+    if (!item) return
+    const controller = new AbortController()
+    uploadRuntime.setAbort(id, controller)
+    let openedSession: string | null = null
+    try {
+      const initiated = await uploadFileToReviewLibrary(
+        job.file,
+        {
+          workspaceId: job.workspaceId,
+          // An explicit target, never "the root, then move it": a new file into its folder, a version onto its file.
+          folderId: item.intent === "NEW_ASSET" ? item.targetFolderId : null,
+          assetId: item.intent === "NEW_VERSION" ? item.targetAssetId : null,
+          intent: item.intent,
+        },
+        (progress) => dispatchUpload({ type: "progress", id, loadedBytes: progress.loadedBytes }),
+        {
+          signal: controller.signal,
+          idempotencyKey: item.idempotencyKey,
+          // A failed item keeps its server session, so Retry resumes it; Dismiss / Cancel release it.
+          keepSessionOnFailure: true,
+          onSessionReady: (sessionId) => {
+            openedSession = sessionId
+            dispatchUpload({ type: "session", id, sessionId })
+          },
         }
-        setUploads((prev) => prev.filter((u) => u.id !== job.id))
-        refreshListing()
-      } catch (err) {
-        const message = describeError(err, "Upload failed.")
-        setUploads((prev) => prev.map((u) => (u.id === job.id ? { ...u, error: message } : u)))
+      )
+      dispatchUpload({
+        type: "session",
+        id,
+        sessionId: initiated.uploadSessionId,
+        assetId: initiated.assetId,
+        versionNumber: initiated.versionNumber,
+      })
+      dispatchUpload({ type: "uploaded", id })
+      // The folder rail counts the new file too.
+      refreshAll()
+    } catch (err) {
+      // A cancel already moved the item to CANCELLED; only a real failure becomes "Upload failed — Retry".
+      if (!(err instanceof UploadAbortedError)) {
+        dispatchUpload({ type: "failUpload", id, error: describeError(err, "Upload failed.") })
+      } else if (openedSession) {
+        // Cancelled while its session was being opened: release that session too (best effort).
+        abortReviewUpload(openedSession).catch(() => {})
+      }
+    } finally {
+      uploadRuntime.dropAbort(id)
+      pumpUploads()
+    }
+  }
+
+  /**
+   * Retry asks the server about the item's session first: if the file already arrived (only the answer was lost), it goes
+   * straight on to processing; an open session is resumed with the same key; a closed one starts over with a new key.
+   */
+  async function retryUpload(id: string) {
+    const item = uploadRuntime.items().find((u) => u.id === id)
+    if (!item || item.phase !== "FAILED_UPLOAD") return
+    let plan: ReturnType<typeof retryPlan> = "RESUME"
+    if (item.sessionId) {
+      try {
+        plan = retryPlan((await getReviewUploadStatus(item.sessionId)).data)
+      } catch {
+        plan = "RESUME"
       }
     }
-
-    // Every upload passes through the root, so two files with the same name must never sit there at once: run
-    // same-named files one after another (each is moved out before the next arrives), different names in parallel.
-    const groups = new Map<string, (typeof queued)[number][]>()
-    for (const job of queued) {
-      const key = job.file.name.toLowerCase()
-      groups.set(key, [...(groups.get(key) ?? []), job])
+    if (plan === "ALREADY_RECEIVED") {
+      dispatchUpload({ type: "received", id })
+      refreshListing()
+      return
     }
-    const queue = [...groups.values()]
-    await Promise.all(
-      Array.from({ length: Math.min(MAX_PARALLEL_UPLOADS, queue.length) }, async () => {
-        for (let group = queue.shift(); group; group = queue.shift()) {
-          for (const job of group) await runJob(job)
-        }
+    dispatchUpload({ type: "retry", id, idempotencyKey: plan === "RESTART" ? crypto.randomUUID() : undefined })
+    pumpUploads()
+  }
+
+  function cancelUpload(id: string) {
+    const item = uploadRuntime.items().find((u) => u.id === id)
+    if (!item || !dispatchUpload({ type: "cancel", id })) return
+    uploadRuntime.abortFor(id)?.abort()
+    if (item.sessionId) {
+      abortReviewUpload(item.sessionId).catch(() => {
+        // Best effort — the session expires on its own.
       })
-    )
-    refreshAll()
+    }
+    uploadRuntime.dropJob(id)
+  }
+
+  function chooseUploadIntent(id: string, choice: "NEW_ASSET" | "NEW_VERSION") {
+    if (dispatchUpload({ type: "choose", id, choice })) pumpUploads()
   }
 
   function uploadFiles(files: FileList | File[] | null, targetFolderId: string | null) {
@@ -996,8 +1112,60 @@ export default function FilesView({
   }
 
   function dismissUpload(id: string) {
-    setUploads((prev) => prev.filter((u) => u.id !== id))
+    const item = uploadRuntime.items().find((u) => u.id === id)
+    // A failed upload the user gives up on: release its server session (Retry no longer needs it).
+    if (item?.phase === "FAILED_UPLOAD" && item.sessionId) {
+      abortReviewUpload(item.sessionId).catch(() => {
+        // Best effort — the session expires on its own.
+      })
+    }
+    dispatchUpload({ type: "dismiss", id })
+    uploadRuntime.dropJob(id)
   }
+
+  // Past the upload, each file follows its own server session until READY or FAILED — "uploaded" is not "ready".
+  const hasUploadsInPipeline = uploads.some((u) => u.phase === "UPLOADED" || u.phase === "PROCESSING")
+  const pollUploadsRef = useRef<() => void>(() => {})
+  useEffect(() => {
+    pollUploadsRef.current = () => {
+      for (const item of uploadRuntime.items()) {
+        if ((item.phase !== "UPLOADED" && item.phase !== "PROCESSING") || !item.sessionId) continue
+        getReviewUploadStatus(item.sessionId)
+          .then(({ data }) => {
+            const phase = phaseFromPipeline(data.pipelineStatus)
+            if (phase === "PROCESSING") {
+              dispatchUpload({ type: "processing", id: item.id })
+            } else if (phase === "READY" && dispatchUpload({ type: "ready", id: item.id })) {
+              refreshListing()
+              if (item.intent === "NEW_VERSION") {
+                toast.add({
+                  type: "success",
+                  title: `Version ${data.versionNumber} of “${item.targetAssetName ?? data.fileName}” is ready`,
+                })
+              }
+              // The file's own card shows it from here on.
+              setTimeout(() => dispatchUpload({ type: "dismiss", id: item.id }), UPLOAD_READY_LINGER_MS)
+            } else if (phase === "FAILED_PROCESSING") {
+              if (dispatchUpload({ type: "failProcessing", id: item.id, error: "Couldn't process this file — upload a new version." })) {
+                refreshListing()
+              }
+            }
+          })
+          .catch(() => {
+            // Asked again on the next tick.
+          })
+      }
+    }
+  })
+  useEffect(() => {
+    if (!hasUploadsInPipeline) return
+    const first = setTimeout(() => pollUploadsRef.current(), 1000)
+    const timer = setInterval(() => pollUploadsRef.current(), PROCESSING_POLL_MS)
+    return () => {
+      clearTimeout(first)
+      clearInterval(timer)
+    }
+  }, [hasUploadsInPipeline])
 
   // ─── Drag and drop ───
 
@@ -1039,6 +1207,7 @@ export default function FilesView({
    * `targetFolderId` null = workspace root.
    */
   function dropZoneProps(targetFolderId: string | null, key: string): DropZoneHandlers {
+    if (embeddedRootId && targetFolderId === null) targetFolderId = embeddedRootId;
     // No handlers = the browser refuses the drop: no moves, no OS uploads. Editors only upload into their own folders.
     if (!canWriteInto(targetFolderId)) return {}
     const accepts = (e: React.DragEvent) => {
@@ -1072,6 +1241,55 @@ export default function FilesView({
         } else {
           void uploadDropped(e.dataTransfer, targetFolderId)
         }
+      },
+    }
+  }
+
+  /**
+   * Video-review R6 (V14): an asset card takes files from the computer as its NEXT VERSION — one file of the same kind
+   * (video onto a video, image onto an image), admins only. Anything else (several files, a folder, another kind, an
+   * in-page drag) is left to the folder underneath, where it uploads as new files.
+   */
+  function versionDropProps(asset: ReviewExplorerAssetResponse): { props: DropZoneHandlers; active: boolean } | undefined {
+    if (readOnly || !workspaceId || asset.mediaKind === "PDF") return undefined
+    const key = `version:${asset.id}`
+    const kindPrefix = asset.mediaKind === "VIDEO" ? "video/" : "image/"
+    const accepts = (e: React.DragEvent) => {
+      if (isInPageDrag(e) || !e.dataTransfer.types.includes("Files")) return false
+      const files = Array.from(e.dataTransfer.items).filter((i) => i.kind === "file")
+      // The type is unknown in some browsers until the drop; the server still refuses another kind (1328).
+      return files.length === 1 && (!files[0].type || files[0].type.startsWith(kindPrefix))
+    }
+    return {
+      active: dropTargetKey === key,
+      props: {
+        onDragOver: (e) => {
+          if (!accepts(e)) return
+          e.preventDefault()
+          e.stopPropagation()
+          e.dataTransfer.dropEffect = "copy"
+          setDropTargetKey(key)
+        },
+        onDragLeave: (e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+          setDropTargetKey((current) => (current === key ? null : current))
+        },
+        onDrop: (e) => {
+          if (!accepts(e)) return
+          e.preventDefault()
+          e.stopPropagation()
+          setDropTargetKey(null)
+          setDragDepth(0)
+          const file = e.dataTransfer.files[0]
+          if (!file) return
+          if (file.type && !file.type.startsWith(kindPrefix)) {
+            toast.add({ type: "error", title: `“${file.name}” can't be a version of “${asset.name}”`, description: "A new version has to be the same kind (video or image) as the file." })
+            return
+          }
+          startUploads([
+            { file, displayName: file.name, targetFolderId: currentFolderId, versionOf: { id: asset.id, name: asset.name } },
+          ])
+        },
       },
     }
   }
@@ -1156,8 +1374,9 @@ export default function FilesView({
   const inFolderListing = Boolean(workspaceId && folderKey)
   const canUploadHere = inFolderListing && canWriteInto(currentFolderId)
 
+  const activeFolder = isFolderSection(section) ? folderById.get(section.folderId) : undefined
   const sectionTitle = isFolderSection(section)
-    ? folderById.get(section.folderId)?.name ?? "Folder"
+    ? activeFolder ? folderName(activeFolder) : "Folder"
     : section === "assets"
       ? "Storage Management"
       : section === "recently-deleted"
@@ -1167,9 +1386,18 @@ export default function FilesView({
   const breadcrumb = isFolderSection(section) ? ancestorsOf(section.folderId) : []
 
   const q = query.trim().toLowerCase()
-  const visibleFolders = (currentListing?.folders ?? []).filter((f) => !q || f.name.toLowerCase().includes(q))
+  const visibleFolders = (currentListing?.folders ?? []).filter((f) => !q || folderName(f).toLowerCase().includes(q))
   const visibleAssets = (currentListing?.assets ?? []).filter((a) => !q || a.name.toLowerCase().includes(q))
-  const visibleUploads = uploads.filter((u) => u.folderKey === folderKey)
+  // Past the upload, a new file's own card (Processing → its preview) shows its state — no second card for it.
+  const visibleUploads = uploads.filter(
+    (u) =>
+      u.folderKey === folderKey &&
+      !(
+        (u.phase === "UPLOADED" || u.phase === "PROCESSING" || u.phase === "READY") &&
+        u.assetId &&
+        currentListing?.assets.some((a) => a.id === u.assetId)
+      )
+  )
   const containerId = currentFolderId ?? rootFolder?.id ?? null
   const selectedAssets = (currentListing?.assets ?? []).filter((a) => selectedIds.has(a.id))
   const isWorkspaceAdmin = !readOnly
@@ -1203,9 +1431,9 @@ export default function FilesView({
   }
 
   return (
-    // Title bar sits directly above the bordered management area; the rail starts on the row beneath it. Below md
-    // the three stack (title, a height-capped rail, then the files) — a 14rem rail beside the files left ~100px.
-    <div className="flex flex-col gap-4 md:grid md:h-[calc(100dvh-8rem)] md:min-h-[520px] md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-5">
+    // Title bar sits directly above the bordered management area; the rail runs the full height beside both (V10). Below
+    // md the three stack (title, a height-capped rail, then the files) — a 14rem rail beside the files left ~100px.
+    <div className={cn("flex flex-col gap-4 md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-5", embeddedRootId ? "h-full min-h-0" : "md:h-[calc(100dvh-8rem)] md:min-h-[520px]")}>
       <div className="flex flex-wrap items-end justify-between gap-3 md:col-start-2 md:row-start-1">
         <div className="flex min-w-0 flex-col gap-1">
           {isFolderSection(section) && (
@@ -1217,7 +1445,7 @@ export default function FilesView({
                 className="rounded px-0.5 hover:text-foreground data-[drop-target=true]:bg-primary/15 data-[drop-target=true]:text-primary-ink"
                 {...dropZoneProps(null, "crumb:root")}
               >
-                All files
+                {embeddedRootId ? "This folder" : "All files"}
               </button>
               {breadcrumb.map((crumb) => (
                 <Fragment key={crumb.id}>
@@ -1229,7 +1457,7 @@ export default function FilesView({
                     className="truncate rounded px-0.5 hover:text-foreground data-[drop-target=true]:bg-primary/15 data-[drop-target=true]:text-primary-ink"
                     {...dropZoneProps(crumb.id, `crumb:${crumb.id}`)}
                   >
-                    {crumb.name}
+                    {folderName(crumb)}
                   </button>
                 </Fragment>
               ))}
@@ -1330,8 +1558,9 @@ export default function FilesView({
         />
       )}
 
-      {/* Left rail */}
-      <div className="flex max-h-56 min-h-0 flex-col overflow-y-auto md:col-start-1 md:row-start-2 md:max-h-none">
+      {/* Left rail — video review R1 (V10): from md up it spans both rows, so the folder tree starts level with the title
+          instead of under an empty cell the height of the header (the "unexplained gap" above Storage's folders). */}
+      <div className="flex max-h-56 min-h-0 flex-col overflow-y-auto md:col-start-1 md:row-span-2 md:row-start-1 md:max-h-none">
         <Tree
           indent={TREE_INDENT}
           tree={tree}
@@ -1341,7 +1570,7 @@ export default function FilesView({
             const id = item.getId()
             const data = item.getItemData()
             const LeafIcon = data.icon ?? FileIcon
-            const hasActions = !readOnly && (id === COLLECTIONS_ID || id === SHARE_LINKS_ID)
+            const hasActions = !embeddedRootId && !readOnly && (id === COLLECTIONS_ID || id === SHARE_LINKS_ID)
             const folderId = id.startsWith(FOLDER_PREFIX) ? id.slice(FOLDER_PREFIX.length) : null
             const dropKey = `rail:${id}`
             // "Assets" (root) and every folder row take drops; folder rows can also be dragged.
@@ -1435,7 +1664,7 @@ export default function FilesView({
 
                 {id === collectionsTailId &&
                   tree.getItemInstance(COLLECTIONS_ID).isExpanded() &&
-                  (creatingCollection || !hasCollections) && (
+                  !embeddedRootId && (creatingCollection || !hasCollections) && (
                     <div className="relative ps-[calc(var(--tree-indent)+2.5rem)] pe-1.5 pb-0.5 before:pointer-events-none before:absolute before:inset-y-0 before:-start-1.25 before:w-(--tree-indent) before:bg-[repeating-linear-gradient(to_right,transparent_0,transparent_calc(var(--tree-indent)-1px),var(--border)_calc(var(--tree-indent)-1px),var(--border)_calc(var(--tree-indent)))]">
                       {creatingCollection ? (
                         <input
@@ -1545,7 +1774,7 @@ export default function FilesView({
             {!readOnly && section === "assets" && !finding && (
               <StorageUsage workspaceId={workspaceId} profileId={profile?.id ?? null} />
             )}
-            {!readOnly && <StorageFilterBar filters={storageFilters} onChange={setStorageFilters} />}
+            {!readOnly && !embeddedRootId && <StorageFilterBar filters={storageFilters} onChange={setStorageFilters} />}
             {finding ? (
               <StorageFinder
                 workspaceId={workspaceId}
@@ -1589,7 +1818,14 @@ export default function FilesView({
                 <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
                   <div className={cn("grid", GRID_CLASSES[viewSize])}>
                     {visibleUploads.map((upload) => (
-                      <UploadCard key={upload.id} upload={upload} onDismiss={() => dismissUpload(upload.id)} />
+                      <UploadCard
+                        key={upload.id}
+                        upload={upload}
+                        onDismiss={() => dismissUpload(upload.id)}
+                        onRetry={() => void retryUpload(upload.id)}
+                        onCancel={() => cancelUpload(upload.id)}
+                        onChoose={(choice) => chooseUploadIntent(upload.id, choice)}
+                      />
                     ))}
                     {visibleFolders.map((folder) => {
                       const movable: MovableItem = {
@@ -1636,6 +1872,7 @@ export default function FilesView({
                           asset={asset}
                           isDragging={draggingKey === `ASSET:${asset.id}`}
                           dndProps={dragSourceProps(movable)}
+                          versionDrop={versionDropProps(asset)}
                           onContextMenu={() => setContextTarget({ type: "ASSET", asset })}
                           onOpen={canOpen ? () => void openAsset(asset) : undefined}
                           onDownload={

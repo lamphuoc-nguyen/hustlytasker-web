@@ -4,8 +4,8 @@ export type ExpiryUrgency = "normal" | "soon" | "today" | "expired" | "resolved"
 
 const ROLE_LABELS: Record<WorkspaceRole, string> = {
   OWNER: "Owner",
-  ADMIN: "Admin",
-  MEMBER: "Member",
+  ADMIN: "Supervisor",
+  MEMBER: "Editor",
 }
 
 const STATUS_LABELS: Record<InvitationStatus, string> = {

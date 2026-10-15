@@ -12,6 +12,8 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { canManageWorkspace, canSeeMoney } from "@/lib/access"
+import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { formatUsd } from "@/lib/format-money"
 import { looksLikeVideoLink } from "@/lib/video-preview"
 import { formatDateLabel } from "@/lib/format-invitation"
@@ -128,13 +130,20 @@ export function invoicesInPeriod<T extends Pick<InvoiceResponse, "payrollPeriodI
   return invoices.filter((invoice) => invoice.payrollPeriodId === period)
 }
 
-export default function ClientDetailSheet({
+export default function ClientDetailSheet(props: ClientDetailSheetProps) {
+  const { access, workspaceRole } = useActiveWorkspace()
+  const canViewFinance = canManageWorkspace(workspaceRole) && canSeeMoney(access)
+  return <ClientDetailContent key={`${props.workspaceId}:${props.client?.id}:${canViewFinance}`} {...props} canViewFinance={canViewFinance} />
+}
+
+function ClientDetailContent({
   client,
   onOpenChange,
   workspaceId,
   onOpenTask,
   onUpdated,
-}: ClientDetailSheetProps) {
+  canViewFinance,
+}: ClientDetailSheetProps & { canViewFinance: boolean }) {
   const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -154,7 +163,7 @@ export default function ClientDetailSheet({
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null)
   // Payroll period round C — which period's invoices the Billing history lists.
   const [invoicePeriod, setInvoicePeriod] = useState<string>(PAYROLL_PERIOD_ALL)
-  const periods = usePayrollPeriods(workspaceId, { enabled: client !== null })
+  const periods = usePayrollPeriods(workspaceId, { enabled: client !== null && canViewFinance })
 
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState("")
@@ -198,7 +207,7 @@ export default function ClientDetailSheet({
       .then((res) => setTasks(res.data.content))
       .catch((err) => setError(apiErrorMessage(err, "Failed to load tasks.")))
       .finally(() => setLoading(false))
-    getClientInvoices(workspaceId, client.id)
+    if (canViewFinance) getClientInvoices(workspaceId, client.id)
       .then((res) => setInvoices(res.data))
       .catch((err) => setInvoicesError(apiErrorMessage(err, "Failed to load invoices.")))
   }
@@ -249,7 +258,7 @@ export default function ClientDetailSheet({
    * back to SENT when one is deleted. So after a payment changes, the list is read again rather than patched here.
    */
   async function reloadInvoices(): Promise<InvoiceResponse[] | null> {
-    if (!client) return null
+    if (!client || !canViewFinance) return null
     const clientId = client.id
     try {
       const { data } = await getClientInvoices(workspaceId, clientId)
@@ -490,10 +499,10 @@ export default function ClientDetailSheet({
                     <Link2 className="size-3.5" />
                     Share link
                   </Button>
-                  <Button size="sm" className="w-32 gap-1.5" onClick={() => setInvoiceDialogOpen(true)}>
+                  {canViewFinance && <Button size="sm" className="w-32 gap-1.5" onClick={() => setInvoiceDialogOpen(true)}>
                     <Receipt className="size-3.5" />
                     Create invoice
-                  </Button>
+                  </Button>}
                 </div>
               </div>
             </div>
@@ -510,7 +519,7 @@ export default function ClientDetailSheet({
                 <StatTile label="Completed" value={loading ? "—" : completedTasks} />
                 <StatTile
                   label="Deposit balance"
-                  value={formatUsd(client.depositBalance)}
+                  value={client.depositBalance == null ? "—" : formatUsd(client.depositBalance)}
                 />
               </div>
 
@@ -546,7 +555,7 @@ export default function ClientDetailSheet({
                 defaultProjectId={client.parentId == null ? null : client.id}
               />
 
-              <Panel
+              {canViewFinance && <Panel
                 title="Billing history"
                 action={
                   showInvoicePeriodFilter && (
@@ -672,15 +681,15 @@ export default function ClientDetailSheet({
                     })}
                   </div>
                 )}
-              </Panel>
+              </Panel>}
 
-              <ClientPaymentsPanel
+              {canViewFinance && <ClientPaymentsPanel
                 key={`payments-${client.id}`}
                 workspaceId={workspaceId}
                 client={client}
                 invoices={invoices}
                 reloadInvoices={reloadInvoices}
-              />
+              />}
 
               <Panel title="Recent tasks & videos">
                 {loading ? (
@@ -742,7 +751,7 @@ export default function ClientDetailSheet({
               </Panel>
             </div>
 
-            <CreateInvoiceDialog
+            {canViewFinance && <CreateInvoiceDialog
               open={invoiceDialogOpen}
               onOpenChange={setInvoiceDialogOpen}
               client={client}
@@ -756,7 +765,7 @@ export default function ClientDetailSheet({
                   description: `${formatUsd(invoice.totalDue)} due`,
                 })
               }}
-            />
+            />}
             <ShareClientLinkDialog
               open={shareDialogOpen}
               onOpenChange={setShareDialogOpen}

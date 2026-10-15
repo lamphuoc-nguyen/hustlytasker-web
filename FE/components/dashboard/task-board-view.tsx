@@ -16,9 +16,10 @@ import { Badge } from "@/components/reui/badge"
 import { canManageWorkspace } from "@/lib/access"
 import { isKnownTaskStatus } from "@/lib/constants/task"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useScopedTaskList } from "@/lib/hooks/use-scoped-task-list"
 import { memberDisplayName, useWorkspaceMembers, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { useCommentUnreadCounts } from "@/lib/hooks/use-comment-unread-counts"
-import { ApiError, getTasks, updateTaskStatus } from "@/lib/api"
+import { ApiError, updateTaskStatus } from "@/lib/api"
 import type { TaskListItemResponse, TaskStatusValue } from "@/lib/api"
 import {
   EXTERNAL_TASK_DRAG_TYPE,
@@ -358,6 +359,7 @@ export default function TaskBoardView({ clientId }: { clientId?: number } = {}) 
     profile,
     workspaceId,
     workspaceRole,
+    access,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
@@ -366,7 +368,7 @@ export default function TaskBoardView({ clientId }: { clientId?: number } = {}) 
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
   const openTaskView = useOpenTask()
 
-  const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
+  const { tasks, reload: loadTasks, error: taskError } = useScopedTaskList(workspaceId, access, { size: TASKS_PAGE_SIZE, clientId })
   const taskIds = useMemo(() => tasks.map((t) => t.id), [tasks])
   const { counts: unreadComments, clearTask: clearUnreadComments } = useCommentUnreadCounts(workspaceId, taskIds)
 
@@ -398,27 +400,9 @@ export default function TaskBoardView({ clientId }: { clientId?: number } = {}) 
     setColumns(sourceColumns)
   }
 
-  const loadTasks = useCallback(async () => {
-    if (!workspaceId) return
-    try {
-      const res = await getTasks(workspaceId, { size: TASKS_PAGE_SIZE, clientId })
-      setTasks(res.data.content)
-    } catch (err) {
-      toast.add({
-        type: "error",
-        title: "Couldn't load tasks",
-        description: err instanceof ApiError ? err.message : "Failed to load tasks.",
-      })
-    }
-  }, [workspaceId, clientId])
-
   useEffect(() => {
-    async function run() {
-      if (!workspaceId) return
-      await loadTasks()
-    }
-    run()
-  }, [workspaceId, loadTasks])
+    if (taskError) toast.add({ type: "error", title: "Couldn't load tasks", description: taskError })
+  }, [taskError])
 
   // A board widget just created or claimed a task (see lib/task-events.ts) — pick it up.
   useEffect(() => {

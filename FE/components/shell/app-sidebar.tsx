@@ -4,6 +4,7 @@ import { memo, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
+import { ProductLogo } from "@/components/brand/product-logo"
 import { cn } from "@/lib/utils"
 
 /**
@@ -70,30 +71,16 @@ function FadeLabel({
   )
 }
 
-/** The circular badge mark on its own — the Velox rail shows it without the wordmark. */
+/** The HustlyTasker logo mark on its own — the rail shows it without the wordmark, in a 36px-tall slot. */
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background", className)}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
-        <path
-          d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 0 0 1.946-.806 3.42 3.42 0 0 1 4.438 0 3.42 3.42 0 0 0 1.946.806 3.42 3.42 0 0 1 3.138 3.138 3.42 3.42 0 0 0 .806 1.946 3.42 3.42 0 0 1 0 4.438 3.42 3.42 0 0 0-.806 1.946 3.42 3.42 0 0 1-3.138 3.138 3.42 3.42 0 0 0-1.946.806 3.42 3.42 0 0 1-4.438 0 3.42 3.42 0 0 0-1.946-.806 3.42 3.42 0 0 1-3.138-3.138 3.42 3.42 0 0 0-.806-1.946 3.42 3.42 0 0 1 0-4.438 3.42 3.42 0 0 0 .806-1.946 3.42 3.42 0 0 1 3.138-3.138Z"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+    <span className={cn("flex h-9 shrink-0 items-center justify-center", className)}>
+      <ProductLogo height={22} />
     </span>
   )
 }
 
-/**
- * Same circular badge mark as the public site's navbar (components/layout/navbar.tsx
- * LogoMark) — reused here as an inline SVG rather than imported, since that
- * version hardcodes light/dark hex colors for the marketing page's section
- * backgrounds, whereas this one just uses `bg-foreground`/`currentColor` so
- * it tracks the app's own light/dark theme automatically.
- */
+/** The logo mark plus the product name, which fades in as the rail expands. */
 function SidebarLogo({
   expanded,
   homeHref,

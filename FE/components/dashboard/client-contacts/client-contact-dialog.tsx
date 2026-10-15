@@ -65,6 +65,7 @@ export function ClientContactDialog({
   onOpenChange,
   workspaceId,
   clientId,
+  folderId,
   contact,
   projects,
   defaultProjectId,
@@ -75,6 +76,7 @@ export function ClientContactDialog({
   workspaceId: string
   /** The brand or project the directory was opened on (the API path). */
   clientId: number
+  folderId?: string | null
   /** null = a new contact. */
   contact: ClientContactResponse | null
   /** The brand's projects, for "Hears about"; empty hides the choice. */
@@ -136,8 +138,8 @@ export function ClientContactDialog({
     try {
       const payload = buildContactRequest(draft, savedConfigured, isNew)
       const { data } = contact
-        ? await updateClientContact(workspaceId, clientId, contact.id, payload)
-        : await createClientContact(workspaceId, clientId, payload)
+        ? await updateClientContact(workspaceId, clientId, contact.id, payload, folderId)
+        : await createClientContact(workspaceId, clientId, payload, folderId)
       toast.add({ type: "success", title: isNew ? `${data.name} added` : "Contact saved" })
       onSaved(data, isNew)
       onOpenChange(false)
@@ -162,7 +164,7 @@ export function ClientContactDialog({
         <DialogHeader>
           <DialogTitle>{isNew ? "Add contact" : "Edit contact"}</DialogTitle>
           <DialogDescription>
-            Someone at the client who reviews your work. Velox messages them on the channels you turn on.
+            Someone at the client who reviews your work. HustlyTasker messages them on the channels you turn on.
           </DialogDescription>
         </DialogHeader>
 
@@ -353,7 +355,7 @@ export function ClientContactDialog({
             {errors.channels && <FieldError id={`${id}-channels-error`}>{errors.channels}</FieldError>}
           </fieldset>
 
-          {projectItems.length > 1 && (
+          {!folderId && projectItems.length > 1 && (
             <Field>
               <FieldLabel htmlFor={`${id}-project`}>Hears about</FieldLabel>
               <Select

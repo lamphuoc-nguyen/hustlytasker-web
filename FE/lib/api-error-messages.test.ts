@@ -20,8 +20,10 @@ const LISTED_CODES = [
   1252, // impersonation: an action that is the other user's to take (r3-final: sign out everywhere)
   // Payroll periods (round C, contract ka-api-contract.md §7)
   1596, ...range(1603, 1609),
+  ...range(1611, 1614), // video review R0: member access and delegation
   1197, 1199, 1200, 1201, 1202, 1203, 1348, 1355, 1357, 1512,
   1102, 1103, 1109, 1117, 1125, 1126, 429,
+  1363, 1366, 1412, // video review R1: a task created in a subfolder, a brand created in a brand folder
 ]
 
 describe("apiErrorMessage", () => {

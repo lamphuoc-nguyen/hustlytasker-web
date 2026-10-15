@@ -6,7 +6,7 @@ import { Send, UserPlus } from "lucide-react"
 
 import { canManageWorkspace } from "@/lib/access"
 import { apiErrorMessage } from "@/lib/api-error-messages"
-import { createClientInvites, getClientContacts, getClientInvites, revokeClientInvite } from "@/lib/api"
+import { createClientInvites, getClientContacts, getClientInvites, getFolderResources, revokeClientInvite } from "@/lib/api"
 import type { ClientContactResponse, ClientInviteResponse } from "@/lib/api"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
@@ -79,12 +79,14 @@ export function InviteClientDialog({
   onOpenChange,
   taskId,
   clientId,
+  projectFolderId,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   taskId: string
   /** The task's client: its brand or one of the brand's projects; null = not on a brand yet. */
   clientId: number | null
+  projectFolderId?: string | null
 }) {
   const listId = useId()
   const { workspaceId, workspaceRole } = useActiveWorkspace()
@@ -129,7 +131,10 @@ export function InviteClientDialog({
     let cancelled = false
     async function load(ws: string, client: number) {
       try {
-        const [contactsRes, invitesRes] = await Promise.all([getClientContacts(ws, client), getClientInvites(taskId)])
+        const folder = projectFolderId ? (await getFolderResources(ws, projectFolderId)).data : null
+        const [contactsRes, invitesRes] = await Promise.all([
+          folder?.mode === "INDEPENDENT" ? Promise.resolve({ data: folder.contacts }) : getClientContacts(ws, client), getClientInvites(taskId),
+        ])
         if (cancelled) return
         setContacts(contactsRes.data)
         setInvites(invitesRes.data)
@@ -141,7 +146,7 @@ export function InviteClientDialog({
     return () => {
       cancelled = true
     }
-  }, [canLoad, workspaceId, clientId, taskId])
+  }, [canLoad, workspaceId, clientId, taskId, projectFolderId])
 
   if (!isWorkspaceAdmin) return null
 
@@ -231,7 +236,7 @@ export function InviteClientDialog({
                 <legend className="mb-2 text-xs font-medium text-muted-foreground">People at {brandName}</legend>
                 {contactList.length === 0 ? (
                   <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
-                    No client contacts yet. Add them under Client contacts on the brand&apos;s page.
+                    No client contacts yet. Add them under Client contacts in this task&apos;s folder or project.
                     {clientId !== null && (
                       <Link
                         href={`/dashboard/projects/${scope?.brandId ?? clientId}`}

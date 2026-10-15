@@ -40,6 +40,7 @@ import DownloadPolicyPanel from "@/components/dashboard/settings/download-policy
 import PortalAppearancePanel from "@/components/dashboard/settings/portal-appearance-panel"
 import PlanFeatureRow from "@/components/dashboard/settings/plan-feature-row"
 import TeamPermissionsPanel from "@/components/dashboard/settings/team-permissions-panel"
+import MemberPermissionsPanel from "@/components/dashboard/settings/member-permissions-panel"
 import MediaWorkflowPanel from "@/components/dashboard/settings/media-workflow-panel"
 import WorkloadCapacityPanel from "@/components/dashboard/settings/workload-capacity-panel"
 import NotificationMatrixPanel from "@/components/dashboard/settings/notification-matrix-panel"
@@ -316,6 +317,7 @@ export default function WorkspaceSettingsView({
       {tab === "team" && (
         <div className="flex flex-col gap-8">
           <TeamPermissionsPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
+          <MemberPermissionsPanel key={`member-access:${workspaceId}`} workspaceId={workspaceId} />
           {(canManageTeamAccess || canRequestTeamAccess) && (
             <section className="flex flex-col gap-3">
               <div>
@@ -365,7 +367,7 @@ export default function WorkspaceSettingsView({
           />
           <PlanFeatureRow
             title="White label"
-            description="Remove “Powered by Velox” from the portal and from review links."
+            description="Remove “Powered by HustlyTasker” from the portal and from review links."
             available={hasFeature("WHITE_LABEL")}
           />
           <PlanFeatureRow

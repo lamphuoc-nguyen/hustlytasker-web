@@ -5,6 +5,7 @@ import Link from "next/link"
 
 import { getInitials } from "@/lib/utils"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import type { ViewLocation } from "@/lib/api/view-scope"
 import { ApiError, BILLING_FEATURE_NOT_IN_PLAN, getTeamAnalytics } from "@/lib/api"
 import type { AnalyticsEntryResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
@@ -30,10 +31,12 @@ function plural(count: number, one: string, many: string) {
  * assigned-task count, on-time rate, trend or date window either. Round C: one payroll period at a time (default: the
  * newest open one), or all periods.
  */
-export default function TeamPerformanceView() {
+export default function TeamPerformanceView({ clientId, projectFolderId }: ViewLocation = {}) {
   const {
     profile,
     workspaceId,
+    access,
+    handleAccessError,
     loading: workspaceLoading,
     error: workspaceError,
     reload: reloadWorkspace,
@@ -42,7 +45,7 @@ export default function TeamPerformanceView() {
   const period = useReportPeriod(workspaceId)
   const periodQuery = period.query
   // The rows of which workspace and period — another period's rows are never shown as this one's.
-  const requestKey = `${workspaceId ?? ""}|${periodQuery ?? ""}`
+  const requestKey = `${workspaceId ?? ""}|${periodQuery ?? ""}|${clientId ?? ""}|${projectFolderId ?? ""}|${JSON.stringify(access?.permissions.VIEW_WORKLOAD)}`
   const [data, setData] = useState<{ key: string; rows: AnalyticsEntryResponse[] } | null>(null)
   const [error, setError] = useState<{ key: string; message: string; notInPlan: boolean } | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
@@ -50,18 +53,20 @@ export default function TeamPerformanceView() {
   useEffect(() => {
     if (!workspaceId) return
     const id = workspaceId
-    const key = `${id}|${periodQuery ?? ""}`
+    const key = requestKey
     let cancelled = false
 
     async function load() {
       try {
         // No period sent = the server's default (the newest open period, else the newest, else the whole workspace).
-        const { data: rows } = periodQuery ? await getTeamAnalytics(id, periodQuery) : await getTeamAnalytics(id)
+        const { data: rows } = await getTeamAnalytics(id, periodQuery, { clientId, projectFolderId })
         if (cancelled) return
         setData({ key, rows })
         setError(null)
       } catch (err) {
         if (cancelled) return
+        handleAccessError?.(err)
+        setData(null)
         setError({
           key,
           // English only (1603 for a period deleted meanwhile, plan codes…) — never the server's text.
@@ -75,7 +80,7 @@ export default function TeamPerformanceView() {
     return () => {
       cancelled = true
     }
-  }, [workspaceId, periodQuery, reloadToken])
+  }, [workspaceId, periodQuery, reloadToken, clientId, projectFolderId, requestKey, handleAccessError])
 
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
@@ -90,9 +95,9 @@ export default function TeamPerformanceView() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-heading text-2xl font-semibold text-foreground">Team Performance</h1>
+          <h1 className="font-heading text-2xl font-semibold text-foreground">Workload</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Completed tasks for everyone who has finished a task.
+            Completed tasks within your access and the selected project or subfolder.
           </p>
           <ReportScopeNote scope={period.scope} className="mt-1 text-xs text-muted-foreground" />
         </div>

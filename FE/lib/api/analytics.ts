@@ -10,6 +10,7 @@
  */
 
 import { apiFetch } from "./client";
+import { viewQuery, type ViewLocation } from "./view-scope";
 import type {
   AnalyticsEntryResponse,
   ApiResponse,
@@ -34,8 +35,9 @@ function periodQuery(periodId?: PayrollReportPeriod): string {
 export async function getLeaderboard(
   workspaceId: string,
   periodId?: PayrollReportPeriod,
+  location?: ViewLocation,
 ): Promise<ApiResponse<LeaderboardEntryResponse[]>> {
-  return apiFetch<LeaderboardEntryResponse[]>(`${workspacePath(workspaceId)}/leaderboard${periodQuery(periodId)}`);
+  return apiFetch<LeaderboardEntryResponse[]>(`${workspacePath(workspaceId)}/leaderboard${viewQuery(periodId, location)}`);
 }
 
 /**
@@ -54,8 +56,9 @@ export async function refreshLeaderboard(workspaceId: string): Promise<ApiRespon
 export async function getTeamAnalytics(
   workspaceId: string,
   periodId?: PayrollReportPeriod,
+  location?: ViewLocation,
 ): Promise<ApiResponse<AnalyticsEntryResponse[]>> {
-  return apiFetch<AnalyticsEntryResponse[]>(`${workspacePath(workspaceId)}/analytics${periodQuery(periodId)}`);
+  return apiFetch<AnalyticsEntryResponse[]>(`${workspacePath(workspaceId)}/analytics${viewQuery(periodId, location)}`);
 }
 
 /**

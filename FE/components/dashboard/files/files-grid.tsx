@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react"
 import {
   AlertCircle,
+  CheckCircle2,
   CloudUpload,
   File as FileIcon,
   FileText,
@@ -21,6 +22,7 @@ import {
   Link2,
   MoreHorizontal,
   Pencil,
+  RotateCcw,
   Trash2,
   Ungroup,
   X,
@@ -36,8 +38,8 @@ import {
   isProcessing,
   type DragSourceHandlers,
   type DropZoneHandlers,
-  type UploadItem,
 } from "@/components/dashboard/files/files-shared"
+import { TERMINAL_PHASES, uploadStatusText, type UploadQueueItem } from "@/components/dashboard/files/upload-queue"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -87,26 +89,64 @@ export function EmptyState({ hasQuery, onUploadClick }: { hasQuery: boolean; onU
   )
 }
 
-export function UploadCard({ upload, onDismiss }: { upload: UploadItem; onDismiss: () => void }) {
+/**
+ * One file of the upload queue (video-review R6, `upload-queue.ts`): waiting, uploading, processing, ready, or failed —
+ * each with its own action. "Uploaded" and "ready to watch" are different steps, and say so.
+ */
+export function UploadCard({
+  upload,
+  onDismiss,
+  onRetry,
+  onCancel,
+  onChoose,
+}: {
+  upload: UploadQueueItem
+  onDismiss: () => void
+  onRetry: () => void
+  onCancel: () => void
+  onChoose: (choice: "NEW_ASSET" | "NEW_VERSION") => void
+}) {
   const percent = upload.totalBytes > 0 ? Math.round((upload.loadedBytes / upload.totalBytes) * 100) : 0
+  const failed = upload.phase === "FAILED_UPLOAD" || upload.phase === "FAILED_PROCESSING"
+  const working = upload.phase === "UPLOADED" || upload.phase === "PROCESSING"
+  const status = uploadStatusText(upload)
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card">
+    <div
+      data-upload-phase={upload.phase}
+      className={cn(
+        "flex flex-col overflow-hidden rounded-xl border bg-card",
+        upload.phase === "NEEDS_CHOICE" ? "border-amber-500/60" : "border-border"
+      )}
+    >
       <div className="relative flex aspect-video flex-col items-center justify-center gap-2 bg-muted/60 px-4">
-        {upload.error ? (
+        {upload.phase === "NEEDS_CHOICE" ? (
+          <div className="flex w-full flex-col gap-1.5">
+            <p className="text-center text-xs text-muted-foreground">
+              A file named &ldquo;{upload.conflictAssetName}&rdquo; is already here.
+            </p>
+            <Button size="xs" variant="secondary" onClick={() => onChoose("NEW_ASSET")}>
+              Upload as new file
+            </Button>
+            <Button size="xs" variant="outline" onClick={() => onChoose("NEW_VERSION")} className="truncate">
+              Add as new version of &ldquo;{upload.conflictAssetName}&rdquo;
+            </Button>
+          </div>
+        ) : failed ? (
           <>
             <AlertCircle className="size-6 text-destructive" strokeWidth={1.75} />
-            <p className="line-clamp-2 text-center text-xs text-destructive">{upload.error}</p>
-            <Button
-              variant="secondary"
-              size="icon-sm"
-              onClick={onDismiss}
-              className="absolute top-1.5 right-1.5 shadow-sm"
-              aria-label="Dismiss"
-            >
-              <X className="size-4" />
-            </Button>
+            <p className="line-clamp-2 text-center text-xs text-destructive">{upload.error ?? status}</p>
+            {upload.phase === "FAILED_UPLOAD" && (
+              <Button size="xs" variant="secondary" className="gap-1" onClick={onRetry}>
+                <RotateCcw className="size-3" />
+                Retry
+              </Button>
+            )}
           </>
+        ) : upload.phase === "READY" ? (
+          <CheckCircle2 className="size-6 text-primary-ink" strokeWidth={1.75} />
+        ) : working ? (
+          <Spinner className="size-5 text-muted-foreground" />
         ) : (
           <>
             <CloudUpload className="size-6 text-muted-foreground" strokeWidth={1.5} />
@@ -115,13 +155,39 @@ export function UploadCard({ upload, onDismiss }: { upload: UploadItem; onDismis
             </div>
           </>
         )}
+        {(TERMINAL_PHASES.has(upload.phase) || upload.phase === "FAILED_UPLOAD") && (
+          <Button
+            variant="secondary"
+            size="icon-sm"
+            onClick={onDismiss}
+            className="absolute top-1.5 right-1.5 shadow-sm"
+            aria-label="Dismiss"
+          >
+            <X className="size-4" />
+          </Button>
+        )}
+        {(upload.phase === "QUEUED" || upload.phase === "UPLOADING" || upload.phase === "NEEDS_CHOICE") && (
+          <Button
+            variant="secondary"
+            size="icon-sm"
+            onClick={onCancel}
+            className="absolute top-1.5 right-1.5 shadow-sm"
+            aria-label="Cancel upload"
+          >
+            <X className="size-4" />
+          </Button>
+        )}
       </div>
       <div className="flex flex-col gap-0.5 p-3">
         <p className="truncate text-sm font-medium text-foreground" title={upload.name}>
           {upload.name}
         </p>
-        <p className="text-xs text-muted-foreground">
-          {upload.error ? "Upload failed" : `Uploading… ${percent}% of ${formatBytes(upload.totalBytes)}`}
+        <p className="truncate text-xs text-muted-foreground" title={status}>
+          {upload.intent === "NEW_VERSION" && upload.targetAssetName && upload.phase !== "NEEDS_CHOICE"
+            ? `New version of “${upload.targetAssetName}” · `
+            : ""}
+          {status}
+          {upload.phase === "UPLOADING" ? ` of ${formatBytes(upload.totalBytes)}` : ""}
         </p>
       </div>
     </div>
@@ -325,6 +391,7 @@ export function FileCard({
   asset,
   isDragging,
   dndProps,
+  versionDrop,
   onContextMenu,
   onOpen,
   onDownload,
@@ -341,6 +408,11 @@ export function FileCard({
   asset: ReviewExplorerAssetResponse
   isDragging: boolean
   dndProps: DragSourceHandlers
+  /**
+   * Video-review R6 (V14): files dropped from the computer onto this card become its next version. `active` while a
+   * drop would land here — the card says so before the drop. Absent = this card takes no drops.
+   */
+  versionDrop?: { props: DropZoneHandlers; active: boolean }
   onContextMenu: () => void
   onOpen?: () => void
   /** Downloads the current version; only offered where the versions dialog isn't. */
@@ -368,11 +440,14 @@ export function FileCard({
   return (
     <div
       {...dndProps}
+      {...versionDrop?.props}
       onContextMenu={onContextMenu}
+      data-version-drop-target={versionDrop?.active || undefined}
       className={cn(
         "group flex flex-col overflow-hidden rounded-xl border border-border bg-card transition-[opacity,box-shadow]",
         isDragging && "opacity-50",
-        selected && "border-primary ring-2 ring-primary/40"
+        selected && "border-primary ring-2 ring-primary/40",
+        versionDrop?.active && "border-primary ring-2 ring-primary/50"
       )}
     >
       <div
@@ -391,6 +466,11 @@ export function FileCard({
         )}
       >
         <AssetPreview asset={asset} />
+        {versionDrop?.active && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-primary/80 p-3 text-center">
+            <p className="text-sm font-semibold text-primary-foreground">Drop to add a version to &ldquo;{asset.name}&rdquo;</p>
+          </div>
+        )}
         {/* Its own click target — must not open the file underneath. */}
         {onToggleSelect && (
           <span

@@ -5,7 +5,6 @@ import Link from "next/link"
 import {
   ArrowUpDown,
   Check,
-  ClipboardList,
   CornerDownRight,
   FileText,
   History,
@@ -44,11 +43,12 @@ import type {
   TaskDocumentResponse,
   TaskResponse,
 } from "@/lib/api"
+import ReviewInstructions from "@/components/dashboard/review/review-instructions"
 import { cn, getInitials } from "@/lib/utils"
 import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { guidedReviewAction } from "@/lib/review-send"
-import { canManageWorkspace, canWritePayroll } from "@/lib/access"
+import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
@@ -63,7 +63,6 @@ import { toast } from "@/components/ui/toast"
 import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import TaskDocumentEditor from "@/components/dashboard/task-document-editor"
 import type { DocumentEditorHandle } from "@/components/dashboard/task-document-editor"
-import ReviewInstructions from "@/components/dashboard/review/review-instructions"
 import { managedByLabel } from "@/components/dashboard/task/task-manager-field"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
@@ -634,8 +633,8 @@ export default function DocumentReviewView({
 
   const panelTabs = [
     { key: "comments" as const, label: "Review", icon: MessageSquare, count: allOpenCount },
+    { key: "instructions" as const, label: "Instructions", icon: FileText, count: 0 },
     { key: "versions" as const, label: "Versions", icon: History, count: versions.length },
-    { key: "instructions" as const, label: "Instructions", icon: ClipboardList, count: 0 },
   ]
 
   const panel = (
@@ -670,14 +669,7 @@ export default function DocumentReviewView({
 
       {sidebarTab === "instructions" ? (
         <div className="flex-1 overflow-y-auto">
-          <ReviewInstructions
-            task={task}
-            canEdit={isWorkspaceAdmin}
-            canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
-            onTaskSaved={setTask}
-            members={members}
-            currentUserId={currentUser?.id}
-          />
+          <ReviewInstructions key={task?.id} task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
         </div>
       ) : sidebarTab === "versions" ? (
         <div className="flex flex-1 flex-col overflow-y-auto">

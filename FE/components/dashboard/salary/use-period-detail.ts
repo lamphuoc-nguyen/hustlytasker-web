@@ -56,7 +56,7 @@ export function usePeriodDetail(workspaceId: string | null, periodId: string | n
             key,
             tick: asked,
             // A failed reload of the same period keeps its figures on screen; another period's never show.
-            detail: prev?.key === key ? prev.detail : null,
+            detail: apiErrorCode(err) === 1615 || apiErrorCode(err) === 1103 ? null : prev?.key === key ? prev.detail : null,
             error: apiErrorMessage(err, "Couldn't load this period's payroll."),
             errorCode: apiErrorCode(err) ?? null,
           }))

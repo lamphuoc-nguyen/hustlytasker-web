@@ -21,7 +21,8 @@ import { cn, getInitials } from "@/lib/utils"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { formatClockMs } from "@/lib/format-timecode"
 import { drawingTooLarge, parseDrawing, toAnnotation } from "@/lib/review-drawing"
-import type { DrawingStroke } from "@/lib/review-drawing"
+import { clampRangeToVersion } from "@/lib/review-range"
+import type { DrawingShape } from "@/lib/review-drawing"
 import {
   COMMENT_ATTACHMENT_ACCEPT,
   COMMENT_ATTACHMENT_MAX_COUNT,
@@ -111,7 +112,7 @@ export function CommentsPanel({
   section: Section | null
   drawing: PendingDrawing | null
   onExtrasPosted: () => void
-  onShowDrawing: (commentId: string, atMs: number | null, strokes: DrawingStroke[]) => void
+  onShowDrawing: (commentId: string, atMs: number | null, shapes: DrawingShape[]) => void
   withIdentity: (reason: string, action: () => Promise<void>) => void
   reidentify: (reason: string, action: () => Promise<void>) => void
   onForgetIdentity: () => void
@@ -159,14 +160,21 @@ export function CommentsPanel({
     filter === "all" ? true : filter === "open" ? !t.root.resolvedAt : !!t.root.resolvedAt
   )
   const isRoot = !replyTo
-  const ranged = isRoot && isVideo && section?.endMs != null ? { startMs: section.startMs, endMs: section.endMs } : null
-  const hasDrawing = isRoot && isVideo && !!drawing && drawing.strokes.length > 0
+  // The range never ends past this version: the player's media length can run a few ms past the stored one, and the
+  // server refuses a range that does (1295) — the same clamp as the staff page. Clamped to nothing, it is a point.
+  const clampedSection =
+    isRoot && isVideo && section?.endMs != null
+      ? clampRangeToVersion({ startMs: section.startMs, endMs: section.endMs }, version.durationMs)
+      : null
+  const ranged = clampedSection?.range ?? null
+  const sectionPointMs = clampedSection && !clampedSection.range ? clampedSection.pointMs : null
+  const hasDrawing = isRoot && isVideo && !!drawing && drawing.shapes.length > 0
 
   function submit() {
     const body = draft.trim()
     if ((!body && pendingFiles.length === 0 && !hasDrawing) || posting) return
-    if (hasDrawing && drawingTooLarge(drawing!.strokes)) {
-      setPostError("That drawing is too detailed to save — undo a few strokes.")
+    if (hasDrawing && drawingTooLarge(drawing!.shapes)) {
+      setPostError("That drawing is too detailed to save — undo a few shapes.")
       return
     }
     const files = pendingFiles
@@ -179,15 +187,17 @@ export function CommentsPanel({
         ? undefined
         : ranged
           ? ranged.startMs
-          : hasDrawing
+          : sectionPointMs != null
+            ? sectionPointMs
+            : hasDrawing
             ? drawing!.atMs
             : pinToTime
               ? currentTimeMs
               : undefined,
       durationMs: ranged ? ranged.endMs - ranged.startMs : undefined,
-      annotation: hasDrawing ? toAnnotation(drawing!.strokes) : undefined,
+      annotation: hasDrawing ? toAnnotation(drawing!.shapes) : undefined,
     }
-    const usedExtras = !!ranged || hasDrawing
+    const usedExtras = !!ranged || sectionPointMs != null || hasDrawing
     const reason = "Add your name so the team knows who left this comment."
     const send = async () => {
       setPosting(true)
@@ -318,7 +328,7 @@ export function CommentsPanel({
       canResolve: allowComments && comment.parentId === null && (comment.mine || comment.guestName !== null),
       onToggleResolved: () => toggleResolved(comment),
       onShowDrawing: drawingShown
-        ? () => onShowDrawing(comment.id, comment.timecodeMs, drawingShown.strokes)
+        ? () => onShowDrawing(comment.id, comment.timecodeMs, drawingShown.items)
         : undefined,
       // Reacting, editing and deleting all count as commenting, which the link may turn off.
       canReact: allowComments,
@@ -544,7 +554,7 @@ export function CommentsPanel({
               onChange={(e) => addPendingFiles(e.target.files)}
             />
             {postError && <p className="px-1 text-xs text-destructive">{postError}</p>}
-            {isVideo && !replyTo && canComment && !ranged && !hasDrawing && (
+            {isVideo && !replyTo && canComment && !ranged && sectionPointMs == null && !hasDrawing && (
               <label className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground select-none">
                 <input
                   type="checkbox"

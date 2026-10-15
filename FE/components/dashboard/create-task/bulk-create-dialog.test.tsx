@@ -195,13 +195,34 @@ describe("Several tasks drafts (VQ-20)", () => {
     // Saved by the close itself, while the form is still on screen — not left to a debounce or to the unmount, which
     // in a browser only comes after the closing animation.
     expect(writes).toEqual([{ dialogOnScreen: true }])
-    expect(storedDraft()?.data).toMatchObject({ names: "QA-one\nQA-two", linkRaw: "https://example.invalid/QA-raw" })
+    expect(storedDraft()?.data).toMatchObject({ names: "QA-one\nQA-two", resourceLinkDrafts: { RAW_FOOTAGE: "https://example.invalid/QA-raw" } })
     await waitClosed()
 
     dialog = await openSeveral()
     expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
     expect(namesBox(dialog)).toHaveValue("QA-one\nQA-two")
     expect(field(dialog, "Raw footage")).toHaveValue("https://example.invalid/QA-raw")
+  })
+
+  it("creates with free text from both added items and unfinished resource inputs", async () => {
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one\nQA-two" } })
+    fireEvent.change(field(dialog, "Raw footage"), { target: { value: "Cảnh quay khách gửi" } })
+    fireEvent.click(within(within(dialog).getByRole("region", { name: "Raw footage" })).getByRole("button", { name: "Add" }))
+    await waitFor(() => expect(field(dialog, "Raw footage")).toHaveValue(""))
+    const fields = [["B-rolls", "BROLLS", "Thêm cảnh phòng khám"], ["Collect files", "COLLECT_FILES", "drive.google.com/example"], ["Submission folder", "SUBMISSION_FOLDER", "Bàn giao tại đây"], ["References", "REFERENCES", "Giữ phong cách cũ | màu xanh"]]
+    for (const [label, , value] of fields) fireEvent.change(field(dialog, label), { target: { value } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    expect(createTasksInScope).toHaveBeenCalledWith("ws-1", PROJECT_12, expect.objectContaining({
+      titles: ["QA-one", "QA-two"],
+      extras: expect.objectContaining({ resourceItems: [
+        { slot: "RAW_FOOTAGE", kind: "URL", url: "Cảnh quay khách gửi" },
+        ...fields.map(([, slot, url]) => ({ slot, kind: "URL", url })),
+      ] }),
+    }))
   })
 
   it("restores every field of the form", async () => {
@@ -211,11 +232,11 @@ describe("Several tasks drafts (VQ-20)", () => {
     const dialog = await openSeveral()
     expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
     expect(namesBox(dialog)).toHaveValue("QA-one\nQA-two")
-    expect(field(dialog, "Raw footage")).toHaveValue("https://example.invalid/QA-raw")
-    expect(field(dialog, "B-rolls")).toHaveValue("https://example.invalid/QA-broll")
-    expect(field(dialog, "Sample project / Collect files")).toHaveValue("https://example.invalid/QA-collect")
-    expect(field(dialog, "Submission folder")).toHaveValue("https://example.invalid/QA-submit")
-    expect(field(dialog, "References")).toHaveValue("https://example.invalid/QA-ref")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-raw" })).toHaveAttribute("href", "https://example.invalid/QA-raw")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-broll" })).toHaveAttribute("href", "https://example.invalid/QA-broll")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-collect" })).toHaveAttribute("href", "https://example.invalid/QA-collect")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-submit" })).toHaveAttribute("href", "https://example.invalid/QA-submit")
+    expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-ref" })).toHaveAttribute("href", "https://example.invalid/QA-ref")
     expect(field(dialog, "Job price (USD)")).toHaveValue("120.5")
     expect(field(dialog, "Editor reward (VND)")).toHaveValue("750.000")
     expect(within(dialog).getByLabelText("Deadline time")).toHaveValue("09:30")

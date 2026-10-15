@@ -54,7 +54,7 @@ export default function DiscussionDock({
 }) {
   const [sync, setSync] = useState<SyncState>("loading")
   const { roots } = useClientTree()
-  const references = useMemo(() => ({ projects: projectReferences(roots), tasks }), [roots, tasks])
+  const references = useMemo(() => ({ projects: channelKeyProp?.startsWith("folder:") ? projectReferences(roots).filter(p => p.id === projectId) : projectReferences(roots), tasks }), [roots, tasks, channelKeyProp, projectId])
   const channelKey = channelKeyProp ?? `project:${projectId}`
 
   return (
@@ -79,7 +79,7 @@ export default function DiscussionDock({
             </span>
           </p>
         </div>
-        <Button
+        {!channelKey.startsWith("folder:") && <Button
           variant="ghost"
           size="icon-sm"
           aria-label="Open in Discussions"
@@ -88,7 +88,7 @@ export default function DiscussionDock({
           render={<Link href={`/dashboard/discussions?channel=${encodeURIComponent(channelKey)}`} />}
         >
           <Maximize2 className="size-3.5" />
-        </Button>
+        </Button>}
         <Button variant="ghost" size="icon-sm" aria-label="Close discussion — your draft is kept" onClick={onClose}>
           <X className="size-4" />
         </Button>

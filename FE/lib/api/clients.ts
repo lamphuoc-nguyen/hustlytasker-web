@@ -1,3 +1,4 @@
+import { projectResourcePath } from "./resource-scope"
 /**
  * clientService — typed wrappers around every /api/v1/workspaces/{id}/crm/clients endpoint (F15).
  *
@@ -314,36 +315,41 @@ export async function setClientStage(
 export async function getClientBrief(
   workspaceId: string,
   clientId: number,
+  folderId?: string | null,
 ): Promise<ApiResponse<ClientBriefResponse>> {
   return apiFetch<ClientBriefResponse>(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/crm/clients/${clientId}/brief`,
+    projectResourcePath(workspaceId, clientId, "brief", folderId),
   );
 }
 
-/** Profile ADMIN+. Pass HTML already run through `sanitizeNotesHtml`; `null` clears the brief. */
+/** EDIT_BRIEF in this workspace. A stale revision returns 1616 with the current brief; never silently overwrites. */
 export async function setClientBrief(
   workspaceId: string,
   clientId: number,
   brief: string | null,
+  baseRevision: number,
+  keepalive = false,
+  folderId?: string | null,
 ): Promise<ApiResponse<ClientBriefResponse>> {
   return apiFetch<ClientBriefResponse>(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/crm/clients/${clientId}/brief`,
-    { method: "PUT", body: JSON.stringify({ brief }) },
+    projectResourcePath(workspaceId, clientId, "brief", folderId),
+    { method: "PUT", body: JSON.stringify({ brief, baseRevision }), keepalive },
   );
 }
 
 // ─── Project links (V30, /crm/clients/{id}/links) ─────────────────────────────
 
-function linksPath(workspaceId: string, clientId: number) {
-  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/crm/clients/${clientId}/links`;
+function linksPath(workspaceId: string, clientId: number, folderId?: string | null) {
+  return projectResourcePath(workspaceId, clientId, "links", folderId);
 }
 
 /** A project's links, oldest first. Workspace ADMIN+. */
 export async function getClientLinks(
   workspaceId: string,
   clientId: number,
+  folderId?: string | null,
 ): Promise<ApiResponse<ClientLinkResponse[]>> {
-  return apiFetch<ClientLinkResponse[]>(linksPath(workspaceId, clientId));
+  return apiFetch<ClientLinkResponse[]>(linksPath(workspaceId, clientId, folderId));
 }
 
 /** Profile ADMIN+. At most 50 links per project. */
@@ -351,8 +357,9 @@ export async function createClientLink(
   workspaceId: string,
   clientId: number,
   payload: ClientLinkRequest,
+  folderId?: string | null,
 ): Promise<ApiResponse<ClientLinkResponse>> {
-  return apiFetch<ClientLinkResponse>(linksPath(workspaceId, clientId), {
+  return apiFetch<ClientLinkResponse>(linksPath(workspaceId, clientId, folderId), {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -363,8 +370,9 @@ export async function updateClientLink(
   clientId: number,
   linkId: string,
   payload: ClientLinkRequest,
+  folderId?: string | null,
 ): Promise<ApiResponse<ClientLinkResponse>> {
-  return apiFetch<ClientLinkResponse>(`${linksPath(workspaceId, clientId)}/${encodeURIComponent(linkId)}`, {
+  return apiFetch<ClientLinkResponse>(`${linksPath(workspaceId, clientId, folderId)}/${encodeURIComponent(linkId)}`, {
     method: "PUT",
     body: JSON.stringify(payload),
   });
@@ -374,8 +382,9 @@ export async function deleteClientLink(
   workspaceId: string,
   clientId: number,
   linkId: string,
+  folderId?: string | null,
 ): Promise<ApiResponse<void>> {
-  return apiFetch<void>(`${linksPath(workspaceId, clientId)}/${encodeURIComponent(linkId)}`, {
+  return apiFetch<void>(`${linksPath(workspaceId, clientId, folderId)}/${encodeURIComponent(linkId)}`, {
     method: "DELETE",
   });
 }

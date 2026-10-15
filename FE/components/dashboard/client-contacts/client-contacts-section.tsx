@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react"
 import { Archive, Pencil, Plus, UsersRound } from "lucide-react"
 
-import { canManageWorkspace } from "@/lib/access"
+import { canEdit as canEditResource, canManageWorkspace } from "@/lib/access"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { archiveClientContact, getClientContacts } from "@/lib/api"
 import type { ClientContactResponse } from "@/lib/api"
@@ -46,6 +46,7 @@ function scopeLabel(contact: ClientContactResponse, projects: ContactProjectOpti
 export function ClientContactsSection({
   workspaceId,
   clientId,
+  folderId,
   brandName,
   projects,
   defaultProjectId = null,
@@ -53,6 +54,7 @@ export function ClientContactsSection({
 }: {
   workspaceId: string
   clientId: number
+  folderId?: string | null
   brandName: string
   /** The brand's projects, for the "Hears about" choice and the scope badges. */
   projects: ContactProjectOption[]
@@ -63,13 +65,13 @@ export function ClientContactsSection({
 }) {
   const headingId = useId()
   const archivedSwitchId = useId()
-  const { profile, workspaceRole } = useActiveWorkspace()
+  const { access, workspaceRole } = useActiveWorkspace()
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
-  const canEdit = isWorkspaceAdmin && (profile?.role === "OWNER" || profile?.role === "ADMIN")
+  const canEdit = canEditResource(access, "CONTACTS", defaultProjectId ?? clientId)
   // An internal brand (and its projects) is the team's own: nobody outside to message.
   const { byId } = useClientTree()
   const internal = taskClientScope(clientId, byId)?.internal ?? false
-  const visibleHere = isWorkspaceAdmin && !internal
+  const visibleHere = (isWorkspaceAdmin || canEdit) && !internal
 
   const [showArchived, setShowArchived] = useState(false)
   // null = loading.
@@ -86,7 +88,7 @@ export function ClientContactsSection({
   const [reloadKey, setReloadKey] = useState(0)
 
   // Back to "loading" the moment the list it shows changes — adjusted during render, not in the effect.
-  const listKey = `${workspaceId}:${clientId}:${showArchived}:${reloadKey}`
+  const listKey = `${workspaceId}:${clientId}:${folderId ?? "project"}:${showArchived}:${reloadKey}`
   const [loadedKey, setLoadedKey] = useState(listKey)
   if (listKey !== loadedKey) {
     setLoadedKey(listKey)
@@ -99,7 +101,7 @@ export function ClientContactsSection({
     let cancelled = false
     async function load() {
       try {
-        const { data } = await getClientContacts(workspaceId, clientId, { includeArchived: showArchived })
+        const { data } = await getClientContacts(workspaceId, clientId, { includeArchived: showArchived, folderId })
         if (!cancelled) setContacts(data)
       } catch (err) {
         if (!cancelled) setError(apiErrorMessage(err, "Couldn't load the contacts."))
@@ -109,7 +111,7 @@ export function ClientContactsSection({
     return () => {
       cancelled = true
     }
-  }, [visibleHere, workspaceId, clientId, showArchived, reloadKey])
+  }, [visibleHere, workspaceId, clientId, folderId, showArchived, reloadKey])
 
   if (!visibleHere) return null
 
@@ -129,7 +131,7 @@ export function ClientContactsSection({
   async function handleArchive(contact: ClientContactResponse) {
     setArchiving(true)
     try {
-      await archiveClientContact(workspaceId, clientId, contact.id)
+      await archiveClientContact(workspaceId, clientId, contact.id, folderId)
       const archivedAt = new Date().toISOString()
       setContacts((prev) =>
         prev
@@ -232,7 +234,7 @@ export function ClientContactsSection({
                   </div>
                   {contact.note && <p className="line-clamp-2 text-xs text-muted-foreground">{contact.note}</p>}
                 </div>
-                {canEdit && !archived && (
+                {canEditResource(access, "CONTACTS", contact.projectId ?? contact.clientId) && !archived && (
                   <div className="flex shrink-0 items-center gap-0.5">
                     <Button
                       variant="ghost"
@@ -289,6 +291,7 @@ export function ClientContactsSection({
         onOpenChange={(open) => !open && setEditing((prev) => ({ ...prev, open: false }))}
         workspaceId={workspaceId}
         clientId={clientId}
+              folderId={folderId}
         contact={editing.contact}
         projects={projects}
         defaultProjectId={defaultProjectId}
@@ -300,7 +303,7 @@ export function ClientContactsSection({
           <DialogHeader>
             <DialogTitle>Archive {archiveTarget?.name}?</DialogTitle>
             <DialogDescription>
-              They lose access to their personal links, and Velox stops messaging them. Anything they already said on a
+              They lose access to their personal links, and HustlyTasker stops messaging them. Anything they already said on a
               task stays.
             </DialogDescription>
           </DialogHeader>

@@ -1,10 +1,11 @@
 "use client"
 
 import { useEffect, useId, useRef, useState } from "react"
-import { Building2, ChevronDown, Users } from "lucide-react"
+import { Building2, ChevronDown, FolderClosed, Users } from "lucide-react"
 
 import { ApiError, createClient, createClientShareLink, setClientBrief, uploadClientLogo } from "@/lib/api"
 import type { BrandKind, ClientResponse } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -68,6 +69,7 @@ export default function CreateClientDialog({
   workspaceId,
   parent,
   brandOptions,
+  brandFolder = null,
   onCreated,
   initialName = "",
 }: {
@@ -80,6 +82,11 @@ export default function CreateClientDialog({
    * Given, the dialog makes a project under the picked brand instead of a brand.
    */
   brandOptions?: { id: number; name: string }[]
+  /**
+   * Video review R1 (V07) — "New brand" from a brand folder's menu: the brand is created IN this folder (one request, so
+   * it never lands at the root first). Null/absent = the global button: no folder. Only a brand takes it.
+   */
+  brandFolder?: { id: string; name: string } | null
   onCreated: (client: ClientResponse) => void
   /** Pre-fills the name — the Global View's first-brand card passes what was typed there. */
   initialName?: string
@@ -180,6 +187,7 @@ export default function CreateClientDialog({
         name: trimmed,
         parentId: picking ? pickedBrandId ?? undefined : parent?.id,
         brandKind: isBrand ? kind : undefined,
+        ...(isBrand && brandFolder ? { brandFolderId: brandFolder.id } : {}),
         ...(timelineOn && startDate && endDate ? { startDate, endDate } : {}),
       })
       let created = res.data
@@ -199,7 +207,7 @@ export default function CreateClientDialog({
       if (briefHtml) {
         try {
           // The brief is its own column with its own endpoint — written straight after the project exists.
-          await setClientBrief(workspaceId, created.id, briefHtml)
+          await setClientBrief(workspaceId, created.id, briefHtml, 0)
         } catch (err) {
           toast.add({
             type: "error",
@@ -229,7 +237,13 @@ export default function CreateClientDialog({
       onOpenChange(false)
       onCreated(created)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : isBrand ? "Failed to create brand." : "Failed to create project.")
+      // A listed code reads in English (e.g. 1412: the brand folder it was made from is gone); anything else as before.
+      setError(
+        apiErrorMessage(
+          err,
+          err instanceof ApiError ? err.message : isBrand ? "Failed to create brand." : "Failed to create project."
+        )
+      )
     } finally {
       setSubmitting(false)
     }
@@ -347,6 +361,17 @@ export default function CreateClientDialog({
               <LetterAvatar label={brandName} />
               <span className="font-medium">{brandName}</span>
               <span className="text-muted-foreground">· Brand</span>
+            </span>
+          )}
+          {isBrand && brandFolder && (
+            <span
+              data-testid="create-brand-folder"
+              className="flex w-fit items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs"
+            >
+              <FolderClosed className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>
+                In folder <span className="font-medium">{brandFolder.name}</span>
+              </span>
             </span>
           )}
           {isBrand && (

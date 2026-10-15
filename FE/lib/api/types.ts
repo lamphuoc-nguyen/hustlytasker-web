@@ -481,6 +481,9 @@ export type TaskKind = "MEDIA" | "DOCUMENT" | "PARENT";
 
 /** Full Task detail — jobPriceUSD/profitVND are masked to `null` for non-admin callers. */
 export interface TaskResponse {
+  resourceItems?: import("./task-resources").TaskResourceItem[];
+  propertySet?: string[] | null;
+  propertySetOrigin?: "FULL" | "MINIMAL" | "CUSTOM" | null;
   id: string;
   title: string;
   deadline: string | null;
@@ -507,6 +510,7 @@ export interface TaskResponse {
   /** V64: the editor's pay as agreed (masked like wageVND). */
   editorCurrency: string;
   editorAmount: number | null;
+  projectFolderId?: string | null;
   clientId: number | null;
   collectFilesLink: string | null;
   version: number;
@@ -555,6 +559,15 @@ export interface TaskResponse {
 
 /** Trimmed Task shape used by list endpoints. */
 export interface TaskListItemResponse {
+  notesEn?: string | null;
+  notesVi?: string | null;
+  fileLink?: string | null;
+  resourceItems?: import("./task-resources").TaskResourceItem[];
+  tags?: TagCategoryResponse[];
+  rawResourceCount?: number;
+  rawResourceLabel?: string | null;
+  propertySet?: string[] | null;
+  propertySetOrigin?: "FULL" | "MINIMAL" | "CUSTOM" | null;
   id: string;
   title: string;
   status: string;
@@ -616,6 +629,8 @@ export interface BulkTaskLinks {
 }
 
 export interface CreateTaskRequest {
+  resourceItems?: import("./task-resources").ResourceInput[];
+  propertySet?: "FULL" | "MINIMAL" | string[];
   title: string;
   clientId?: number;
   assigneeId?: string;
@@ -643,14 +658,20 @@ export interface CreateTaskRequest {
   collectFilesLink?: string;
   /** QA VQ-16 — written inside the create transaction, so a task never exists without the links it was sent with. */
   links?: BulkTaskLinks;
+  /**
+   * Video review R1 (V08) — the project subfolder the task is created in, filed inside the create (1363 unknown folder,
+   * 1366 another project's: nothing is created). Absent = the project's top level.
+   */
+  projectFolderId?: string;
 }
 
 /** `PATCH /api/v1/tasks/{taskId}/pricing` — the server converts `clientPrice` at its own rate. */
 export interface UpdateTaskPricingRequest {
-  clientCurrency: string;
-  clientPrice: number;
-  editorCurrency: string;
-  editorAmount: number;
+  /** Omitted fields keep each task's stored value, including values hidden from the caller. */
+  clientCurrency?: string;
+  clientPrice?: number;
+  editorCurrency?: string;
+  editorAmount?: number;
   version: number;
 }
 
@@ -757,6 +778,8 @@ export interface BulkTaskPeriodRequest {
 
 /** A Velox project subfolder — groups a project's tasks; not a Storage folder (holds no files). */
 export interface ProjectFolderResponse {
+  resourceMode?: "PENDING" | "INDEPENDENT";
+  activatedAt?: string | null;
   id: string;
   clientId: number;
   name: string;
@@ -941,6 +964,11 @@ export interface GetTasksParams {
    * without a period, `PAYROLL_PERIOD_NONE`). Absent = any period. Editors keep it on their own tasks.
    */
   periodId?: string;
+  /**
+   * Video review R1 (V08) — only the tasks filed in this project subfolder (filtered on the server, so List and Kanban of a
+   * subfolder show exactly its tasks). An unknown/foreign id matches nothing. Editors keep it on their own tasks.
+   */
+  projectFolderId?: string;
   page?: number;
   size?: number;
   sort?: string;
@@ -1071,10 +1099,21 @@ export interface InitiateUploadRequest {
   workspaceId: string;
   /** Task-scoped upload only (initiateTaskUpload) — omit for a plain library upload. */
   taskId?: string;
+  /** Library upload: the folder to put a new file in (omit = the workspace root). Never together with `assetId`. */
+  folderId?: string;
+  /**
+   * Library upload: the file to add a version to. Task upload (video-review R6): the task's own output — "New version"
+   * on the review page, whatever the new file is called.
+   */
+  assetId?: string;
+  /** Video-review R6: said, never guessed — NEW_ASSET never stacks by name, NEW_VERSION needs `assetId`. */
+  intent?: ReviewUploadIntent;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
 }
+
+export type ReviewUploadIntent = "NEW_ASSET" | "NEW_VERSION";
 
 export interface PresignedPart {
   partNumber: number;
@@ -1335,6 +1374,9 @@ export interface ReviewAssetVersionItem {
   durationMs: number | null;
   width: number | null;
   height: number | null;
+  /** Video-review R6: the frame rate Mux reported (null until READY, and for images/PDFs). */
+  fpsNumerator?: number | null;
+  fpsDenominator?: number | null;
   uploaderId: string | null;
   commentCount: number | null;
   createdAt: string;
@@ -2596,10 +2638,10 @@ export interface LeaderboardEntryResponse {
   username: string;
   avatarUrl: string | null;
   /** SUM(value) of completed tasks — the same VND figure payroll uses. */
-  revenue: number;
-  pendingRevenue: number;
+  revenue: number | null;
+  pendingRevenue: number | null;
   /** `revenue + pendingRevenue`. */
-  tentativeRevenue: number;
+  tentativeRevenue: number | null;
   taskCount: number;
 }
 
@@ -3017,7 +3059,7 @@ export interface ClientResponse {
   tier: ClientTier;
   inputQuality: number;
   paymentRating: number;
-  depositBalance: number;
+  depositBalance: number | null;
   /** Whether the client can submit new task requests from their portal. */
   acceptsRequests: boolean;
   /**
@@ -3064,6 +3106,11 @@ export interface CreateClientRequest {
   /** VX-NAV-TIMELINE — the project's period; give both or neither, and `endDate` may not precede `startDate`. */
   startDate?: string;
   endDate?: string;
+  /**
+   * Video review R1 (V07) — a new BRAND made from a brand folder's menu is filed in that folder by the create itself
+   * (1412 when the folder is not this agency's; nothing is created then). Ignored for a project/campaign.
+   */
+  brandFolderId?: string | null;
 }
 
 /** Both null clears the period back to automatic. */
@@ -3157,6 +3204,7 @@ export interface BrandFolderRequest {
 /** A project's brief (V31) — rich-text HTML; `brief` and the stamps are null until one is written. */
 export interface ClientBriefResponse {
   clientId: number;
+  revision: number;
   brief: string | null;
   updatedAt: string | null;
   updatedById: string | null;
@@ -3864,6 +3912,7 @@ export interface ProductionAnalytics extends ReportPeriodScope {
 }
 
 export interface ProductionAnalyticsParams {
+  projectFolderId?: string;
   /** `yyyy-MM-dd`, inclusive. */
   from?: string;
   to?: string;
@@ -4260,4 +4309,103 @@ export interface ClientContactUnsubscribeResponse {
   /** Partly masked on purpose. */
   maskedEmail: string | null;
   unsubscribed: boolean;
+}
+
+// ---- Video review 2026-10-14, round R0 — member access (D1, D6; SPEC.md §2.1 / §3.1) ----
+
+/** The seven per-person keys. The three VIEW_* views take OWN; money and the edits never do. */
+export type AccessPermission =
+  | "VIEW_WORKLOAD"
+  | "VIEW_CALENDAR"
+  | "VIEW_ANALYTICS"
+  | "VIEW_MONEY"
+  | "EDIT_BRIEF"
+  | "EDIT_LINKS"
+  | "EDIT_CONTACTS";
+
+/** OFF / own tasks only / listed projects (each with its sub-projects) / the whole workspace. */
+export type AccessMode = "OFF" | "OWN" | "PROJECTS" | "WORKSPACE";
+
+/** Where an effective permission comes from: the role's default, the Owner, a Supervisor's delegation, or the V89 seed. */
+export type AccessSource = "ROLE_DEFAULT" | "OWNER" | "DELEGATED" | "MIGRATION";
+
+/** Owner → Owner, ADMIN → Supervisor, MEMBER → Editor. */
+export type BusinessRole = "OWNER" | "SUPERVISOR" | "EDITOR";
+
+/** One key's effective scope. `clientIds` is expanded (sub-projects included) for PROJECTS; empty otherwise. */
+export interface AccessPermissionView {
+  mode: AccessMode;
+  clientIds: number[];
+  source: AccessSource;
+}
+
+/** A Supervisor's active delegation: the keys they may grant again, the ceiling, and the Editors it covers. */
+export interface AccessDelegation {
+  id: string;
+  allowedPermissions: AccessPermission[];
+  /** Never OFF. */
+  maxMode: AccessMode;
+  /** Only with maxMode PROJECTS. */
+  clientIds: number[];
+  allEditors: boolean;
+  editorUserIds: string[];
+  grantedById: string | null;
+  updatedAt: string | null;
+}
+
+/** GET /api/v1/workspaces/{ws}/me/access — resolved on every call. */
+export interface MyAccessResponse {
+  role: WorkspaceRole;
+  businessRole: BusinessRole;
+  permissions: Record<AccessPermission, AccessPermissionView>;
+  /** Raw managed projects (Supervisors). */
+  managedProjectIds: number[];
+  delegation: AccessDelegation | null;
+}
+
+/** A stored grant row as written: the Owner's slot or the delegated slot. */
+export interface AccessGrantRow {
+  mode: AccessMode;
+  /** The stored list (not expanded). */
+  clientIds: number[];
+  source: "OWNER_DIRECT" | "DELEGATED" | "MIGRATION";
+  grantedById: string | null;
+  delegationId: string | null;
+  /** Delegated rows: whether the row currently applies. Null for the Owner's row. */
+  active: boolean | null;
+  updatedAt: string | null;
+}
+
+export interface MemberPermissionView extends AccessPermissionView {
+  /** null = "Use role default". */
+  ownerRow: AccessGrantRow | null;
+  delegatedRow: AccessGrantRow | null;
+}
+
+/** One person in the Access panel. A Supervisor caller gets only their delegated Editors and keys. */
+export interface MemberAccessResponse {
+  userId: string;
+  name: string | null;
+  username: string | null;
+  avatarUrl: string | null;
+  role: WorkspaceRole;
+  businessRole: BusinessRole;
+  permissions: Partial<Record<AccessPermission, MemberPermissionView>>;
+  managedProjectIds: number[];
+  delegation: AccessDelegation | null;
+}
+
+/** PUT .../members/{userId}/access/{permission}. `clientIds` only (and required) with PROJECTS. */
+export interface SetMemberAccessRequest {
+  mode: AccessMode;
+  clientIds?: number[];
+}
+
+/** PUT .../members/{userId}/delegation. */
+export interface SetDelegationRequest {
+  allowedPermissions: AccessPermission[];
+  maxMode: Exclude<AccessMode, "OFF">;
+  clientIds?: number[];
+  allEditors: boolean;
+  editorUserIds?: string[];
 }

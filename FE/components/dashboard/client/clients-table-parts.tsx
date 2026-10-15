@@ -42,7 +42,7 @@ export interface ClientTableRow {
   tier: ClientTier
   inputQuality: number
   paymentRating: number
-  depositBalance: number
+  depositBalance: number | null
   isSubBrand: boolean
   subRows?: ClientTableRow[]
 }

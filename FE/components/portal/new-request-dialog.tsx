@@ -311,7 +311,7 @@ export default function NewRequestDialog({
                     className={inputClassName}
                   />
                 </Field>
-                <Field label="Collect file">
+                <Field label="Collect files">
                   <input
                     maxLength={2000}
                     value={form.collectFile}
@@ -386,7 +386,7 @@ export default function NewRequestDialog({
 
               <Section title="Assets" defaultOpen>
                 <PreviewRow label="Raw footage" value={form.rawFootage.trim()} />
-                <PreviewRow label="Collect file" value={form.collectFile.trim()} />
+                <PreviewRow label="Collect files" value={form.collectFile.trim()} />
                 <PreviewRow label="B-rolls" value={form.bRoll.trim()} />
                 <PreviewRow label="References" value={form.refs.trim()} />
                 <PreviewRow label="Script" value={form.script.trim()} />

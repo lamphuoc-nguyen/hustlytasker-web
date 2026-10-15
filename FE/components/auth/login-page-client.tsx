@@ -156,7 +156,7 @@ export default function LoginPageClient() {
       <div className="flex flex-1 items-center justify-center overflow-y-auto bg-background px-6 py-12 md:px-14">
         <div className="flex w-full max-w-[460px] flex-col items-center">
           <h1 className="mb-1.5 text-center font-heading text-[26px] font-bold text-foreground">
-            Welcome to Velox
+            Welcome to HustlyTasker
           </h1>
           <p className="mb-6 text-center text-sm text-muted-foreground">Login to your account now</p>
 
@@ -182,7 +182,7 @@ export default function LoginPageClient() {
           </div>
 
           {/* Form */}
-          <form id="login-form" onSubmit={handleSubmit} noValidate aria-label="Login form" className="w-full">
+          <form id="login-form" method="post" onSubmit={handleSubmit} noValidate aria-label="Login form" className="w-full">
             {/* Email */}
             <div className="mb-3 flex flex-col gap-1.5">
               <label htmlFor="login-email" className="text-[13px] font-medium text-foreground">

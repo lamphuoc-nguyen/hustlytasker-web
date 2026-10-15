@@ -4,42 +4,13 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { ProductLogo } from "@/components/brand/product-logo";
 import { SUPPORT_MAILTO } from "@/lib/support";
 
 /* The design system's marketing-ink / InkMain and Muted. The public pages keep their own white glass whatever the app
    theme is, so these are fixed values rather than the theme's --foreground / --muted-foreground. */
 const INK = "#171816";
 const INK_HOVER = "#30302e";
-
-/* ─────────────────────────────────────────────
-   Velox Logo Mark SVG
-───────────────────────────────────────────── */
-function LogoMark({ dark = false }: { dark?: boolean }) {
-  return (
-    <div
-      style={{
-        width: "34px",
-        height: "34px",
-        borderRadius: "50%",
-        background: dark ? "#fff" : INK,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      }}
-    >
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden>
-        <path
-          d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"
-          stroke={dark ? INK : "#fff"}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </div>
-  );
-}
 
 /* ─────────────────────────────────────────────
    Hamburger Icon
@@ -334,10 +305,10 @@ export default function Navbar({ theme }: NavbarProps) {
       >
         <div className="ht-navbar-inner">
           {/* Logo */}
-          <Link href="/" className="ht-navbar-logo" aria-label="Velox home">
-            <LogoMark dark={isDark} />
+          <Link href="/" className="ht-navbar-logo" aria-label="HustlyTasker home">
+            <ProductLogo height={24} decorative />
             <span className="ht-navbar-logo-text" style={{ color: logoText }}>
-              velox.
+              hustlytasker.
             </span>
           </Link>
 

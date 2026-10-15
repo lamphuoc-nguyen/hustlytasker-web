@@ -534,3 +534,10 @@ export async function submitTask(
 export async function getTaskStatusHistory(taskId: string): Promise<ApiResponse<TaskStatusHistoryResponse[]>> {
   return apiFetch<TaskStatusHistoryResponse[]>(`/api/v1/tasks/${encodeURIComponent(taskId)}/status-history`);
 }
+
+/** Changes only this task's optional property visibility; values are retained. */
+export function patchTaskProperties(taskId: string, patch: { add?: string[]; remove?: string[] }) {
+  return apiFetch<TaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/properties`, {
+    method: "PATCH", body: JSON.stringify(patch),
+  });
+}

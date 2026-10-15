@@ -84,4 +84,15 @@ describe("usePeriodDetail", () => {
     expect(result.current.errorCode).toBe(1603)
     expect(result.current.detail?.period.id).toBe("pp-sep")
   })
+
+  it.each([1615, 1103])("discards cached pay when the server revokes access (%s)", async (code) => {
+    vi.mocked(getPayrollPeriodDetail).mockResolvedValueOnce(okResponse(SEP)).mockRejectedValueOnce(new ApiError(403, "Denied", code))
+    const { result } = renderHook(() => usePeriodDetail("ws-1", "pp-sep"))
+    await waitFor(() => expect(result.current.detail).not.toBeNull())
+    let reloaded: Promise<void> = Promise.resolve()
+    act(() => { reloaded = result.current.reload() })
+    await reloaded
+    await waitFor(() => expect(result.current.errorCode).toBe(code))
+    expect(result.current.detail).toBeNull()
+  })
 })

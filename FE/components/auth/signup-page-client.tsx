@@ -56,7 +56,7 @@ function GoogleIcon() {
 ───────────────────────────────────────────── */
 const TESTIMONIAL = {
   quote:
-    "Velox has completely transformed our workflow. It\u2019s incredibly intuitive and saves us so much time every single day.",
+    "HustlyTasker has completely transformed our workflow. It\u2019s incredibly intuitive and saves us so much time every single day.",
   name: "Sarah Thompson",
   role: "Lead UX Designer at BrightWave Solutions",
   initials: "ST",
@@ -247,7 +247,7 @@ export default function SignupPageClient() {
             Let&apos;s get started. Fill in the details below to create your account.
           </p>
 
-          <form id="signup-form" onSubmit={handleSubmit} noValidate aria-label="Sign up form">
+          <form id="signup-form" method="post" onSubmit={handleSubmit} noValidate aria-label="Sign up form">
             {/* Name */}
             <div className="mb-3.5 flex flex-col gap-1.5">
               <label htmlFor="signup-name" className="text-[13px] font-medium text-foreground">

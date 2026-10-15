@@ -200,7 +200,7 @@ export default function ActionTrayView() {
             {!greeted ? (
               <h1 className="text-3xl leading-tight font-bold tracking-tight text-foreground">
                 <Typewriter
-                  text="Welcome to Velox!"
+                  text="Welcome to HustlyTasker!"
                   speed={70}
                   waitTime={1200}
                   loop={false}

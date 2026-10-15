@@ -9,12 +9,12 @@ import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-work
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/components/ui/spinner"
 
-const WORKSPACE_ROLE_LABELS = { OWNER: "Owner", ADMIN: "Admin", MEMBER: "Member" } as const
+const WORKSPACE_ROLE_LABELS = { OWNER: "Owner", ADMIN: "Supervisor", MEMBER: "Editor" } as const
 
 /** In the order an admin reads them: can they get in, can they change the project, can they move the work on. */
 const CAPABILITY_LABELS: Record<ProjectAccessCapability, string> = {
   OPEN_PROJECT: "Open this project",
-  EDIT_PROJECT: "Edit brief, links and folders",
+  EDIT_PROJECT: "Manage project and folders",
   CREATE_TASK: "Create, edit and assign tasks",
   MOVE_TASK: "Move this task's status",
   SEND_TO_CLIENT: "Approve & send to the client",

@@ -8,7 +8,6 @@ import {
   Columns2,
   PenLine,
   Scan,
-  Undo2,
   Download,
   Lock,
   MessageSquare,
@@ -66,11 +65,16 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { GuestCenteredSpinner, GuestFrame, GuestMessageCard } from "@/components/review-share/guest-frame"
 import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
+import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
 import ToolButton from "@/components/dashboard/review/tool-button"
 import {
   DRAWING_COLORS,
   DRAWING_STROKE_WIDTH,
-  type DrawingStroke,
+  addShape,
+  redoShape,
+  undoShape,
+  type DrawingShape,
+  type DrawingTool,
 } from "@/lib/review-drawing"
 
 /** The link itself stopped working mid-session (e.g. the team uploaded a new cut, which revokes it). */
@@ -240,8 +244,9 @@ function ReviewBoard({
   const [section, setSection] = useState<Section | null>(null)
   const [drawing, setDrawing] = useState<PendingDrawing | null>(null)
   const [drawColor, setDrawColor] = useState<string>(DRAWING_COLORS[0])
+  const [drawTool, setDrawTool] = useState<DrawingTool>("pen")
   // A posted comment's drawing being looked at.
-  const [shownDrawing, setShownDrawing] = useState<{ commentId: string; strokes: DrawingStroke[] } | null>(null)
+  const [shownDrawing, setShownDrawing] = useState<{ commentId: string; shapes: DrawingShape[] } | null>(null)
   const [compareOn, setCompareOn] = useState(false)
   const [compareVersionId, setCompareVersionId] = useState<string | null>(null)
 
@@ -319,7 +324,7 @@ function ReviewBoard({
   /** Draw → pen down on the paused frame; press again when done. A kept drawing reopens on its own frame. */
   function toggleDraw() {
     if (drawing?.editing) {
-      setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+      setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
       return
     }
     videoRef.current?.pause()
@@ -328,7 +333,7 @@ function ReviewBoard({
       seek(drawing.atMs)
       setDrawing({ ...drawing, editing: true })
     } else {
-      setDrawing({ atMs: playheadMs(), strokes: [], editing: true })
+      setDrawing({ atMs: playheadMs(), shapes: [], redo: [], editing: true })
     }
   }
 
@@ -509,7 +514,7 @@ function ReviewBoard({
                 onTimeUpdate={setCurrentTimeMs}
                 onPlay={() => {
                   // Playing on finishes the drawing (kept for the comment) and hides a posted one.
-                  if (drawing?.editing) setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+                  if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
                   setShownDrawing(null)
                 }}
                 onLinkLost={handleLinkLost}
@@ -517,11 +522,12 @@ function ReviewBoard({
                 {(drawing?.editing || shownDrawing) && (
                   <DrawingOverlay
                     videoRef={videoRef}
-                    strokes={drawing?.editing ? drawing.strokes : (shownDrawing?.strokes ?? [])}
+                    shapes={drawing?.editing ? drawing.shapes : (shownDrawing?.shapes ?? [])}
                     editable={!!drawing?.editing}
+                    tool={drawTool}
                     color={drawColor}
                     strokeWidth={DRAWING_STROKE_WIDTH}
-                    onStrokesChange={(strokes) => drawing && setDrawing({ ...drawing, strokes })}
+                    onShapeAdd={(shape) => drawing && setDrawing({ ...drawing, ...addShape(drawing, shape) })}
                   />
                 )}
               </MediaStage>
@@ -587,34 +593,21 @@ function ReviewBoard({
                 />
               )}
               {drawing?.editing && (
-                <div className="ml-1 flex items-center gap-1.5">
-                  {DRAWING_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-label={`Draw in ${c}`}
-                      aria-pressed={drawColor === c}
-                      onClick={() => setDrawColor(c)}
-                      className={cn(
-                        "size-5 rounded-full border border-border",
-                        drawColor === c && "ring-2 ring-ring ring-offset-1 ring-offset-background"
-                      )}
-                      style={{ background: c }}
-                    />
-                  ))}
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Undo last stroke"
-                    disabled={drawing.strokes.length === 0}
-                    onClick={() => setDrawing({ ...drawing, strokes: drawing.strokes.slice(0, -1) })}
-                  >
-                    <Undo2 className="size-3.5" />
-                  </Button>
+                <DrawingToolbar
+                  className="ml-1 flex-wrap"
+                  tool={drawTool}
+                  onToolChange={setDrawTool}
+                  color={drawColor}
+                  onColorChange={setDrawColor}
+                  canUndo={drawing.shapes.length > 0}
+                  canRedo={drawing.redo.length > 0}
+                  onUndo={() => setDrawing({ ...drawing, ...undoShape(drawing) })}
+                  onRedo={() => setDrawing({ ...drawing, ...redoShape(drawing) })}
+                >
                   <Button variant="ghost" size="sm" onClick={() => setDrawing(null)}>
                     Discard
                   </Button>
-                </div>
+                </DrawingToolbar>
               )}
             </div>
           )}
@@ -634,12 +627,12 @@ function ReviewBoard({
             setSection(null)
             setDrawing(null)
           }}
-          onShowDrawing={(commentId, atMs, strokes) => {
+          onShowDrawing={(commentId, atMs, shapes) => {
             videoRef.current?.pause()
             if (atMs !== null) seek(atMs)
             // Same as pressing "Done drawing": an empty drawing is dropped, a real one is kept for the comment.
-            setDrawing((d) => (d?.editing ? (d.strokes.length > 0 ? { ...d, editing: false } : null) : d))
-            setShownDrawing({ commentId, strokes })
+            setDrawing((d) => (d?.editing ? (d.shapes.length > 0 ? { ...d, editing: false } : null) : d))
+            setShownDrawing({ commentId, shapes })
           }}
           withIdentity={withIdentity}
           reidentify={reidentify}

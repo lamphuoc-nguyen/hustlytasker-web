@@ -44,6 +44,7 @@ export interface AccountMenuProps {
   presenceStatus: PresenceStatus
   onPresenceStatusChange: (status: PresenceStatus) => void
   /** Shows "View as user" — system admins only. */
+  canSeeReports?: boolean
   canImpersonate?: boolean
   onImpersonate?: () => void
 }
@@ -62,6 +63,7 @@ export default function AccountMenu({
   onLogout,
   presenceStatus,
   onPresenceStatusChange,
+  canSeeReports = false,
   canImpersonate = false,
   onImpersonate,
 }: AccountMenuProps) {
@@ -182,10 +184,10 @@ export default function AccountMenu({
             <Wallet aria-hidden="true" />
             Salary &amp; payroll periods
           </DropdownMenuItem>
-          <DropdownMenuItem render={<Link href="/dashboard/reports" />}>
+          {canSeeReports && <DropdownMenuItem render={<Link href="/dashboard/reports" />}>
             <BarChart3 aria-hidden="true" />
             Reports &amp; analytics
-          </DropdownMenuItem>
+          </DropdownMenuItem>}
           <DropdownMenuItem render={<Link href="/dashboard/notifications" />}>
             <Bell aria-hidden="true" />
             Notifications

@@ -1,7 +1,6 @@
 "use client"
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import Link from "next/link"
 import {
   ArrowUpDown,
   Captions,
@@ -22,20 +21,22 @@ import {
   MessageSquare,
   Mic,
   MoreHorizontal,
+  PanelRightClose,
+  PanelRightOpen,
   PenLine,
   Plus,
   Search,
   Share2,
-  Undo2,
   UnfoldHorizontal,
   Upload,
   X,
 } from "lucide-react"
 
+import ReviewInstructions from "@/components/dashboard/review/review-instructions"
 import { cn } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
 import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
-import { canManageWorkspace, canWritePayroll } from "@/lib/access"
+import { canManageWorkspace } from "@/lib/access"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import {
   REVIEW_CLIENT_LINK_GONE,
@@ -74,7 +75,7 @@ import {
   ProcessingState,
   UploadReceipt,
 } from "@/components/dashboard/review/video-review-panels"
-import { uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
+import { describeTaskUploadError, uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
 import { startBrowserDownload } from "@/lib/review-folder-download"
 import { muxThumbnailUrl } from "@/lib/video-preview"
 import { qualityLevels, setQualityLevel, useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
@@ -83,11 +84,16 @@ import { useEntitlements } from "@/lib/hooks/use-entitlements"
 import {
   DRAWING_COLORS,
   DRAWING_STROKE_WIDTH,
+  addShape,
   drawingTooLarge,
   parseDrawing,
+  redoShape,
   toAnnotation,
-  type DrawingStroke,
+  undoShape,
+  type DrawingShape,
+  type DrawingTool,
 } from "@/lib/review-drawing"
+import { formatRangeLabel, formatTenths, frameMs, isPointRange, type TimeRange } from "@/lib/review-range"
 import {
   COMMENT_ATTACHMENT_ACCEPT,
   COMMENT_ATTACHMENT_MAX_COUNT,
@@ -148,7 +154,9 @@ import { toast } from "@/components/ui/toast"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import ReviewAssetStatus from "@/components/dashboard/review-asset-status"
 import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
-import ReviewInstructions from "@/components/dashboard/review/review-instructions"
+import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
+import { reviewPanelCollapseClass } from "@/components/dashboard/review/review-panel-layout"
+import CompareComments from "@/components/dashboard/review/compare-comments"
 import { managedByLabel } from "@/components/dashboard/task/task-manager-field"
 import { versionLabel } from "@/components/dashboard/review/version-select"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
@@ -162,6 +170,7 @@ import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
 import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
 import { showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
+import { ReviewPageBreadcrumb } from "@/components/dashboard/review/review-page-breadcrumb"
 
 /* ─────────────────────────────────────────────
    Review-pipeline status constants
@@ -209,10 +218,26 @@ function rememberPanelWidth(width: number) {
   }
 }
 
-type PanelTab = "comments" | "instructions" | "history" | "transcript" | "projectFile"
+/** Video-review R6 (V13): the review panel can be hidden (in review and in Compare) — remembered in this browser. */
+const PANEL_COLLAPSED_KEY = "velox-review-panel-collapsed"
 
-/** One frame at the 30 fps most review cuts are delivered at — what ← and → step by. */
-const FRAME_SECONDS = 1 / 30
+function storedPanelCollapsed() {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(PANEL_COLLAPSED_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+function rememberPanelCollapsed(collapsed: boolean) {
+  try {
+    window.localStorage.setItem(PANEL_COLLAPSED_KEY, collapsed ? "1" : "0")
+  } catch {
+    // Blocked storage: the panel just opens shown next time.
+  }
+}
+
+type PanelTab = "comments" | "instructions" | "history" | "transcript" | "projectFile"
 
 export default function VideoReviewView({
   taskId,
@@ -347,6 +372,16 @@ export default function VideoReviewView({
   const [viewVersionId, setViewVersionId] = useState<string | null>(null)
   // VX-E09: Compare opens VersionCompare (its own two players and transport) in place of the review player.
   const [compareOn, setCompareOn] = useState(false)
+  // Video-review R6 (V13): the version and moment Compare was opened from (closing returns there), the two sides shown,
+  // and the shared seek a comment in the review panel calls while comparing.
+  const [compareEntry, setCompareEntry] = useState<{ versionId: string | null; timeSec: number } | null>(null)
+  const [compareSides, setCompareSides] = useState<{ leftId: string; rightId: string } | null>(null)
+  const compareSeekRef = useRef<((seconds: number) => void) | null>(null)
+  // A moment the review player goes to once its stream is attached again (closing Compare).
+  const resumeAtRef = useRef<number | null>(null)
+  const [panelCollapsed, setPanelCollapsed] = useState(storedPanelCollapsed)
+  // R6 (spec §5.1): a version switch asked for while a note is being written — confirmed or dropped in a dialog.
+  const [pendingVersionSwitch, setPendingVersionSwitch] = useState<{ versionId: string | null } | null>(null)
 
   // The panel's tab: what was picked, else the brief while there's nothing uploaded yet (the editor reads what's wanted
   // first), else the comments.
@@ -357,12 +392,22 @@ export default function VideoReviewView({
   // Draw: the next comment's drawing — pinned to the frame it was drawn on (`atMs`), editable while `editing`.
   // `shownDrawing` is a posted comment's drawing being looked at.
   // VX-E07: on a PDF the drawing belongs to a page instead of a frame (`page`; `atMs` unused).
-  const [drawing, setDrawing] = useState<{ atMs: number; page?: number; strokes: DrawingStroke[]; editing: boolean } | null>(null)
+  // Video-review R6 (spec §5.2): v2 shapes (pen, line, arrow, rectangle) with an Undo/Redo history of this draft only;
+  // `base` = the shapes when this round of editing began — Cancel goes back to it, so a kept drawing survives a Cancel.
+  const [drawing, setDrawing] = useState<{
+    atMs: number
+    page?: number
+    shapes: DrawingShape[]
+    redo: DrawingShape[]
+    base: DrawingShape[]
+    editing: boolean
+  } | null>(null)
   // VX-E07 — the PDF page on screen, and the canvas the drawing layer sits on.
   const [pdfPage, setPdfPage] = useState(1)
   const pdfCanvasRef = useRef<HTMLCanvasElement>(null)
   const [drawColor, setDrawColor] = useState<string>(DRAWING_COLORS[0])
-  const [shownDrawing, setShownDrawing] = useState<{ commentId: string; strokes: DrawingStroke[] } | null>(null)
+  const [drawTool, setDrawTool] = useState<DrawingTool>("pen")
+  const [shownDrawing, setShownDrawing] = useState<{ commentId: string; shapes: DrawingShape[] } | null>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
   /* ---- load task + review asset ---- */
@@ -477,17 +522,34 @@ export default function VideoReviewView({
   const activeVersionId = viewVersionId ?? readyVersionId
   const activeVersion = versions.find((v) => v.id === activeVersionId)
   const viewingOlder = viewVersionId !== null && viewVersionId !== readyVersionId
+  // R6 (spec §3.7): one frame of the version on screen — what ← / → step by (1/30 s while its rate is unknown).
+  const frameSeconds = frameMs(activeVersion?.fpsNumerator, activeVersion?.fpsDenominator) / 1000
 
+  // Video-review R6 (spec §5.1): a note being written belongs to the version it was started on.
+  const hasDraftWork =
+    (composerOpen || replyTo !== null) &&
+    (!!draft.trim() || section !== null || drawing !== null || pendingFiles.length > 0)
   // Switching cut: drop the previous cut's threads and any half-made section/drawing at once (adjusted during render).
+  // R6: a newer cut turning ready while a note is being written does NOT carry the note over silently — the page stays
+  // on the note's version (with "Back to latest"); switching on purpose asks first (requestVersion).
   const [shownVersionId, setShownVersionId] = useState(activeVersionId)
   if (activeVersionId !== shownVersionId) {
-    setShownVersionId(activeVersionId)
-    setComments([])
-    setClientComments([])
-    setSection(null)
-    setDrawing(null)
-    setShownDrawing(null)
-    setReplyTo(null)
+    if (
+      hasDraftWork &&
+      viewVersionId === null &&
+      shownVersionId !== null &&
+      versions.some((v) => v.id === shownVersionId && v.pipelineStatus === "READY")
+    ) {
+      setViewVersionId(shownVersionId)
+    } else {
+      setShownVersionId(activeVersionId)
+      setComments([])
+      setClientComments([])
+      setSection(null)
+      setDrawing(null)
+      setShownDrawing(null)
+      setReplyTo(null)
+    }
   }
 
   // The version list, refetched when a new cut lands or finishes encoding.
@@ -590,7 +652,16 @@ export default function VideoReviewView({
     const video = videoRef.current
     if (!video) return
     const onTimeUpdate = () => setCurrentTime(video.currentTime)
-    const onLoadedMetadata = () => setDuration(video.duration || 0)
+    const onLoadedMetadata = () => {
+      setDuration(video.duration || 0)
+      // R6 (V13): closing Compare comes back to the moment it was left at, on the version it was opened from.
+      if (resumeAtRef.current !== null) {
+        const at = Math.min(resumeAtRef.current, video.duration || resumeAtRef.current)
+        resumeAtRef.current = null
+        video.currentTime = at
+        setCurrentTime(at)
+      }
+    }
     const onPlay = () => {
       setPlaying(true)
       setShownDrawing(null)
@@ -624,7 +695,9 @@ export default function VideoReviewView({
     const controller = new AbortController()
     uploadAbortRef.current = controller
     try {
-      await uploadFileForTaskReview(file, { workspaceId, taskId }, setUploadProgress, {
+      // R6 (spec §3.7): "New version" names the output on screen, so a file with another name still becomes its next
+      // version instead of a second output of the task.
+      await uploadFileForTaskReview(file, { workspaceId, taskId, assetId: reviewAsset?.assetId ?? null }, setUploadProgress, {
         signal: controller.signal,
         onSessionReady: setUploadSessionId,
       })
@@ -634,7 +707,7 @@ export default function VideoReviewView({
       // A deliberate cancel (handleCancelUpload) already reset the UI itself —
       // surfacing it here too would flash an error for something the user asked for.
       if (!(err instanceof UploadAbortedError)) {
-        setUploadError(err instanceof Error ? err.message : "Upload failed.")
+        setUploadError(describeTaskUploadError(err))
       }
     } finally {
       uploadAbortRef.current = null
@@ -816,7 +889,7 @@ export default function VideoReviewView({
     if (!video) return
     if (video.paused) {
       // Playing puts the pen down — the strokes stay with their frame and still go out with the next comment.
-      if (drawing?.editing) setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+      if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
       void video.play()
     } else {
       video.pause()
@@ -875,8 +948,8 @@ export default function VideoReviewView({
     setActiveCommentId(marker.id)
     setSidebarTab("comments")
     const root = [...comments, ...clientComments].find((c) => c.id === marker.id)
-    const strokes = root ? parseDrawing(root.annotation)?.strokes : undefined
-    setShownDrawing(strokes && root ? { commentId: root.id, strokes } : null)
+    const shapes = root ? parseDrawing(root.annotation)?.items : undefined
+    setShownDrawing(shapes && root ? { commentId: root.id, shapes } : null)
     if (root?.resolvedAt && commentFilter === "open") setCommentFilter("all")
     requestAnimationFrame(() =>
       threadListRef.current
@@ -984,7 +1057,7 @@ export default function VideoReviewView({
   // Draw → pen down on the paused frame; press again when done. A kept drawing reopens on its own frame.
   function toggleDraw() {
     if (drawing?.editing) {
-      setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+      setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
       return
     }
     pause()
@@ -992,17 +1065,93 @@ export default function VideoReviewView({
     if (isPdf) {
       // VX-E07: the drawing is pinned to the page it was started on.
       if (drawing?.page) setPdfPage(drawing.page)
-      setDrawing(drawing ? { ...drawing, editing: true } : { atMs: 0, page: pdfPage, strokes: [], editing: true })
+      setDrawing(
+        drawing
+          ? { ...drawing, base: drawing.shapes, redo: [], editing: true }
+          : { atMs: 0, page: pdfPage, shapes: [], redo: [], base: [], editing: true }
+      )
       startComment()
       return
     }
     if (drawing) {
       seekTo(drawing.atMs / 1000)
-      setDrawing({ ...drawing, editing: true })
+      setDrawing({ ...drawing, base: drawing.shapes, redo: [], editing: true })
     } else {
-      setDrawing({ atMs: Math.round(currentTime * 1000), strokes: [], editing: true })
+      setDrawing({ atMs: Math.round(currentTime * 1000), shapes: [], redo: [], base: [], editing: true })
     }
     startComment()
+  }
+
+  /** R6: Cancel throws away this round of drawing — back to what was kept before (nothing, for a new drawing). */
+  function cancelDrawing() {
+    if (!drawing) return
+    setDrawing(drawing.base.length > 0 ? { ...drawing, shapes: drawing.base, redo: [], editing: false } : null)
+  }
+
+  /** R6 (V12): the composer's Range chip — a 5-second range from the playhead, its two handles ready to drag. */
+  function addRangeAtPlayhead() {
+    const nowMs = Math.round(currentTime * 1000)
+    const endMs = duration > 0 ? Math.round(duration * 1000) : nowMs + 5000
+    const startMs = Math.max(0, Math.min(nowMs, endMs - 5000))
+    setSection({ startMs, endMs: Math.min(startMs + 5000, endMs) })
+  }
+
+  /** A handle dragged on the timeline: the note's range — never a seek. */
+  function changeRange(next: TimeRange) {
+    pause()
+    setSection({ startMs: next.startMs, endMs: next.endMs })
+    if (!composerOpen) startComment()
+  }
+
+  /** Switching version on purpose: with a note being written, ask first — it never moves to another version. */
+  function requestVersion(next: string | null) {
+    if ((next ?? readyVersionId) !== activeVersionId && hasDraftWork) {
+      setPendingVersionSwitch({ versionId: next })
+      return
+    }
+    setViewVersionId(next)
+  }
+
+  function discardDraftAndSwitch() {
+    if (!pendingVersionSwitch) return
+    setDraft("")
+    setPendingFiles([])
+    setSection(null)
+    setDrawing(null)
+    setReplyTo(null)
+    setComposerOpen(false)
+    setRecordToken(0)
+    setViewVersionId(pendingVersionSwitch.versionId)
+    setPendingVersionSwitch(null)
+  }
+
+  /** VX-E09 / R6: Compare remembers where it was opened from — the version on screen and the moment. */
+  function openCompare() {
+    if (!compareLeftId || !compareRightId) return
+    pause()
+    setCompareEntry({ versionId: activeVersionId, timeSec: currentTime })
+    setCompareSides({ leftId: compareLeftId, rightId: compareRightId })
+    setCompareOn(true)
+  }
+
+  /** Back to normal review on the version Compare was opened from, at the shared playhead (within that version). */
+  function closeCompare(timeSec: number) {
+    const entry = compareEntry
+    setCompareOn(false)
+    setCompareSides(null)
+    setCompareEntry(null)
+    if (!entry) return
+    setViewVersionId(entry.versionId && entry.versionId !== readyVersionId ? entry.versionId : null)
+    const entryVersion = versions.find((v) => v.id === entry.versionId)
+    const maxSec = entryVersion?.durationMs != null ? entryVersion.durationMs / 1000 : timeSec
+    resumeAtRef.current = Math.min(Math.max(timeSec, 0), maxSec)
+    setCurrentTime(resumeAtRef.current)
+  }
+
+  function togglePanel() {
+    const next = !panelCollapsed
+    setPanelCollapsed(next)
+    rememberPanelCollapsed(next)
   }
 
   function handleVolumeChange(next: number) {
@@ -1056,10 +1205,10 @@ export default function VideoReviewView({
       else if (key === "l") skip(5)
       else if (key === "arrowleft") {
         pause()
-        skip(-FRAME_SECONDS)
+        skip(-frameSeconds)
       } else if (key === "arrowright") {
         pause()
-        skip(FRAME_SECONDS)
+        skip(frameSeconds)
       } else if (key === "c") startComment()
       else if (key === "d") toggleDraw()
       else if (key === "s") toggleSection()
@@ -1116,7 +1265,7 @@ export default function VideoReviewView({
   )
   const standingApproval = standingApprovalAt(history.entries)
 
-  const hasDrawing = !!drawing && drawing.strokes.length > 0
+  const hasDrawing = !!drawing && drawing.shapes.length > 0
   // VX-E14: the nearest earlier version that has feedback, for a new version that starts without any.
   const previousWithNotes = activeVersion
     ? ([...versions]
@@ -1126,13 +1275,13 @@ export default function VideoReviewView({
   // VX-E07: open notes pinned to the PDF page on screen, and their drawings — shown on the page, where they were made.
   const pdfPageRoots = isPdf ? threads.map(({ root }) => root).filter((r) => r.pageNumber === pdfPage && !r.resolvedAt) : []
   const pdfPageNoteCount = pdfPageRoots.length
-  const pdfPageStrokes = pdfPageRoots.flatMap((r) => parseDrawing(r.annotation)?.strokes ?? [])
+  const pdfPageShapes = pdfPageRoots.flatMap((r) => parseDrawing(r.annotation)?.items ?? [])
 
   async function submitComment() {
     const body = draft.trim()
     if ((!body && pendingFiles.length === 0 && !hasDrawing) || !activeVersionId || !workspaceId || posting) return
-    if (drawing && drawingTooLarge(drawing.strokes)) {
-      setComposerError("That drawing is too detailed to save — undo a few strokes.")
+    if (drawing && drawingTooLarge(drawing.shapes)) {
+      setComposerError("That drawing is too detailed to save — undo a few shapes.")
       return
     }
     setComposerError(null)
@@ -1143,14 +1292,22 @@ export default function VideoReviewView({
       for (const file of pendingFiles) attachments.push(await uploadCommentAttachment(workspaceId, file))
       // Root comments carry where they point: a section's range, else the drawing's frame, else the pinned playhead.
       const isRoot = replyTo === null
-      const ranged = isRoot && section?.endMs != null ? section : null
+      // R6 (V12): the range never ends past this version (the server refuses that: 1295); equal handles are a point.
+      const versionEndMs = activeVersion?.durationMs ?? null
+      const clamp = (ms: number) => (versionEndMs != null ? Math.min(ms, versionEndMs) : ms)
+      const sectionRange =
+        isRoot && section?.endMs != null ? { startMs: clamp(section.startMs), endMs: clamp(section.endMs) } : null
+      const ranged = sectionRange && !isPointRange(sectionRange) ? sectionRange : null
+      const sectionPoint = sectionRange && isPointRange(sectionRange) ? sectionRange.startMs : null
       // VX-E07: a PDF comment points at a page (the drawing's, else the one on screen when pinned), never a timecode.
       const pageNumber = !isRoot || !isPdf ? undefined : hasDrawing ? drawing!.page : attachTimestamp ? pdfPage : undefined
       const timecodeMs = !isRoot || isPdf
         ? undefined
         : ranged
           ? ranged.startMs
-          : hasDrawing
+          : sectionPoint !== null
+            ? sectionPoint
+            : hasDrawing
             ? drawing!.atMs
             : attachTimestamp
               ? Math.round(currentTime * 1000)
@@ -1159,9 +1316,9 @@ export default function VideoReviewView({
         body: body || undefined,
         parentId: replyTo ?? undefined,
         timecodeMs,
-        durationMs: ranged && !isPdf ? ranged.endMs! - ranged.startMs : undefined,
+        durationMs: ranged && !isPdf ? ranged.endMs - ranged.startMs : undefined,
         pageNumber,
-        annotation: isRoot && hasDrawing ? toAnnotation(drawing!.strokes) : undefined,
+        annotation: isRoot && hasDrawing ? toAnnotation(drawing!.shapes) : undefined,
         attachments: attachments.length > 0 ? attachments : undefined,
       })
       // A reply inherits its parent's visibility, so answering a client comment lands in the client list.
@@ -1401,13 +1558,13 @@ export default function VideoReviewView({
   const composerPlaceholder = replyTarget
     ? "Write a reply..."
     : section?.endMs != null
-      ? `Add a comment on ${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}...`
+      ? `Add a comment on ${formatRangeLabel({ startMs: section.startMs, endMs: section.endMs })}...`
       : isPdf
         ? `Add a comment on page ${pdfPage}...`
         : "Add a comment..."
   const composerAnchor =
     section?.endMs != null
-      ? `${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}`
+      ? formatRangeLabel({ startMs: section.startMs, endMs: section.endMs })
       : isPdf
         ? `Page ${hasDrawing ? (drawing!.page ?? pdfPage) : pdfPage}`
         : formatClock(hasDrawing ? drawing!.atMs / 1000 : currentTime)
@@ -1437,7 +1594,7 @@ export default function VideoReviewView({
       versions={versions}
       currentNumber={reviewAsset.versionNumber}
       value={activeVersionId ?? reviewAsset.versionId}
-      onChange={(id) => setViewVersionId(id === readyVersionId ? null : id)}
+      onChange={(id) => requestVersion(id === readyVersionId ? null : id)}
       uploaderName={historyNameOf}
       footer={
         assetStatusControl || !isPdf ? (
@@ -1461,10 +1618,7 @@ export default function VideoReviewView({
                       ? "Needs a second version"
                       : "Play two versions side by side"
                 }
-                onClick={() => {
-                  pause()
-                  setCompareOn(true)
-                }}
+                onClick={openCompare}
               >
                 <Columns2 className="size-3.5" />
                 Compare versions
@@ -1620,6 +1774,34 @@ export default function VideoReviewView({
     </Popover>
   )
 
+  // R6 (V12): the timeline's two handles — the range being marked, or (a note open, nothing marked yet) both at the
+  // playhead, Frame.io-style: drag one apart to turn the note into a range. Equal handles stay a point comment.
+  const playheadMs = Math.round(currentTime * 1000)
+  const barRange: TimeRange | null = isPdf
+    ? null
+    : section
+      ? section.endMs !== null
+        ? { startMs: section.startMs, endMs: section.endMs }
+        : { startMs: Math.min(section.startMs, playheadMs), endMs: Math.max(section.startMs, playheadMs) }
+      : composerOpen && !replyTarget
+        ? { startMs: playheadMs, endMs: playheadMs }
+        : null
+
+  // R6 (V13): hide / show the review panel — in review and in Compare; the player and Compare re-fit to the room.
+  const panelToggleButton = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="max-lg:hidden"
+      aria-label={panelCollapsed ? "Show the review panel" : "Hide the review panel"}
+      aria-pressed={!panelCollapsed}
+      title={panelCollapsed ? "Show the review panel" : "Hide the review panel"}
+      onClick={togglePanel}
+    >
+      {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
+    </Button>
+  )
+
   const toolButtons = (
     <>
       {!isPdf && (
@@ -1629,8 +1811,8 @@ export default function VideoReviewView({
             !section
               ? "Section"
               : section.endMs === null
-                ? `From ${formatClock(section.startMs / 1000)}`
-                : `${formatClock(section.startMs / 1000)} – ${formatClock(section.endMs / 1000)}`
+                ? `From ${formatTenths(section.startMs)}`
+                : formatRangeLabel({ startMs: section.startMs, endMs: section.endMs })
           }
           active={!!section}
           title={
@@ -1692,21 +1874,40 @@ export default function VideoReviewView({
       onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
       audience={replyTarget && !replyTarget.internal ? "client" : "internal"}
       chips={
-        !replyTarget && (section?.endMs != null || hasDrawing) ? (
+        !replyTarget && (section?.endMs != null || hasDrawing || !isPdf || versions.length > 1) ? (
           <div className="flex flex-wrap gap-1.5 text-xs">
-            {section?.endMs != null && (
+            {/* R6 (spec §5.1): which version this note goes to — it stays there even if a newer cut arrives. */}
+            {activeVersion && versions.length > 1 && (
+              <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">
+                Draft on v{activeVersion.versionNumber}
+              </span>
+            )}
+            {section?.endMs != null ? (
               <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
                 <UnfoldHorizontal className="size-3" />
-                {formatClock(section.startMs / 1000)} – {formatClock(section.endMs / 1000)}
+                {formatRangeLabel({ startMs: section.startMs, endMs: section.endMs })}
+                {/* Clearing the range keeps the text and the drawing. */}
                 <button type="button" aria-label="Remove the range" onClick={() => setSection(null)}>
                   <X className="size-3" />
                 </button>
               </span>
+            ) : (
+              !isPdf && (
+                <button
+                  type="button"
+                  onClick={addRangeAtPlayhead}
+                  title="Comment on a stretch of the video — then drag the two handles on the timeline"
+                  className="inline-flex items-center gap-1 rounded-md border border-dashed border-sky-500/50 px-1.5 py-0.5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
+                >
+                  <UnfoldHorizontal className="size-3" />
+                  Range
+                </button>
+              )
             )}
             {hasDrawing && (
               <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary-ink">
                 <PenLine className="size-3" />
-                Drawing · {drawing!.strokes.length} stroke{drawing!.strokes.length === 1 ? "" : "s"}
+                Drawing · {drawing!.shapes.length} shape{drawing!.shapes.length === 1 ? "" : "s"}
                 <button type="button" aria-label="Discard the drawing" onClick={() => setDrawing(null)}>
                   <X className="size-3" />
                 </button>
@@ -1770,9 +1971,13 @@ export default function VideoReviewView({
     !uploadingFileName &&
     reviewAsset.pipelineStatus !== "UPLOADING" &&
     reviewAsset.pipelineStatus !== "UPLOADED" &&
-    !(compareOn && compareLeftId && compareRightId) &&
+    !(compareOn && compareSides) &&
     !(reviewAsset.pipelineStatus === "PROCESSING" && !viewVersionId) &&
     reviewAsset.pipelineStatus !== "FAILED"
+
+  // A collapsed panel is remembered across tasks. Empty/uploading/failed tasks and PDFs have no video toolbar,
+  // so keep a way back to Instructions/History in the header rather than trapping the next task with no panel.
+  const needsHeaderPanelToggle = !(compareOn && compareSides) && (!showPlayer || isPdf)
 
   // What fills the stage when there's no cut to play (yet).
   const stageState =
@@ -1800,13 +2005,17 @@ export default function VideoReviewView({
         onCancel={uploadingFileName ? handleCancelUpload : undefined}
         cancelling={cancellingUpload}
       />
-    ) : compareOn && compareLeftId && compareRightId ? (
+    ) : compareOn && compareSides ? (
       <VersionCompare
         versions={compareVersions}
-        initialLeftId={compareLeftId}
-        initialRightId={compareRightId}
-        authorName={(c) => commentAuthor(c).name}
-        onClose={() => setCompareOn(false)}
+        leftId={compareSides.leftId}
+        rightId={compareSides.rightId}
+        onLeftChange={(id) => setCompareSides((s) => (s ? { ...s, leftId: id } : s))}
+        onRightChange={(id) => setCompareSides((s) => (s ? { ...s, rightId: id } : s))}
+        initialTimeSec={compareEntry?.timeSec ?? 0}
+        seekRef={compareSeekRef}
+        panelToggle={panelToggleButton}
+        onClose={closeCompare}
       />
     ) : reviewAsset?.pipelineStatus === "PROCESSING" && !viewVersionId ? (
       <ProcessingPanel
@@ -1817,8 +2026,8 @@ export default function VideoReviewView({
             .filter((v) => v.pipelineStatus === "READY" && v.id !== reviewAsset.versionId)
             .sort((a, b) => b.versionNumber - a.versionNumber)[0] ?? null
         }
-        onWatchPrevious={(id) => setViewVersionId(id)}
-        onCompare={compareAvailable ? () => setCompareOn(true) : undefined}
+        onWatchPrevious={(id) => requestVersion(id)}
+        onCompare={compareAvailable ? openCompare : undefined}
       />
     ) : reviewAsset?.pipelineStatus === "FAILED" ? (
       <FailedState
@@ -1843,7 +2052,10 @@ export default function VideoReviewView({
     <aside
       aria-label="Review panel"
       style={{ ["--panel-w" as string]: `${panelWidth}px` }}
-      className="@container flex min-h-0 w-full shrink-0 flex-col bg-background max-lg:min-h-[480px] max-lg:border-t max-lg:border-border lg:w-(--panel-w)"
+      className={cn(
+        "@container flex min-h-0 w-full shrink-0 flex-col bg-background max-lg:min-h-[480px] max-lg:border-t max-lg:border-border lg:w-(--panel-w)",
+        reviewPanelCollapseClass(panelCollapsed)
+      )}
     >
       <div className="flex items-center gap-1 border-b border-border px-2 py-2" role="tablist" aria-label="Task panel">
         {panelTabs.map((tab) => {
@@ -1878,14 +2090,7 @@ export default function VideoReviewView({
 
       {sidebarTab === "instructions" ? (
         <div className="flex-1 overflow-y-auto">
-          <ReviewInstructions
-            task={task}
-            canEdit={isWorkspaceAdmin}
-            canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
-            onTaskSaved={setTask}
-            members={members}
-            currentUserId={currentUser?.id}
-          />
+          <ReviewInstructions key={task?.id} task={task} canEdit={isWorkspaceAdmin} onTaskSaved={setTask} />
         </div>
       ) : sidebarTab === "history" ? (
         <div className="flex-1 overflow-y-auto">
@@ -1921,6 +2126,15 @@ export default function VideoReviewView({
             Timecoded transcripts need a speech-to-text service, which isn&apos;t connected to this workspace.
           </p>
         </div>
+      ) : compareOn && compareSides ? (
+        // R6 (V13): one comment area while comparing — the panel's own list, scoped Left / Right / Both.
+        <CompareComments
+          versions={compareVersions}
+          leftId={compareSides.leftId}
+          rightId={compareSides.rightId}
+          authorName={(c) => commentAuthor(c).name}
+          onSeek={(ms) => compareSeekRef.current?.(ms / 1000)}
+        />
       ) : (
         <>
           <div className="flex items-center gap-1 border-b border-border px-2 py-2">
@@ -2106,7 +2320,7 @@ export default function VideoReviewView({
                 {audience !== "client" && previousWithNotes && (
                   <button
                     type="button"
-                    onClick={() => setViewVersionId(previousWithNotes.id)}
+                    onClick={() => requestVersion(previousWithNotes.id)}
                     className="text-xs font-medium text-foreground underline underline-offset-2"
                   >
                     {versionLabel(previousWithNotes)}&apos;s {previousWithNotes.commentCount}{" "}
@@ -2146,7 +2360,9 @@ export default function VideoReviewView({
                         isClient={rootAuthor.isClient}
                         isOwn={root.authorId === currentUser?.id}
                         onSeek={(ms) => {
+                          // R6 (spec §5.1): a saved note's moment — the start of its range — paused there, never auto-played.
                           setActiveCommentId(root.id)
+                          pause()
                           seekTo(ms / 1000)
                         }}
                         onGoToPage={(page) => {
@@ -2158,10 +2374,10 @@ export default function VideoReviewView({
                           parseDrawing(root.annotation)
                             ? () => {
                                 pause()
-                                if (drawing?.editing) setDrawing(drawing.strokes.length > 0 ? { ...drawing, editing: false } : null)
+                                if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
                                 if (root.timecodeMs !== null) seekTo(root.timecodeMs / 1000)
                                 if (root.pageNumber != null) setPdfPage(root.pageNumber)
-                                setShownDrawing({ commentId: root.id, strokes: parseDrawing(root.annotation)!.strokes })
+                                setShownDrawing({ commentId: root.id, shapes: parseDrawing(root.annotation)!.items })
                               }
                             : undefined
                         }
@@ -2180,7 +2396,10 @@ export default function VideoReviewView({
                                 authorAvatarUrl={replyAuthor.avatarUrl}
                                 isClient={replyAuthor.isClient}
                                 isOwn={reply.authorId === currentUser?.id}
-                                onSeek={(ms) => seekTo(ms / 1000)}
+                                onSeek={(ms) => {
+                                  pause()
+                                  seekTo(ms / 1000)
+                                }}
                                 actions={commentActions(reply, false)}
                               />
                             )
@@ -2202,7 +2421,7 @@ export default function VideoReviewView({
   const stage = (
     <div
       ref={stageColumnRef}
-      className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background", !overlay && "lg:min-h-[520px]")}
+      className={cn("flex min-h-0 min-w-0 flex-none flex-col bg-background lg:flex-1", !overlay && "lg:min-h-[520px]")}
     >
       {hasNotices && <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">{notices}</div>}
       <div
@@ -2233,17 +2452,18 @@ export default function VideoReviewView({
                 overlay={
                   <DrawingOverlay
                     videoRef={pdfCanvasRef}
-                    strokes={
+                    shapes={
                       drawing?.editing && drawing.page === pdfPage
-                        ? drawing.strokes
+                        ? drawing.shapes
                         : shownDrawing
-                          ? shownDrawing.strokes
-                          : pdfPageStrokes
+                          ? shownDrawing.shapes
+                          : pdfPageShapes
                     }
                     editable={!!drawing?.editing && drawing.page === pdfPage}
+                    tool={drawTool}
                     color={drawColor}
                     strokeWidth={DRAWING_STROKE_WIDTH}
-                    onStrokesChange={(strokes) => drawing && setDrawing({ ...drawing, strokes })}
+                    onShapeAdd={(shape) => drawing && setDrawing({ ...drawing, ...addShape(drawing, shape) })}
                   />
                 }
               />
@@ -2256,11 +2476,12 @@ export default function VideoReviewView({
               {(drawing?.editing || shownDrawing) && (
                 <DrawingOverlay
                   videoRef={videoRef}
-                  strokes={drawing?.editing ? drawing.strokes : (shownDrawing?.strokes ?? [])}
+                  shapes={drawing?.editing ? drawing.shapes : (shownDrawing?.shapes ?? [])}
                   editable={!!drawing?.editing}
+                  tool={drawTool}
                   color={drawColor}
                   strokeWidth={DRAWING_STROKE_WIDTH}
-                  onStrokesChange={(strokes) => drawing && setDrawing({ ...drawing, strokes })}
+                  onShapeAdd={(shape) => drawing && setDrawing({ ...drawing, ...addShape(drawing, shape) })}
                 />
               )}
             </>
@@ -2272,43 +2493,33 @@ export default function VideoReviewView({
         {showPlayer && viewingOlder && activeVersion && (
           <div className="absolute top-3 left-3 z-10 flex items-center gap-2 rounded-full bg-background/90 px-3 py-1 text-xs shadow-md backdrop-blur">
             <span className="text-muted-foreground">Viewing {versionLabel(activeVersion)} and its feedback</span>
-            <button type="button" onClick={() => setViewVersionId(null)} className="font-medium text-foreground hover:underline">
+            <button type="button" onClick={() => requestVersion(null)} className="font-medium text-foreground hover:underline">
               Back to latest
             </button>
           </div>
         )}
         {showPlayer && drawing?.editing && (
-          <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-background/95 px-2.5 py-1.5 shadow-lg backdrop-blur">
-            {DRAWING_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-label={`Draw in ${c}`}
-                aria-pressed={drawColor === c}
-                onClick={() => setDrawColor(c)}
-                className={cn(
-                  "size-5 rounded-full border border-border",
-                  drawColor === c && "ring-2 ring-ring ring-offset-1 ring-offset-background"
-                )}
-                style={{ background: c }}
-              />
-            ))}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Undo last stroke"
-              disabled={drawing.strokes.length === 0}
-              onClick={() => setDrawing({ ...drawing, strokes: drawing.strokes.slice(0, -1) })}
-            >
-              <Undo2 className="size-3.5" />
-            </Button>
+          <DrawingToolbar
+            className="absolute top-3 left-1/2 z-10 max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap justify-center rounded-2xl bg-background/95 px-2.5 py-1.5 shadow-lg backdrop-blur"
+            tool={drawTool}
+            onToolChange={setDrawTool}
+            color={drawColor}
+            onColorChange={setDrawColor}
+            canUndo={drawing.shapes.length > 0}
+            canRedo={drawing.redo.length > 0}
+            onUndo={() => setDrawing({ ...drawing, ...undoShape(drawing) })}
+            onRedo={() => setDrawing({ ...drawing, ...redoShape(drawing) })}
+          >
             <span className="text-xs text-muted-foreground">
               {isPdf ? `Page ${drawing.page ?? pdfPage}` : formatClock(drawing.atMs / 1000)}
             </span>
+            <Button size="xs" variant="ghost" onClick={cancelDrawing}>
+              Cancel
+            </Button>
             <Button size="xs" onClick={toggleDraw}>
               Done
             </Button>
-          </div>
+          </DrawingToolbar>
         )}
         {showPlayer && composerOpen && !replyTarget && (
           <div className="absolute bottom-3 left-3 z-20">{composer}</div>
@@ -2326,7 +2537,16 @@ export default function VideoReviewView({
           markers={markers}
           section={section}
           activeMarkerId={activeCommentId}
+          range={barRange}
+          frameDurationMs={frameSeconds * 1000}
+          fps={
+            activeVersion?.fpsNumerator && activeVersion.fpsDenominator
+              ? { numerator: activeVersion.fpsNumerator, denominator: activeVersion.fpsDenominator }
+              : null
+          }
+          onRangeChange={changeRange}
           tools={toolButtons}
+          extra={panelToggleButton}
           quality={{
             read: () => qualityLevels(videoRef.current),
             select: (index) => setQualityLevel(videoRef.current, index),
@@ -2369,6 +2589,7 @@ export default function VideoReviewView({
           }
           rightActions={
             <>
+              {needsHeaderPanelToggle && panelToggleButton}
               {reviewAsset && downloadButton}
               {shareButton}
             </>
@@ -2379,21 +2600,8 @@ export default function VideoReviewView({
       {/* Page variant: where this is, what it is, which cut */}
       {!overlay && (
         <div className="flex flex-col gap-2">
-          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <Link href="/dashboard/tasks" className="hover:text-foreground">
-              Task Board
-            </Link>
-            {task?.clientId != null && clientName && (
-              <>
-                <span aria-hidden="true">/</span>
-                <Link href={`/dashboard/projects/${task.clientId}`} className="truncate hover:text-foreground">
-                  {clientName}
-                </Link>
-              </>
-            )}
-            <span aria-hidden="true">/</span>
-            <span className="text-foreground">Review</span>
-          </nav>
+          {/* Video review R1 (V11): opened from Storage (`?from=files`) it leads back to Storage and the folder. */}
+          <ReviewPageBreadcrumb clientId={task?.clientId ?? null} clientName={clientName} />
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
@@ -2441,6 +2649,7 @@ export default function VideoReviewView({
               />
               {decisionButtons}
               {uploadButton}
+              {needsHeaderPanelToggle && panelToggleButton}
               {reviewAsset && downloadButton}
               {shareButton}
             </div>
@@ -2468,11 +2677,12 @@ export default function VideoReviewView({
         ref={splitRef}
         className={cn(
           "flex min-h-0 flex-col lg:flex-row",
-          overlay ? "flex-1" : "overflow-hidden rounded-2xl border border-border lg:h-[calc(100dvh-14rem)]"
+          overlay ? "flex-1 overflow-y-auto lg:overflow-hidden" : "overflow-hidden rounded-2xl border border-border lg:h-[calc(100dvh-14rem)]"
         )}
       >
         {stage}
-        {/* Drag to give the panel more or less room — remembered in this browser. */}
+        {/* Drag to give the panel more or less room — remembered in this browser. Hidden with the panel (R6). */}
+        {!panelCollapsed && (
         <div
           role="separator"
           aria-orientation="vertical"
@@ -2503,6 +2713,8 @@ export default function VideoReviewView({
         >
           <GripVertical className="size-3 text-muted-foreground/60 group-hover/resize:text-muted-foreground" />
         </div>
+        )}
+        {/* Collapsed = hidden from lg up only: below lg the toggle does not exist, so the panel always shows there. */}
         {panel}
       </div>
 
@@ -2518,6 +2730,7 @@ export default function VideoReviewView({
           onOpenChange={setInviteClientOpen}
           taskId={task.id}
           clientId={task.clientId}
+          projectFolderId={task.projectFolderId}
         />
       )}
 
@@ -2626,6 +2839,27 @@ export default function VideoReviewView({
                 Approve &amp; send
               </Button>
             )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* R6 (spec §5.1): a note being written belongs to its version — switching asks, never re-targets it silently. */}
+      <Dialog open={pendingVersionSwitch !== null} onOpenChange={(open) => !open && setPendingVersionSwitch(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Switch version?</DialogTitle>
+            <DialogDescription>
+              You have an unsent comment on {activeVersion ? `v${activeVersion.versionNumber}` : "this version"}. It
+              stays on that version — it never moves to another one.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPendingVersionSwitch(null)}>
+              Keep draft on {activeVersion ? `v${activeVersion.versionNumber}` : "this version"}
+            </Button>
+            <Button variant="destructive" onClick={discardDraftAndSwitch}>
+              Discard draft
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

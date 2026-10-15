@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Gauge, Lock } from "lucide-react"
 
+import { canSeeView } from "@/lib/access"
+import type { ViewLocation } from "@/lib/api/view-scope"
 import { getProductionAnalytics } from "@/lib/api"
 import type { ProductionAnalytics, ProductionStage } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
@@ -68,8 +70,8 @@ function rangeOf(preset: RangePreset): { from: string; to: string } {
  * review, what's overdue, where work sits and who carries it. Every card says what it counts, so a good-looking number
  * can be checked rather than trusted.
  */
-export default function ProductionAnalyticsView() {
-  const { profile, workspaceId } = useActiveWorkspace()
+export default function ProductionAnalyticsView({ clientId, projectFolderId }: ViewLocation = {}) {
+  const { profile, workspaceId, access, handleAccessError } = useActiveWorkspace()
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const { roots, byId } = useClientTree()
   const { hasFeature } = useEntitlements(profile?.id ?? null)
@@ -84,7 +86,7 @@ export default function ProductionAnalyticsView() {
   const period = useReportPeriod(workspaceId)
   const periodQuery = period.query
 
-  const key = [workspaceId, range.from, range.to, assignee, client, periodQuery ?? ""].join("|")
+  const key = [workspaceId, range.from, range.to, assignee, client, clientId, projectFolderId, JSON.stringify(access?.permissions.VIEW_ANALYTICS), periodQuery ?? ""].join("|")
   useEffect(() => {
     if (!workspaceId) return
     if (range.from && range.to && range.from > range.to) return
@@ -93,25 +95,28 @@ export default function ProductionAnalyticsView() {
       from: range.from || undefined,
       to: range.to || undefined,
       assigneeId: assignee === ALL ? undefined : assignee,
-      clientId: client === ALL ? undefined : Number(client),
+      clientId: clientId ?? (client === ALL ? undefined : Number(client)),
+      projectFolderId,
       periodId: periodQuery,
     })
       .then(({ data }) => !cancelled && setResult({ key, data }))
-      .catch(
-        (err: unknown) =>
-          !cancelled && setError({ key, message: apiErrorMessage(err, "Couldn't load production analytics.") })
-      )
+      .catch((err: unknown) => {
+        if (cancelled) return
+        handleAccessError?.(err)
+        setResult(null)
+        setError({ key, message: apiErrorMessage(err, "Couldn't load production analytics.") })
+      })
     return () => {
       cancelled = true
     }
-  }, [key, workspaceId, range.from, range.to, assignee, client, periodQuery])
+  }, [key, workspaceId, range.from, range.to, assignee, client, clientId, projectFolderId, periodQuery, handleAccessError])
 
   const data = result?.key === key ? result.data : null
   const failed = error?.key === key ? error.message : null
   const badRange = Boolean(range.from && range.to && range.from > range.to)
   // Which period the figures cover: the server says (its default included); until then, the period list.
   const scope = data ?? period.scope
-  const scopeWords = scope ? (scope.periodId ? (scope.periodName ?? "this period") : "this workspace") : "the period shown"
+  const scopeWords = scope ? (scope.periodId ? (scope.periodName ?? "this period") : "your current scope") : "the period shown"
 
   const memberItems = [
     { value: ALL, label: "All members" },
@@ -126,13 +131,13 @@ export default function ProductionAnalyticsView() {
   ]
 
   // VX-E17: Global View, a brand (with its campaigns) or one campaign — and whose tasks.
-  const scopeClient = client === ALL ? null : byId.get(Number(client))
+  const scopeClient = clientId !== undefined ? byId.get(clientId) : client === ALL ? null : byId.get(Number(client))
   const scopeParent = scopeClient?.parentId != null ? byId.get(scopeClient.parentId) : null
   const scopeTitle = !scopeClient ? "Global View" : scopeParent ? `${scopeParent.name} / ${scopeClient.name}` : scopeClient.name
   const scopeMember = assignee === ALL ? null : members.find((m) => m.userId === assignee)
   const scopeDetail = [
-    !scopeClient ? "Every client in this workspace" : scopeParent ? "One project" : "A brand, with its campaigns",
-    scopeMember ? `${memberDisplayName(scopeMember)}'s tasks` : "Everyone's tasks",
+    projectFolderId ? "One subfolder" : !scopeClient ? "Projects within your access" : scopeParent ? "One project" : "A brand, with its campaigns",
+    scopeMember ? `${memberDisplayName(scopeMember)}'s tasks` : "Tasks within your access",
   ].join(" · ")
 
   return (
@@ -157,7 +162,7 @@ export default function ProductionAnalyticsView() {
           </>
         )}
         <FilterSelect label="Member" items={memberItems} value={assignee} width="w-44" onChange={setAssignee} />
-        <FilterSelect label="Client" items={clientItems} value={client} width="w-52" onChange={setClient} />
+        {clientId === undefined && <FilterSelect label="Client" items={clientItems} value={client} width="w-52" onChange={setClient} />}
         <ReportPeriodPicker workspaceId={workspaceId} state={period} triggerClassName="h-9 w-52" />
       </div>
       {/* VX-E17: the scope in words — what this report is about changes with the filters, and says so. */}
@@ -295,14 +300,14 @@ export default function ProductionAnalyticsView() {
                 Use the filters to find delayed work and deliverables waiting for a review — then open them from the project board.
               </p>
             </div>
-            <Link
-              href="/dashboard/team-performance"
+            {canSeeView(access, "WORKLOAD") && <Link
+              href={clientId === undefined ? "/dashboard/team-performance" : `/dashboard/projects/${clientId}?view=workload${projectFolderId ? `&folder=${encodeURIComponent(projectFolderId)}` : ""}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
               title={hasFeature("ANALYTICS") ? undefined : "Team performance is part of a higher plan"}
             >
               {hasFeature("ANALYTICS") ? <Gauge className="size-4" /> : <Lock className="size-4" />}
-              Team performance
-            </Link>
+              Workload
+            </Link>}
           </div>
         </>
       )}

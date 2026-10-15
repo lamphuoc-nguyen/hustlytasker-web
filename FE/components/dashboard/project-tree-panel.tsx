@@ -175,6 +175,11 @@ export default function ProjectTreePanel({
   const [sort, setSort] = useState<SortMode>("custom")
   const [query, setQuery] = useState<string | null>(null)
   const [createParent, setCreateParent] = useState<{ id: number; name: string } | null | undefined>(undefined)
+  /**
+   * Video review R1 (V07) — the brand folder whose menu said "New brand": the brand is made in THAT folder (not the one
+   * open on screen). The global "+ › Brand" clears it, so a brand made there lands at the root.
+   */
+  const [createFolder, setCreateFolder] = useState<{ id: string; name: string } | null>(null)
   /** VX-NAV-ADD-001 — "Project" from the + , where the brand is still to be chosen. */
   const [createProject, setCreateProject] = useState(false)
   /** VX-NAV-IMPORT-001 — brands and projects from a CSV. */
@@ -535,7 +540,12 @@ export default function ProjectTreePanel({
                   </span>
                 </span>
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setCreateParent(null)}>
+              <DropdownMenuItem
+                onClick={() => {
+                  setCreateFolder(null)
+                  setCreateParent(null)
+                }}
+              >
                 <Building2 aria-hidden="true" />
                 <span className="flex flex-col">
                   Brand
@@ -666,7 +676,12 @@ export default function ProjectTreePanel({
                             <Pencil aria-hidden="true" />
                             Rename folder
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setCreateParent(null)}>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              setCreateFolder({ id: data.folder.id, name: data.folder.name })
+                              setCreateParent(null)
+                            }}
+                          >
                             <Building2 aria-hidden="true" />
                             New brand
                           </DropdownMenuItem>
@@ -848,9 +863,14 @@ export default function ProjectTreePanel({
       {workspaceId && createParent !== undefined && (
         <CreateClientDialog
           open
-          onOpenChange={(open) => !open && setCreateParent(undefined)}
+          onOpenChange={(open) => {
+            if (open) return
+            setCreateParent(undefined)
+            setCreateFolder(null)
+          }}
           workspaceId={workspaceId}
           parent={createParent}
+          brandFolder={createParent === null ? createFolder : null}
           onCreated={(client) => {
             reload()
             router.push(`/dashboard/projects/${client.id}`)
