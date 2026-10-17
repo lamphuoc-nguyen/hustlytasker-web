@@ -56,6 +56,10 @@ async function readAccessibleFolders(profileId: string): Promise<FolderResponse[
   } catch (error) {
     // A billing lock removes folder data, while keeping the team's billing page reachable for renewal.
     if (error instanceof ApiError && error.status === 403 && error.code === 1271) return []
+    // A missing route during rollout is a service failure, not evidence that the user has no teams.
+    if (error instanceof ApiError && error.status === 404) {
+      throw new ApiError(404, "Your workspace folders couldn't be loaded. Please retry in a moment. If this continues, contact support.", error.code)
+    }
     throw error
   }
 }
@@ -68,11 +72,14 @@ async function fetchAllWorkspaces(candidates: ProfileResponse[]): Promise<{ prof
       return { profile, workspaces }
     } catch (error) {
       // One locked/revoked team must not hide the person's other teams. No denied team's cached folders survive.
-      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return null
+      if (error instanceof ApiError && error.status === 403) return null
       throw error
     }
   }))
   const accessible = results.filter((result): result is NonNullable<typeof result> => result !== null)
+  if (staffProfiles.length > 0 && accessible.length === 0) {
+    throw new Error("Your workspaces were found, but access to their folders couldn't be verified. Please retry or contact your workspace owner.")
+  }
   return { profiles: accessible.map((result) => result.profile), workspaces: accessible.flatMap((result) => result.workspaces) }
 }
 function initialSelection(profiles: ProfileResponse[], workspaces: FolderResponse[]) {
@@ -109,7 +116,7 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
       } catch (err) {
         if (cancelled || seq !== requestSeq.current) return
         setState({ profiles: [], profile: null, workspaces: [], workspaceId: null, workspaceRole: null, loading: false,
-          error: err instanceof ApiError ? err.message : "Failed to load workspaces." })
+          error: err instanceof Error && err.message ? err.message : "Failed to load workspaces." })
       }
     }
     void load()
