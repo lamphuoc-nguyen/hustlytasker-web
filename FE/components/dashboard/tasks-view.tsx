@@ -149,8 +149,10 @@ const isOverdue = (task: TaskListItemResponse) => task.overdue === true
 export default function TasksView({
   initialTaskId,
   projectLevel = false,
+  folderName,
 }: {
   initialTaskId?: string
+  folderName?: string
   /** The Project Level View: projects on a board by where they stand, instead of tasks. */
   projectLevel?: boolean
 } = {}) {
@@ -440,15 +442,15 @@ export default function TasksView({
     <div className="flex flex-col gap-4">
       {/* The agency at a glance. */}
       <section
-        aria-label="Global"
+        aria-label={folderName ? "Folder" : "Global"}
         className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border bg-card px-4 py-3"
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
           <Building2 className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Global</p>
-          <h1 className="truncate font-heading text-xl font-semibold text-foreground">{profile.name}</h1>
+          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">{folderName ? `${profile.name} · Folder` : "Global"}</p>
+          <h1 className="truncate font-heading text-xl font-semibold text-foreground">{folderName ?? profile.name}</h1>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {isWorkspaceAdmin && clientTree.enabled && (

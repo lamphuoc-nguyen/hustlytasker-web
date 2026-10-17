@@ -8,12 +8,16 @@ import ProjectTaskList, {
   type ProjectTaskListProps,
 } from "@/components/dashboard/project/project-task-list"
 import type { TaskListItemResponse } from "@/lib/api"
-import { ApiError, updateTaskPricing } from "@/lib/api"
+import { ApiError, updateTask, updateTaskPricing } from "@/lib/api"
 import { saveTaskPricing } from "@/lib/task-pricing"
+import { getTaskColumns } from "@/lib/api/tasks"
+
+vi.mock("@/lib/api/tasks", async original => ({ ...await original<typeof import("@/lib/api/tasks")>(), getTaskColumns: vi.fn(async () => ({ data: { columns: [], values: [] } })) }))
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api")>(),
   updateTaskPricing: vi.fn(),
+  updateTask: vi.fn(),
   getExchangeRates: vi.fn(async () => ({ data: { live: false, rates: [{ code: "USD", vnd: 25000 }, { code: "VND", vnd: 1 }] } })),
 }))
 
@@ -96,6 +100,8 @@ const toggleFor = (title: string) => screen.getByLabelText(new RegExp(`^(Collaps
 const gridOf = (el: HTMLElement) => el.closest("[style*='grid-template-columns']") as HTMLElement
 
 beforeEach(() => {
+  vi.mocked(getTaskColumns).mockReset().mockResolvedValue({ data: { columns: [], values: [] } } as never)
+  vi.mocked(updateTask).mockReset().mockResolvedValue({ data: {} } as never)
   vi.mocked(updateTaskPricing).mockReset().mockResolvedValue({ code: 200, message: "OK", data: {} as never })
   localStorage.clear()
   Element.prototype.setPointerCapture = vi.fn()
@@ -124,6 +130,23 @@ describe("Pricing changes from a selected row", () => {
     fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 })
     fireEvent.click(option, { detail: 1 })
   }
+
+  it("changes only currency across editable folders and excludes a selected reader row", async () => {
+    const reload = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: [a, { ...b, workspaceId: "september" }, { ...c, workspaceId: "read-only" }],
+      selected: new Set(["a", "b", "c"]), columns: ["pricing"],
+      taskContextOf: t => ({ canManage: t.id !== "c", canViewMoney: true, members: [], moveActor: { isAdmin: t.id !== "c", userId: null, editorsLocked: false } }),
+      onSetPricing: (targets, pricing, fields) => saveTaskPricing(targets, pricing, fields, reload),
+    })} />)
+    edit("First task")
+    await chooseCurrency("Editor", "EUR")
+    fireEvent.click(screen.getByRole("button", { name: "Save 2 tasks" }))
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    expect(vi.mocked(updateTaskPricing).mock.calls).toEqual([
+      ["a", { editorCurrency: "EUR", version: 3 }],
+      ["b", { editorCurrency: "EUR", version: 7 }],
+    ])
+  })
 
   it("saves the client price to both selected tasks, across stages, preserving each editor's currency/pay and version", async () => {
     const { reload } = setup()
@@ -223,6 +246,92 @@ describe("Pricing changes from a selected row", () => {
 })
 
 describe("ProjectTaskList", () => {
+  it("writes notes only to selected rows that remain manageable in their own folder", async () => {
+    render(<ProjectTaskList {...props({ tasks: [task("editable", WAITING), { ...task("reader", WAITING), workspaceId: "other" }],
+      columns: ["notes"], selected: new Set(["editable", "reader"]),
+      taskContextOf: t => ({ canManage: t.id === "editable", members: [], moveActor: { isAdmin: t.id === "editable", userId: null, editorsLocked: false } }),
+    })} />)
+    fireEvent.click(within(gridOf(screen.getByText("editable"))).getByRole("button", { name: "Edit Notes" }))
+    const editor = document.querySelector('[contenteditable="true"]') as HTMLElement
+    editor.innerHTML = "<p>Updated instruction</p>"
+    fireEvent.input(editor)
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(updateTask).toHaveBeenCalledTimes(1))
+    expect(updateTask).toHaveBeenCalledWith("editable", { notesEn: "<p>Updated instruction</p>", notesVi: "", version: 1 })
+  })
+
+  it("keeps same-client custom columns and writes in their source folder", async () => {
+    vi.mocked(getTaskColumns).mockImplementation(async (workspaceId, clientId) => ({ data: {
+      columns: clientId === 10 ? [{ id: workspaceId, clientId, name: `${workspaceId} flag`, type: "CHECKBOX", options: [], sortOrder: 0 }] : [], values: [],
+    } }) as never)
+    const onSetColumnValue = vi.fn(async () => null)
+    const tasks = [task("first", WAITING), { ...task("second", WAITING), workspaceId: "september" }]
+    render(<ProjectTaskList {...props({ tasks, workspaceId: null, selected: new Set(["first", "second"]), onSetColumnValue,
+      placeOf: () => ({ brand: { id: 1, name: "Jacob" }, project: { id: 10, name: "Project" }, subfolder: null }),
+    })} />)
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "ws-1 flag" })).toBeInTheDocument())
+    const first = within(gridOf(screen.getByText("first")))
+    const second = within(gridOf(screen.getByText("second")))
+    expect(first.queryByRole("checkbox", { name: "september flag" })).not.toBeInTheDocument()
+    expect(second.queryByRole("checkbox", { name: "ws-1 flag" })).not.toBeInTheDocument()
+    fireEvent.click(first.getByRole("checkbox", { name: "ws-1 flag" }))
+    await waitFor(() => expect(onSetColumnValue).toHaveBeenCalledTimes(1))
+    expect(onSetColumnValue).toHaveBeenCalledWith(tasks[0], expect.objectContaining({ id: "ws-1" }), "true")
+  })
+
+  it("keeps reader rows unselectable and removes their prices in a mixed-permission Global View", () => {
+    const onSelectedChange = vi.fn()
+    const tasks = [task("admin", WAITING), { ...task("reader", IN_PROGRESS), workspaceId: "other-folder", clientPrice: 123456 }]
+    render(<ProjectTaskList {...props({ tasks, columns: ["pricing", "sourceFolder"], onSelectedChange,
+      folderNameOf: t => t.workspaceId === "ws-1" ? "October" : "September",
+      taskContextOf: t => ({ canManage: t.id === "admin", canViewMoney: t.id === "admin", members: [], moveActor: { isAdmin: t.id === "admin", userId: null, editorsLocked: false } }),
+    })} />)
+    expect(screen.getByRole("checkbox", { name: "Select reader" })).toHaveAttribute("aria-disabled", "true")
+    expect(screen.queryByRole("button", { name: "Rename reader" })).not.toBeInTheDocument()
+    expect(within(gridOf(screen.getByText("reader"))).queryByLabelText("Edit pricing")).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "September" })).toHaveAttribute("href", "/dashboard/folders/other-folder")
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Select all tasks$/ }))
+    expect(onSelectedChange).toHaveBeenCalledWith(new Set(["admin"]))
+  })
+
+  it.each([false, true])("shows server-returned own pay without VIEW_MONEY while keeping pricing read-only (manager=%s)", (canManage) => {
+    const tasks = [
+      { ...task("Own cut", WAITING), assigneeId: "me", clientPrice: 123456, jobPriceUSD: 123456, exchangeRate: 25000, editorAmount: 250000, wageVND: 250000 },
+      { ...task("Other cut", WAITING), assigneeId: "someone-else", editorAmount: 450000, wageVND: 450000 },
+    ]
+    render(<ProjectTaskList {...props({ tasks, currentUserId: "me", columns: ["pricing"], onSetPricing: vi.fn(async () => null),
+      taskContextOf: () => ({ canManage, canViewMoney: false, members: [], moveActor: { isAdmin: canManage, userId: "me", editorsLocked: false } }),
+    })} />)
+    const own = gridOf(screen.getByText("Own cut"))
+    expect(own).toHaveTextContent("250.000 ₫")
+    expect(own).not.toHaveTextContent("123,456")
+    expect(within(own).queryByTitle("Editor's share of the client price")).not.toBeInTheDocument()
+    expect(within(own).queryByLabelText("Edit pricing")).not.toBeInTheDocument()
+    expect(gridOf(screen.getByText("Other cut"))).not.toHaveTextContent("450.000")
+  })
+
+  it("shows legacy own wageVND as dong without inventing a client price", () => {
+    render(<ProjectTaskList {...props({
+      tasks: [{ ...task("Legacy own cut", WAITING), assigneeId: "me", editorAmount: null, wageVND: 320000, editorCurrency: "USD" }],
+      currentUserId: "me", columns: ["pricing"],
+      taskContextOf: () => ({ canManage: false, canViewMoney: false, members: [], moveActor: { isAdmin: false, userId: "me", editorsLocked: false } }),
+    })} />)
+    expect(gridOf(screen.getByText("Legacy own cut"))).toHaveTextContent("320.000 ₫")
+    expect(gridOf(screen.getByText("Legacy own cut"))).not.toHaveTextContent("$")
+  })
+
+  it("fetches a shared project's columns separately for each task's source folder", async () => {
+    const tasks = [task("first", WAITING), { ...task("second", IN_PROGRESS), workspaceId: "other-folder" }]
+    render(<ProjectTaskList {...props({ tasks, workspaceId: null,
+      placeOf: () => ({ brand: { id: 1, name: "Jacob" }, project: { id: 10, name: "Project" }, subfolder: null }),
+    })} />)
+    await waitFor(() => expect(getTaskColumns).toHaveBeenCalledTimes(4))
+    expect(getTaskColumns).toHaveBeenCalledWith("ws-1", 1)
+    expect(getTaskColumns).toHaveBeenCalledWith("ws-1", 10)
+    expect(getTaskColumns).toHaveBeenCalledWith("other-folder", 1)
+    expect(getTaskColumns).toHaveBeenCalledWith("other-folder", 10)
+  })
+
   it("puts every stage of the pipeline on the list, empty ones included", () => {
     render(<ProjectTaskList {...props()} />)
     for (const title of [

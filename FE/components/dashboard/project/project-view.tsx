@@ -58,6 +58,7 @@ import type {
   TaskMediaSummaryResponse,
 } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { withFolderScope } from "@/lib/folder-navigation"
 import { useProjectResources } from "@/lib/hooks/use-project-resources"
 import { FolderContentSetupDialog, FolderPendingList } from "@/components/dashboard/project/folder-content-setup-dialog"
 import { ProjectFilesDialog } from "@/components/dashboard/project/project-files-dialog"
@@ -380,8 +381,8 @@ export default function ProjectView({
   }, [folderGone, folderId, reloadFolders])
   const rememberedFolderId = folderGone ? null : folderId
   useEffect(() => {
-    if (projectExists) rememberProject(clientId, rememberedFolderId)
-  }, [projectExists, clientId, rememberedFolderId, rememberProject])
+    if (projectExists) rememberProject(clientId, rememberedFolderId, workspaceId, view)
+  }, [projectExists, clientId, rememberedFolderId, workspaceId, view, rememberProject])
 
   // The sidebar tree highlights the subfolder being shown — in every view (V08); nothing once this page closes.
   const shownFolderId = folderGone ? null : folderId
@@ -621,7 +622,7 @@ export default function ProjectView({
     if (!workspaceId) return
     try {
       await deleteProjectFolder(workspaceId, folder.id)
-      if (folderId === folder.id) router.replace(projectFolderHref(clientId))
+      if (folderId === folder.id) router.replace(withFolderScope(projectFolderHref(clientId), workspaceId))
     } catch (err) {
       toast.add({
         type: "error",
@@ -842,7 +843,7 @@ export default function ProjectView({
                 <>
                   <span aria-hidden="true">·</span>
                   <Link
-                    href={`/dashboard/projects/${brandNode.id}`}
+                    href={withFolderScope(`/dashboard/projects/${brandNode.id}`, workspaceId)}
                     className="flex min-w-0 items-center gap-1.5 hover:text-foreground hover:underline"
                   >
                     <LetterAvatar label={brandNode.name} className="size-4 text-[9px]" />
@@ -1197,7 +1198,7 @@ export default function ProjectView({
           unreadComments={unreadComments}
           fields={cardFields}
           canManage={isWorkspaceAdmin}
-          onOpenFolder={(id) => router.push(projectFolderHref(clientId, id))}
+          onOpenFolder={(id) => router.push(withFolderScope(projectFolderHref(clientId, id), workspaceId))}
           onOpenTask={openTask}
           onCreateFolder={createFolder}
           onRenameFolder={renameFolder}

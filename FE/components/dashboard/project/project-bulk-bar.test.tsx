@@ -62,6 +62,38 @@ async function pickStatus(label: string) {
 }
 
 describe("ProjectBulkBar — bulk Waiting to assign returns tasks to the queue (QA VQ-32)", () => {
+  it("partitions mixed-folder status writes and combines partial failures", async () => {
+    vi.mocked(bulkUpdateTaskStatus)
+      .mockResolvedValueOnce(ok({ requested: 1, succeeded: 1, failed: 0, results: [] }))
+      .mockRejectedValueOnce(new ApiError(403, "Forbidden", 1003))
+    const onDone = renderBar([
+      { ...task("october-task", "Nhận task", "ed-1"), workspaceId: "october" },
+      { ...task("september-task", "Nhận task", "ed-1"), workspaceId: "september" },
+    ])
+    await pickStatus("In progress")
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(bulkUpdateTaskStatus).mock.calls).toEqual([
+      ["october", { items: [{ taskId: "october-task", version: 1 }], status: "Đang thực hiện" }],
+      ["september", { items: [{ taskId: "september-task", version: 1 }], status: "Đang thực hiện" }],
+    ])
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ type: "error", title: "Status changed: 1 done, 1 failed" }))
+  })
+
+  it("does not load or allow a payroll period for a mixed-folder selection", () => {
+    renderBar([
+      { ...task("a", "Nhận task", "ed-1"), workspaceId: "october" },
+      { ...task("b", "Nhận task", "ed-1"), workspaceId: "september" },
+    ])
+    expect(screen.getByRole("combobox", { name: "Move to period: 2 selected tasks" })).toBeDisabled()
+    expect(screen.getByText("Select tasks from one folder to change their period or subfolder.")).toBeInTheDocument()
+    expect(listPayrollPeriods).not.toHaveBeenCalled()
+  })
+
+  it("loads periods from the selected tasks' folder instead of the surrounding page", async () => {
+    renderBar([{ ...task("a", "Nhận task", "ed-1"), workspaceId: "september" }])
+    await waitFor(() => expect(listPayrollPeriods).toHaveBeenCalledWith("september"))
+  })
+
   it("asks first when the selection has editors on it, then sends the bulk status", async () => {
     const onDone = renderBar([task("t-1", "Đang thực hiện", "ed-1"), task("t-2", "Nhận task", "ed-2")])
 

@@ -114,6 +114,8 @@ function AssigneeListRow({ option }: { option: AssigneeSelectionItem }) {
 
 export interface AssigneePickerProps {
   members: WorkspaceMemberRow[]
+  /** Current row value may be outside the common members eligible for a bulk edit. Display it without adding an option. */
+  displayMember?: WorkspaceMemberRow | null
   /** Selected assignee's userId, or null for unassigned. */
   value: string | null
   onValueChange: (userId: string | null) => void
@@ -130,6 +132,7 @@ export interface AssigneePickerProps {
  */
 export default function AssigneePicker({
   members,
+  displayMember,
   value,
   onValueChange,
   currentUserId,
@@ -141,7 +144,8 @@ export default function AssigneePicker({
   const memberOptions = members.map((m) => buildMemberOption(m, currentUserId))
   const allOptions = [noAssigneeOption, ...memberOptions]
   const selectedOption: AssigneeSelectionItem =
-    (value ? memberOptions.find((m) => m.value === value) : undefined) ?? noAssigneeOption
+    (value ? memberOptions.find((m) => m.value === value) : undefined) ??
+    (value && displayMember?.userId === value ? buildMemberOption(displayMember, currentUserId) : noAssigneeOption)
 
   // ComboboxGroup's `items` prop renders exactly what it's given rather than
   // pulling from the root's internal filtered list (see base-ui's

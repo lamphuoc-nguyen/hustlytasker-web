@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react"
 
 import { getWorkspaceSettings, updateTaskStatus } from "@/lib/api"
 import type { ApiResponse, TaskListItemResponse, TaskResponse, TaskStatusValue } from "@/lib/api"
 import { toast } from "@/components/ui/toast"
 import { useTaskStatusMove } from "./use-task-status-move"
+import { ApiError } from "@/lib/api/client"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -59,6 +60,39 @@ afterEach(() => {
 })
 
 describe("useTaskStatusMove — Waiting to assign is the return to the queue (QA VQ-32)", () => {
+  it("checks the task's folder actor instead of an admin role from another folder", async () => {
+    const onChanged = vi.fn()
+    const { result } = renderHook(() => useTaskStatusMove({ workspaceId: null, isAdmin: true, userId: "viewer", onChanged,
+      taskActorOf: () => ({ isAdmin: false, userId: "viewer", editorsLocked: false }),
+    }))
+    await act(async () => { await result.current.setStatus(task({ workspaceId: "reader-folder" }), "Đã huỷ") })
+    expect(updateTaskStatus).not.toHaveBeenCalled()
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ type: "error", title: "Can't move this task there" }))
+  })
+
+  it("keeps a server-discovered editor lock within the folder that refused the move", async () => {
+    vi.mocked(updateTaskStatus).mockRejectedValueOnce(new ApiError(403, "Locked", 1540))
+      .mockResolvedValue(ok({ ...task(), status: "Đang thực hiện" } as unknown as TaskResponse))
+    const { result, rerender } = renderHook(({ sourceLocked }) => useTaskStatusMove({ workspaceId: null, isAdmin: true, userId: "ed-1", onChanged: vi.fn(),
+      taskActorOf: row => ({ isAdmin: false, userId: "ed-1", editorsLocked: row.workspaceId === "locked-folder" && sourceLocked }),
+    }), { initialProps: { sourceLocked: false } })
+    const locked = task({ id: "locked-task", workspaceId: "locked-folder", status: "Nhận task" })
+    const open = task({ id: "open-task", workspaceId: "open-folder", status: "Nhận task" })
+    await act(async () => { await result.current.setStatus(locked, "Đang thực hiện") })
+    expect(result.current.actorOf(locked).editorsLocked).toBe(true)
+    expect(result.current.actorOf(open).editorsLocked).toBe(false)
+    await act(async () => { await result.current.setStatus(locked, "Đang thực hiện") })
+    expect(updateTaskStatus).toHaveBeenCalledTimes(1)
+    await act(async () => { await result.current.setStatus(open, "Đang thực hiện") })
+    expect(updateTaskStatus).toHaveBeenCalledTimes(2)
+    expect(updateTaskStatus).toHaveBeenLastCalledWith("open-task", expect.objectContaining({ status: "Đang thực hiện" }))
+    rerender({ sourceLocked: true })
+    expect(result.current.actorOf(locked).editorsLocked).toBe(true)
+    rerender({ sourceLocked: false })
+    expect(result.current.actorOf(locked).editorsLocked).toBe(false)
+  })
+
   it("asks an admin first, then sends Waiting to assign", async () => {
     vi.mocked(updateTaskStatus).mockResolvedValue(
       ok({ id: "task-1", title: "Launch video", status: WAITING, assigneeId: null, deadline: null, version: 6 } as TaskResponse)

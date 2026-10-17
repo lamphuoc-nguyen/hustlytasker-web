@@ -39,6 +39,11 @@ import {
 } from "@/lib/api"
 import type { BrandFolderResponse, BrandKind } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { canManageWorkspace } from "@/lib/access"
+import type { FolderResponse } from "@/lib/api/profile-folders"
+import { monthFolderHref, withFolderScope } from "@/lib/folder-navigation"
+import CreateWorkspaceDialog from "@/components/dashboard/create-workspace-dialog"
+import AddExistingClientDialog from "@/components/dashboard/add-existing-client-dialog"
 import { SIDEBAR_TOGGLE_SHORTCUT } from "@/lib/hooks/use-sidebar-minimized"
 import {
   brandFolderHref,
@@ -106,6 +111,7 @@ const ROOT_ID = "projects-root"
 const GROUP_PREFIX = "group:"
 const CLIENT_PREFIX = "client:"
 const FOLDER_PREFIX = "folder:"
+const MONTH_PREFIX = "month:"
 /** V57 — the drawn cap, matched to the server's (BRAND_FOLDER_LIMIT). */
 const MAX_BRAND_FOLDERS = 50
 
@@ -113,6 +119,7 @@ type SortMode = "custom" | "name"
 
 type TreeRow =
   | { kind: "root"; name: string; children: string[] }
+  | { kind: "month"; name: string; folder: FolderResponse; children: string[] }
   | { kind: "group"; name: string; folder: BrandFolderResponse; children: string[] }
   | { kind: "client"; name: string; node: ClientNode; children?: string[] }
   | { kind: "folder"; name: string; clientId: number; folderId: string; children?: undefined }
@@ -156,12 +163,15 @@ export default function ProjectTreePanel({
 }) {
   const pathname = usePathname()
   const router = useRouter()
-  const { workspaceId } = useActiveWorkspace()
+  const { workspaceId, profile, profileFolders = [], selectedFolderId, selectFolder, addWorkspace, loading: foldersLoading } = useActiveWorkspace()
+  const [createMonthOpen, setCreateMonthOpen] = useState(false)
+  const [includeFolderId, setIncludeFolderId] = useState<string | null>(null)
+  const canCreateFolder = profile?.role === "OWNER" || profile?.role === "ADMIN"
+  const inFolder = Boolean(selectedFolderId && selectedFolderId === workspaceId)
   const {
     roots,
     loading,
     error,
-    enabled,
     canManage,
     reload,
     applyUpdate,
@@ -247,9 +257,15 @@ export default function ProjectTreePanel({
       top.push(GROUP_PREFIX + folder.id)
     }
     top.push(...sorted.filter((r) => !r.brandFolderId).map(clientId))
-    result[ROOT_ID] = { kind: "root", name: "", children: top }
+    const monthRows = profileFolders.map((folder) => {
+      const id = MONTH_PREFIX + folder.id
+      result[id] = { kind: "month", name: folder.name, folder,
+        children: folder.id === workspaceId && selectedFolderId === folder.id ? top : [] }
+      return id
+    })
+    result[ROOT_ID] = { kind: "root", name: "", children: monthRows }
     return result
-  }, [roots, sort, needle, foldersByClient, brandFolders])
+  }, [roots, sort, needle, foldersByClient, brandFolders, profileFolders, workspaceId, selectedFolderId])
 
   // VX-D31: which brands/campaigns are open survives leaving Projects (and a reload), per browser.
   const [storedExpanded, setStoredExpanded] = useStoredString(EXPANDED_KEY)
@@ -270,7 +286,7 @@ export default function ProjectTreePanel({
     getItemName: (item) => item.getItemData().name,
     isItemFolder: (item) => {
       const data = item.getItemData()
-      return data?.kind === "group" || (data?.kind === "client" && (data.children?.length ?? 0) > 0)
+      return data?.kind === "month" || data?.kind === "group" || (data?.kind === "client" && (data.children?.length ?? 0) > 0)
     },
     dataLoader: {
       // Never undefined — the sync loader throws on a missing item.
@@ -279,9 +295,10 @@ export default function ProjectTreePanel({
     },
     onPrimaryAction: (item) => {
       const data = item.getItemData()
-      if (data.kind === "group") router.push(brandFolderHref(data.folder.id))
-      if (data.kind === "client") router.push(`/dashboard/projects/${data.node.id}`)
-      if (data.kind === "folder") router.push(projectFolderHref(data.clientId, data.folderId))
+      if (data.kind === "month") { selectFolder(data.folder.id); router.push(monthFolderHref(data.folder.id)) }
+      if (data.kind === "group") router.push(withFolderScope(brandFolderHref(data.folder.id), workspaceId))
+      if (data.kind === "client") router.push(withFolderScope(`/dashboard/projects/${data.node.id}`, workspaceId))
+      if (data.kind === "folder") router.push(withFolderScope(projectFolderHref(data.clientId, data.folderId), workspaceId))
     },
     features: [syncDataLoaderFeature, hotkeysCoreFeature],
   })
@@ -293,6 +310,12 @@ export default function ProjectTreePanel({
   useEffect(() => {
     tree.rebuildTree()
   }, [tree, structureKey])
+
+  useEffect(() => {
+    if (!selectedFolderId || !rows[MONTH_PREFIX + selectedFolderId]) return
+    const item = tree.getItemInstance(MONTH_PREFIX + selectedFolderId)
+    if (!item.isExpanded()) item.expand()
+  }, [selectedFolderId, rows, tree])
 
   // Opening a campaign (or a subfolder) by URL reveals it: expand its brand, that brand's group, and — for a
   // folder — the project it sits in.
@@ -423,7 +446,7 @@ export default function ProjectTreePanel({
       const target = subfolderFor
       setSubfolderFor(null)
       setSubfolderName("")
-      router.push(projectFolderHref(target.id, data.id))
+      router.push(withFolderScope(projectFolderHref(target.id, data.id), workspaceId))
     } catch (err) {
       setNodeError(err instanceof ApiError ? err.message : "Couldn't create the sub-folder.")
     } finally {
@@ -508,12 +531,10 @@ export default function ProjectTreePanel({
           </div>
         )}
         {/* Editors read the tree: no +, no row menus — the server refuses their writes anyway. */}
-        {canManage && (
+        {(canManage || canCreateFolder) && (
           /* VX-NAV-ADD-001 — the + says what each thing IS before you pick it, because "brand" and "project" are
-             two levels of the same tree and the wrong one is only obvious afterwards. The drawn menu also lists
-             "Folder" (a heading to group brands under) and "Import" (brands and projects from a spreadsheet);
-             neither exists yet — groups are the two fixed headings below, and there is no import endpoint — so
-             they are left out rather than drawn onto nothing. */
+             two levels of the same tree and the wrong one is only obvious afterwards.
+             A root Folder owns a month or collection; a Brand group organizes brands inside it. */
           <DropdownMenu>
             <DropdownMenuTrigger
               title="New brand or project"
@@ -522,25 +543,24 @@ export default function ProjectTreePanel({
               <Plus className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-64">
-              <DropdownMenuItem
-                disabled={brandFolders.length >= MAX_BRAND_FOLDERS}
-                onClick={() => {
-                  setFolderName("")
-                  setNodeError(null)
-                  setFolderDialog({ mode: "create" })
-                }}
-              >
+              <DropdownMenuItem disabled={!canCreateFolder} onClick={() => setCreateMonthOpen(true)}>
                 <FolderClosed aria-hidden="true" />
-                <span className="flex flex-col">
-                  Folder
-                  <span className="text-xs text-muted-foreground">
-                    {brandFolders.length >= MAX_BRAND_FOLDERS
-                      ? `${MAX_BRAND_FOLDERS} folders is the limit`
-                      : "Organize brands into groups"}
-                  </span>
+                <span className="flex flex-col">Folder
+                  <span className="text-xs text-muted-foreground">Organize a month or a collection of work</span>
                 </span>
               </DropdownMenuItem>
+              <DropdownMenuItem disabled={!inFolder || !canManage || brandFolders.length >= MAX_BRAND_FOLDERS}
+                onClick={() => { setFolderName(""); setNodeError(null); setFolderDialog({ mode: "create" }) }}>
+                <FolderPlus aria-hidden="true" />
+                <span className="flex flex-col">Brand group
+                  <span className="text-xs text-muted-foreground">Group brands inside the selected folder</span>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!inFolder || !canManage} onClick={() => setIncludeFolderId(workspaceId)}>
+                <Plus aria-hidden="true" />Add existing brand or project
+              </DropdownMenuItem>
               <DropdownMenuItem
+                disabled={!inFolder || !canManage}
                 onClick={() => {
                   setCreateFolder(null)
                   setCreateParent(null)
@@ -552,7 +572,7 @@ export default function ProjectTreePanel({
                   <span className="text-xs text-muted-foreground">A client you produce content for</span>
                 </span>
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={roots.length === 0} onClick={() => setCreateProject(true)}>
+              <DropdownMenuItem disabled={!inFolder || !canManage || roots.length === 0} onClick={() => setCreateProject(true)}>
                 <FolderOpen aria-hidden="true" />
                 <span className="flex flex-col">
                   Project
@@ -561,7 +581,7 @@ export default function ProjectTreePanel({
                   </span>
                 </span>
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setImportOpen(true)}>
+              <DropdownMenuItem disabled={!inFolder || !canManage} onClick={() => setImportOpen(true)}>
                 <Upload aria-hidden="true" />
                 <span className="flex flex-col">
                   Import
@@ -574,20 +594,20 @@ export default function ProjectTreePanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {!enabled ? (
+        {foldersLoading ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">Loading...</p>
-        ) : error ? (
+        ) : error && inFolder ? (
           <div className="px-2 py-3 text-xs text-muted-foreground">
             {error}{" "}
             <button type="button" onClick={reload} className="underline underline-offset-2">
               Retry
             </button>
           </div>
-        ) : loading && roots.length === 0 ? (
+        ) : loading && roots.length === 0 && profileFolders.length === 0 ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">Loading...</p>
-        ) : roots.length === 0 && brandFolders.length === 0 ? (
+        ) : profileFolders.length === 0 ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">
-            {canManage ? "No brands yet — add one with +." : "No projects yet — they show up here once a task is assigned to you."}
+            {canCreateFolder ? "No folders yet — add one with +." : "No folders available."}
           </p>
         ) : (
           <Tree indent={TREE_INDENT} tree={tree}>
@@ -597,7 +617,9 @@ export default function ProjectTreePanel({
               const node = data.kind === "client" ? data.node : null
               const isRoot = node?.parentId == null
               const isSelected =
-                data.kind === "group"
+                data.kind === "month"
+                  ? data.folder.id === selectedFolderId && activeId == null && !openFolderId
+                  : data.kind === "group"
                   ? data.folder.id === openFolderId
                   : data.kind === "folder"
                     ? data.folderId === activeFolderId
@@ -619,7 +641,9 @@ export default function ProjectTreePanel({
                         )}
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
-                          {data.kind === "group" ? null : data.kind === "folder" ? (
+                          {data.kind === "month" ? (
+                            item.isExpanded() ? <FolderOpen className="size-4 text-muted-foreground" /> : <FolderClosed className="size-4 text-muted-foreground" />
+                          ) : data.kind === "group" ? null : data.kind === "folder" ? (
                             <FolderClosed className="size-4 text-muted-foreground" />
                           ) : isRoot && node?.raw.logoUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element -- the brand's image (VX-E01), a public WebP
@@ -649,6 +673,23 @@ export default function ProjectTreePanel({
                     </TreeItem>
 
                     {/* VX-NAV-FOLDER-SAVED-001 — a heading is a thing now, so it has the actions a thing has. */}
+                    {data.kind === "month" && canManageWorkspace(data.folder.myRole) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger aria-label={`${data.name} folder actions`}
+                          className="absolute top-1/2 right-1 z-20 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100">
+                          <MoreHorizontal className="size-4" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-60">
+                          <DropdownMenuItem onClick={() => { selectFolder(data.folder.id); router.push(monthFolderHref(data.folder.id)) }}>
+                            <FolderOpen aria-hidden="true" />Open folder
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setIncludeFolderId(data.folder.id)}>
+                            <Plus aria-hidden="true" />Add existing brand or project
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+
                     {canManage && data.kind === "group" && (
                       <DropdownMenu>
                         <DropdownMenuTrigger
@@ -747,7 +788,7 @@ export default function ProjectTreePanel({
                           )}
                           {isRoot && (
                             <DropdownMenuSub>
-                              <DropdownMenuSubTrigger>Move to folder</DropdownMenuSubTrigger>
+                              <DropdownMenuSubTrigger>Move to brand group</DropdownMenuSubTrigger>
                               <DropdownMenuSubContent className="w-52">
                                 {brandFolders.map((folder) => (
                                   <DropdownMenuItem
@@ -777,7 +818,7 @@ export default function ProjectTreePanel({
                                   }}
                                 >
                                   <Plus aria-hidden="true" />
-                                  New folder…
+                                  New brand group…
                                 </DropdownMenuItem>
                               </DropdownMenuSubContent>
                             </DropdownMenuSub>
@@ -860,6 +901,11 @@ export default function ProjectTreePanel({
         </div>
       </div>
 
+      {profile && <CreateWorkspaceDialog profileId={profile.id} open={createMonthOpen} onOpenChange={setCreateMonthOpen}
+        onCreated={(folder) => { addWorkspace(folder); router.push(monthFolderHref(folder.id)) }} />}
+      {includeFolderId && <AddExistingClientDialog workspaceId={includeFolderId} open
+        onOpenChange={(open) => !open && setIncludeFolderId(null)} onAdded={() => { reload(); reloadFolders() }} />}
+
       {workspaceId && createParent !== undefined && (
         <CreateClientDialog
           open
@@ -873,22 +919,22 @@ export default function ProjectTreePanel({
           brandFolder={createParent === null ? createFolder : null}
           onCreated={(client) => {
             reload()
-            router.push(`/dashboard/projects/${client.id}`)
+            router.push(withFolderScope(`/dashboard/projects/${client.id}`, workspaceId))
           }}
         />
       )}
 
-      {/* VX-NAV-FOLDER-CREATE-001 — "Create Brand Folder": one required name, Create disabled until it has one. */}
+      {/* VX-NAV-FOLDER-CREATE-001 — "Create brand group": one required name, Create disabled until it has one. */}
       <Dialog open={folderDialog !== null} onOpenChange={(open) => !open && !busyNode && setFolderDialog(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {folderDialog?.mode === "rename" ? "Rename brand folder" : "Create Brand Folder"}
+              {folderDialog?.mode === "rename" ? "Rename brand group" : "Create brand group"}
             </DialogTitle>
             <DialogDescription>
               {folderDialog?.mode === "rename"
                 ? "The brands inside keep their place — only the heading changes."
-                : "Create a new brand folder to organize your brands."}
+                : "Group brands inside this folder."}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1035,8 +1081,8 @@ export default function ProjectTreePanel({
             </DialogTitle>
             <DialogDescription>
               It moves to the Clients trash with everything under it — its
-              {deleting?.parentId == null ? " projects, their tasks" : " tasks"} and their files — and can be
-              restored from there. Nothing is erased today.
+              {deleting?.parentId == null ? " projects, their tasks" : " tasks"} and their files — across all folders in this workspace.
+              It can be restored from there. Nothing is erased today.
             </DialogDescription>
           </DialogHeader>
           {nodeError && <p className="text-xs text-destructive">{nodeError}</p>}
@@ -1074,7 +1120,7 @@ export default function ProjectTreePanel({
           brandOptions={roots.map((root) => ({ id: root.id, name: root.name }))}
           onCreated={(client) => {
             reload()
-            router.push(`/dashboard/projects/${client.id}`)
+            router.push(withFolderScope(`/dashboard/projects/${client.id}`, workspaceId))
           }}
         />
       )}

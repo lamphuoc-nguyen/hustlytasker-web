@@ -72,7 +72,8 @@ export function sectionFor(pathname: string, search = ""): RailSection {
     pathname === "/dashboard/tasks" ||
     pathname.startsWith("/dashboard/tasks/") ||
     pathname.startsWith("/dashboard/projects") ||
-    pathname.startsWith("/dashboard/brand-folders")
+    pathname.startsWith("/dashboard/brand-folders") ||
+    pathname.startsWith("/dashboard/folders/")
   ) {
     return "projects"
   }

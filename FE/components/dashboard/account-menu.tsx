@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { BarChart3, Bell, Check, Eye, LogOut, Plus, Settings, User, Users, Wallet } from "lucide-react"
+import { BarChart3, Bell, Check, Eye, LogOut, Settings, User, Users, Wallet } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import type { PresenceStatus } from "@/lib/api"
@@ -12,7 +12,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -35,10 +34,10 @@ export interface AccountWorkspace {
 export interface AccountMenuProps {
   user: { name: string; email: string; avatarUrl?: string }
   /** Null while there's no active workspace yet (none created, or still loading). */
-  workspace: AccountWorkspace | null
-  workspaces: AccountWorkspace[]
-  onSelectWorkspace: (workspace: AccountWorkspace) => void
-  onCreateWorkspace: () => void
+  workspace?: AccountWorkspace | null
+  workspaces?: AccountWorkspace[]
+  onSelectWorkspace?: (workspace: AccountWorkspace) => void
+  onCreateWorkspace?: () => void
   onLogout: () => void
   /** The status the user picked; the shell's heartbeat reports it to the backend. */
   presenceStatus: PresenceStatus
@@ -50,16 +49,10 @@ export interface AccountMenuProps {
 }
 
 /**
- * Everything about "me" behind the avatar at the foot of the rail: theme, presence, workspace switch,
- * profile/settings, impersonation and logout. The workspace switcher lives here rather than in the
- * navbar — the Velox navbar only shows where you are, not a menu.
+ * Account, presence, settings and logout. Teams switch in the header; root folders live in Projects.
  */
 export default function AccountMenu({
   user,
-  workspace,
-  workspaces,
-  onSelectWorkspace,
-  onCreateWorkspace,
   onLogout,
   presenceStatus,
   onPresenceStatusChange,
@@ -132,38 +125,6 @@ export default function AccountMenu({
                 {presenceStatus === s.value && <Check className="size-4 text-muted-foreground" aria-hidden="true" />}
               </DropdownMenuItem>
             ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
-            <span className="flex min-w-0 items-center gap-2">
-              <Avatar className="size-4 rounded-sm">
-                <AvatarImage src={workspace?.avatarUrl} alt="" />
-                <AvatarFallback className="rounded-sm text-[8px]">
-                  {workspace?.name.slice(0, 1).toUpperCase() ?? "?"}
-                </AvatarFallback>
-              </Avatar>
-              <span className="truncate">{workspace?.name ?? "No workspace"}</span>
-            </span>
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-60">
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Switch workspace</DropdownMenuLabel>
-            </DropdownMenuGroup>
-            {workspaces.map((w) => (
-              <DropdownMenuItem key={w.id} onClick={() => onSelectWorkspace(w)}>
-                <span className="truncate">{w.name}</span>
-                {workspace?.id === w.id && (
-                  <Check className="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
-                )}
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onCreateWorkspace}>
-              <Plus aria-hidden="true" />
-              Create workspace
-            </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
 

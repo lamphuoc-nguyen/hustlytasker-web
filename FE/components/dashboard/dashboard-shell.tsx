@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { canManageWorkspace, canSeeView, hasFullAccess } from "@/lib/access"
@@ -28,6 +28,7 @@ import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import { clearBriefDrafts } from "@/components/dashboard/project/brief-autosave"
 import TaskViewOverlay from "@/components/dashboard/task-view/task-view-overlay"
 import { ChatDock, ChatDockProvider } from "@/components/dashboard/chat/chat-dock"
+import { monthFolderHref } from "@/lib/folder-navigation"
 
 export default function DashboardShell({
   children,
@@ -35,6 +36,7 @@ export default function DashboardShell({
   children: React.ReactNode
 }) {
   return (
+    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading workspace…</div>}>
     <ActiveWorkspaceProvider>
       <MyInvitationsProvider>
         <NotificationsProvider>
@@ -42,6 +44,7 @@ export default function DashboardShell({
         </NotificationsProvider>
       </MyInvitationsProvider>
     </ActiveWorkspaceProvider>
+    </Suspense>
   )
 }
 
@@ -50,19 +53,17 @@ function DashboardShellContent({
 }: {
   children: React.ReactNode
 }) {
-  const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false)
+  const [createWorkspaceProfileId, setCreateWorkspaceProfileId] = useState<string | null>(null)
   const [createProfileOpen, setCreateProfileOpen] = useState(false)
   const [impersonateOpen, setImpersonateOpen] = useState(false)
   const { user, loading, unauthorized } = useCurrentUser()
   const { status: presenceStatus, setStatus: setPresenceStatus } = usePresence(Boolean(user))
   const {
-    profile,
     workspaces,
     workspaceId,
     workspaceRole,
     access,
     loading: workspacesLoading,
-    selectWorkspace,
     addWorkspace,
     addProfile,
   } = useActiveWorkspace()
@@ -135,7 +136,6 @@ function DashboardShellContent({
   }
 
   const canManage = canManageWorkspace(workspaceRole)
-  const openCreateWorkspace = () => (profile ? setCreateWorkspaceOpen(true) : setCreateProfileOpen(true))
 
   return (
     // Every member gets the Projects tree — an editor's is cut server-side to the projects their tasks are in, and
@@ -156,10 +156,6 @@ function DashboardShellContent({
             account={
               <AccountMenu
                 user={currentUser}
-                workspace={activeWorkspace}
-                workspaces={navbarWorkspaces}
-                onSelectWorkspace={(w) => selectWorkspace(w.id)}
-                onCreateWorkspace={openCreateWorkspace}
                 onLogout={handleLogout}
                 presenceStatus={presenceStatus}
                 onPresenceStatusChange={setPresenceStatus}
@@ -174,18 +170,18 @@ function DashboardShellContent({
           <DashboardNavbar
             workspaceName={activeWorkspace?.name ?? null}
             workspacesLoading={workspacesLoading}
-            onCreateWorkspace={openCreateWorkspace}
+            onCreateWorkspace={() => setCreateProfileOpen(true)}
           />
         }
         overlays={
           <>
             {canImpersonate && <ImpersonateDialog open={impersonateOpen} onOpenChange={setImpersonateOpen} />}
-            {profile && (
+            {createWorkspaceProfileId && (
               <CreateWorkspaceDialog
-                profileId={profile.id}
-                open={createWorkspaceOpen}
-                onOpenChange={setCreateWorkspaceOpen}
-                onCreated={addWorkspace}
+                profileId={createWorkspaceProfileId}
+                open
+                onOpenChange={(open) => { if (!open) setCreateWorkspaceProfileId(null) }}
+                onCreated={(folder) => { addWorkspace(folder); router.push(monthFolderHref(folder.id)) }}
               />
             )}
             <CreateProfileDialog
@@ -193,7 +189,8 @@ function DashboardShellContent({
               onOpenChange={setCreateProfileOpen}
               onCreated={(p) => {
                 addProfile(p)
-                setCreateWorkspaceOpen(true)
+                router.push("/dashboard/tasks")
+                setCreateWorkspaceProfileId(p.id)
               }}
             />
             <TaskViewOverlay />

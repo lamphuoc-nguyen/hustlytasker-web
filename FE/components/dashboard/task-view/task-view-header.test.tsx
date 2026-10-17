@@ -6,7 +6,7 @@ import TaskViewHeader from "./task-view-header"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), updateTask: vi.fn(), updateTaskStatus: vi.fn(), restoreCancelledTask: vi.fn() }))
-vi.mock("@/lib/hooks/use-active-workspace", () => ({ useActiveWorkspace: () => ({ workspaceRole: "OWNER" }) }))
+vi.mock("@/lib/hooks/use-active-workspace", () => ({ useActiveWorkspace: () => ({ workspaceRole: "OWNER", workspaceId: "september" }) }))
 vi.mock("@/lib/hooks/use-current-user", () => ({ useCurrentUser: () => ({ user: { id: "owner" } }) }))
 vi.mock("@/lib/hooks/use-theme", () => ({ useTheme: () => ({ setTheme: vi.fn() }) }))
 vi.mock("@/components/ui/toast", () => ({ toast: { add: vi.fn() } }))
@@ -16,6 +16,22 @@ vi.mock("./new-deadline-dialog", () => ({ default: () => null }))
 
 const task = { id: "task-a", title: "Old title", version: 0, status: "Đang đợi giao", clientId: null } as TaskResponse
 beforeEach(() => vi.clearAllMocks())
+
+it("links back to the reviewed task's October project when Global last selected September", () => {
+  window.history.replaceState(null, "", "/dashboard/tasks?task=task-a")
+  render(
+    <TaskViewHeader
+      task={{ ...task, clientId: 1002, workspaceId: "october" }}
+      projectName="October only"
+      canRename={false}
+      onClose={vi.fn()}
+      onRenamed={vi.fn()}
+    />
+  )
+  expect(screen.getByRole("link", { name: "October only" })).toHaveAttribute(
+    "href", "/dashboard/projects/1002?folderScope=october"
+  )
+})
 
 it("refreshes the underlying board when rename finishes after the task overlay closed", async () => {
   let finish!: (value: Awaited<ReturnType<typeof updateTask>>) => void

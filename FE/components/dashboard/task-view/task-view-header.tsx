@@ -27,6 +27,7 @@ import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useTheme } from "@/lib/hooks/use-theme"
 import { reviewPageHref } from "@/lib/review-origin"
+import { withFolderScope } from "@/lib/folder-navigation"
 import { notifyTasksChanged } from "@/lib/task-events"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -307,7 +308,7 @@ export default function TaskViewHeader({
 
         {task?.clientId != null && projectName && (
           <Link
-            href={`/dashboard/projects/${task.clientId}`}
+            href={withFolderScope(`/dashboard/projects/${task.clientId}`, task.workspaceId)}
             className="flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <LetterAvatar label={projectName} className="size-4 text-[9px]" />

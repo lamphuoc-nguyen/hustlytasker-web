@@ -108,7 +108,14 @@ export default function ProjectBulkBar({
   const [confirmCancel, setConfirmCancel] = useState(false)
   // The status picked, waiting for "Return to queue"; null = no confirmation open.
   const [confirmQueue, setConfirmQueue] = useState<TaskStatusValue | null>(null)
-  const items = tasks.map((t) => ({ taskId: t.id, version: t.version }))
+  const groups = new Map<string, { taskId: string; version: number }[]>()
+  for (const task of tasks) {
+    const source = task.workspaceId || workspaceId
+    if (!groups.has(source)) groups.set(source, [])
+    groups.get(source)!.push({ taskId: task.id, version: task.version })
+  }
+  const singleWorkspaceId = groups.size === 1 ? groups.keys().next().value as string : null
+  const crossFolderSelection = groups.size > 1
   // QA VQ-32: bulk Waiting to assign returns each of these to the queue — editor off, deadline cleared. A closed task
   // isn't one of them: it comes back as failed (reopened only on its own, R1). r3-final: so does Assigned on a working
   // task with nobody on it (its editor's account was deleted) — the server derives Waiting to assign there.
@@ -120,14 +127,30 @@ export default function ProjectBulkBar({
 
   async function run(
     action: string,
-    call: () => Promise<{ data: TaskBulkResultResponse }>,
+    call: (sourceWorkspaceId: string, items: { taskId: string; version: number }[]) => Promise<{ data: TaskBulkResultResponse }>,
     // Payroll codes are worded per action.
     words: ResultWords = DEFAULT_WORDS,
   ) {
     setBusy(true)
     try {
-      const { data } = await call()
-      const firstFailure = data.results.find((r) => !r.ok)
+      const data: TaskBulkResultResponse = { requested: 0, succeeded: 0, failed: 0, results: [] }
+      let firstFailure: string | undefined
+      for (const [source, items] of groups) {
+        try {
+          const result = (await call(source, items)).data
+          data.requested += result.requested ?? items.length
+          data.succeeded += result.succeeded
+          data.failed += result.failed
+          data.results.push(...result.results)
+          const failure = result.results.find(row => !row.ok)
+          if (failure && !firstFailure) firstFailure = words.code(failure.code, "Some tasks couldn't be changed.")
+        } catch (err) {
+          if (groups.size === 1) throw err
+          data.requested += items.length
+          data.failed += items.length
+          firstFailure ??= words.error(err, "Some tasks couldn't be changed.")
+        }
+      }
       toast.add({
         type: data.failed === 0 ? "success" : "error",
         title:
@@ -135,7 +158,7 @@ export default function ProjectBulkBar({
             ? `${action}: ${data.succeeded} task${data.succeeded === 1 ? "" : "s"}`
             : `${action}: ${data.succeeded} done, ${data.failed} failed`,
         // Row messages are the backend's (Vietnamese) — show the English text for the row's code.
-        description: firstFailure ? words.code(firstFailure.code, "Some tasks couldn't be changed.") : undefined,
+        description: firstFailure,
       })
     } catch (err) {
       toast.add({
@@ -150,13 +173,14 @@ export default function ProjectBulkBar({
   }
 
   function setBulkStatus(status: TaskStatusValue) {
-    void run("Status changed", () => bulkUpdateTaskStatus(workspaceId, { items, status }), STATUS_WORDS)
+    void run("Status changed", (source, items) => bulkUpdateTaskStatus(source, { items, status }), STATUS_WORDS)
   }
 
   function moveToPeriod(payrollPeriodId: string) {
+    if (!singleWorkspaceId) return
     // The periods' task counts changed: read the shared list again once the moves are in.
-    void run("Moved to period", () => bulkSetTaskPeriod(workspaceId, { items, payrollPeriodId }), PERIOD_WORDS).then(
-      () => refreshPayrollPeriods(workspaceId),
+    void run("Moved to period", (source, items) => bulkSetTaskPeriod(source, { items, payrollPeriodId }), PERIOD_WORDS).then(
+      () => refreshPayrollPeriods(singleWorkspaceId),
     )
   }
 
@@ -172,7 +196,7 @@ export default function ProjectBulkBar({
           value={null}
           placeholder="Assign to..."
           onValueChange={(assigneeId) =>
-            void run(assigneeId ? "Assigned" : "Unassigned", () => bulkAssignTasks(workspaceId, { items, assigneeId }))
+            void run(assigneeId ? "Assigned" : "Unassigned", (source, items) => bulkAssignTasks(source, { items, assigneeId }))
           }
           currentUserId={currentUserId}
           triggerClassName="h-8 w-full text-xs"
@@ -204,13 +228,13 @@ export default function ProjectBulkBar({
         items={[{ value: TOP_LEVEL, label: "Project top level" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]}
         value={null}
         onValueChange={(target) =>
-          target &&
-          void run("Moved", () =>
-            bulkSetTaskFolder(workspaceId, { items, projectFolderId: target === TOP_LEVEL ? null : target })
+          target && singleWorkspaceId &&
+          void run("Moved", (source, items) =>
+            bulkSetTaskFolder(source, { items, projectFolderId: target === TOP_LEVEL ? null : target })
           )
         }
       >
-        <SelectTrigger className="h-8 w-44 text-xs" disabled={busy}>
+        <SelectTrigger className="h-8 w-44 text-xs" disabled={busy || crossFolderSelection}>
           <SelectValue placeholder="Move to folder..." />
         </SelectTrigger>
         <SelectContent>
@@ -226,7 +250,7 @@ export default function ProjectBulkBar({
       {/* Payroll period round C (plan §2.2) — "Move to period": an OPEN period of this workspace. A task in a LOCKED or
           CLOSED period stays there and comes back as failed with the reason (1604). */}
       <PeriodSelect
-        workspaceId={workspaceId}
+        workspaceId={singleWorkspaceId}
         value={null}
         onValueChange={moveToPeriod}
         include={isOpenPeriod}
@@ -234,11 +258,12 @@ export default function ProjectBulkBar({
         // Starts with the visible words, so "click Move to period" works by voice (WCAG 2.5.3 Label in Name).
         ariaLabel={`Move to period: ${tasks.length} selected task${tasks.length === 1 ? "" : "s"}`}
         showStatus={false}
-        disabled={busy}
+        disabled={busy || crossFolderSelection}
         size="sm"
         className="w-auto"
         triggerClassName="h-8 w-44 min-w-0 text-xs"
       />
+      {crossFolderSelection && <p className="text-xs text-muted-foreground">Select tasks from one folder to change their period or subfolder.</p>}
       {/* VX-TASK-MULTISELECT-001 — "Set deadline". The bulk route already took a deadline; nothing asked for one.
           A date input rather than a menu: there is no list of sensible dates, and each task keeps everything else. */}
       <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -252,9 +277,9 @@ export default function ProjectBulkBar({
           onChange={(next) => {
             setDeadline(next)
             if (!next) return
-            void run("Deadline set", () =>
+            void run("Deadline set", (source, items) =>
               // Midnight local, the same shape "New task" writes — the column shows a day, not a time.
-              bulkUpdateTasks(workspaceId, { items, deadline: `${next}T00:00:00` })
+              bulkUpdateTasks(source, { items, deadline: `${next}T00:00:00` })
             ).then(() => setDeadline(""))
           }}
         />
@@ -296,7 +321,7 @@ export default function ProjectBulkBar({
                 setConfirmCancel(false)
                 void run(
                   "Cancelled",
-                  () => bulkUpdateTaskStatus(workspaceId, { items, status: "Đã huỷ" }),
+                  (source, items) => bulkUpdateTaskStatus(source, { items, status: "Đã huỷ" }),
                   STATUS_WORDS,
                 )
               }}

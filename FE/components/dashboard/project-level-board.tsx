@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
+import { withFolderScope } from "@/lib/folder-navigation"
 import type { DragEndEvent } from "@dnd-kit/core"
 import {
   ArrowUpDown,
@@ -248,6 +249,7 @@ export default function ProjectLevelBoard({
                         <KanbanItem key={id} value={id}>
                           <KanbanItemHandle>
                             <ProjectCard
+                            workspaceId={workspaceId}
                               card={card}
                               folders={foldersByClient.get(card.row.id) ?? []}
                               canEdit={canEdit}
@@ -271,7 +273,7 @@ export default function ProjectLevelBoard({
             {({ value, variant }) => {
               if (variant !== "item") return null
               const card = byId.get(String(value))
-              return card ? <ProjectCard card={card} folders={[]} canEdit={false} onMove={() => {}} /> : null
+              return card ? <ProjectCard workspaceId={workspaceId} card={card} folders={[]} canEdit={false} onMove={() => {}} /> : null
             }}
           </KanbanOverlay>
         </Kanban>
@@ -281,11 +283,13 @@ export default function ProjectLevelBoard({
 }
 
 function ProjectCard({
+  workspaceId,
   card,
   folders,
   canEdit,
   onMove,
 }: {
+  workspaceId: string
   card: ProjectCardData
   folders: { id: string; name: string }[]
   canEdit: boolean
@@ -297,7 +301,7 @@ function ProjectCard({
   return (
     <article className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
       <div className="flex min-w-0 items-center gap-2">
-        <Link href={`/dashboard/projects/${row.id}`} className="flex min-w-0 flex-1 items-center gap-2 hover:underline">
+        <Link href={withFolderScope(`/dashboard/projects/${row.id}`, workspaceId)} className="flex min-w-0 flex-1 items-center gap-2 hover:underline">
           <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="truncate text-sm font-semibold">{row.name}</span>
         </Link>
@@ -354,7 +358,7 @@ function ProjectCard({
           {done}/{tasks.length}
         </span>
         <Link
-          href={`/dashboard/projects/${row.id}`}
+          href={withFolderScope(`/dashboard/projects/${row.id}`, workspaceId)}
           className="flex h-6 items-center gap-1 rounded-md border border-border px-1.5 text-xs hover:bg-muted"
         >
           <FileText className="size-3.5" aria-hidden="true" />
@@ -390,7 +394,7 @@ function ProjectCard({
               {folders.map((f) => (
                 <li key={f.id}>
                   <Link
-                    href={`/dashboard/projects/${row.id}?view=folders&folder=${encodeURIComponent(f.id)}`}
+                    href={withFolderScope(`/dashboard/projects/${row.id}?view=folders&folder=${encodeURIComponent(f.id)}`, workspaceId)}
                     className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
                   >
                     <Folder className="size-3" aria-hidden="true" />

@@ -2601,7 +2601,7 @@ export default function VideoReviewView({
       {!overlay && (
         <div className="flex flex-col gap-2">
           {/* Video review R1 (V11): opened from Storage (`?from=files`) it leads back to Storage and the folder. */}
-          <ReviewPageBreadcrumb clientId={task?.clientId ?? null} clientName={clientName} />
+          <ReviewPageBreadcrumb clientId={task?.clientId ?? null} clientName={clientName} workspaceId={task?.workspaceId ?? null} />
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">

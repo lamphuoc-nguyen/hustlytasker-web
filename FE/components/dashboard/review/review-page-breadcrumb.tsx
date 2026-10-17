@@ -7,13 +7,20 @@ import { useSearchParams } from "next/navigation"
 import { getReviewFolder, type ReviewFolderResponse } from "@/lib/api"
 import { folderDisplayName, useTaskTitles } from "@/lib/hooks/use-task-titles"
 import { storageHref, storageOriginOf, type StorageOrigin } from "@/lib/review-origin"
+import { withFolderScope } from "@/lib/folder-navigation"
 
 /**
  * The standalone review page's "where this is" (video review R1, V11). Opened from Storage (`?from=files&folder=`) it
  * reads Storage › {folder} › Review and leads back there; otherwise Task Board › {project} › Review, as before.
  */
-export function ReviewPageBreadcrumb({ clientId, clientName }: { clientId: number | null; clientName: string | null }) {
-  const projectCrumbs = <ProjectCrumbs clientId={clientId} clientName={clientName} />
+interface ReviewProjectLocation {
+  clientId: number | null
+  clientName: string | null
+  workspaceId: string | null
+}
+
+export function ReviewPageBreadcrumb({ clientId, clientName, workspaceId }: ReviewProjectLocation) {
+  const projectCrumbs = <ProjectCrumbs clientId={clientId} clientName={clientName} workspaceId={workspaceId} />
   return (
     // useSearchParams below: its own boundary, so the page around it renders without waiting for the query.
     <Suspense fallback={projectCrumbs}>
@@ -67,7 +74,7 @@ function StorageCrumbs({ origin }: { origin: StorageOrigin }) {
   )
 }
 
-function ProjectCrumbs({ clientId, clientName }: { clientId: number | null; clientName: string | null }) {
+function ProjectCrumbs({ clientId, clientName, workspaceId }: ReviewProjectLocation) {
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <Link href="/dashboard/tasks" className="hover:text-foreground">
@@ -76,7 +83,7 @@ function ProjectCrumbs({ clientId, clientName }: { clientId: number | null; clie
       {clientId != null && clientName && (
         <>
           <span aria-hidden="true">/</span>
-          <Link href={`/dashboard/projects/${clientId}`} className="truncate hover:text-foreground">
+          <Link href={withFolderScope(`/dashboard/projects/${clientId}`, workspaceId)} className="truncate hover:text-foreground">
             {clientName}
           </Link>
         </>

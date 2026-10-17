@@ -27,6 +27,28 @@ beforeEach(() => {
 })
 
 describe("table property editors", () => {
+  it("keeps cross-folder resource text additive while disabling shared file IDs", async () => {
+    render(<TaskPropertyCell column="brolls" label="B-rolls" task={first} targets={[first, { ...second, workspaceId: "other-folder" }]}
+      members={[]} canEdit onReload={reload} project={{ id: 1, name: "Project" }} />)
+    fireEvent.click(screen.getByRole("button", { name: "Edit B-rolls" }))
+    expect(screen.queryByRole("button", { name: "Upload files" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Pick from Storage" })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole("textbox", { name: "B-rolls text or link" }), { target: { value: "Shared note" } })
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    await waitFor(() => expect(addTaskResource).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(addTaskResource).mock.calls.map(call => call[0])).toEqual(["a", "b"])
+  })
+
+  it("does not read or apply workspace-bound tags across folders", () => {
+    render(<TaskPropertyCell column="tags" label="Tags" task={first} targets={[first, { ...second, workspaceId: "other-folder" }]}
+      members={[]} canEdit onReload={reload} />)
+    fireEvent.click(screen.getByRole("button", { name: "Edit Tags" }))
+    expect(screen.getByText("Select tasks from one folder to change their tags.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Shared (1/2)" })).toBeDisabled()
+    expect(getMyTags).not.toHaveBeenCalled()
+    expect(changeTaskTag).not.toHaveBeenCalled()
+  })
+
   it("edits rich notes on every selected task without sending other properties", async () => {
     setup("notes", "Notes")
     const editor = document.querySelector('[contenteditable="true"]') as HTMLElement
