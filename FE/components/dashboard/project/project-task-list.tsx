@@ -31,6 +31,7 @@ import {
 
 import { getTaskColumns, setTaskColumnValue } from "@/lib/api/tasks"
 import { apiErrorMessage } from "@/lib/api-error-messages"
+import { canManageWorkspace } from "@/lib/access"
 import { cn, getInitials } from "@/lib/utils"
 import type {
   TaskColumnType,
@@ -98,6 +99,7 @@ import {
 /** Optional columns — Task is always shown. Order here is display order. */
 export type ListColumn =
   | "chat"
+  | "sourceFolder"
   | "brand"
   | "project"
   | "subfolder"
@@ -114,6 +116,7 @@ export type ListColumn =
 
 export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
   chat: "Chat",
+  sourceFolder: "Folder",
   brand: "Brand",
   project: "Project",
   subfolder: "Sub-folder",
@@ -147,6 +150,7 @@ export const GLOBAL_LIST_COLUMNS: ListColumn[] = ["chat", "brand", "project", ..
 
 const COLUMN_WIDTHS: Record<ListColumn, number> = {
   chat: 72,
+  sourceFolder: 140,
   brand: 150,
   project: 150,
   subfolder: 130,
@@ -171,6 +175,14 @@ function shortDate(iso: string): string {
   return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`
 }
 
+/** Each row keeps the permissions and roster of the folder where it was loaded. */
+export interface TaskRowContext {
+  canManage: boolean
+  members: WorkspaceMemberRow[]
+  moveActor: TransitionActor
+  canViewMoney?: boolean
+}
+
 export interface ProjectTaskListProps {
   tasks: TaskListItemResponse[]
   members: WorkspaceMemberRow[]
@@ -187,6 +199,10 @@ export interface ProjectTaskListProps {
    * Without it, `canManage` and `currentUserId` stand in.
    */
   moveActor?: TransitionActor
+  taskContextOf?: (task: TaskListItemResponse) => TaskRowContext
+  /** Members eligible in every folder represented by the selected tasks. */
+  selectionMembers?: WorkspaceMemberRow[]
+  folderNameOf?: (task: TaskListItemResponse) => string | null
   selected: Set<string>
   onSelectedChange: (next: Set<string>) => void
   onOpen: (taskId: string) => void
@@ -274,33 +290,42 @@ function groupOf(groups: Groups, id: string): TaskColumn | null {
 
 export default function ProjectTaskList(props: ProjectTaskListProps) {
   const { tasks, members, columns, canManage, selected, onSelectedChange } = props
-  const pricingSelection = tasks.filter((task) => selected.has(task.id))
   const actor: TransitionActor = props.moveActor ?? {
     isAdmin: canManage,
     userId: props.currentUserId,
     editorsLocked: false,
   }
-  const [extraColumns, setExtraColumns] = useState<{ key: string; columns: TaskColumnView[]; values: Map<string, Map<string, string>> } | null>(null)
-  const projectIds = [...new Set(tasks.flatMap(t => {
+  const contextOf = (task: TaskListItemResponse): TaskRowContext => props.taskContextOf?.(task) ?? { canManage, members, moveActor: actor }
+  const pricingSelection = tasks.filter((task) => selected.has(task.id) && contextOf(task).canManage)
+  const [extraColumns, setExtraColumns] = useState<{ key: string; columns: TaskColumnView[]; values: Map<string, Map<string, string>>; workspaces: Map<string, Set<string>> } | null>(null)
+  const projectScopes = JSON.stringify([...new Map(tasks.flatMap(t => {
     const place = props.placeOf?.(t)
-    return place ? [place.project?.id, place.brand?.id].filter((id): id is number => id != null) : []
-  }))].sort((a,b) => a-b).join(",")
+    const workspace = t.workspaceId || props.workspaceId
+    return workspace && place ? [place.project?.id, place.brand?.id].filter((id): id is number => id != null)
+      .map(id => [`${workspace}:${id}`, [workspace, id] as const] as const) : []
+  })).values()].sort(([aw, ai], [bw, bi]) => aw.localeCompare(bw) || ai - bi))
   const revision = tasks.map(t => `${t.id}:${t.version}`).join(",")
-  const extraKey = `${props.workspaceId}:${projectIds}`
+  const extraKey = projectScopes
   useEffect(() => {
-    if (!props.workspaceId || !projectIds) return
+    const scopes = JSON.parse(projectScopes) as [string, number][]
+    if (!scopes.length) return
     let active = true
-    void Promise.all(projectIds.split(",").map(id => getTaskColumns(props.workspaceId!, Number(id)))).then(results => {
+    void Promise.all(scopes.map(([workspace, id]) => getTaskColumns(workspace, id))).then(results => {
       if (!active) return
       const values = new Map<string, Map<string, string>>()
+      const workspaces = new Map<string, Set<string>>()
+      results.forEach((result, index) => result.data.columns.forEach(column => {
+        if (!workspaces.has(column.id)) workspaces.set(column.id, new Set())
+        workspaces.get(column.id)!.add(scopes[index][0])
+      }))
       for (const result of results) for (const value of result.data.values) {
         if (!values.has(value.taskId)) values.set(value.taskId, new Map())
         values.get(value.taskId)!.set(value.columnId, value.value)
       }
-      setExtraColumns({ key: extraKey, columns: results.flatMap(r => r.data.columns), values })
+      setExtraColumns({ key: extraKey, columns: results.flatMap(r => r.data.columns), values, workspaces })
     }).catch(() => { if (active) toast.add({ type: "error", title: "Could not load custom task columns" }) })
     return () => { active = false }
-  }, [props.workspaceId, projectIds, extraKey, revision])
+  }, [projectScopes, extraKey, revision])
   const extra = extraColumns?.key === extraKey ? extraColumns : null
   const customColumns = useMemo(() => [...new Map([...(extra?.columns ?? []), ...(props.customColumns ?? NO_CUSTOM_COLUMNS)].map(c => [c.id,c])).values()], [extra, props.customColumns])
   const customValues = useMemo(() => {
@@ -357,7 +382,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       setStageRows(sourceGroups)
       return
     }
-    const drop = checkColumnDrop(task, to, actor)
+    const drop = checkColumnDrop(task, to, contextOf(task).moveActor)
     if (!drop.ok) {
       setStageRows(sourceGroups)
       toast.add({ type: "error", title: "Can't move this task here", description: drop.reason })
@@ -369,7 +394,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   }
 
   const draggedTask = draggingId ? tasks.find((t) => t.id === draggingId) : undefined
-  const canDropInto = (column: TaskColumn) => !!draggedTask && checkColumnDrop(draggedTask, column, actor).ok
+  const canDropInto = (column: TaskColumn) => !!draggedTask && checkColumnDrop(draggedTask, column, contextOf(draggedTask).moveActor).ok
 
   function handleDragCancel() {
     setDraggingId(null)
@@ -383,6 +408,11 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   const canCreateIn = (column: TaskColumn) => canCreateEmpty(column) || canCreateFromFiles(column)
   // One lookup table for every row, instead of each row scanning the roster.
   const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
+  const rowProps = (task: TaskListItemResponse) => {
+    const context = contextOf(task)
+    return { canManage: context.canManage, members: context.members, actor: context.moveActor,
+      membersById: props.taskContextOf ? new Map(context.members.map(m => [m.userId, m])) : membersById }
+  }
   // VX-TASK-COLUMN-RESIZE-001 — the same resizable, reorderable header the global task list uses.
   // Built from props because which built-in columns show is the page's choice and the custom ones
   // are the project's own.
@@ -415,7 +445,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
     tasks: stageRows[column] ?? [],
   }))
 
-  const allIds = tasks.map((t) => t.id)
+  const allIds = tasks.filter(t => contextOf(t).canManage).map((t) => t.id)
   const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id))
 
   function setGroupSelected(ids: string[], on: boolean) {
@@ -443,7 +473,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         onValueChange={setStageRows}
         getItemValue={(task) => task.id}
         orientation="vertical"
-        disabled={!canDragOnBoard(actor)}
+        disabled={!tasks.some(t => canDragOnBoard(contextOf(t).moveActor))}
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
@@ -505,7 +535,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
             const holdsDragged = !!draggingId && groupTasks.some((t) => t.id === draggingId)
             const isCollapsed = !holdsDragged && !(toggled.get(column) ?? (groupTasks.length > 0 || openWhenEmpty))
             const dragTarget = !!draggingId && dragOver === column && dragFrom !== column
-            const groupIds = groupTasks.map((t) => t.id)
+            const groupIds = groupTasks.filter(t => contextOf(t).canManage).map((t) => t.id)
             const groupAllSelected = groupIds.length > 0 && groupIds.every((id) => selected.has(id))
             const title = COLUMN_TITLES[column]
             const toggle = () => setToggled(new Map(toggled).set(column, isCollapsed))
@@ -599,10 +629,10 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                       <KanbanItem
                         key={task.id}
                         value={task.id}
-                        disabled={!canDragTask(task, actor)}
+                        disabled={!canDragTask(task, contextOf(task).moveActor)}
                         className="rounded-lg outline-none"
                       >
-                        <TaskRow {...props} customColumns={customColumns} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} actor={actor} membersById={membersById} task={task} layout={layout} />
+                        <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} />
                       </KanbanItem>
                     ))}
                 </KanbanColumnContent>
@@ -624,7 +654,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         {({ value }) => {
           const task = tasks.find((t) => t.id === value)
           return task ? (
-            <TaskRow {...props} customColumns={customColumns} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} actor={actor} membersById={membersById} task={task} layout={layout} />
+            <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} />
           ) : null
         }}
       </KanbanOverlay>
@@ -759,6 +789,9 @@ function TaskRow({
   pricingSelection,
   layout,
   members,
+  selectionMembers,
+  taskContextOf,
+  folderNameOf,
   currentUserId,
   unreadComments,
   media,
@@ -779,6 +812,7 @@ function TaskRow({
   onPickRawFiles,
   workspaceId,
   customColumns = NO_CUSTOM_COLUMNS,
+  customWorkspaces,
   customValues = NO_CUSTOM_VALUES,
   onSetColumnValue,
   onReloadTasks,
@@ -791,6 +825,7 @@ function TaskRow({
   layout: ColumnLayout
   membersById: Map<string, WorkspaceMemberRow>
   actor: TransitionActor
+  customWorkspaces?: Map<string, Set<string>>
 }) {
   const [editing, setEditing] = useState(false)
   // VX-TASK-FOOTAGE-URL-001: the cell owns the address form; the row only says when to open it.
@@ -813,8 +848,12 @@ function TaskRow({
   const guided = guidedActions(task, actor.userId)
   const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
   const assigneeName = assignee ? memberDisplayName(assignee) : null
-  const isSelected = selected.has(task.id)
+  const isSelected = canManage && selected.has(task.id)
   const pricingTargets = isSelected ? pricingSelection : [task]
+  const moneyTargets = pricingTargets.filter(target => taskContextOf?.(target).canViewMoney !== false)
+  const editMembers = pricingTargets.length > 1 ? (selectionMembers ?? members.filter(member => pricingTargets.every(target =>
+    (taskContextOf?.(target)?.members ?? members).some(candidate => candidate.userId === member.userId)))) : members
+  const canViewMoney = taskContextOf?.(task).canViewMoney !== false
   const summary = media[task.id]
   // VX-E10: a parent's outputs, each with its own saved decision. Open by default once the parent is with the client —
   // that's when "which one still needs approval" is the question.
@@ -836,6 +875,7 @@ function TaskRow({
   const outputsOpen = canExpand && (outputsOverride ?? clientPhase)
 
   function toggleSelected() {
+    if (!canManage) return
     const next = new Set(selected)
     if (next.has(task.id)) next.delete(task.id)
     else next.add(task.id)
@@ -857,7 +897,7 @@ function TaskRow({
 
   // Enter and blur both confirm; `saving` keeps the blur that follows Enter (or a second Enter) from sending again.
   async function commit() {
-    if (saving) return
+    if (saving || !canManage) return
     const title = draft.trim()
     if (title === task.title) {
       cancelRename()
@@ -881,8 +921,12 @@ function TaskRow({
   function renderColumn(column: ListColumn) {
     if (["manager", "type", "period", "tags", "notes", "delivery", "raw", "brolls", "collect", "submission", "references", "script"].includes(column)) {
       return <Cell><TaskPropertyCell column={column as PropertyColumn} label={LIST_COLUMN_LABELS[column]} task={task}
-        targets={pricingTargets} members={members} canEdit={canManage} onReload={onReloadTasks} project={placeOf?.(task).project} brand={placeOf?.(task).brand} /></Cell>
+        targets={pricingTargets} members={members} eligibleMembers={column === "manager" ? editMembers.filter(member => pricingTargets.every(target =>
+          canManageWorkspace((taskContextOf?.(target).members ?? members).find(candidate => candidate.userId === member.userId)?.role ?? null))) : editMembers}
+        canEdit={canManage} onReload={onReloadTasks} project={placeOf?.(task).project} brand={placeOf?.(task).brand} /></Cell>
     }
+
+    if (column === "sourceFolder") return <Cell><Link href={`/dashboard/folders/${task.workspaceId}`} className="truncate text-sm hover:underline">{folderNameOf?.(task) || "Folder"}</Link></Cell>
 
     if (column === "chat") {
       const unread = unreadComments[task.id] ?? 0
@@ -917,7 +961,7 @@ function TaskRow({
       return (
         <Cell>
           <Link
-            href={`/dashboard/projects/${node.id}`}
+            href={`/dashboard/projects/${node.id}?folderScope=${task.workspaceId}`}
             className="flex min-w-0 items-center gap-2 text-sm hover:underline"
             title={node.name}
           >
@@ -949,23 +993,28 @@ function TaskRow({
       )
     }
     if (column === "pricing") {
+      // VIEW_MONEY governs agency prices. The server may still return this editor's own pay.
+      const canReadWage = canViewMoney || Boolean(currentUserId && task.assigneeId === currentUserId)
+      const editorAmount = canReadWage ? task.editorAmount ?? task.wageVND : null
+      const editorCurrency = task.editorAmount == null && task.wageVND != null ? "VND" : task.editorCurrency
       return (
         <Cell>
           <PricingCell
-            clientPrice={task.clientPrice}
+            clientPrice={canViewMoney ? task.clientPrice : null}
             clientCurrency={task.clientCurrency}
-            clientUSD={task.jobPriceUSD}
-            usdRate={task.exchangeRate}
-            editorAmount={task.editorAmount}
-            editorCurrency={task.editorCurrency}
-            editorVND={task.wageVND}
-            canEdit={canManage && !!onSetPricing}
-            taskCount={pricingTargets.length}
+            clientUSD={canViewMoney ? task.jobPriceUSD : null}
+            usdRate={canViewMoney ? task.exchangeRate : null}
+            editorAmount={editorAmount}
+            editorCurrency={editorCurrency}
+            editorVND={canReadWage ? task.wageVND : null}
+            canEdit={canManage && canViewMoney && !!onSetPricing}
+            taskCount={moneyTargets.length}
             onSave={async (pricing, fields) => {
-              const failure = await onSetPricing?.(pricingTargets, pricing, fields) ?? null
-              if (pricingTargets.length > 1) toast.add({
+              if (!canManage || !canViewMoney) return "You cannot edit pricing in this folder."
+              const failure = await onSetPricing?.(moneyTargets, pricing, fields) ?? null
+              if (moneyTargets.length > 1) toast.add({
                 type: failure ? "error" : "success",
-                title: failure ? "Some prices couldn't be saved" : `Pricing saved for ${pricingTargets.length} tasks`,
+                title: failure ? "Some prices couldn't be saved" : `Pricing saved for ${moneyTargets.length} tasks`,
                 description: failure ?? undefined,
               })
               return failure
@@ -990,7 +1039,8 @@ function TaskRow({
         return (
           <Cell>
             <AssigneePicker
-              members={members}
+              members={editMembers}
+              displayMember={assignee}
               value={task.assigneeId}
               onValueChange={(userId) => {
                 if (pricingTargets.length === 1) { onSetAssignee(task, userId); return }
@@ -1200,11 +1250,11 @@ function TaskRow({
           >
             {spec.spacer ? null : spec.id === "select" ? (
               <Cell>
-                <Checkbox aria-label={`Select ${task.title}`} checked={isSelected} onCheckedChange={toggleSelected} />
+                <Checkbox aria-label={`Select ${task.title}`} checked={isSelected} disabled={!canManage} onCheckedChange={toggleSelected} />
               </Cell>
             ) : spec.id === "task" ? (
               taskCell
-            ) : custom && custom.clientId !== task.clientId && custom.clientId !== placeOf?.(task).brand?.id ? (
+            ) : custom && ((customWorkspaces?.has(custom.id) && !customWorkspaces.get(custom.id)!.has(task.workspaceId || workspaceId || "")) || (custom.clientId !== task.clientId && custom.clientId !== placeOf?.(task).brand?.id)) ? (
               <span className="text-xs text-muted-foreground">—</span>
             ) : custom ? (
               <Cell>
@@ -1213,14 +1263,14 @@ function TaskRow({
                   value={customValues.get(task.id)?.get(custom.id) ?? null}
                   canManage={canManage && !!onSetColumnValue}
                   onSave={async next => {
-                    const failure = await editTaskSelection(pricingTargets.filter(t => custom.clientId === t.clientId || custom.clientId === placeOf?.(t).brand?.id), async t => {
+                    const failure = await editTaskSelection(pricingTargets.filter(t => (t.workspaceId || workspaceId) === (task.workspaceId || workspaceId) && (custom.clientId === t.clientId || custom.clientId === placeOf?.(t).brand?.id)), async t => {
                       const error = await onSetColumnValue?.(t, custom, next)
                       if (error) throw new Error(error.message)
                     }, onReloadTasks)
                     return failure ? { message: failure } : null
                   }}
                   onPickRawFiles={(link) => onPickRawFiles?.(task, custom.id, link)}
-                  workspaceId={workspaceId}
+                  workspaceId={task.workspaceId || workspaceId}
                   onReload={onReloadTasks}
                 />
               </Cell>

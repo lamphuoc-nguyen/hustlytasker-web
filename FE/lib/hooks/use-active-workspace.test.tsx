@@ -1,0 +1,187 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { act, renderHook, waitFor } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { ApiError, getMyProfiles, selectProfile } from "@/lib/api"
+import { getProfileFolders, type FolderResponse } from "@/lib/api/profile-folders"
+import type { MyAccessResponse, ProfileResponse } from "@/lib/api"
+import { ActiveFolderProvider, ActiveWorkspaceProvider, useActiveWorkspace } from "./use-active-workspace"
+
+let pathname = "/dashboard/tasks"
+let query = ""
+vi.mock("next/navigation", () => ({ usePathname: () => pathname, useSearchParams: () => new URLSearchParams(query) }))
+vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), getMyProfiles: vi.fn(), selectProfile: vi.fn() }))
+vi.mock("@/lib/api/profile-folders", () => ({ getProfileFolders: vi.fn() }))
+vi.mock("@/lib/hooks/use-effective-access", () => ({
+  useEffectiveAccess: () => ({ access: null, loading: false, refresh: vi.fn(), handleAccessError: vi.fn() }),
+}))
+
+const teams: ProfileResponse[] = [
+  { id: "team-a", name: "Hustly Team", role: "OWNER", status: "ACTIVE", bannerUrl: null, logoUrl: null, createdAt: "2026-10-16T00:00:00Z" },
+  { id: "team-b", name: "Other Team", role: "USER", status: "ACTIVE", bannerUrl: null, logoUrl: null, createdAt: "2026-10-16T00:00:00Z" },
+  { id: "empty", name: "New Team", role: "OWNER", status: "ACTIVE", bannerUrl: null, logoUrl: null, createdAt: "2026-10-16T00:00:00Z" },
+]
+const folders = [
+  { id: "oct", name: "October/2026", profileId: "team-a", myRole: "OWNER" },
+  { id: "sep", name: "September/2026", profileId: "team-a", myRole: "MEMBER" },
+  { id: "other", name: "Private folder", profileId: "team-b", myRole: "MEMBER" },
+] as FolderResponse[]
+const wrapper = ({ children }: { children: ReactNode }) => <ActiveWorkspaceProvider>{children}</ActiveWorkspaceProvider>
+const ok = <T,>(data: T) => ({ code: 200, message: "OK", data })
+
+beforeEach(() => {
+  localStorage.clear()
+  pathname = "/dashboard/tasks"
+  query = ""
+  vi.mocked(getMyProfiles).mockResolvedValue(ok(teams))
+  vi.mocked(getProfileFolders).mockImplementation(async (profileId) => ok(folders.filter((folder) => folder.profileId === profileId)))
+  vi.mocked(selectProfile).mockReset().mockResolvedValue(ok({ activeProfileId: "team-b", accessToken: "" }))
+})
+
+describe("workspace/team and source folder context", () => {
+  it("Global View keeps only the selected team's folders and reads membership role from the server", async () => {
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.profileFolders.map((folder) => folder.id)).toEqual(["oct", "sep"])
+    expect(result.current.selectedFolderId).toBeNull()
+    act(() => result.current.selectFolder("sep"))
+    expect(result.current.workspaceRole).toBe("MEMBER")
+    expect(result.current.profile?.role).toBe("OWNER")
+  })
+  it("does not let a client-only or locked team hide other accessible staff teams", async () => {
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([...teams,
+      { ...teams[0], id: "client-only", role: "CLIENT" },
+      { ...teams[0], id: "locked", role: "USER" },
+      { ...teams[0], id: "deleted", status: "SOFT_DELETED" },
+    ]))
+    vi.mocked(getProfileFolders).mockClear().mockImplementation(async (profileId) => {
+      if (profileId === "locked") throw new ApiError(403, "Membership is locked")
+      return ok(folders.filter((folder) => folder.profileId === profileId))
+    })
+    localStorage.setItem("hustlytasker:activeProfileId", "locked")
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.error).toBeNull()
+    expect(result.current.profile?.id).toBe("team-a")
+    expect(result.current.profiles.map((profile) => profile.id)).toEqual(["team-a", "team-b", "empty"])
+    expect(result.current.workspaces.map((folder) => folder.id)).toEqual(["oct", "sep", "other"])
+    expect(getProfileFolders).not.toHaveBeenCalledWith("client-only")
+    expect(getProfileFolders).not.toHaveBeenCalledWith("deleted")
+  })
+  it("keeps a billing-locked owner's team reachable with no folder data", async () => {
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([{ ...teams[0], id: "billing-locked" }]))
+    vi.mocked(getProfileFolders).mockRejectedValue(new ApiError(403, "Billing locked", 1271))
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.profile?.id).toBe("billing-locked")
+    expect(result.current.profile?.role).toBe("OWNER")
+    expect(result.current.profileFolders).toEqual([])
+    expect(result.current.workspaces).toEqual([])
+    expect(result.current.workspaceId).toBeNull()
+    expect(result.current.error).toBeNull()
+  })
+  it("allows switching to a billing-locked team to renew without inheriting another team's folder", async () => {
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([...teams, { ...teams[0], id: "billing-locked" }]))
+    vi.mocked(getProfileFolders).mockImplementation(async (profileId) => {
+      if (profileId === "billing-locked") throw new ApiError(403, "Billing locked", 1271)
+      return ok(folders.filter((folder) => folder.profileId === profileId))
+    })
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.profile?.id).toBe("team-a")
+    await act(() => result.current.selectTeam("billing-locked"))
+    expect(selectProfile).toHaveBeenCalledWith({ profileId: "billing-locked" })
+    expect(result.current.profile?.id).toBe("billing-locked")
+    expect(result.current.profileFolders).toEqual([])
+    expect(result.current.workspaceId).toBeNull()
+    expect(result.current.workspaceRole).toBeNull()
+  })
+  it("deep links and Back restore the source folder immediately, independent of stored selection", async () => {
+    pathname = "/dashboard/projects/34"
+    query = "folder=subfolder&folderScope=sep"
+    localStorage.setItem("hustlytasker:activeWorkspaceId", "oct")
+    const { result, rerender } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.workspaceId).toBe("sep")
+    expect(result.current.workspaceRole).toBe("MEMBER")
+    query = "folderScope=other"
+    rerender()
+    expect(result.current.workspaceId).toBe("other")
+    expect(result.current.profile?.id).toBe("team-b")
+    expect(result.current.profileFolders.map((folder) => folder.id)).toEqual(["other"])
+    query = "folderScope=sep"
+    rerender()
+    expect(result.current.workspaceId).toBe("sep")
+  })
+  it("unknown or revoked URL folders cannot fall back to another folder's data or rights", async () => {
+    pathname = "/dashboard/folders/not-a-member"
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.workspaceId).toBeNull()
+    expect(result.current.workspaceRole).toBeNull()
+    expect(result.current.error).toContain("unavailable")
+  })
+  it("switches the server profile and keeps an empty team's selection after reload", async () => {
+    const first = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(first.result.current.loading).toBe(false))
+    await act(() => first.result.current.selectTeam("empty"))
+    expect(selectProfile).toHaveBeenCalledWith({ profileId: "empty" })
+    expect(first.result.current.profile?.id).toBe("empty")
+    expect(first.result.current.workspaceId).toBeNull()
+    first.unmount()
+    const second = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(second.result.current.loading).toBe(false))
+    expect(second.result.current.profile?.id).toBe("empty")
+    expect(second.result.current.profileFolders).toEqual([])
+  })
+  it("does not switch the displayed team when the server refuses a switch", async () => {
+    vi.mocked(selectProfile).mockRejectedValue(new Error("refused"))
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    await act(async () => { await expect(result.current.selectTeam("team-b")).rejects.toThrow("refused") })
+    expect(result.current.profile?.id).toBe("team-a")
+    expect(result.current.workspaceId).toBe("oct")
+  })
+  it("keeps the server profile unchanged if the target folder list cannot be read", async () => {
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    vi.mocked(getProfileFolders).mockRejectedValueOnce(new Error("network unavailable"))
+    await act(async () => { await expect(result.current.selectTeam("team-b")).rejects.toThrow("network unavailable") })
+    expect(selectProfile).not.toHaveBeenCalled()
+    expect(result.current.profile?.id).toBe("team-a")
+    expect(result.current.workspaceId).toBe("oct")
+  })
+  it("a source folder scope uses that folder's team and refresh callbacks without changing the selected team", async () => {
+    const refreshAccess = vi.fn()
+    const handleAccessError = vi.fn(() => true)
+    const off = { mode: "OFF", clientIds: [], source: "ROLE_DEFAULT" } as const
+    const access: MyAccessResponse = {
+      role: "MEMBER", businessRole: "EDITOR", managedProjectIds: [], delegation: null,
+      permissions: {
+        VIEW_WORKLOAD: { ...off, clientIds: [] }, VIEW_CALENDAR: { ...off, clientIds: [] },
+        VIEW_ANALYTICS: { ...off, clientIds: [] }, VIEW_MONEY: { ...off, clientIds: [] },
+        EDIT_BRIEF: { ...off, clientIds: [] }, EDIT_LINKS: { ...off, clientIds: [] }, EDIT_CONTACTS: { ...off, clientIds: [] },
+      },
+    }
+    const scopedWrapper = ({ children }: { children: ReactNode }) => (
+      <ActiveWorkspaceProvider>
+        <ActiveFolderProvider folder={folders[2]} access={access} refreshAccess={refreshAccess} handleAccessError={handleAccessError}>
+          {children}
+        </ActiveFolderProvider>
+      </ActiveWorkspaceProvider>
+    )
+    const { result } = renderHook(useActiveWorkspace, { wrapper: scopedWrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.profile?.id).toBe("team-b")
+    expect(result.current.workspaceId).toBe("other")
+    expect(result.current.workspaceRole).toBe("MEMBER")
+    expect(result.current.profileFolders.map((folder) => folder.id)).toEqual(["other"])
+    expect(result.current.access).toBe(access)
+    result.current.refreshAccess()
+    expect(refreshAccess).toHaveBeenCalledOnce()
+    expect(result.current.handleAccessError(new Error("denied"))).toBe(true)
+    expect(handleAccessError).toHaveBeenCalledOnce()
+    expect(selectProfile).not.toHaveBeenCalled()
+    expect(localStorage.getItem("hustlytasker:activeProfileId")).toBeNull()
+  })
+
+})

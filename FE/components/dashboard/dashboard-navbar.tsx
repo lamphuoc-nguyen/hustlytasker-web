@@ -19,6 +19,8 @@ import {
   useClientTree,
 } from "@/lib/hooks/use-client-tree"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { monthFolderHref, withFolderScope } from "@/lib/folder-navigation"
+import WorkspaceSwitcher from "@/components/dashboard/workspace-switcher"
 import { formatRelativeTime, getNotificationMeta, notificationHref } from "@/lib/notification-meta"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -46,12 +48,9 @@ interface DashboardNavbarProps {
 }
 
 /**
- * The Velox top bar: where you are (workspace, then the project trail) on the left; search, inbox and a
- * light/dark switch on the right. The workspace switcher and the user menu moved to the rail's Account
- * menu — nothing here is a menu except the inbox.
+ * Workspace/team switching, the current folder and project trail, search and notifications.
  */
 export default function DashboardNavbar({
-  workspaceName,
   workspacesLoading = false,
   onCreateWorkspace,
 }: DashboardNavbarProps) {
@@ -77,7 +76,9 @@ export default function DashboardNavbar({
   }
   const visibleNotifications = dismissed ? [] : notifications
   // VX-E02: the getting-started chip is for people who can do the steps (agency owners/admins).
-  const { profile, workspaceId, workspaceRole } = useActiveWorkspace()
+  const { profile, workspaceId, workspaceRole, selectedFolderId, profileFolders } = useActiveWorkspace()
+  const monthFolder = profileFolders.find((folder) => folder.id === (selectedFolderId ?? workspaceId))
+  const showSourceFolder = selectedFolderId !== null || pathname !== "/dashboard/tasks"
   const canSetUp = profile?.role === "OWNER" || profile?.role === "ADMIN"
   const isManager = canManageWorkspace(workspaceRole)
   // The top bar's inbox: what's waiting on you (client requests, invitations).
@@ -90,27 +91,32 @@ export default function DashboardNavbar({
       left={
         workspacesLoading ? (
           <span className="text-sm text-muted-foreground">Loading...</span>
-        ) : !workspaceName ? (
+        ) : !profile ? (
           <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={onCreateWorkspace}>
             <Plus className="size-4" />
             Create workspace
           </Button>
         ) : (
           <div className="flex min-w-0 items-center gap-6 text-sm">
-            {/* The agency, as on the reference — the month (workspace) is picked from the Account menu. */}
-            <span className="shrink-0 font-semibold" title={`Workspace: ${workspaceName}`}>
-              {profile?.name ?? workspaceName}
-            </span>
+            <WorkspaceSwitcher onCreateWorkspace={onCreateWorkspace} />
             <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1 text-muted-foreground md:flex">
               <Link href="/dashboard/tasks" className="shrink-0 hover:text-foreground">
                 Global View
               </Link>
+              {showSourceFolder && monthFolder && (
+                <>
+                  <ChevronRight className="size-3 shrink-0" />
+                  <Link href={monthFolderHref(monthFolder.id)} className="truncate hover:text-foreground" title="Folder">
+                    {monthFolder.name}
+                  </Link>
+                </>
+              )}
               {/* VX-NAV-FOLDER-SAVED-001 — a folder is a place you can stand in now, so it gets a crumb. */}
               {folderCrumb && (
                 <>
                   <ChevronRight className="size-3 shrink-0" />
                   <Link
-                    href={brandFolderHref(folderCrumb.id)}
+                    href={withFolderScope(brandFolderHref(folderCrumb.id), workspaceId)}
                     className={cn("truncate hover:text-foreground", trail.nodes.length === 0 && "text-foreground")}
                   >
                     {folderCrumb.name}
@@ -121,7 +127,7 @@ export default function DashboardNavbar({
                 <Fragment key={node.id}>
                   <ChevronRight className="size-3 shrink-0" />
                   <Link
-                    href={`/dashboard/projects/${node.id}`}
+                    href={withFolderScope(`/dashboard/projects/${node.id}`, workspaceId)}
                     className={cn("truncate hover:text-foreground", i === trail.nodes.length - 1 && "text-foreground")}
                   >
                     {node.name}

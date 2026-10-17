@@ -1,286 +1,259 @@
 "use client"
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
-
-import {
-  ApiError,
-  getCurrentUser,
-  getLanding,
-  getMyProfiles,
-  getProfileWorkspaces,
-  getWorkspaceMembers,
-} from "@/lib/api"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { usePathname, useSearchParams } from "next/navigation"
+import { ApiError, getMyProfiles, selectProfile } from "@/lib/api"
 import type { MyAccessResponse, ProfileResponse, WorkspaceResponse, WorkspaceRole } from "@/lib/api"
+import { getProfileFolders, type FolderResponse } from "@/lib/api/profile-folders"
+import { folderScopeFromLocation } from "@/lib/folder-navigation"
 import { useEffectiveAccess } from "@/lib/hooks/use-effective-access"
 
 interface ActiveWorkspaceState {
-  /** Every Profile (company/team) the caller has ProfileAccess to. */
   profiles: ProfileResponse[]
-  /** The Profile that owns the active Workspace. */
   profile: ProfileResponse | null
-  /**
-   * Every Workspace the caller can access, across ALL of `profiles` — not just
-   * the active one. Powers the workspace switcher, so a Workspace the caller
-   * was invited/added to under a Profile they don't own still shows up.
-   */
-  workspaces: WorkspaceResponse[]
+  /** Accessible source folders across teams; membership-filtered by the server. */
+  workspaces: FolderResponse[]
   workspaceId: string | null
-  /** Caller's WorkspaceRole in `workspaceId` — the real axis the backend authorizes workspace actions on. */
   workspaceRole: WorkspaceRole | null
   loading: boolean
   error: string | null
 }
 
 interface ActiveWorkspaceContextValue extends ActiveWorkspaceState {
-  /**
-   * The caller's effective per-person access in `workspaceId` (video review R0, D1/D6): which views, money and edits they
-   * get, resolved by the server. null while loading. Kept fresh by `useEffectiveAccess` (focus, every 60 s, any 1615).
-   */
+  profileFolders: FolderResponse[]
+  /** URL-selected root folder; null on the team's Global View. */
+  selectedFolderId: string | null
   access: MyAccessResponse | null
   accessLoading: boolean
-  /** Re-read `access` now. */
   refreshAccess: () => void
-  /** Pass any error of a scoped request: on a 1615 the access is re-read and `true` comes back (close the view). */
   handleAccessError: (err: unknown) => boolean
   reload: () => void
-  /** Switch the active workspace to one already present in `workspaces` (persisted so it survives a reload). */
+  /** Select a source context; navigation is explicit at the caller. */
+  selectFolder: (workspaceId: string) => void
   selectWorkspace: (workspaceId: string) => void
-  /** Register a just-created workspace as the active one — the creator is always its OWNER. */
+  /** Updates the server-side active profile, then the caller opens Global View. */
+  selectTeam: (profileId: string) => Promise<void>
   addWorkspace: (workspace: WorkspaceResponse) => void
-  /** Register a just-created profile as the active one — the creator is always its OWNER. */
   addProfile: (profile: ProfileResponse) => void
-  /** Apply an edit to one of `profiles` (a rename, a new logo) without reloading everything. */
   updateProfile: (profileId: string, changes: Partial<Pick<ProfileResponse, "name" | "logoUrl" | "bannerUrl">>) => void
-  /**
-   * Make `workspaceId` the active workspace, re-fetching every Profile the
-   * caller can access first — unlike `selectWorkspace`, this also picks up a
-   * Workspace/Profile that only just became visible (e.g. right after
-   * accepting an invitation), which isn't in `workspaces` yet.
-   */
   switchToWorkspace: (workspaceId: string) => Promise<void>
 }
 
 const ActiveWorkspaceContext = createContext<ActiveWorkspaceContextValue | null>(null)
-
 const STORAGE_KEY = "hustlytasker:activeWorkspaceId"
+const PROFILE_STORAGE_KEY = "hustlytasker:activeProfileId"
 
-function readPreferredWorkspaceId(): string | null {
+function readPreference(key: string): string | null {
   if (typeof window === "undefined") return null
+  try { return window.localStorage.getItem(key) } catch { return null }
+}
+function writePreference(key: string, value: string) {
+  try { window.localStorage.setItem(key, value) } catch { /* Storage can be unavailable. */ }
+}
+async function readAccessibleFolders(profileId: string): Promise<FolderResponse[]> {
   try {
-    return window.localStorage.getItem(STORAGE_KEY)
-  } catch {
-    return null
+    return (await getProfileFolders(profileId)).data
+  } catch (error) {
+    // A billing lock removes folder data, while keeping the team's billing page reachable for renewal.
+    if (error instanceof ApiError && error.status === 403 && error.code === 1271) return []
+    throw error
   }
 }
-
-function writePreferredWorkspaceId(workspaceId: string) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, workspaceId)
-  } catch {
-    // Private browsing / storage disabled — the pick just won't survive a reload.
-  }
+async function fetchAllWorkspaces(candidates: ProfileResponse[]): Promise<{ profiles: ProfileResponse[]; workspaces: FolderResponse[] }> {
+  const staffProfiles = candidates.filter((profile) => profile.status === "ACTIVE"
+    && (profile.role === "OWNER" || profile.role === "ADMIN" || profile.role === "USER"))
+  const results = await Promise.all(staffProfiles.map(async (profile) => {
+    try {
+      const workspaces = await readAccessibleFolders(profile.id)
+      return { profile, workspaces }
+    } catch (error) {
+      // One locked/revoked team must not hide the person's other teams. No denied team's cached folders survive.
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return null
+      throw error
+    }
+  }))
+  const accessible = results.filter((result): result is NonNullable<typeof result> => result !== null)
+  return { profiles: accessible.map((result) => result.profile), workspaces: accessible.flatMap((result) => result.workspaces) }
+}
+function initialSelection(profiles: ProfileResponse[], workspaces: FolderResponse[]) {
+  const preferred = workspaces.find((folder) => folder.id === readPreference(STORAGE_KEY))
+  const profile = profiles.find((team) => team.id === readPreference(PROFILE_STORAGE_KEY))
+    ?? profiles.find((team) => team.id === preferred?.profileId)
+    ?? profiles.find((team) => team.role === "OWNER" || team.role === "ADMIN")
+    ?? profiles[0] ?? null
+  const folder = preferred?.profileId === profile?.id ? preferred : workspaces.find((item) => item.profileId === profile?.id)
+  return { profile, workspaceId: folder?.id ?? null, workspaceRole: folder?.myRole ?? null }
 }
 
-/** Fetches every Workspace across every given Profile, flattened into one list. */
-async function fetchAllWorkspaces(profiles: ProfileResponse[]): Promise<WorkspaceResponse[]> {
-  const perProfile = await Promise.all(profiles.map((p) => getProfileWorkspaces(p.id)))
-  return perProfile.flatMap((res) => res.data)
-}
-
-/**
- * Resolves every Profile + Workspace the caller can access, and picks an
- * active one: the last locally-selected workspace (if still valid, in any
- * Profile) or the backend's "landing" workspace in the caller's default
- * Profile otherwise. Mount `ActiveWorkspaceProvider` once near the top of the
- * authenticated app — every `useActiveWorkspace()` call below it shares this
- * same state, so switching workspaces here is reflected everywhere.
- */
+/** Teams are the user-facing workspaces. Folders retain existing membership and data IDs. */
 export function ActiveWorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const requestedFolderId = folderScopeFromLocation(pathname, searchParams)
   const [state, setState] = useState<ActiveWorkspaceState>({
-    profiles: [],
-    profile: null,
-    workspaces: [],
-    workspaceId: null,
-    workspaceRole: null,
-    loading: true,
-    error: null,
+    profiles: [], profile: null, workspaces: [], workspaceId: null, workspaceRole: null, loading: true, error: null,
   })
   const [reloadToken, setReloadToken] = useState(0)
-
+  const requestSeq = useRef(0)
+  const switchingTeam = useRef(false)
   useEffect(() => {
+    const seq = ++requestSeq.current
     let cancelled = false
-
     async function load() {
-      setState((prev) => ({ ...prev, loading: true, error: null }))
+      setState((previous) => ({ ...previous, loading: true, error: null }))
       try {
-        const { data: profiles } = await getMyProfiles()
-        if (cancelled) return
-
-        if (profiles.length === 0) {
-          setState({ profiles: [], profile: null, workspaces: [], workspaceId: null, workspaceRole: null, loading: false, error: null })
-          return
-        }
-
-        const workspaces = await fetchAllWorkspaces(profiles)
-        if (cancelled) return
-
-        const preferredId = readPreferredWorkspaceId()
-        const preferred = preferredId ? workspaces.find((w) => w.id === preferredId) : undefined
-
-        let profile: ProfileResponse
-        let workspaceId: string | null
-        let workspaceRole: WorkspaceRole | null
-
-        if (preferred) {
-          profile = profiles.find((p) => p.id === preferred.profileId) ?? profiles[0]
-          workspaceId = preferred.id
-          workspaceRole = await resolveWorkspaceRole(workspaceId)
-          if (cancelled) return
-        } else {
-          profile = profiles.find((p) => p.role === "OWNER" || p.role === "ADMIN") ?? profiles[0]
-          const { data: landing } = await getLanding(profile.id)
-          if (cancelled) return
-          workspaceId = landing.workspaceId
-          workspaceRole = landing.role
-        }
-
-        setState({ profiles, profile, workspaces, workspaceId, workspaceRole, loading: false, error: null })
+        const { data: candidates } = await getMyProfiles()
+        const { profiles, workspaces } = await fetchAllWorkspaces(candidates)
+        if (cancelled || seq !== requestSeq.current) return
+        setState({ profiles, workspaces, ...initialSelection(profiles, workspaces), loading: false, error: null })
       } catch (err) {
-        if (cancelled) return
-        const message = err instanceof ApiError ? err.message : "Failed to load workspace."
-        setState({ profiles: [], profile: null, workspaces: [], workspaceId: null, workspaceRole: null, loading: false, error: message })
+        if (cancelled || seq !== requestSeq.current) return
+        setState({ profiles: [], profile: null, workspaces: [], workspaceId: null, workspaceRole: null, loading: false,
+          error: err instanceof ApiError ? err.message : "Failed to load workspaces." })
       }
     }
-
-    load()
-    return () => {
-      cancelled = true
-    }
+    void load()
+    return () => { cancelled = true }
   }, [reloadToken])
 
-  const reload = useCallback(() => setReloadToken((t) => t + 1), [])
+  // Resolve during render: Back/Forward must not expose the previous folder's rights or data.
+  const requestedFolder = requestedFolderId ? state.workspaces.find((folder) => folder.id === requestedFolderId) : undefined
+  const profile = requestedFolder
+    ? state.profiles.find((team) => team.id === requestedFolder.profileId) ?? null
+    : state.profile
+  const workspaceId = requestedFolderId ? requestedFolder?.id ?? null : state.workspaceId
+  const workspaceRole = requestedFolderId ? requestedFolder?.myRole ?? null : state.workspaceRole
+  const selectedFolderId = requestedFolderId
+    ?? (/^\/dashboard\/(projects|brand-folders)\//.test(pathname) ? workspaceId : null)
+  const scopeError = requestedFolderId && !state.loading && !requestedFolder
+    ? "This folder is unavailable or you no longer have access." : null
+  useEffect(() => {
+    if (!requestedFolder || !profile) return
+    writePreference(STORAGE_KEY, requestedFolder.id)
+    writePreference(PROFILE_STORAGE_KEY, profile.id)
+    setState((previous) => previous.workspaceId === requestedFolder.id && previous.profile?.id === profile.id
+      ? previous : { ...previous, profile, workspaceId: requestedFolder.id, workspaceRole: requestedFolder.myRole })
+  }, [requestedFolder, profile])
 
-  const selectWorkspace = useCallback((workspaceId: string) => {
-    setState((prev) => {
-      if (prev.workspaceId === workspaceId) return prev
-      const workspace = prev.workspaces.find((w) => w.id === workspaceId)
-      const owningProfile = prev.profiles.find((p) => p.id === workspace?.profileId) ?? prev.profile
-      if (!owningProfile) return prev
-      writePreferredWorkspaceId(workspaceId)
-      return { ...prev, profile: owningProfile, workspaceId, workspaceRole: null }
-    })
-    resolveWorkspaceRole(workspaceId).then((role) => {
-      setState((prev) => (prev.workspaceId === workspaceId ? { ...prev, workspaceRole: role } : prev))
+  const reload = useCallback(() => setReloadToken((token) => token + 1), [])
+  const selectFolder = useCallback((folderId: string) => {
+    setState((previous) => {
+      const folder = previous.workspaces.find((item) => item.id === folderId)
+      const owningProfile = previous.profiles.find((team) => team.id === folder?.profileId)
+      if (!folder || !owningProfile) return previous
+      writePreference(STORAGE_KEY, folder.id)
+      writePreference(PROFILE_STORAGE_KEY, owningProfile.id)
+      return { ...previous, profile: owningProfile, workspaceId: folder.id, workspaceRole: folder.myRole, error: null }
     })
   }, [])
-
-  const addWorkspace = useCallback((workspace: WorkspaceResponse) => {
-    setState((prev) => {
-      if (!prev.profile) return prev
-      writePreferredWorkspaceId(workspace.id)
-      return {
-        ...prev,
-        workspaces: [...prev.workspaces, workspace],
-        workspaceId: workspace.id,
-        workspaceRole: "OWNER",
-      }
-    })
-  }, [])
-
-  const addProfile = useCallback((profile: ProfileResponse) => {
-    setState((prev) => ({
-      ...prev,
-      profiles: [...prev.profiles, profile],
-      profile,
-      workspaceId: null,
-      workspaceRole: null,
-    }))
-  }, [])
-
-  const updateProfile = useCallback(
-    (profileId: string, changes: Partial<Pick<ProfileResponse, "name" | "logoUrl" | "bannerUrl">>) => {
-      setState((prev) => ({
-        ...prev,
-        profiles: prev.profiles.map((p) => (p.id === profileId ? { ...p, ...changes } : p)),
-        profile: prev.profile?.id === profileId ? { ...prev.profile, ...changes } : prev.profile,
-      }))
-    },
-    []
-  )
-
-  const switchToWorkspace = useCallback(async (workspaceId: string) => {
-    setState((prev) => ({ ...prev, loading: true, error: null }))
+  const selectTeam = useCallback(async (profileId: string) => {
+    if (switchingTeam.current) return
+    const nextProfile = state.profiles.find((team) => team.id === profileId)
+    if (!nextProfile) throw new Error("This workspace is unavailable.")
+    switchingTeam.current = true
+    const seq = ++requestSeq.current
+    setState((previous) => ({ ...previous, loading: true, error: null }))
     try {
-      const { data: profiles } = await getMyProfiles()
-      const workspaces = await fetchAllWorkspaces(profiles)
-      const workspace = workspaces.find((w) => w.id === workspaceId)
-      const owningProfile = profiles.find((p) => p.id === workspace?.profileId)
-
-      if (!workspace || !owningProfile) {
-        // Not visible yet (e.g. eventual consistency) — at least refresh the switcher.
-        setState((prev) => ({ ...prev, profiles, workspaces, loading: false }))
-        return
-      }
-
-      writePreferredWorkspaceId(workspaceId)
-      const workspaceRole = await resolveWorkspaceRole(workspaceId)
-      setState({ profiles, profile: owningProfile, workspaces, workspaceId, workspaceRole, loading: false, error: null })
+      const folders = await readAccessibleFolders(profileId)
+      if (seq !== requestSeq.current) return
+      await selectProfile({ profileId })
+      if (seq !== requestSeq.current) return
+      const preferred = folders.find((item) => item.id === readPreference(STORAGE_KEY)) ?? folders[0]
+      writePreference(PROFILE_STORAGE_KEY, profileId)
+      if (preferred) writePreference(STORAGE_KEY, preferred.id)
+      setState((previous) => ({ ...previous, profile: nextProfile,
+        workspaces: [...previous.workspaces.filter((item) => item.profileId !== profileId), ...folders],
+        workspaceId: preferred?.id ?? null, workspaceRole: preferred?.myRole ?? null, loading: false, error: null }))
     } catch (err) {
-      const message = err instanceof ApiError ? err.message : "Failed to switch workspace."
-      setState((prev) => ({ ...prev, loading: false, error: message }))
+      if (seq === requestSeq.current) setState((previous) => ({ ...previous, loading: false,
+        error: err instanceof ApiError ? err.message : "Couldn't switch workspace." }))
+      throw err
+    } finally { switchingTeam.current = false }
+  }, [state.profiles])
+  const addWorkspace = useCallback((workspace: WorkspaceResponse) => {
+    writePreference(STORAGE_KEY, workspace.id)
+    writePreference(PROFILE_STORAGE_KEY, workspace.profileId)
+    setState((previous) => ({ ...previous,
+      profile: previous.profiles.find((team) => team.id === workspace.profileId) ?? previous.profile,
+      workspaces: [...previous.workspaces.filter((item) => item.id !== workspace.id), { ...workspace, myRole: "OWNER" }],
+      workspaceId: workspace.id, workspaceRole: "OWNER" }))
+  }, [])
+  const addProfile = useCallback((nextProfile: ProfileResponse) => {
+    writePreference(PROFILE_STORAGE_KEY, nextProfile.id)
+    setState((previous) => ({ ...previous, profiles: [...previous.profiles, nextProfile], profile: nextProfile,
+      workspaceId: null, workspaceRole: null }))
+  }, [])
+  const updateProfile = useCallback((profileId: string, changes: Partial<Pick<ProfileResponse, "name" | "logoUrl" | "bannerUrl">>) => {
+    setState((previous) => ({ ...previous,
+      profiles: previous.profiles.map((team) => team.id === profileId ? { ...team, ...changes } : team),
+      profile: previous.profile?.id === profileId ? { ...previous.profile, ...changes } : previous.profile }))
+  }, [])
+  const switchToWorkspace = useCallback(async (folderId: string) => {
+    const seq = ++requestSeq.current
+    setState((previous) => ({ ...previous, loading: true, error: null }))
+    try {
+      const { data: candidates } = await getMyProfiles()
+      const { profiles, workspaces } = await fetchAllWorkspaces(candidates)
+      if (seq !== requestSeq.current) return
+      const folder = workspaces.find((item) => item.id === folderId)
+      const owningProfile = profiles.find((team) => team.id === folder?.profileId)
+      if (!folder || !owningProfile) throw new Error("This folder is unavailable.")
+      await selectProfile({ profileId: owningProfile.id })
+      if (seq !== requestSeq.current) return
+      writePreference(STORAGE_KEY, folder.id)
+      writePreference(PROFILE_STORAGE_KEY, owningProfile.id)
+      setState({ profiles, workspaces, profile: owningProfile, workspaceId: folder.id, workspaceRole: folder.myRole,
+        loading: false, error: null })
+    } catch (err) {
+      if (seq !== requestSeq.current) return
+      setState((previous) => ({ ...previous, loading: false,
+        error: err instanceof ApiError ? err.message : "Couldn't open the folder." }))
     }
   }, [])
 
-  const { access, loading: accessLoading, refresh: refreshAccess, handleAccessError } = useEffectiveAccess(state.workspaceId)
-
-  const value = useMemo(
-    () => ({
-      ...state,
-      access,
-      accessLoading,
-      refreshAccess,
-      handleAccessError,
-      reload,
-      selectWorkspace,
-      addWorkspace,
-      addProfile,
-      updateProfile,
-      switchToWorkspace,
-    }),
-    [
-      state,
-      access,
-      accessLoading,
-      refreshAccess,
-      handleAccessError,
-      reload,
-      selectWorkspace,
-      addWorkspace,
-      addProfile,
-      updateProfile,
-      switchToWorkspace,
-    ]
-  )
-
+  const { access, loading: accessLoading, refresh: refreshAccess, handleAccessError } = useEffectiveAccess(workspaceId)
+  const profileFolders = useMemo(() => state.workspaces.filter((folder) => folder.profileId === profile?.id), [state.workspaces, profile?.id])
+  const value = useMemo<ActiveWorkspaceContextValue>(() => ({ ...state, profile, workspaceId, workspaceRole,
+    error: scopeError ?? state.error, profileFolders, selectedFolderId,
+    access, accessLoading, refreshAccess, handleAccessError, reload, selectFolder, selectWorkspace: selectFolder,
+    selectTeam, addWorkspace, addProfile, updateProfile, switchToWorkspace,
+  }), [state, profile, workspaceId, workspaceRole, scopeError, profileFolders, selectedFolderId, access, accessLoading,
+    refreshAccess, handleAccessError, reload, selectFolder, selectTeam, addWorkspace, addProfile, updateProfile, switchToWorkspace])
   return <ActiveWorkspaceContext.Provider value={value}>{children}</ActiveWorkspaceContext.Provider>
 }
 
-async function resolveWorkspaceRole(workspaceId: string): Promise<WorkspaceRole | null> {
-  try {
-    const [{ data: me }, { data: members }] = await Promise.all([
-      getCurrentUser(),
-      getWorkspaceMembers(workspaceId),
-    ])
-    return members.find((m) => m.userId === me.id)?.role ?? null
-  } catch {
-    return null
-  }
+/** Apply the source folder's rights to a row or view inside a workspace-wide Global View. */
+export function ActiveWorkspaceScope({ workspaceId, workspaceRole, access, refreshAccess, handleAccessError, children }: {
+  workspaceId: string
+  workspaceRole: WorkspaceRole | null
+  access: MyAccessResponse | null
+  refreshAccess?: () => void
+  handleAccessError?: (error: unknown) => boolean
+  children: React.ReactNode
+}) {
+  const parent = useActiveWorkspace()
+  const scoped = useMemo(() => {
+    const folder = parent.workspaces.find((item) => item.id === workspaceId)
+    const profile = parent.profiles.find((team) => team.id === folder?.profileId) ?? parent.profile
+    return { ...parent, profile, profileFolders: parent.workspaces.filter((item) => item.profileId === profile?.id),
+      workspaceId, workspaceRole, selectedFolderId: workspaceId, access, accessLoading: access === null,
+      refreshAccess: refreshAccess ?? parent.refreshAccess,
+      handleAccessError: handleAccessError ?? parent.handleAccessError }
+  }, [parent, workspaceId, workspaceRole, access, refreshAccess, handleAccessError])
+  return <ActiveWorkspaceContext.Provider value={scoped}>{children}</ActiveWorkspaceContext.Provider>
 }
-
+export function ActiveFolderProvider({ folder, access, refreshAccess, handleAccessError, children }: {
+  folder: FolderResponse
+  access: MyAccessResponse | null
+  refreshAccess?: () => void
+  handleAccessError?: (error: unknown) => boolean
+  children: React.ReactNode
+}) {
+  return <ActiveWorkspaceScope workspaceId={folder.id} workspaceRole={folder.myRole} access={access}
+    refreshAccess={refreshAccess} handleAccessError={handleAccessError}>{children}</ActiveWorkspaceScope>
+}
 export function useActiveWorkspace() {
-  const ctx = useContext(ActiveWorkspaceContext)
-  if (!ctx) {
-    throw new Error("useActiveWorkspace must be used within ActiveWorkspaceProvider")
-  }
-  return ctx
+  const context = useContext(ActiveWorkspaceContext)
+  if (!context) throw new Error("useActiveWorkspace must be used within ActiveWorkspaceProvider")
+  return context
 }

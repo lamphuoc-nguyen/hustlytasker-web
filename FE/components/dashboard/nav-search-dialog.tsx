@@ -6,6 +6,8 @@ import { Building2, FolderKanban, FolderOpen } from "lucide-react"
 
 import { projectFolderHref, useClientTree } from "@/lib/hooks/use-client-tree"
 import { cn } from "@/lib/utils"
+import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { withFolderScope } from "@/lib/folder-navigation"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 const MAX_RESULTS = 12
@@ -29,6 +31,8 @@ interface Hit {
 export default function NavSearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter()
   const { roots, foldersByClient } = useClientTree()
+  const { workspaceId, profileFolders } = useActiveWorkspace()
+  const sourceFolder = profileFolders.find((folder) => folder.id === workspaceId)
   const [query, setQuery] = useState("")
 
   const needle = query.trim().toLowerCase()
@@ -73,7 +77,7 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
 
   function go(hit: Hit) {
     close()
-    router.push(hit.href)
+    router.push(withFolderScope(hit.href, workspaceId))
   }
 
   /** Closing clears the query here rather than in an effect, so the next open starts empty either way. */
@@ -87,6 +91,7 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Search brands and projects</DialogTitle>
+          {sourceFolder && <p className="text-sm text-muted-foreground">In {sourceFolder.name}</p>}
         </DialogHeader>
         <input
           autoFocus

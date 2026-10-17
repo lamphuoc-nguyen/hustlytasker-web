@@ -39,6 +39,7 @@ import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
+import type { TaskRowContext } from "@/components/dashboard/project/project-task-list"
 
 export type BoardDensity = "comfortable" | "compact"
 export const BOARD_DENSITIES: readonly BoardDensity[] = ["comfortable", "compact"]
@@ -97,6 +98,7 @@ export interface ProjectKanbanProps extends CardContext {
    * Internal review, and not at all while T4 is on. Without it only `canManage` drags, as before.
    */
   moveActor?: TransitionActor
+  taskContextOf?: (task: TaskListItemResponse) => TaskRowContext
   onOpen: (taskId: string) => void
   /** A drop sends `via: "DRAG"`; the page handles the send confirmation and errors. */
   onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue, via?: TaskStatusChangeVia) => void | Promise<void>
@@ -126,6 +128,7 @@ export default function ProjectKanban({
   fields,
   canManage,
   moveActor,
+  taskContextOf,
   onOpen,
   onSetStatus,
   onCancel,
@@ -134,6 +137,11 @@ export default function ProjectKanban({
   onAddTask,
 }: ProjectKanbanProps) {
   const actor: TransitionActor = moveActor ?? { isAdmin: canManage, userId: null, editorsLocked: !canManage }
+  const actorOf = (task: TaskListItemResponse) => taskContextOf?.(task).moveActor ?? actor
+  const rowCardProps = (task: TaskListItemResponse) => {
+    const context = taskContextOf?.(task)
+    return { canManage: context?.canManage ?? canManage, membersById: context ? new Map(context.members.map(member => [member.userId, member])) : membersById }
+  }
   const sourceColumns = useMemo(() => bucket(tasks), [tasks])
   // Board-local copy for the drag's own mid-move visuals; reset whenever the page's tasks change
   // (adjusted during render, not in an effect).
@@ -167,7 +175,7 @@ export default function ProjectKanban({
       setColumns(sourceColumns)
       return
     }
-    const drop = checkColumnDrop(task, to, actor)
+    const drop = checkColumnDrop(task, to, actorOf(task))
     if (!drop.ok) {
       setColumns(sourceColumns)
       toast.add({ type: "error", title: "Can't move this task here", description: drop.reason })
@@ -193,7 +201,7 @@ export default function ProjectKanban({
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
-      disabled={!canDragOnBoard(actor)}
+      disabled={!tasks.some(task => canDragOnBoard(actorOf(task)))}
     >
       <KanbanBoard className="flex items-start gap-3 overflow-x-auto pb-3">
         {LIST_GROUPS.map((column) => (
@@ -203,7 +211,7 @@ export default function ProjectKanban({
             // Columns stay in pipeline order; only cards move.
             locked
             data-refuses-drop={
-              dragging && column !== dragging.from && !checkColumnDrop(dragging.task, column, actor).ok ? "" : undefined
+              dragging && column !== dragging.from && !checkColumnDrop(dragging.task, column, actorOf(dragging.task)).ok ? "" : undefined
             }
             className="flex max-h-[calc(100dvh-16rem)] min-h-40 w-[264px] shrink-0 flex-col rounded-xl bg-muted/60 p-2.5 transition-opacity data-[refuses-drop]:opacity-50"
           >
@@ -225,14 +233,14 @@ export default function ProjectKanban({
             </div>
             <KanbanColumnContent value={column} className="min-h-0 flex-1 gap-2.5 overflow-y-auto p-0.5">
               {(columns[column] ?? []).map((task) => {
-                const guided = guidedActions(task, actor.userId)
+                const guided = guidedActions(task, actorOf(task).userId)
                 return (
-                  <KanbanItem key={task.id} value={task.id} disabled={!canDragTask(task, actor)}>
+                  <KanbanItem key={task.id} value={task.id} disabled={!canDragTask(task, actorOf(task))}>
                     <KanbanItemHandle>
                       <BoardCard
                         task={task}
                         {...cardProps}
-                        canManage={canManage}
+                        {...rowCardProps(task)}
                         onOpen={onOpen}
                         onCancel={onCancel}
                         onStart={guided.start ? onStart : undefined}
@@ -260,7 +268,7 @@ export default function ProjectKanban({
         {({ value, variant }) => {
           if (variant !== "item") return null
           const task = tasks.find((t) => t.id === value)
-          return task ? <BoardCard task={task} {...cardProps} canManage={false} overlay /> : null
+          return task ? <BoardCard task={task} {...cardProps} {...rowCardProps(task)} canManage={false} overlay /> : null
         }}
       </KanbanOverlay>
     </Kanban>

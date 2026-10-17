@@ -47,12 +47,14 @@ export function useTaskStatusMove({
   isAdmin,
   userId,
   onChanged,
+  taskActorOf,
 }: {
   workspaceId: string | null
   isAdmin: boolean
   userId: string | null | undefined
   /** Reloads the page's tasks. */
   onChanged: () => void | Promise<void>
+  taskActorOf?: (task: TaskListItemResponse) => TransitionActor
 }) {
   // Editors only: T4. Admins are never locked, so they skip the read.
   const [locked, setLocked] = useState<{ workspaceId: string; value: boolean } | null>(null)
@@ -73,6 +75,18 @@ export function useTaskStatusMove({
   const editorsLocked = !isAdmin && locked?.workspaceId === workspaceId && locked.value
 
   const actor = useMemo<TransitionActor>(() => ({ isAdmin, userId, editorsLocked }), [isAdmin, userId, editorsLocked])
+  const [serverLocked, setServerLocked] = useState<Map<string, TaskListItemResponse>>(() => new Map())
+  // Adjust cached refusals when refreshed source settings confirm them. A later unlock then follows those settings.
+  const acknowledged = taskActorOf ? [...serverLocked].filter(([, task]) => taskActorOf(task).editorsLocked).map(([id]) => id) : []
+  if (acknowledged.length) {
+    const next = new Map(serverLocked)
+    acknowledged.forEach(id => next.delete(id))
+    setServerLocked(next)
+  }
+  const actorOf = useCallback((task: TaskListItemResponse): TransitionActor => {
+    const source = taskActorOf?.(task) ?? actor
+    return !source.isAdmin && serverLocked.has(task.workspaceId || workspaceId || "") ? { ...source, editorsLocked: true } : source
+  }, [actor, taskActorOf, serverLocked, workspaceId])
 
   const [pendingSend, setPendingSend] = useState<PendingSend | null>(null)
   const [sending, setSending] = useState(false)
@@ -87,11 +101,17 @@ export function useTaskStatusMove({
       try {
         const { data } = await updateTaskStatus(task.id, { status, version: task.version, via })
         if (send) toast.add({ type: "success", title: "Sent to the client", description: task.title })
-        const prompt = deadlinePromptAfterMove(data, isAdmin)
+        const prompt = deadlinePromptAfterMove(data, actorOf(task).isAdmin)
         if (prompt) setDeadlinePrompt(prompt)
       } catch (err) {
         // The agency turned T4 on since the page loaded: drop the editor's drag and menus now.
-        if (apiErrorCode(err) === 1540 && workspaceId) setLocked({ workspaceId, value: true })
+        if (apiErrorCode(err) === 1540) {
+          const sourceId = task.workspaceId || workspaceId
+          if (sourceId) {
+            setServerLocked(current => new Map(current).set(sourceId, task))
+            if (sourceId === workspaceId) setLocked({ workspaceId: sourceId, value: true })
+          }
+        }
         toast.add({
           type: "error",
           title: send
@@ -104,12 +124,13 @@ export function useTaskStatusMove({
       }
       await onChanged()
     },
-    [isAdmin, onChanged, workspaceId]
+    [actorOf, onChanged, workspaceId]
   )
 
   const setStatus = useCallback(
     async (task: TaskListItemResponse, status: TaskStatusValue, via: TaskStatusChangeVia = "MENU") => {
-      const verdict = checkManualMove(task, status, actor)
+      const taskActor = actorOf(task)
+      const verdict = checkManualMove(task, status, taskActor)
       if (!verdict.ok) {
         toast.add({ type: "error", title: "Can't move this task there", description: verdict.reason })
         await onChanged()
@@ -119,13 +140,13 @@ export function useTaskStatusMove({
         setPendingSend({ task, status, via })
         return
       }
-      if (returnsToQueue(task, status, actor)) {
+      if (returnsToQueue(task, status, taskActor)) {
         setPendingReturn({ task, status, via })
         return
       }
       await write(task, status, via, false)
     },
-    [actor, onChanged, write]
+    [actorOf, onChanged, write]
   )
 
   async function confirmSend() {
@@ -238,5 +259,5 @@ export function useTaskStatusMove({
     </>
   )
 
-  return { actor, setStatus, start, submit, dialog }
+  return { actor, actorOf, setStatus, start, submit, dialog }
 }

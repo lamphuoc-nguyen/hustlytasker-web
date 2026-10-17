@@ -49,11 +49,11 @@ export default function CreateProfileDialog({
       onCreated(profile)
       toast.add({
         type: "success",
-        title: "Team created",
+        title: "Workspace created",
         description: profile.name,
       })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create team.")
+      setError(err instanceof ApiError ? err.message : "Failed to create workspace.")
     } finally {
       setSubmitting(false)
     }
@@ -69,17 +69,17 @@ export default function CreateProfileDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create your team</DialogTitle>
+          <DialogTitle>Create workspace</DialogTitle>
           <DialogDescription>
-            A team holds one or more workspaces. You&apos;ll be its owner, and can create your
-            first workspace right after.
+            A workspace holds your team and folders. You&apos;ll be its owner, and can create your
+            first folder right after.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="team-name" className="text-sm font-medium text-foreground">
-              Team name
+              Workspace name
             </label>
             <input
               id="team-name"

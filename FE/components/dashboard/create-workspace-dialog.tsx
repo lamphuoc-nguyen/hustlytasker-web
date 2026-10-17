@@ -3,8 +3,9 @@
 import { useState } from "react"
 import { Plus } from "lucide-react"
 
-import { ApiError, createWorkspace } from "@/lib/api"
+import { createWorkspace } from "@/lib/api"
 import type { WorkspaceResponse } from "@/lib/api"
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import { toast } from "@/components/ui/toast"
 import { Button } from "@/components/ui/button"
 import {
@@ -56,11 +57,13 @@ export default function CreateWorkspaceDialog({
       onCreated(workspace)
       toast.add({
         type: "success",
-        title: "Workspace created",
+        title: "Folder created",
         description: workspace.name,
       })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create workspace.")
+      setError(apiErrorCode(err) === 1108
+        ? "You have reached the limit of 50 folders."
+        : apiErrorMessage(err, "Failed to create folder."))
     } finally {
       setSubmitting(false)
     }
@@ -76,9 +79,9 @@ export default function CreateWorkspaceDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create workspace</DialogTitle>
+          <DialogTitle>Create folder</DialogTitle>
           <DialogDescription>
-            A workspace holds your tasks, members, and clients. You&apos;ll be its owner.
+            Organize brands, projects and tasks in a folder, such as October/2026.
           </DialogDescription>
         </DialogHeader>
 
@@ -91,7 +94,7 @@ export default function CreateWorkspaceDialog({
               id="workspace-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Acme Video Team"
+              placeholder="October/2026"
               maxLength={100}
               className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               required
@@ -107,7 +110,7 @@ export default function CreateWorkspaceDialog({
               id="workspace-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="What's this workspace for?"
+              placeholder="What's this folder for?"
               maxLength={500}
               rows={3}
               className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -127,7 +130,7 @@ export default function CreateWorkspaceDialog({
             </Button>
             <Button type="submit" className="gap-1.5" disabled={submitting || !name.trim()}>
               <Plus className="size-3.5" />
-              {submitting ? "Creating..." : "Create workspace"}
+              {submitting ? "Creating..." : "Create folder"}
             </Button>
           </DialogFooter>
         </form>

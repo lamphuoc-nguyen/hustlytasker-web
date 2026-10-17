@@ -139,5 +139,7 @@ describe("the review page opened from Storage keeps Storage as its origin (V11)"
     expect(sectionFor("/dashboard/tasks/t-1/review", "")).toBe("projects")
     expect(sectionFor("/dashboard/files", "?folder=fa&task=t-1")).toBe("storage")
     expect(sectionFor("/dashboard/projects/427", "?folder=f-x")).toBe("projects")
+    expect(sectionFor("/dashboard/folders/october", "")).toBe("projects")
+    expect(sectionFor("/dashboard/folders/september", "?view=kanban")).toBe("projects")
   })
 })

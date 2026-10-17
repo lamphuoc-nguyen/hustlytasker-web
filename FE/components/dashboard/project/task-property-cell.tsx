@@ -22,9 +22,10 @@ export const RESOURCE_COLUMNS = { raw: "RAW_FOOTAGE", brolls: "BROLLS", collect:
 export type PropertyColumn = "manager" | "type" | "period" | "tags" | "notes" | "delivery" | keyof typeof RESOURCE_COLUMNS
 
 /** The same editor for one row or a selected group. Captures the selection and versions when opened. */
-export default function TaskPropertyCell({ column, label, task, targets, members, canEdit, onReload, project, brand }: {
+export default function TaskPropertyCell({ column, label, task, targets, members, eligibleMembers, canEdit, onReload, project, brand }: {
   column: PropertyColumn; label: string; task: TaskListItemResponse; targets: readonly TaskListItemResponse[]
   members: WorkspaceMemberRow[]; canEdit: boolean; onReload: () => void
+  eligibleMembers?: WorkspaceMemberRow[]
   project?: { id: number; name: string } | null; brand?: { id: number; name: string } | null
 }) {
   const [open, setOpen] = useState(false)
@@ -34,6 +35,9 @@ export default function TaskPropertyCell({ column, label, task, targets, members
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [tags, setTags] = useState<TagCategoryResponse[]>([])
+  const crossFolderSelection = new Set(selection.map(target => target.workspaceId)).size > 1
+  const workspaceBound = column === "period" || column === "tags"
+  const canEditField = canEdit && !(workspaceBound && crossFolderSelection)
   const queue = useRef(Promise.resolve())
   const slot: ResourceSlot | undefined = RESOURCE_COLUMNS[column as keyof typeof RESOURCE_COLUMNS]
   const items = (task.resourceItems ?? []).filter(item => item.slot === slot)
@@ -44,12 +48,12 @@ export default function TaskPropertyCell({ column, label, task, targets, members
     if (busy) return
     if (next) {
       setSelection([...targets]); setDraft(value); setOriginal(value); setError(null)
-      if (column === "tags" && canEdit) void getMyTags(task.workspaceId).then(r => setTags(r.data)).catch(e => setError(apiErrorMessage(e, "Could not load your tags.")))
+      if (column === "tags" && canEdit && new Set(targets.map(target => target.workspaceId)).size === 1) void getMyTags(task.workspaceId).then(r => setTags(r.data)).catch(e => setError(apiErrorMessage(e, "Could not load your tags.")))
     }
     setOpen(next)
   }
   async function save(action: () => Promise<string | null>, close = true) {
-    if (busy) return
+    if (busy || !canEditField) return
     setBusy(true); setError(null)
     try {
       const failure = await action()
@@ -75,25 +79,30 @@ export default function TaskPropertyCell({ column, label, task, targets, members
       <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto">
         <p className="text-sm font-semibold">{label}</p>
         {selection.length > 1 && canEdit && <p className="text-xs text-muted-foreground">Editing {selection.length} selected tasks. {slot ? "New text, links and files are added; existing content stays." : "Only this field will change."}</p>}
+        {crossFolderSelection && workspaceBound && <p className="text-xs text-muted-foreground">Select tasks from one folder to change their {column === "period" ? "period" : "tags"}.</p>}
+        {crossFolderSelection && slot && <p className="text-xs text-muted-foreground">Text and links can be added across folders. Select one folder to share files or Storage items.</p>}
         {slot ? <ResourceSlotEditor slot={slot} label={label} items={items} workspaceId={task.workspaceId} taskId={task.id}
-          sharedUpload={selection.length > 1} canEdit={canEdit} project={project} brand={brand} onBusyChange={setBusy}
-          onAdd={item => resourceWrite(() => appendTaskResource(selection, item, onReload))}
+          sharedUpload={selection.length > 1} canEdit={canEdit} allowFiles={!crossFolderSelection} project={project} brand={brand} onBusyChange={setBusy}
+          onAdd={item => {
+            if (crossFolderSelection && item.kind !== "URL") return Promise.reject(new Error("Select tasks from one folder to share files or Storage items."))
+            return resourceWrite(() => appendTaskResource(selection, item, onReload))
+          }}
           onRemove={index => resourceWrite(() => editTaskSelection(selection, async target => {
             const current = (await getTaskResources(target.id)).data
             const matching = current.filter(item => sameResource(item, items[index]))
             for (const item of matching) await removeTaskResource(target.id, item.id)
           }, onReload))} />
-          : column === "manager" ? <fieldset disabled={busy || !canEdit}><AssigneePicker members={members.filter(m => canManageWorkspace(m.role))} value={task.managerId ?? null}
+          : column === "manager" ? <fieldset disabled={busy || !canEdit}><AssigneePicker members={(eligibleMembers ?? members).filter(m => canManageWorkspace(m.role))} displayMember={members.find(member => member.userId === task.managerId)} value={task.managerId ?? null}
             placeholder="No manager" onValueChange={managerId => void save(() => patchTaskSelection(selection, { managerId: managerId ?? "" }, onReload))} /></fieldset>
-          : column === "period" ? <PeriodSelect workspaceId={task.workspaceId} value={task.payrollPeriodId} canCreate={false} disabled={busy || !canEdit}
+          : column === "period" ? <PeriodSelect workspaceId={crossFolderSelection ? null : task.workspaceId} value={task.payrollPeriodId} canCreate={false} disabled={busy || !canEditField}
             include={period => period.status === "OPEN" || period.id === task.payrollPeriodId} ariaLabel="Payroll period"
             onValueChange={payrollPeriodId => void save(() => patchTaskSelection(selection, { payrollPeriodId }, onReload))} />
-          : column === "tags" ? <div className="flex flex-wrap gap-2">{(canEdit ? tags : task.tags ?? []).map(tag => {
+          : column === "tags" ? <div className="flex flex-wrap gap-2">{(canEditField ? tags : task.tags ?? []).map(tag => {
             const count = selection.filter(t => t.tags?.some(x => x.id === tag.id)).length
             const all = count === selection.length
-            return <button type="button" key={tag.id} disabled={!canEdit || busy} aria-pressed={all} className={`rounded border px-2 py-1 text-xs ${all ? "bg-primary text-primary-foreground" : ""}`}
+            return <button type="button" key={tag.id} disabled={!canEditField || busy} aria-pressed={all} className={`rounded border px-2 py-1 text-xs ${all ? "bg-primary text-primary-foreground" : ""}`}
               onClick={() => void save(() => editTaskSelection(selection, t => changeTaskTag(t.id, tag.id, !all), onReload))}>{tag.name}{selection.length > 1 ? ` (${count}/${selection.length})` : ""}</button>
-          })}{canEdit && tags.length === 0 && <p className="text-xs text-muted-foreground">No tags in your library.</p>}</div>
+          })}{canEditField && tags.length === 0 && <p className="text-xs text-muted-foreground">No tags in your library.</p>}</div>
           : <>
             {column === "notes" ? <NotesEditor value={draft} onChange={setDraft} disabled={!canEdit || busy} placeholder="Task notes…" />
               : column === "type" ? <select aria-label="Task type" className="rounded border bg-background p-2 text-sm" value={draft} disabled={!canEdit || busy} onChange={e => setDraft(e.target.value)}>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { FolderKanban } from "lucide-react"
+import { withFolderScope } from "@/lib/folder-navigation"
 
 import { getProjectProgress } from "@/lib/api"
 import type { ProjectProgressResponse, ProjectStage } from "@/lib/api"
@@ -176,7 +177,7 @@ export default function ProjectsOverview({
               return (
                 <li key={row.id}>
                   <Link
-                    href={`/dashboard/projects/${row.id}`}
+                    href={withFolderScope(`/dashboard/projects/${row.id}`, workspaceId)}
                     className="grid grid-cols-[2fr_1fr_1fr_1fr] items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
                   >
                     <span className="flex min-w-0 items-center gap-2.5">

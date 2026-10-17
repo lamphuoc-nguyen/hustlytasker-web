@@ -48,6 +48,7 @@ import { cn, getInitials } from "@/lib/utils"
 import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { guidedReviewAction } from "@/lib/review-send"
+import { withFolderScope } from "@/lib/folder-navigation"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
@@ -1062,7 +1063,7 @@ export default function DocumentReviewView({
             {task.clientId != null && clientName && (
               <>
                 <span aria-hidden="true">/</span>
-                <Link href={`/dashboard/projects/${task.clientId}`} className="truncate hover:text-foreground">
+                <Link href={withFolderScope(`/dashboard/projects/${task.clientId}`, task.workspaceId)} className="truncate hover:text-foreground">
                   {clientName}
                 </Link>
               </>
