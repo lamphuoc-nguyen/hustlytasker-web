@@ -167,6 +167,36 @@ describe("PortalBillingView — the invoice editor's sheet (V99)", () => {
     expect(within(footer).queryByText(/^Tax/)).not.toBeInTheDocument()
   })
 
+  it("a voided invoice hides the bank details too, like its PDF (owner decision 2026-10-19)", () => {
+    const billing = {
+      beneficiaryName: "NGUYEN VAN A",
+      bankName: "Vietcombank",
+      accountNumber: "0011223344",
+      swiftCode: "BFTVVNVX",
+      address: "198 Tran Quang Khai",
+      currency: "USD",
+    }
+    givenInvoices([
+      invoice({ id: "void", invoiceNumber: "INV-2026-VOID", status: "VOID", billing, paymentLink: "https://pay.example.com/v" }),
+      invoice({ id: "live", invoiceNumber: "INV-2026-LIVE", status: "SENT", billing }),
+    ])
+
+    render(<PortalBillingView />)
+
+    const voidCard = screen.getByRole("heading", { name: "INV-2026-VOID" }).closest("article") as HTMLElement
+    expect(within(voidCard).queryByText("Payment details")).not.toBeInTheDocument()
+    expect(within(voidCard).queryByText("0011223344")).not.toBeInTheDocument()
+    expect(within(voidCard).queryByText("Vietcombank")).not.toBeInTheDocument()
+    expect(within(voidCard).queryByText("Pay online")).not.toBeInTheDocument()
+    // The voided card still shows the invoice itself.
+    expect(within(voidCard).getByText("Edit A")).toBeInTheDocument()
+    // A live invoice of the same client keeps its payment details.
+    const liveCard = screen.getByRole("heading", { name: "INV-2026-LIVE" }).closest("article") as HTMLElement
+    expect(within(liveCard).getByText("Payment details")).toBeInTheDocument()
+    expect(within(liveCard).getByText("0011223344")).toBeInTheDocument()
+    expect(within(liveCard).getByText("Vietcombank")).toBeInTheDocument()
+  })
+
   it("shows an edited due label on a due-on-receipt invoice, as the PDF prints it", () => {
     givenInvoices([invoice({ dueDate: null, dueDateLabel: "PAYABLE BY" })])
 

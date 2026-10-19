@@ -10,16 +10,21 @@ export const PAPER = {
   margin: 72,
   /** width − 2 × margin. */
   contentWidth: 672,
-  font: '"Helvetica Neue", Helvetica, Arial, sans-serif',
+  /**
+   * The PDF's face: Noto Sans, embedded in the PDF since 2026-10-19 (Vietnamese and "₫" print). Loaded by the root layout
+   * (`next/font`, CSS variable --font-invoice-paper, fetched only when the paper renders); the fallbacks only show while it
+   * loads, or in tests.
+   */
+  font: 'var(--font-invoice-paper, "Noto Sans"), "Helvetica Neue", Helvetica, Arial, sans-serif',
   lineHeight: 1.5,
   size: {
-    /** Helvetica Bold 22 pt. */
+    /** Noto Sans Bold 22 pt. */
     h1: 29.33,
-    /** Helvetica Bold 9 pt. */
+    /** Noto Sans Bold 9 pt. */
     label: 12,
-    /** Helvetica 10 pt. */
+    /** Noto Sans 10 pt. */
     body: 13.33,
-    /** Helvetica Bold 12 pt. */
+    /** Noto Sans Bold 12 pt. */
     total: 16,
   },
   color: {
@@ -40,7 +45,7 @@ export const PAPER = {
     gap: 13,
     headerPadBottom: 8,
     cellPad: 8,
-    /** A heading row (groupLabel): Helvetica Bold 10, padding 8 pt top / 4 pt bottom, the row rule under it. */
+    /** A heading row (groupLabel): Noto Sans Bold 10, padding 8 pt top / 4 pt bottom, the row rule under it. */
     groupPadTop: 10.67,
     groupPadBottom: 5.33,
   },

@@ -449,11 +449,13 @@ describe("InvoiceEditorDialog — validation and blocked Create", () => {
     expect(createInvoice).not.toHaveBeenCalled()
   })
 
-  it("warns about characters the PDF font can't print", async () => {
+  it("warns about characters the PDF font can't print — not about Vietnamese, which prints", async () => {
     open()
     await ready()
     edit("Client name", "Công ty Đông Á")
-    expect(await screen.findByText(COPY.W01("Đ"))).toBeInTheDocument()
+    expect(screen.queryByText(COPY.W01("Đ"))).not.toBeInTheDocument()
+    edit("Client name", "Công ty Đông Á 東京")
+    expect(await screen.findByText(COPY.W01("東"))).toBeInTheDocument()
   })
 })
 

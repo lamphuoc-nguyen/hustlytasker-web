@@ -190,7 +190,7 @@ function IssuerBlock() {
 function TitleField() {
   const { doc, actions, issues } = useEditor()
   const { layout } = usePaper()
-  // Helvetica Bold 22 pt on the sheet; 24 px on the phone layout.
+  // Noto Sans Bold 22 pt on the sheet (the PDF's title); 24 px on the phone layout.
   const size = layout === "sheet" ? "text-[29.33px]" : "text-[24px]"
   return (
     <EditableText

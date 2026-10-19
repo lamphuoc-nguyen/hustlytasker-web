@@ -29,8 +29,8 @@ export function currencyCodeOf(printed: string | null | undefined): BillingCurre
 }
 
 /**
- * What the sheet prints for a picked billing currency: its symbol, except the dong, whose "₫" the PDF font can't print
- * (API-CONTRACT §2) — "VND" then.
+ * What the sheet prints for a picked billing currency: its symbol, except the dong — "VND", as the server freezes it
+ * (finding 19, decided while the PDF font could not print "₫"; the embedded Noto Sans now can, the rule is kept).
  */
 export function printedCurrencyFor(code: string): string {
   const info = BILLING_CURRENCIES.find((c) => c.code === code)
@@ -45,7 +45,7 @@ export function profileCurrencyCode(profile: BillingProfileResponse | null | und
 
 /**
  * The currency printed before every figure: the picked one when it differs from the profile's, else the profile's own —
- * except a dong written as a symbol ("₫", "đ", "VNĐ"), which the PDF font can't print: "VND", as the server freezes it.
+ * except a dong written as a symbol ("₫", "đ", "VNĐ"): "VND", as the server freezes it (finding 19).
  */
 export function sheetCurrency(doc: Pick<InvoiceDoc, "currency">, profile: BillingProfileResponse | null | undefined): string {
   if (doc.currency && doc.currency !== profileCurrencyCode(profile)) return printedCurrencyFor(doc.currency)

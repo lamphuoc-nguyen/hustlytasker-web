@@ -90,7 +90,7 @@ describe("server figures and the mismatch flag", () => {
 })
 
 describe("currency", () => {
-  it("reads the dong in every spelling and prints VND (the PDF font has no ₫)", () => {
+  it("reads the dong in every spelling and prints VND, as the server freezes it", () => {
     for (const mark of ["VND", "vnd", "₫", "đ", "VNĐ"]) {
       expect(currencyScaleOf(mark)).toBe(0)
       expect(currencyCodeOf(mark)).toBe("VND")
@@ -110,7 +110,7 @@ describe("currency", () => {
     expect(sheetCurrency({ currency: "" }, null)).toBe("")
   })
 
-  it("prints a profile's dong symbol as VND, as the server freezes it (the PDF font has no ₫ / Đ)", () => {
+  it("prints a profile's dong symbol as VND, as the server freezes it", () => {
     for (const dong of ["₫", "đ", "VNĐ", "VND"]) {
       expect(sheetCurrency({ currency: "" }, { currency: dong } as never)).toBe("VND")
       expect(sheetCurrency({ currency: "VND" }, { currency: dong } as never)).toBe("VND")

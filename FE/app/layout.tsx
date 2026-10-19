@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Inter, JetBrains_Mono, Noto_Sans, Plus_Jakarta_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import ThemeSync from "@/components/theme-sync";
@@ -41,6 +41,18 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+/**
+ * Noto Sans — the invoice paper only (Create invoice). The invoice PDF embeds Noto Sans since 2026-10-19 (so Vietnamese
+ * and "₫" print), and the paper shows the same face so text wraps where the PDF wraps it. Not preloaded: no other page
+ * uses it, and the browser fetches it (only the subsets the text needs) when the paper renders.
+ */
+const notoSans = Noto_Sans({
+  variable: "--font-invoice-paper",
+  subsets: ["latin", "latin-ext", "vietnamese", "greek", "cyrillic"],
+  display: "swap",
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: "HustlyTasker",
   description: "Manage your tasks, track your hustle, and stay on top of everything that matters.",
@@ -50,7 +62,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable} ${notoSans.variable} h-full antialiased`}
       // THEME_INIT_SCRIPT adds `dark` to this element's class before hydration.
       suppressHydrationWarning
     >

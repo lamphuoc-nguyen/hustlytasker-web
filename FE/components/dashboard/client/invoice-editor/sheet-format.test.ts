@@ -33,10 +33,18 @@ describe("sheet format (what the PDF prints)", () => {
     expect(sheetLines("   ")).toEqual([])
   })
 
-  it("finds the first character Helvetica / WinAnsi can't print", () => {
+  it("finds the first character the embedded Noto Sans can't print", () => {
+    // Vietnamese, the dong sign and the usual punctuation print since the PDF embeds Noto Sans (finding 17).
     expect(firstUnprintableChar("Café — “quoted” €")).toBeNull()
-    expect(firstUnprintableChar("Hà Nội")).toBe("ộ")
-    expect(firstUnprintableChar("1.000 ₫")).toBe("₫")
+    expect(firstUnprintableChar("Hà Nội")).toBeNull()
+    expect(firstUnprintableChar("1.000 ₫ · Đặng Thị Hồng · NGUYỄN VĂN ĐỨC")).toBeNull()
+    expect(firstUnprintableChar("Ελληνικά, Кириллица, ₩ ₹ ₺")).toBeNull()
+    expect(firstUnprintableChar("Tab\there\nnext line")).toBeNull()
+    // What the font lacks is still dropped by the PDF: emoji (a surrogate pair, reported whole), CJK, Thai.
+    expect(firstUnprintableChar("Thanks 🙏 a lot")).toBe("🙏")
+    expect(firstUnprintableChar("東京 office")).toBe("東")
+    expect(firstUnprintableChar("ราคา ฿100")).toBe("ร")
+    expect(firstUnprintableChar(null)).toBeNull()
   })
 
   it("rounds half up", () => {
