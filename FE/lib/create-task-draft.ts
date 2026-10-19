@@ -24,8 +24,11 @@ export type DraftClock = () => number
 
 export const systemClock: DraftClock = () => Date.now()
 
-/** The two create-task forms: the 5-step wizard and "Several tasks". Each keeps its own draft. */
-export type CreateTaskDraftForm = "wizard" | "several"
+/**
+ * The forms that keep a draft: the 5-step wizard, "Several tasks", and the invoice editor (same rules: per user,
+ * workspace and launch context, 3 minutes after the last save, cleared on sign-out). Each keeps its own draft.
+ */
+export type CreateTaskDraftForm = "wizard" | "several" | "invoice"
 
 export interface CreateTaskDraftScope {
   userId: string | null | undefined

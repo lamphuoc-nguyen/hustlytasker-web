@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest"
+
+import { fitScale, stepZoom, zoomScale } from "./paper-metrics"
+import {
+  firstUnprintableChar,
+  formatSheetAmount,
+  formatSheetDate,
+  percentLabel,
+  roundHalfUp,
+  sheetDueLabel,
+  sheetLines,
+} from "./sheet-format"
+
+describe("sheet format (what the PDF prints)", () => {
+  it("money as <currency><amount> with 2 decimals and no grouping", () => {
+    expect(formatSheetAmount("$", 1069.2)).toBe("$1069.20")
+    expect(formatSheetAmount("USD", 45)).toBe("USD45.00")
+    expect(formatSheetAmount(null, 1.005)).toBe("1.01")
+    expect(formatSheetAmount("VND", 1250000)).toBe("VND1250000.00")
+  })
+
+  it("dates as dd/MM/yyyy, percents without trailing zeros, the due label upper-cased", () => {
+    expect(formatSheetDate("2026-10-19T00:00:00")).toBe("19/10/2026")
+    expect(formatSheetDate("")).toBe("")
+    expect(percentLabel(10)).toBe("10%")
+    expect(percentLabel(7.5)).toBe("7.5%")
+    expect(sheetDueLabel(" pay by ")).toBe("PAY BY")
+    expect(sheetDueLabel("")).toBe("DUE DATE")
+  })
+
+  it("multi-line text prints its non-blank lines, trimmed", () => {
+    expect(sheetLines("  a \n\n b\n")).toEqual(["a", "b"])
+    expect(sheetLines("   ")).toEqual([])
+  })
+
+  it("finds the first character Helvetica / WinAnsi can't print", () => {
+    expect(firstUnprintableChar("Café — “quoted” €")).toBeNull()
+    expect(firstUnprintableChar("Hà Nội")).toBe("ộ")
+    expect(firstUnprintableChar("1.000 ₫")).toBe("₫")
+  })
+
+  it("rounds half up", () => {
+    expect(roundHalfUp(2.675, 2)).toBe(2.68)
+    expect(roundHalfUp(0.5, 0)).toBe(1)
+  })
+})
+
+describe("paper zoom", () => {
+  it("fits the canvas up to 125%, and a phone's narrow canvas too", () => {
+    expect(fitScale(0)).toBe(1)
+    expect(fitScale(880)).toBe(1)
+    expect(fitScale(2000)).toBe(1.25)
+    // 390 px phone: the whole width shows (≈0.4), not a cut-off 50%.
+    expect(fitScale(390) * 816 + 64).toBeLessThanOrEqual(390)
+    expect(fitScale(100)).toBe(0.3)
+  })
+
+  it("steps through the fixed list, starting from the fit scale", () => {
+    expect(stepZoom("1", 0, 1)).toBe("1.25")
+    expect(stepZoom("0.5", 0, -1)).toBe("0.5")
+    expect(stepZoom("fit", 880, 1)).toBe("1.25")
+    expect(zoomScale("fit", 880)).toBe(1)
+  })
+})

@@ -91,3 +91,113 @@ describe("PortalBillingView — payroll period (round C)", () => {
     expect(screen.getAllByText(/Period:/)).toHaveLength(1)
   })
 })
+
+describe("PortalBillingView — the invoice editor's sheet (V99)", () => {
+  it("shows every field the agency set on the sheet, where the PDF prints it", () => {
+    givenInvoices([
+      invoice({
+        title: "Tax invoice",
+        dueDate: "2026-10-16T00:00:00",
+        dueDateLabel: "PAY BY",
+        poReference: "PO-77",
+        issuer: { name: "Acme Studio", address: "12 Main St\nHanoi", email: "billing@acme.test" },
+        billTo: { name: "Northwind Ltd", address: "1 Harbour Rd", email: "ap@northwind.test" },
+        items: [
+          { description: "Launch video", quantity: 2, unitPrice: 250, amount: 450, discountPercent: 10, groupLabel: "Brand North" },
+          { description: "Teaser", quantity: 1, unitPrice: 150, amount: 150, discountPercent: null, groupLabel: "Brand North" },
+          { description: "Rush fee", quantity: 1, unitPrice: 50, amount: 50, discountPercent: null, groupLabel: null },
+        ],
+        subtotal: 650,
+        discountPercent: 10,
+        discountAmount: 65,
+        taxPercent: 8,
+        taxAmount: 46.8,
+        depositApplied: 100,
+        totalDue: 531.8,
+        notes: "Thanks for the work!",
+        terms: "Net 15",
+        paymentLink: "https://pay.example.com/inv",
+        billing: { beneficiaryName: "Acme", bankName: "Test Bank", accountNumber: "000123", swiftCode: null, address: null, currency: "USD" },
+      }),
+    ])
+
+    render(<PortalBillingView />)
+
+    expect(screen.getByText("Tax invoice")).toBeInTheDocument()
+    expect(screen.getByText(/Pay by .* · PO \/ Ref: PO-77/)).toBeInTheDocument()
+    expect(screen.getByText("From").parentElement).toHaveTextContent("From · Acme Studio12 Main St Hanoibilling@acme.test")
+    expect(screen.getByText("Bill to").parentElement).toHaveTextContent("Bill to · Northwind Ltd1 Harbour Rdap@northwind.test")
+    // One group row before the run of "Brand North", a DISC. column for the line discount.
+    expect(screen.getAllByText("Brand North")).toHaveLength(1)
+    expect(screen.getByRole("columnheader", { name: "Disc." })).toBeInTheDocument()
+    expect(screen.getByText("10%")).toBeInTheDocument()
+    const footer = screen.getByText("Subtotal").closest("tfoot") as HTMLElement
+    expect(within(footer).getAllByRole("row").map((r) => r.textContent)).toEqual([
+      "Subtotal$650.00",
+      "Discount (10%)-$65.00",
+      "Tax (8%)$46.80",
+      "Less deposit-$100.00",
+      "Total due$531.80",
+    ])
+    expect(screen.getByText("Thanks for the work!")).toBeInTheDocument()
+    expect(screen.getByText("Net 15")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "https://pay.example.com/inv" })).toHaveAttribute("rel", "noopener noreferrer")
+  })
+
+  it("a voided invoice shows no payment link and no discount or tax rows, like its PDF", () => {
+    givenInvoices([
+      invoice({
+        status: "VOID",
+        subtotal: 200,
+        discountAmount: 20,
+        discountPercent: 10,
+        taxAmount: 18,
+        taxPercent: 10,
+        totalDue: 198,
+        paymentLink: "https://pay.example.com/void",
+      }),
+    ])
+
+    render(<PortalBillingView />)
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    expect(screen.queryByText(/pay\.example\.com/)).not.toBeInTheDocument()
+    const footer = screen.getByText("Subtotal").closest("tfoot") as HTMLElement
+    expect(within(footer).queryByText(/^Discount/)).not.toBeInTheDocument()
+    expect(within(footer).queryByText(/^Tax/)).not.toBeInTheDocument()
+  })
+
+  it("shows an edited due label on a due-on-receipt invoice, as the PDF prints it", () => {
+    givenInvoices([invoice({ dueDate: null, dueDateLabel: "PAYABLE BY" })])
+
+    render(<PortalBillingView />)
+
+    expect(screen.getByText(/Payable by on receipt/)).toBeInTheDocument()
+  })
+
+  it("prints a link that isn't http(s) as plain text", () => {
+    givenInvoices([invoice({ paymentLink: "javascript:alert(1)" })])
+
+    render(<PortalBillingView />)
+
+    expect(screen.getByText("javascript:alert(1)")).toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
+
+  it("renders an invoice issued before the editor exactly as before", () => {
+    givenInvoices([invoice({ totalDue: 250 })])
+
+    render(<PortalBillingView />)
+
+    expect(screen.queryByText("From")).not.toBeInTheDocument()
+    expect(screen.queryByText("Bill to")).not.toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: "Disc." })).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Notes$|^Terms$|Pay online/)).not.toBeInTheDocument()
+    const footer = screen.getByText("Subtotal").closest("tfoot") as HTMLElement
+    expect(within(footer).getAllByRole("row").map((r) => r.textContent)).toEqual([
+      "Subtotal$300.00",
+      "Less deposit-$50.00",
+      "Total due$250.00",
+    ])
+  })
+})

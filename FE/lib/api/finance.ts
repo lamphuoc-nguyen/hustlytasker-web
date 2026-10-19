@@ -38,6 +38,23 @@ export const FINANCE_TASK_NOT_BILLABLE = 1602;
  */
 export const FINANCE_TASK_PERIOD_MISMATCH = 1608;
 
+// ─── Invoice editor (V99) — what preview / create refuse about the sheet itself. ───
+
+/** No line at all (`items: []`, or neither items nor tasks). */
+export const FINANCE_INVOICE_NO_LINES = 1628;
+/** HTTP 409 — the custom invoice number is already used (in any workspace); `data.invoiceNumber`. */
+export const FINANCE_INVOICE_NUMBER_TAKEN = 1629;
+/** A line's task isn't one of `taskIds`, or a blank description / quantity / price / discount out of range; `data.items[i]…`. */
+export const FINANCE_INVOICE_LINE_INVALID = 1630;
+/** The due day is before the issue day; `data.dueDate`. */
+export const FINANCE_INVOICE_DUE_BEFORE_ISSUE = 1631;
+/** `discountAmount` is more than the subtotal; `data.discountAmount`. */
+export const FINANCE_INVOICE_DISCOUNT_TOO_LARGE = 1632;
+/** A malformed invoice number, payment link, currency, email, or an issue date outside ±366 days; `data.<path>`. */
+export const FINANCE_INVOICE_FIELD_INVALID = 1633;
+/** HTTP 409 — an `Idempotency-Key` reused with another body: nothing is created. The next attempt needs a new key. */
+export const FINANCE_INVOICE_KEY_REUSED = 1634;
+
 function financePath(workspaceId: string): string {
   return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/finance`;
 }
@@ -79,15 +96,33 @@ export async function previewInvoice(
 }
 
 /**
- * Issues the invoice: claims the tasks, deducts the deposit (never more than the balance or the subtotal), and emails
- * `clientEmail` if set. The returned `totalDue` is the subtotal minus the deposit actually used. Rate limited.
+ * The editor's PDF of a sheet not issued yet (V99): the same checks and figures as `previewInvoice`, printed as the client
+ * would get it with a grey PREVIEW stamp (number = the custom one, else "DRAFT"). Nothing is written. Shares the PDF rate
+ * limit (10 per 5 minutes) — call it on a click only.
+ */
+export async function previewInvoicePdf(workspaceId: string, payload: CreateInvoiceRequest): Promise<Blob> {
+  return apiFetchBlob(`${financePath(workspaceId)}/invoice-preview/pdf`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Issues the invoice: claims the tasks, deducts the deposit (never more than the amount payable or the balance), and
+ * emails `clientEmail` if set. The returned `totalDue` is already net of the deposit actually used. Rate limited.
+ *
+ * `idempotencyKey` (V99) goes out as the `Idempotency-Key` header and names ONE Create click: sent again with the same
+ * body, the server answers with the invoice it already created (nothing claimed, deducted or emailed twice); with
+ * another body it refuses (`FINANCE_INVOICE_KEY_REUSED`). Without a key every call creates an invoice.
  */
 export async function createInvoice(
   workspaceId: string,
   payload: CreateInvoiceRequest,
+  idempotencyKey?: string,
 ): Promise<ApiResponse<InvoiceResponse>> {
   return apiFetch<InvoiceResponse>(`${financePath(workspaceId)}/invoices`, {
     method: "POST",
+    ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
     body: JSON.stringify(payload),
   });
 }

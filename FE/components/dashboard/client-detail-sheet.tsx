@@ -161,6 +161,8 @@ function ClientDetailContent({
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [pdfSources, setPdfSources] = useState<Record<string, InvoicePdfSource>>({})
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null)
+  // Invoice editor: "View invoice" in the create toast rings the new row for a moment.
+  const [highlightedInvoiceId, setHighlightedInvoiceId] = useState<string | null>(null)
   // Payroll period round C — which period's invoices the Billing history lists.
   const [invoicePeriod, setInvoicePeriod] = useState<string>(PAYROLL_PERIOD_ALL)
   const periods = usePayrollPeriods(workspaceId, { enabled: client !== null && canViewFinance })
@@ -196,6 +198,7 @@ function ClientDetailContent({
     setInvoiceDialogOpen(false)
     setShareDialogOpen(false)
     setPdfSources({})
+    setHighlightedInvoiceId(null)
     setEditingName(false)
     setTaskDetails({})
     setLoading(true)
@@ -292,9 +295,44 @@ function ClientDetailContent({
     }
   }
 
+  useEffect(() => {
+    if (!highlightedInvoiceId) return
+    const timer = setTimeout(() => setHighlightedInvoiceId(null), 2000)
+    return () => clearTimeout(timer)
+  }, [highlightedInvoiceId])
+
+  /** "View invoice" (the create toast): the row is shown, scrolled to and ringed for 2 s. */
+  function viewInvoice(invoiceId: string) {
+    setInvoicePeriod(PAYROLL_PERIOD_ALL)
+    setHighlightedInvoiceId(invoiceId)
+    requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-invoice-id="${invoiceId.replace(/["\\]/g, "")}"]`)
+        ?.scrollIntoView?.({ block: "center", behavior: "smooth" })
+    })
+  }
+
+  /**
+   * The lines a PDF request carries: the server prints a stored invoice from its own frozen lines (the payload only has
+   * to name one), so since V99 every invoice has a PDF; an older API build only knows the lines of this session's.
+   */
+  function pdfItems(invoice: InvoiceResponse) {
+    const source = pdfSources[invoice.id]
+    const items = source ? source.items : (invoice.items ?? [])
+    return items.map(({ description, quantity, unitPrice, amount, discountPercent, groupLabel }) => ({
+      description,
+      quantity,
+      unitPrice,
+      amount,
+      discountPercent: discountPercent ?? null,
+      groupLabel: groupLabel ?? null,
+    }))
+  }
+
   async function downloadInvoicePdf(invoice: InvoiceResponse) {
     const source = pdfSources[invoice.id]
-    if (!source) return
+    const items = pdfItems(invoice)
+    if (items.length === 0) return
     setDownloadingPdfId(invoice.id)
     try {
       const blob = await generateInvoicePdf({
@@ -302,23 +340,22 @@ function ClientDetailContent({
         invoiceNumber: invoice.invoiceNumber,
         issueDate: invoice.issueDate,
         dueDate: invoice.dueDate ?? undefined,
-        subtotal: source.subtotal,
+        subtotal: source?.subtotal ?? invoice.subtotalAmount,
         totalDue: invoice.totalDue,
-        currency: source.billing.currency,
-        billing: {
-          beneficiaryName: source.billing.beneficiaryName,
-          bankName: source.billing.bankName,
-          accountNumber: source.billing.accountNumber,
-          swiftCode: source.billing.swiftCode ?? undefined,
-          address: source.billing.address ?? undefined,
-          currency: source.billing.currency,
-        },
-        items: source.items.map(({ description, quantity, unitPrice, amount }) => ({
-          description,
-          quantity,
-          unitPrice,
-          amount,
-        })),
+        currency: source?.billing.currency ?? invoice.currency ?? undefined,
+        ...(source
+          ? {
+              billing: {
+                beneficiaryName: source.billing.beneficiaryName,
+                bankName: source.billing.bankName,
+                accountNumber: source.billing.accountNumber,
+                swiftCode: source.billing.swiftCode ?? undefined,
+                address: source.billing.address ?? undefined,
+                currency: source.billing.currency,
+              },
+            }
+          : {}),
+        items,
       })
       const url = URL.createObjectURL(blob)
       const link = document.createElement("a")
@@ -599,8 +636,17 @@ function ClientDetailContent({
                       const voided = /void/i.test(invoice.status)
                       const confirming = confirmVoidId === invoice.id
                       const voiding = voidingId === invoice.id
+                      const highlighted = highlightedInvoiceId === invoice.id
                       return (
-                        <div key={invoice.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                        <div
+                          key={invoice.id}
+                          data-invoice-id={invoice.id}
+                          aria-current={highlighted ? "true" : undefined}
+                          className={cn(
+                            "flex items-center justify-between gap-3 rounded-lg py-2 text-sm transition-shadow motion-reduce:transition-none",
+                            highlighted && "ring-2 ring-ring/50"
+                          )}
+                        >
                           <div className="flex min-w-0 items-center gap-2.5">
                             <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                               <Receipt className="size-4" />
@@ -633,7 +679,7 @@ function ClientDetailContent({
                             >
                               {formatUsd(invoice.totalDue)}
                             </span>
-                            {pdfSources[invoice.id] && !confirming && (
+                            {(pdfSources[invoice.id] || (invoice.items?.length ?? 0) > 0) && !confirming && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -759,12 +805,10 @@ function ClientDetailContent({
               onCreated={(invoice, pdfSource) => {
                 if (pdfSource) setPdfSources((prev) => ({ ...prev, [invoice.id]: pdfSource }))
                 setInvoices((prev) => (prev ? [invoice, ...prev] : [invoice]))
-                toast.add({
-                  type: "success",
-                  title: `Invoice ${invoice.invoiceNumber} created`,
-                  description: `${formatUsd(invoice.totalDue)} due`,
-                })
+                // The editor shows the "Invoice … created" toast itself, with View invoice.
               }}
+              onViewInvoice={viewInvoice}
+              previousInvoices={invoices}
             />}
             <ShareClientLinkDialog
               open={shareDialogOpen}
