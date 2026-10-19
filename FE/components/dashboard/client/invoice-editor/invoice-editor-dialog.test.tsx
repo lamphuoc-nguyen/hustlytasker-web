@@ -209,6 +209,62 @@ describe("InvoiceEditorDialog — the sheet", () => {
   })
 })
 
+describe("InvoiceEditorDialog — the agency's name in the From block (owner decision 2026-10-20)", () => {
+  it("opens filled with it, as text, with nothing to bill and no billing profile (no server preview yet)", async () => {
+    vi.mocked(getUnbilledTasks).mockResolvedValue(ok([]))
+    vi.mocked(getBillingProfiles).mockResolvedValue(ok([]))
+    open({ agencyName: "  Lumen Studio  " })
+    const name = (await screen.findByRole("textbox", { name: "Your business name" })) as HTMLInputElement
+    expect(name).toHaveValue("Lumen Studio") // a value, not a placeholder
+    await waitFor(() => expect(getUnbilledTasks).toHaveBeenCalled())
+    expect(previewInvoice).not.toHaveBeenCalled()
+    expect(screen.getByRole("textbox", { name: "Your business name" })).toHaveValue("Lumen Studio")
+  })
+
+  it("is sent on create, survives a focus without a change, and closes without asking (a prefill, not an edit)", async () => {
+    const { onOpenChange } = open({ agencyName: "Lumen Studio" })
+    await ready()
+    expect(field("Your business name")).toHaveValue("Lumen Studio")
+    act(() => field("Your business name").focus())
+    act(() => field("Your business name").blur())
+    expect(field("Your business name")).toHaveValue("Lumen Studio")
+    expect(lastPreviewBody().issuer?.name).toBe("Lumen Studio")
+    fireEvent.click(screen.getByRole("button", { name: COPY.cancel }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(screen.queryByText(COPY.C01)).not.toBeInTheDocument()
+  })
+
+  it("an edit on this invoice wins over the agency's name", async () => {
+    open({ agencyName: "Lumen Studio" })
+    await ready()
+    edit("Your business name", "Lumen Films (trading name)")
+    const body = await createAndWait()
+    expect(body.issuer?.name).toBe("Lumen Films (trading name)")
+  })
+
+  it("Create sends the agency's name", async () => {
+    open({ agencyName: "Lumen Studio" })
+    await ready()
+    const body = await createAndWait()
+    expect(body.issuer?.name).toBe("Lumen Studio")
+  })
+
+  it("cleared, the field still shows (and the server prints) the agency's name; without it, the preview supplies it", async () => {
+    const first = open({ agencyName: "Lumen Studio" })
+    await ready()
+    edit("Your business name", "")
+    expect(field("Your business name")).toHaveValue("Lumen Studio")
+    const body = await createAndWait()
+    expect(body.issuer?.name).toBeUndefined() // blank: the server prints the agency's name
+    first.unmount()
+    localStorage.clear()
+
+    open() // the caller doesn't know the agency's name: the server's preview fills it (fakePreview: "Acme Studio")
+    await ready()
+    await waitFor(() => expect(field("Your business name")).toHaveValue("Acme Studio"))
+  })
+})
+
 describe("InvoiceEditorDialog — the client's last invoice", () => {
   const ADDRESS = ["1 Harbour Rd", "Haiphong"].join("\n")
   const last = {

@@ -1,6 +1,8 @@
+import { formatVnd, isDongCurrency } from "@/lib/format-money"
+
 /**
  * What the PDF prints, copied exactly (OpenPdfInvoiceRenderer, API-CONTRACT §7): the fixed labels, the money format
- * (`<currency><amount>` with 2 decimals and no thousands separator), the dd/MM/yyyy dates, percent labels without
+ * (`<currency><amount>` with 2 decimals and no thousands separator; the dong "1.500.000 đ"), the dd/MM/yyyy dates, percent labels without
  * trailing zeros, and the multi-line rule (blank lines dropped, each line trimmed). The paper reads only these, so a
  * change in the renderer is a change here and nowhere else.
  */
@@ -41,8 +43,13 @@ export function roundHalfUp(value: number, scale: number): number {
   return value < 0 ? -rounded : rounded
 }
 
-/** "$1069.20", "USD45.00", "45.00" without a currency — the PDF's `amount()` (always 2 decimals, no grouping). */
+/**
+ * "$1069.20", "USD45.00", "45.00" without a currency — the PDF's `amount()` (`InvoiceFigures.formatAmount`: 2 decimals, no
+ * grouping). The dong (owner decision 2026-10-20) prints "1.500.000 đ": whole units, dots every three, "đ" after — the
+ * app's Salary format (`formatVnd`).
+ */
 export function formatSheetAmount(currency: string | null | undefined, amount: number): string {
+  if (isDongCurrency(currency)) return formatVnd(roundHalfUp(amount, 0))
   const n = roundHalfUp(amount, 2).toFixed(2)
   return currency && currency.trim() ? `${currency}${n}` : n
 }

@@ -7,6 +7,8 @@
  * on the task board.
  */
 
+import { formatVnd, isDongCurrency } from "@/lib/format-money"
+
 const DATE_FORMATTER = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
@@ -40,6 +42,8 @@ export function formatPortalDateTime(iso: string | null | undefined): string | n
  * labelling the amount as dollars.
  */
 export function formatPortalMoney(amount: number, currency: string | null | undefined): string {
+  // Owner decision 2026-10-20: the dong as the invoice's PDF prints it, "1.500.000 đ" (whatever symbol was stored).
+  if (isDongCurrency(currency)) return formatVnd(amount)
   if (!currency) return amount.toFixed(2)
   try {
     return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount)

@@ -16,7 +16,13 @@ export const PAPER = {
    * loads, or in tests.
    */
   font: 'var(--font-invoice-paper, "Noto Sans"), "Helvetica Neue", Helvetica, Arial, sans-serif',
-  lineHeight: 1.5,
+  /**
+   * The PDF's line distance (owner decision 2026-10-20): Noto Sans's ascent + descent + line gap = (1069 + 293 + 0) / 1000,
+   * the multiple of the size every line of the PDF is set at (OpenPdfInvoiceRenderer.LINE_HEIGHT_EM, read from the same
+   * font's metrics). Every text on the paper inherits it — the title too — so a description, an address or a note wraps
+   * into the same lines, the same distance apart, as in the PDF, with room for the Vietnamese marks.
+   */
+  lineHeight: 1.362,
   size: {
     /** Noto Sans Bold 22 pt. */
     h1: 29.33,

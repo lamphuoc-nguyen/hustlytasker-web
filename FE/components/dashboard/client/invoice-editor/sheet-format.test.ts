@@ -16,7 +16,17 @@ describe("sheet format (what the PDF prints)", () => {
     expect(formatSheetAmount("$", 1069.2)).toBe("$1069.20")
     expect(formatSheetAmount("USD", 45)).toBe("USD45.00")
     expect(formatSheetAmount(null, 1.005)).toBe("1.01")
-    expect(formatSheetAmount("VND", 1250000)).toBe("VND1250000.00")
+  })
+
+  it("the dong as \"1.500.000 đ\" — whole units, dots every three, đ after (owner decision 2026-10-20)", () => {
+    expect(formatSheetAmount("VND", 1500000)).toBe("1.500.000 đ")
+    expect(formatSheetAmount("VND", 1250000.5)).toBe("1.250.001 đ") // HALF_UP, like the server
+    expect(formatSheetAmount("VND", 0)).toBe("0 đ")
+    expect(formatSheetAmount("VND", 999)).toBe("999 đ")
+    // However the dong was written in a billing profile or an older invoice.
+    for (const dong of ["₫", "đ", "VNĐ", "vnd"]) expect(formatSheetAmount(dong, 45000)).toBe("45.000 đ")
+    // Every other currency unchanged.
+    expect(formatSheetAmount("€", 1500000)).toBe("€1500000.00")
   })
 
   it("dates as dd/MM/yyyy, percents without trailing zeros, the due label upper-cased", () => {

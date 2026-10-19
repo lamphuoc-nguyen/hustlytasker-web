@@ -14,7 +14,7 @@ import {
 import { cn } from "@/lib/utils"
 import { canManageWorkspace, canSeeMoney } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
-import { formatUsd } from "@/lib/format-money"
+import { formatInvoiceTotal, formatUsd } from "@/lib/format-money"
 import { looksLikeVideoLink } from "@/lib/video-preview"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
@@ -130,10 +130,35 @@ export function invoicesInPeriod<T extends Pick<InvoiceResponse, "payrollPeriodI
   return invoices.filter((invoice) => invoice.payrollPeriodId === period)
 }
 
+/**
+ * The agency (team) a workspace belongs to, by name — what a new invoice's From block opens with (owner decision
+ * 2026-10-20). The workspace's own team when the folder list names it, else the active team; null when unknown.
+ */
+export function agencyNameFor(
+  workspaceId: string,
+  context: {
+    profile?: { id: string; name: string } | null
+    profiles?: { id: string; name: string }[] | null
+    workspaces?: { id: string; profileId: string | null }[] | null
+  },
+): string | null {
+  const profileId = context.workspaces?.find((folder) => folder.id === workspaceId)?.profileId
+  const owner = (profileId && context.profiles?.find((team) => team.id === profileId)) || context.profile
+  return owner?.name?.trim() || null
+}
+
 export default function ClientDetailSheet(props: ClientDetailSheetProps) {
-  const { access, workspaceRole } = useActiveWorkspace()
+  const { access, workspaceRole, profile, profiles, workspaces } = useActiveWorkspace()
   const canViewFinance = canManageWorkspace(workspaceRole) && canSeeMoney(access)
-  return <ClientDetailContent key={`${props.workspaceId}:${props.client?.id}:${canViewFinance}`} {...props} canViewFinance={canViewFinance} />
+  const agencyName = agencyNameFor(props.workspaceId, { profile, profiles, workspaces })
+  return (
+    <ClientDetailContent
+      key={`${props.workspaceId}:${props.client?.id}:${canViewFinance}`}
+      {...props}
+      canViewFinance={canViewFinance}
+      agencyName={agencyName}
+    />
+  )
 }
 
 function ClientDetailContent({
@@ -143,7 +168,8 @@ function ClientDetailContent({
   onOpenTask,
   onUpdated,
   canViewFinance,
-}: ClientDetailSheetProps & { canViewFinance: boolean }) {
+  agencyName,
+}: ClientDetailSheetProps & { canViewFinance: boolean; agencyName: string | null }) {
   const [tasks, setTasks] = useState<TaskListItemResponse[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -677,7 +703,7 @@ function ClientDetailContent({
                                 voided && "text-muted-foreground line-through"
                               )}
                             >
-                              {formatUsd(invoice.totalDue)}
+                              {formatInvoiceTotal(invoice.totalDue, invoice.currency)}
                             </span>
                             {(pdfSources[invoice.id] || (invoice.items?.length ?? 0) > 0) && !confirming && (
                               <Button
@@ -809,6 +835,7 @@ function ClientDetailContent({
               }}
               onViewInvoice={viewInvoice}
               previousInvoices={invoices}
+              agencyName={agencyName}
             />}
             <ShareClientLinkDialog
               open={shareDialogOpen}

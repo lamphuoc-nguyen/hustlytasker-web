@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Plus, Trash2, Wallet } from "lucide-react"
 
-import { formatUsd } from "@/lib/format-money"
+import { formatInvoiceTotal, formatUsd } from "@/lib/format-money"
 import { formatDateLabel } from "@/lib/format-invitation"
 import {
   ApiError,
@@ -64,7 +64,7 @@ export function paymentErrorMessage(err: unknown, fallback: string): string {
 export function recordedAgainstInvoiceNote(invoice: InvoiceResponse | undefined, invoiceNumber: string): string {
   if (invoice?.status === "PAID") return `Invoice ${invoiceNumber} is now marked paid.`
   if (invoice && invoice.status !== "VOID") {
-    return `Invoice ${invoiceNumber} stays ${formatInvoiceStatus(invoice.status)} until its payments reach ${formatUsd(invoice.totalDue)}.`
+    return `Invoice ${invoiceNumber} stays ${formatInvoiceStatus(invoice.status)} until its payments reach ${formatInvoiceTotal(invoice.totalDue, invoice.currency)}.`
   }
   return `Recorded against invoice ${invoiceNumber}.`
 }
@@ -279,7 +279,7 @@ export default function ClientPaymentsPanel({
                 <option value="">No specific invoice</option>
                 {openInvoices.map((invoice) => (
                   <option key={invoice.id} value={invoice.id}>
-                    Invoice {invoice.invoiceNumber} · {formatUsd(invoice.totalDue)}
+                    Invoice {invoice.invoiceNumber} · {formatInvoiceTotal(invoice.totalDue, invoice.currency)}
                   </option>
                 ))}
               </select>

@@ -28,6 +28,7 @@ export function CreateInvoiceDialog({
   onCreated,
   onViewInvoice,
   previousInvoices,
+  agencyName,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -38,6 +39,8 @@ export function CreateInvoiceDialog({
   onViewInvoice?: (invoiceId: string) => void
   /** The client's invoices (newest first or not): the newest one's addresses, terms and pay link prefill the sheet. */
   previousInvoices?: InvoiceResponse[] | null
+  /** The agency's name: the From block opens filled with it. */
+  agencyName?: string | null
 }) {
   return (
     <InvoiceEditorDialog
@@ -48,6 +51,7 @@ export function CreateInvoiceDialog({
       onCreated={onCreated}
       onViewInvoice={onViewInvoice}
       previousInvoices={previousInvoices}
+      agencyName={agencyName}
     />
   )
 }

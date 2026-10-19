@@ -42,6 +42,24 @@ describe("PortalBillingView — deposit line and outstanding count (QA R1 review
     expect(rows).toEqual(["Subtotal$300.00", "Less deposit-$50.00", "Total due$250.00"])
   })
 
+  it("prints dong figures as \"1.500.000 đ\", like the invoice's PDF (owner decision 2026-10-20)", () => {
+    givenInvoices([
+      invoice({
+        currency: "VND",
+        subtotal: 1500000,
+        totalDue: 1000000,
+        items: [{ description: "Dựng phim", quantity: 1, unitPrice: 1500000, amount: 1500000 }],
+      }),
+    ])
+
+    render(<PortalBillingView />)
+
+    const footer = screen.getByText("Subtotal").closest("tfoot") as HTMLElement
+    const rows = within(footer).getAllByRole("row").map((r) => r.textContent)
+    expect(rows).toEqual(["Subtotal1.500.000 đ", "Less deposit-500.000 đ", "Total due1.000.000 đ"])
+    expect(screen.getAllByText("1.500.000 đ").length).toBeGreaterThanOrEqual(2) // the line's rate and amount
+  })
+
   it("shows no deposit line when the total equals the subtotal", () => {
     givenInvoices([invoice({ totalDue: 300 })])
 

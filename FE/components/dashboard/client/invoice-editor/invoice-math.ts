@@ -1,5 +1,6 @@
 import type { BillingProfileResponse, InvoicePreviewResponse } from "@/lib/api"
 import { BILLING_CURRENCIES, type BillingCurrencyCode } from "@/lib/currency"
+import { isDongCurrency } from "@/lib/format-money"
 
 import { lineAmount, type InvoiceDoc } from "./invoice-model"
 import { roundHalfUp } from "./sheet-format"
@@ -10,18 +11,16 @@ import { roundHalfUp } from "./sheet-format"
  * preview is on its way, and flags a difference when it lands.
  */
 
-const DONG_MARKS = new Set(["VND", "₫", "Đ", "VNĐ"])
-
 /** 0 for the dong (VND, ₫, đ, VNĐ), 2 for everything else — the server's `currencyScale`. */
 export function currencyScaleOf(printed: string | null | undefined): number {
-  return printed && DONG_MARKS.has(printed.trim().toUpperCase()) ? 0 : 2
+  return isDongCurrency(printed) ? 0 : 2
 }
 
 /** The billing currency a printed currency names ("$" → USD, "€" → EUR, "VNĐ" → VND), or null when it names none. */
 export function currencyCodeOf(printed: string | null | undefined): BillingCurrencyCode | null {
   const value = printed?.trim()
   if (!value) return null
-  if (DONG_MARKS.has(value.toUpperCase())) return "VND"
+  if (isDongCurrency(value)) return "VND"
   if (value.toUpperCase() === "US$") return "USD"
   const byCode = BILLING_CURRENCIES.find((c) => c.code === value.toUpperCase())
   if (byCode) return byCode.code
@@ -29,8 +28,8 @@ export function currencyCodeOf(printed: string | null | undefined): BillingCurre
 }
 
 /**
- * What the sheet prints for a picked billing currency: its symbol, except the dong — "VND", as the server freezes it
- * (finding 19, decided while the PDF font could not print "₫"; the embedded Noto Sans now can, the rule is kept).
+ * The currency a picked billing currency is stored as: its symbol, except the dong — "VND", as the server freezes it
+ * (finding 19). Since 2026-10-20 a dong figure prints "1.500.000 đ" (`formatSheetAmount`), so "VND" itself never prints.
  */
 export function printedCurrencyFor(code: string): string {
   const info = BILLING_CURRENCIES.find((c) => c.code === code)
