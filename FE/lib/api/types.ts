@@ -2677,13 +2677,43 @@ export interface UnbilledTaskResponse {
   payrollPeriodName: string | null;
 }
 
-/** Body of both invoice-preview and create. `dueDate` is a LocalDateTime string (`YYYY-MM-DDTHH:mm:ss`). */
+/**
+ * Invoice editor (V99) — one line of the sheet, in the order it prints. `taskId` (one of the request's `taskIds`, 1630
+ * otherwise) marks a task line; null = a free line. Limits: description ≤ 500 and not blank, quantity 1..100 000 (whole),
+ * unitPrice 0..1e12, discountPercent 0..100 (0/null = none), groupLabel ≤ 120.
+ */
+export interface InvoiceLineItemRequest {
+  taskId?: string | null;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  discountPercent?: number | null;
+  /** Consecutive lines with the same label print under one bold group row. */
+  groupLabel?: string | null;
+}
+
+/** Invoice editor (V99) — a name / address / email block of the sheet (BILL TO, or the issuer). Blank name = the default. */
+export interface InvoiceParty {
+  name?: string | null;
+  address?: string | null;
+  email?: string | null;
+}
+
+/**
+ * Body of invoice-preview, invoice-preview/pdf and create (one shape for all three). Dates are LocalDateTime strings
+ * (`YYYY-MM-DDTHH:mm:ss`, no zone).
+ */
 export interface CreateInvoiceRequest {
   clientId: number;
+  /**
+   * The tasks the invoice claims (UNBILLED → INVOICED). Every id is claimed whether or not a line names it; may be empty
+   * when every line is free (V99).
+   */
   taskIds: string[];
   billingProfileId: string;
   /** ≥ 0, taken from the client's deposit balance. */
   requestedDepositDeduction: number;
+  /** Not before the issue date's day (1631). Absent prints "On Receipt". */
   dueDate?: string;
   /** When set, the invoice is emailed here. */
   clientEmail?: string;
@@ -2693,14 +2723,61 @@ export interface CreateInvoiceRequest {
    * `none` here are 1603). Absent = the one period all the tasks share, else no period.
    */
   payrollPeriodId?: string;
+  // ---- Invoice editor (V99) ----
+  /** The lines in print order (≤ 200). Absent = the pre-editor behaviour (one line per task at its price); [] = 1628. */
+  items?: InvoiceLineItemRequest[];
+  /** ≤ 40, `^[A-Za-z0-9][A-Za-z0-9._/-]{0,39}$` (1633), unique (1629). Absent = generated `INV-<year>-<8 HEX>`. */
+  invoiceNumber?: string;
+  /** ≤ 120; absent = "INVOICE". */
+  title?: string;
+  /** Within ±366 days of today (1633); absent = the server's now. */
+  issueDate?: string;
+  /** ≤ 120; absent = "DUE DATE" (the PDF upper-cases it). */
+  dueDateLabel?: string;
+  poReference?: string;
+  notes?: string;
+  terms?: string;
+  /** ≤ 500, an absolute http(s) URL (1633). */
+  paymentLink?: string;
+  /** 0..100 — wins over `discountAmount` when not 0. */
+  discountPercent?: number;
+  /** ≥ 0 and ≤ the subtotal (1632). */
+  discountAmount?: number;
+  /** 0..100, on the discounted subtotal. */
+  taxPercent?: number;
+  /** ≤ 8, one line; absent = the billing profile's. Also sets the rounding (0 decimals for the dong). */
+  currency?: string;
+  billTo?: InvoiceParty;
+  issuer?: InvoiceParty;
 }
 
 export interface InvoicePreviewItem {
-  taskId: string;
+  /** Null for a free line (V99). */
+  taskId: string | null;
   description: string;
   quantity: number;
   unitPrice: number;
+  /** V99 — per-line discount in percent; null = none. */
+  discountPercent?: number | null;
+  /** Net of the line discount, rounded to the currency's scale. */
   amount: number;
+  /** V99 — 0-based position on the sheet. */
+  sortOrder?: number;
+  /** V99 — the group row the line prints under; null = none. */
+  groupLabel?: string | null;
+}
+
+/** V99 — a field create would refuse, returned by the preview while its figures are still computed. */
+export interface InvoicePreviewIssue {
+  /**
+   * The request path: `billingProfileId`, `taskIds`, `invoiceNumber`, `paymentLink`, `currency`, `billTo.email`,
+   * `issuer.email`, `issueDate` or `dueDate` — in the order create checks them.
+   */
+  field: string;
+  /** The code create raises for it (1209, 1212, 1629, 1631, 1633). */
+  code: number;
+  /** Backend text (Vietnamese) — never shown; map `code` + `field` to English. */
+  message: string;
 }
 
 /**
@@ -2720,9 +2797,53 @@ export interface InvoicePreviewResponse {
   /** Round B — the period create would stamp on the invoice ("This invoice bills: October 2026"); null = none. */
   payrollPeriodId: string | null;
   payrollPeriodName: string | null;
+  // ---- Invoice editor (V99) — absent from API builds older than the editor. ----
+  /** The invoice discount as a percentage when it was entered that way; null otherwise. */
+  discountPercent?: number | null;
+  /** The invoice discount applied (0 = none). */
+  discountAmount?: number;
+  /** 0 = no tax row. */
+  taxPercent?: number;
+  taxAmount?: number;
+  /** `subtotal − discount + tax` — what the deposit is capped at. */
+  amountBeforeDeposit?: number;
+  /** The printed currency: the request's, else the billing profile's (raw, e.g. "$"). */
+  currency?: string | null;
+  /** 0 for the dong, else 2. */
+  currencyScale?: number;
+  /** The custom number as cleaned; null = generated at create. */
+  invoiceNumber?: string | null;
+  issueDate?: string;
+  /** What prints when the issuer / bill-to name is left blank: the agency's name, the client's name. */
+  defaultIssuerName?: string | null;
+  defaultBillToName?: string | null;
+  /** Selected tasks no line names — claimed all the same. */
+  unlinedTaskIds?: string[];
+  /** What create would refuse (create raises the first). */
+  issues?: InvoicePreviewIssue[];
 }
 
-/** Totals only — no line items or task count. */
+/** V99 — a name / address / email block frozen on an issued invoice; null on invoices issued before. */
+export interface InvoicePartyResponse {
+  name: string | null;
+  address: string | null;
+  email: string | null;
+}
+
+/** V99 — one stored line of an invoice, in `sortOrder`. */
+export interface InvoiceItemResponse {
+  id: string;
+  taskId: string | null;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  discountPercent: number | null;
+  amount: number;
+  sortOrder: number;
+  groupLabel: string | null;
+}
+
+/** An issued invoice. Since V99 it also carries every field of the sheet and its lines (absent from older API builds). */
 export interface InvoiceResponse {
   id: string;
   invoiceNumber: string;
@@ -2749,6 +2870,24 @@ export interface InvoiceResponse {
    */
   payrollPeriodId: string | null;
   payrollPeriodName: string | null;
+  // ---- Invoice editor (V99): null / 0 on invoices issued before. ----
+  title?: string | null;
+  dueDateLabel?: string | null;
+  poReference?: string | null;
+  notes?: string | null;
+  terms?: string | null;
+  paymentLink?: string | null;
+  discountPercent?: number | null;
+  discountAmount?: number;
+  taxPercent?: number | null;
+  taxAmount?: number;
+  /** The "Less Deposit" figure as printed; 0 = no row. */
+  depositApplied?: number;
+  currency?: string | null;
+  currencyScale?: number;
+  billTo?: InvoicePartyResponse | null;
+  issuer?: InvoicePartyResponse | null;
+  items?: InvoiceItemResponse[];
 }
 
 /** A payment recorded against a client, optionally tied to one of its invoices. */
@@ -2796,7 +2935,18 @@ export interface GenerateInvoicePdfRequest {
     currency?: string;
   };
   /** At least one. */
-  items: { description: string; quantity: number; unitPrice: number; amount: number }[];
+  items: {
+    description: string;
+    quantity: number;
+    unitPrice: number;
+    amount: number;
+    /** V99 — per-line discount in percent. */
+    discountPercent?: number | null;
+    /** V99 — the group row the line prints under. */
+    groupLabel?: string | null;
+  }[];
+  // V99: no sheet-level editor field here — a stored invoice prints its own frozen sheet (the payload is ignored), and an
+  // unissued sheet is printed only by `previewInvoicePdf` (stamped PREVIEW).
 }
 
 /** Bank details printed on invoices. */
@@ -3391,8 +3541,19 @@ export interface PortalInvoiceItem {
   quantity: number;
   /** The invoice's RATE column. */
   unitPrice: number;
-  /** The invoice's AMOUNT column. */
+  /** The invoice's AMOUNT column (net of the line discount). */
   amount: number;
+  /** V99 — per-line discount in percent; null/absent = none. */
+  discountPercent?: number | null;
+  /** V99 — the group row the line prints under; null/absent = none. */
+  groupLabel?: string | null;
+}
+
+/** V99 — a name / address / email block frozen on an issued invoice. */
+export interface PortalParty {
+  name: string | null;
+  address: string | null;
+  email: string | null;
 }
 
 export interface PortalInvoice {
@@ -3412,6 +3573,25 @@ export interface PortalInvoice {
   /** Round B — the payroll period the invoice bills, and that period's current name; null = none. */
   payrollPeriodId?: string | null;
   payrollPeriodName?: string | null;
+  // ---- Invoice editor (V99): the sheet as frozen at issue. Null/absent on invoices issued before — render as before. ----
+  title?: string | null;
+  dueDateLabel?: string | null;
+  poReference?: string | null;
+  notes?: string | null;
+  terms?: string | null;
+  /** An http(s) link validated at issue. */
+  paymentLink?: string | null;
+  discountPercent?: number | null;
+  /** 0/null = no Discount row. */
+  discountAmount?: number | null;
+  taxPercent?: number | null;
+  /** 0/null = no Tax row. */
+  taxAmount?: number | null;
+  /** The "Less Deposit" figure exactly as the PDF prints it; 0 = no row. Absent from older API builds. */
+  depositApplied?: number | null;
+  currencyScale?: number | null;
+  billTo?: PortalParty | null;
+  issuer?: PortalParty | null;
 }
 
 /**

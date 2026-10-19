@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type {
   ApiResponse,
@@ -259,5 +259,30 @@ describe("ClientDetailSheet — invoices by payroll period (round C)", () => {
     expect(invoicesInPeriod(all, "all")).toHaveLength(3)
     expect(invoicesInPeriod(all, "pp-oct").map((i) => i.id)).toEqual(["inv-1"])
     expect(invoicesInPeriod(all, "none").map((i) => i.id)).toEqual(["inv-3"])
+  })
+})
+
+describe("ClientDetailSheet — a late invoice list (final review 2026-10-19)", () => {
+  // The sheet's content is keyed by client (ClientDetailSheet → ClientDetailContent key): switching clients mounts a new
+  // instance, so the answer for the client shown before lands on the unmounted one and is dropped.
+  it("drops the answer for the client shown before: it never lists (or prefills) another client's invoices", async () => {
+    const OTHER = { ...CLIENT, id: 3, name: "Contoso" } as ClientResponse
+    let answerFirst: (value: ApiResponse<InvoiceResponse[]>) => void = () => {}
+    vi.mocked(getClientInvoices).mockImplementation((_ws, clientId) =>
+      clientId === CLIENT.id
+        ? new Promise((resolve) => {
+            answerFirst = resolve
+          })
+        : Promise.resolve(ok([{ ...invoice("SENT"), id: "inv-9", invoiceNumber: "INV-2026-CONT", clientId: 3 }])),
+    )
+    const view = render(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+    await waitFor(() => expect(getClientInvoices).toHaveBeenCalledWith("ws-1", CLIENT.id))
+    view.rerender(<ClientDetailSheet client={OTHER} onOpenChange={() => {}} workspaceId="ws-1" />)
+    expect(await screen.findByText("Invoice INV-2026-CONT")).toBeInTheDocument()
+
+    await act(async () => answerFirst(ok([invoice("SENT")])))
+
+    expect(screen.queryByText("Invoice INV-2026-AB12")).not.toBeInTheDocument()
+    expect(screen.getByText("Invoice INV-2026-CONT")).toBeInTheDocument()
   })
 })
