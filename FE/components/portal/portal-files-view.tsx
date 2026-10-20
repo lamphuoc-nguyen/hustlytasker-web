@@ -42,6 +42,7 @@ import type {
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatFileSize, formatPortalDate } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   ContextMenu,
@@ -457,7 +458,9 @@ export default function PortalFilesView() {
         <EmptyState
           icon={FolderOpen}
           title="Files aren't available on this link"
-          description="This link doesn't include file downloads. Ask the team if you need access."
+          tip={{ label: "About file access", content: "This link doesn't include file downloads." }}
+          // What to do about it stays printed.
+          description="Ask the team if you need access."
         />
       )
     }
@@ -466,7 +469,10 @@ export default function PortalFilesView() {
         <EmptyState
           icon={ClipboardList}
           title="No requested tasks yet"
-          description="Files for the work you request show up here once the team accepts the request."
+          tip={{
+            label: "About requested tasks",
+            content: "Files for the work you request show up here once the team accepts the request.",
+          }}
           action={
             <Link href={`${base}/requests`} className="text-sm font-medium text-primary-ink hover:underline">
               Go to Requests
@@ -500,13 +506,15 @@ export default function PortalFilesView() {
         <EmptyState
           icon={FolderOpen}
           title="No files yet"
-          description={
-            // VX-R02: an agency may only release files once you approve them, so "nothing here" can also mean
-            // "nothing approved yet" — say both rather than promising an upload is all it takes.
-            view === "task"
-              ? "Deliverables appear here once the team uploads them and they're cleared for download."
-              : "Deliverables for your requested tasks appear here once they're cleared for download."
-          }
+          tip={{
+            label: "About files",
+            content:
+              // VX-R02: an agency may only release files once you approve them, so "nothing here" can also mean
+              // "nothing approved yet" — say both rather than promising an upload is all it takes.
+              view === "task"
+                ? "Deliverables appear here once the team uploads them and they're cleared for download."
+                : "Deliverables for your requested tasks appear here once they're cleared for download.",
+          }}
         />
       )
     }
@@ -696,11 +704,15 @@ function CenteredSpinner() {
 function EmptyState({
   icon: Icon,
   title,
+  tip,
   description,
   action,
 }: {
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>
   title: string
+  /** Why it's empty and when that changes — behind a (?) after the title. */
+  tip?: { label: string; content: string }
+  /** Only what the client can do about it; the explanation goes in `tip`. */
   description?: string
   action?: React.ReactNode
 }) {
@@ -709,8 +721,11 @@ function EmptyState({
       <span className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
         <Icon className="size-6" strokeWidth={1.75} />
       </span>
-      <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium text-foreground">{title}</p>
+      <div className="flex flex-col items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm font-medium text-foreground">{title}</p>
+          {tip && <HelpTip label={tip.label} content={tip.content} />}
+        </div>
         {description && <p className="max-w-sm text-sm text-muted-foreground">{description}</p>}
       </div>
       {action}

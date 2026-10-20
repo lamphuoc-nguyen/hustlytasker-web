@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatPortalDateTime } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 
@@ -103,9 +104,9 @@ export default function PortalConversation() {
 
   return (
     <section className="flex min-h-[26rem] flex-col overflow-hidden rounded-xl border border-border bg-card">
-      <header className="border-b border-border px-4 py-3">
+      <header className="flex items-center gap-1.5 border-b border-border px-4 py-3">
         <h2 className="text-sm font-semibold text-foreground">General conversation</h2>
-        <p className="text-xs text-muted-foreground">Anything not about one piece of work — the team reads it here.</p>
+        <HelpTip topic="General conversation" content="Anything not about one piece of work — the team reads it here." />
       </header>
 
       <div

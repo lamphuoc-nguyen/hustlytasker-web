@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   CalendarDays,
   ChartNoAxesColumn,
@@ -30,6 +30,7 @@ import { portalPeriodName, usePortal } from "@/lib/hooks/use-portal"
 import { PORTAL_STATUS_LABELS, PORTAL_STATUS_STYLES } from "@/lib/constants/portal"
 import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import Typewriter from "@/components/fancy/text/typewriter"
@@ -300,11 +301,17 @@ export default function ActionTrayView() {
           && (view === "list" || deliveredTasks.length === 0) && (
           <div className="flex flex-col items-center gap-4 py-6 text-center">
             <EmptyActionTrayIllustration className="h-40 w-auto max-w-[16rem]" />
-            <p className="max-w-sm text-sm text-muted-foreground">
-              {deliveredTasks.length === 0
-                ? "Nothing has been sent to you for review yet — finished work lands here first."
-                : "Every video is decided — the tray clears itself as you act."}
-            </p>
+            <div className="flex max-w-sm items-center gap-1.5">
+              <p className="text-sm text-muted-foreground">
+                {deliveredTasks.length === 0 ? "Nothing has been sent to you for review yet." : "Every video is decided."}
+              </p>
+              <HelpTip
+                label="About your review tray"
+                content={
+                  deliveredTasks.length === 0 ? "Finished work lands here first." : "The tray clears itself as you act."
+                }
+              />
+            </div>
             {/* No workspace means the team has no ACTIVE workspace to file under, which
                 the backend would reject — say so rather than fail on send. */}
             <Button
@@ -440,7 +447,10 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
             </Button>
           </>
         ) : (
-          <span className="text-xs text-muted-foreground">Your link can view this — approval is up to the team&apos;s approver.</span>
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Your link can view this.
+            <HelpTip label="About view-only links" content="Approval is up to the team's approver." />
+          </span>
         )}
         <span className="ml-auto">
           <DeliveryLink task={task} />
@@ -471,6 +481,8 @@ function RequestChangesDialog({
   const { token } = usePortal()
   const [feedback, setFeedback] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  // The (?) in the header is the first thing a dialog would focus; the note is where the client starts typing.
+  const feedbackRef = useRef<HTMLTextAreaElement>(null)
 
   async function handleSubmit() {
     setSubmitting(true)
@@ -493,15 +505,19 @@ function RequestChangesDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" initialFocus={feedbackRef}>
         <DialogHeader>
-          <DialogTitle>Request changes</DialogTitle>
-          <DialogDescription>
-            Tell the team what to adjust on &ldquo;{task.title}&rdquo;. The more specific the
-            better — this goes straight to the people doing the work.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Request changes</DialogTitle>
+            <HelpTip
+              topic="Request changes"
+              content="The more specific the better — this goes straight to the people doing the work."
+            />
+          </div>
+          <DialogDescription>Tell the team what to adjust on &ldquo;{task.title}&rdquo;.</DialogDescription>
         </DialogHeader>
         <textarea
+          ref={feedbackRef}
           autoFocus
           rows={6}
           maxLength={10000}
@@ -590,6 +606,8 @@ const RATING_QUESTIONS = [
 
 type RatingKey = (typeof RATING_QUESTIONS)[number]["key"]
 
+const RATING_HELP = "Your rating goes to the team. You can rate each piece of work once."
+
 function StarPicker({
   label,
   value,
@@ -644,6 +662,8 @@ function RateTaskDialog({
   const [feedback, setFeedback] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The dialog opens on the first question's stars, as it did before its title got a (?).
+  const questionsRef = useRef<HTMLDivElement>(null)
   const complete = RATING_QUESTIONS.every((q) => scores[q.key] > 0)
 
   async function handleSubmit() {
@@ -675,12 +695,19 @@ function RateTaskDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        initialFocus={() => questionsRef.current?.querySelector<HTMLElement>("button:not(:disabled)") ?? true}
+      >
         <DialogHeader>
-          <DialogTitle>Rate &ldquo;{task.title}&rdquo;</DialogTitle>
-          <DialogDescription>Your rating goes to the team. You can rate each piece of work once.</DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Rate &ldquo;{task.title}&rdquo;</DialogTitle>
+            <HelpTip label="About rating this work" content={RATING_HELP} />
+          </div>
+          {/* Kept for aria-describedby: the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{RATING_HELP}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
+        <div ref={questionsRef} className="flex flex-col gap-3">
           {RATING_QUESTIONS.map((question) => (
             <StarPicker
               key={question.key}

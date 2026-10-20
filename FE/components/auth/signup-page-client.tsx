@@ -5,6 +5,7 @@ import Link from "next/link";
 import { signup, getGoogleOAuthUrl, ApiError } from "@/lib/api";
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages";
 import { FormAlert } from "@/components/ui/form-alert";
+import { HelpTip } from "@/components/ui/help-tip";
 
 /** The backend's PASSWORD_POLICY_VIOLATION: its own strength rule, which wants a symbol from `@$!%*?&`. */
 const PASSWORD_POLICY_VIOLATION = 1008;
@@ -242,10 +243,13 @@ export default function SignupPageClient() {
       {/* ── Right panel: form ── */}
       <div className="flex flex-1 items-center justify-center overflow-y-auto bg-background px-6 py-12 pt-[88px] md:px-14">
         <div className="w-full max-w-[420px]">
-          <h1 className="mb-2 font-heading text-[26px] font-bold text-foreground">Create an account</h1>
-          <p className="mb-7 text-sm leading-relaxed text-muted-foreground">
-            Let&apos;s get started. Fill in the details below to create your account.
-          </p>
+          <div className="mb-7 flex items-center gap-1.5">
+            <h1 className="font-heading text-[26px] font-bold text-foreground">Create an account</h1>
+            <HelpTip
+              topic="Create an account"
+              content="Let's get started. Fill in the details below to create your account."
+            />
+          </div>
 
           <form id="signup-form" method="post" onSubmit={handleSubmit} noValidate aria-label="Sign up form">
             {/* Name */}

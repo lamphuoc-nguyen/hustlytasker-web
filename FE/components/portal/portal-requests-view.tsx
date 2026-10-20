@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import NewRequestDialog from "@/components/portal/new-request-dialog"
 
@@ -70,11 +71,9 @@ export default function PortalRequestsView() {
 
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h1 className="font-heading text-2xl font-semibold text-foreground">Requests</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Work you&apos;ve asked the team for, and where each request stands.
-        </p>
+        <HelpTip topic="Requests" content="Work you've asked the team for, and where each request stands." />
       </div>
       <div className="flex flex-col items-end gap-1.5">
         <Button onClick={() => setDialogOpen(true)} disabled={!canRequest} className="gap-1.5">
@@ -137,14 +136,23 @@ export default function PortalRequestsView() {
           <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <ClipboardList className="size-5" />
           </span>
-          <p className="text-sm font-medium text-foreground">No requests yet</p>
-          <p className="text-sm text-muted-foreground">
-            {canRequest
-              ? "Need something new? Send a request and follow it here."
-              : !acceptsRequests
-                ? "Requests you send the team will show up here."
-                : "New requests aren't available yet — the team has no active workspace to add them to."}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-medium text-foreground">No requests yet</p>
+            {/* Paused: the header already says so, and what this list is for only needs a (?) — named apart from the
+                header's "About Requests". */}
+            {!acceptsRequests && (
+              <HelpTip label="About the request list" content="Requests you send the team will show up here." />
+            )}
+          </div>
+          {canRequest ? (
+            <p className="text-sm text-muted-foreground">Need something new? Send a request and follow it here.</p>
+          ) : (
+            acceptsRequests && (
+              <p className="text-sm text-muted-foreground">
+                New requests aren&apos;t available yet — the team has no active workspace to add them to.
+              </p>
+            )
+          )}
         </div>
         {dialog}
       </div>
