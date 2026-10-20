@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import {
   ArrowUpDown,
   Captions,
@@ -134,6 +134,7 @@ import type {
 } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   Dialog,
   DialogContent,
@@ -188,6 +189,13 @@ const POLL_INTERVAL_MS = 4000
 /** Re-reads of the task after a version turns READY, waiting for the backend's automatic move to A2. */
 const TASK_SYNC_ATTEMPTS = 5
 const TASK_SYNC_INTERVAL_MS = 2000
+
+/**
+ * A Share card's action: the card's title, stretched over the whole card (its parent is `relative`) so the card is still
+ * one click target, with the focus ring drawn round the card. The card's (?) sits above the stretch (`z-10`).
+ */
+const SHARE_CARD_ACTION =
+  "text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50 disabled:cursor-default"
 
 function isInFlight(status: TaskReviewAssetResponse["pipelineStatus"]): boolean {
   return status === "UPLOADING" || status === "UPLOADED" || status === "PROCESSING"
@@ -272,6 +280,10 @@ export default function VideoReviewView({
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Approve & send opens on its Cancel, as it did before a (?) joined its header.
+  const approveCancelRef = useRef<HTMLButtonElement>(null)
+  // The Share cards' actions keep their (?) text as their description, like the Invite client card beside them.
+  const shareHelpId = useId()
 
   // `null` = not loaded yet (still loading, unless `taskError` is set).
   const [task, setTask] = useState<TaskResponse | null>(null)
@@ -1710,39 +1722,63 @@ export default function VideoReviewView({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 gap-3">
         <p className="text-sm font-semibold">Share</p>
-        <button
-          type="button"
-          onClick={() => void copyTaskLink()}
-          className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
-        >
+        {/* Each card's description waits behind its (?). The button stretches over the card; the (?) sits above it, so
+            pressing it never copies or opens anything. */}
+        <div className="relative flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 transition-colors hover:bg-muted">
           <Link2 className="size-4 shrink-0 text-muted-foreground" />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium">Copy link to this task</span>
-            <span className="text-xs text-muted-foreground">For your team — it opens this view.</span>
-          </span>
-        </button>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void copyTaskLink()}
+              aria-describedby={`${shareHelpId}-task`}
+              className={SHARE_CARD_ACTION}
+            >
+              Copy link to this task
+            </button>
+            <HelpTip
+              label="About the task link"
+              content="For your team — it opens this view."
+              descriptionId={`${shareHelpId}-task`}
+              className="z-10"
+            />
+          </div>
+        </div>
         {clientLinkGone ? (
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             The client link expired or was revoked.{" "}
             {canApproveAndSend ? "Send it again with Approve & send." : "Someone who can send to the client needs to send it again."}
           </p>
         ) : canShowClientLink ? (
-          <button
-            type="button"
-            disabled={clientLinkLoading}
-            onClick={() => void showClientLink()}
-            className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
+          <div
+            className={cn(
+              "relative flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 transition-colors hover:bg-muted",
+              clientLinkLoading && "opacity-60"
+            )}
           >
             {clientLinkLoading ? (
               <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
             ) : (
               <Globe className="size-4 shrink-0 text-muted-foreground" />
             )}
-            <span className="flex min-w-0 flex-col">
-              <span className="text-sm font-medium">Client review link</span>
-              <span className="text-xs text-muted-foreground">Where your client watches, comments and approves.</span>
-            </span>
-          </button>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={clientLinkLoading}
+                onClick={() => void showClientLink()}
+                aria-describedby={`${shareHelpId}-client`}
+                className={SHARE_CARD_ACTION}
+              >
+                Client review link
+              </button>
+              {/* The same (?) as the Invite client card below it: named after the card, the action described by it. */}
+              <HelpTip
+                topic="Client review link"
+                content="Where your client watches, comments and approves."
+                descriptionId={`${shareHelpId}-client`}
+                className="z-10"
+              />
+            </div>
+          </div>
         ) : (
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             This version hasn&apos;t been sent to the client yet. The client link opens once it&apos;s approved and sent
@@ -2106,7 +2142,16 @@ export default function VideoReviewView({
           ) : (
             <TaskStatusHistorySection taskId={taskId} refreshKey={taskHistoryKey} />
           )}
-          <h3 className="px-4 pt-4 text-sm font-semibold">Versions and review</h3>
+          <div className="flex items-center gap-1.5 px-4 pt-4">
+            <h3 className="text-sm font-semibold">Versions and review</h3>
+            <HelpTip
+              topic="Versions and review"
+              content={[
+                "Only what changed the work's state.",
+                "Comments are in their own tab — writing one never moves the task.",
+              ]}
+            />
+          </div>
           <ReviewHistory
             entries={history.entries}
             versions={versions}
@@ -2121,10 +2166,13 @@ export default function VideoReviewView({
       ) : sidebarTab === "transcript" ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
           <Captions className="size-8 text-muted-foreground" strokeWidth={1.5} />
-          <p className="text-sm font-semibold">No transcript yet</p>
-          <p className="text-xs text-muted-foreground">
-            Timecoded transcripts need a speech-to-text service, which isn&apos;t connected to this workspace.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-semibold">No transcript yet</p>
+            <HelpTip
+              topic="transcripts"
+              content="Timecoded transcripts need a speech-to-text service, which isn't connected to this workspace."
+            />
+          </div>
         </div>
       ) : compareOn && compareSides ? (
         // R6 (V13): one comment area while comparing — the panel's own list, scoped Left / Right / Both.
@@ -2199,29 +2247,34 @@ export default function VideoReviewView({
                       ["client", "Client", "From the client's review link"],
                     ] as const
                   ).map(([key, label, hint]) => (
-                    <button
+                    // The option's hint waits behind its (?); the button stretches over the row, the (?) sits above it.
+                    <div
                       key={key}
-                      type="button"
-                      aria-pressed={audience === key}
-                      onClick={() => setAudience(key)}
                       className={cn(
-                        "flex items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted",
+                        "relative flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-muted",
                         audience === key && "bg-muted"
                       )}
                     >
                       {key === "internal" ? (
-                        <Lock className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <Lock className="size-3.5 shrink-0 text-muted-foreground" />
                       ) : key === "client" ? (
-                        <Globe className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <Globe className="size-3.5 shrink-0 text-muted-foreground" />
                       ) : (
-                        <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
                       )}
-                      <span className="flex flex-col">
-                        <span className="text-sm">{label}</span>
-                        <span className="text-[11px] text-muted-foreground">{hint}</span>
-                      </span>
-                      {audience === key && <Check className="mt-0.5 ml-auto size-3.5 shrink-0 text-primary-ink" />}
-                    </button>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={audience === key}
+                          onClick={() => setAudience(key)}
+                          className="text-left text-sm outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                        >
+                          {label}
+                        </button>
+                        <HelpTip topic={label} content={hint} className="z-10" />
+                      </div>
+                      {audience === key && <Check className="ml-auto size-3.5 shrink-0 text-primary-ink" />}
+                    </div>
                   ))}
                 </PopoverContent>
               </Popover>
@@ -2305,17 +2358,25 @@ export default function VideoReviewView({
             ) : visibleThreads.length === 0 ? (
               <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
                 <MessageSquare className="size-6" strokeWidth={1.5} />
-                <p>
-                  {!reviewAsset
-                    ? "Comments appear here once there's a version to review."
-                    : audience === "client"
-                      ? "No client comments yet. They show up here once the client reviews the link you sent."
+                {reviewAsset && audience === "client" ? (
+                  <div className="flex items-center gap-1.5">
+                    <p>No client comments yet.</p>
+                    <HelpTip
+                      topic="client comments"
+                      content="Client comments show up here once the client reviews the link you sent."
+                    />
+                  </div>
+                ) : (
+                  <p>
+                    {!reviewAsset
+                      ? "Comments appear here once there's a version to review."
                       : activeVersion && activeVersion.versionNumber > 1
                         ? `No comments on ${versionLabel(activeVersion)} yet — it starts clean.`
                         : isPdf
                           ? "No comments yet. Press Comment to leave the first note on this page."
                           : "No comments yet. Play the video and press Comment to leave the first note."}
-                </p>
+                  </p>
+                )}
                 {/* VX-E14: earlier feedback stays on the version it was about, one click away. */}
                 {audience !== "client" && previousWithNotes && (
                   <button
@@ -2778,15 +2839,26 @@ export default function VideoReviewView({
 
       {/* VX-REVIEW-APPROVE-001 — the one action on this page that reaches outside the agency. */}
       <Dialog open={confirmDecision === "approve-send"} onOpenChange={(open) => !open && setConfirmDecision(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className="sm:max-w-md"
+          initialFocus={(openType) => (openType === "touch" ? true : approveCancelRef.current)}
+        >
           <DialogHeader>
-            <DialogTitle>
-              {sendingOlderCut
-                ? "Review the latest version first"
-                : clientLinkGone
-                  ? "Send to the client again?"
-                  : "Approve and send to client?"}
-            </DialogTitle>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>
+                {sendingOlderCut
+                  ? "Review the latest version first"
+                  : clientLinkGone
+                    ? "Send to the client again?"
+                    : "Approve and send to client?"}
+              </DialogTitle>
+              {!sendingOlderCut && (
+                <HelpTip
+                  label="About sending to the client"
+                  content="Client contacts invited to this task get a message with their link."
+                />
+              )}
+            </div>
             <DialogDescription>
               {task?.title ?? "This task"}
               {sendVersionNumber != null ? ` · Version ${sendVersionNumber}` : ""}
@@ -2806,14 +2878,13 @@ export default function VideoReviewView({
                   ? "The client's link expired or was revoked. This sends the version again on a new link."
                   : "The client will receive access to this version."}
               </p>
-              <p className="text-muted-foreground">Client contacts invited to this task get a message with their link.</p>
               {/* True by construction: a staff comment is stored internal and the client's review link never returns
                   one — only replies to their own comments reach them. */}
               <p className="text-muted-foreground">Internal comments remain private.</p>
             </div>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirmDecision(null)}>
+            <Button ref={approveCancelRef} variant="ghost" onClick={() => setConfirmDecision(null)}>
               Cancel
             </Button>
             {sendingOlderCut ? (

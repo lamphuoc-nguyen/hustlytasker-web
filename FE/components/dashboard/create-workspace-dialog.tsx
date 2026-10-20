@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Plus } from "lucide-react"
 
 import { createWorkspace } from "@/lib/api"
@@ -8,6 +8,7 @@ import type { WorkspaceResponse } from "@/lib/api"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import { toast } from "@/components/ui/toast"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   Dialog,
   DialogContent,
@@ -16,6 +17,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+
+const FOLDER_HELP = "Organize brands, projects and tasks in a folder, such as October/2026."
 
 interface CreateWorkspaceDialogProps {
   profileId: string
@@ -34,6 +37,8 @@ export default function CreateWorkspaceDialog({
   const [description, setDescription] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The (?) in the header would take the dialog's first focus; the name field is where typing starts.
+  const nameRef = useRef<HTMLInputElement>(null)
 
   function reset() {
     setName("")
@@ -77,12 +82,14 @@ export default function CreateWorkspaceDialog({
         if (!next) reset()
       }}
     >
-      <DialogContent>
+      <DialogContent initialFocus={nameRef}>
         <DialogHeader>
-          <DialogTitle>Create folder</DialogTitle>
-          <DialogDescription>
-            Organize brands, projects and tasks in a folder, such as October/2026.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Create folder</DialogTitle>
+            <HelpTip topic="folders" content={FOLDER_HELP} />
+          </div>
+          {/* Kept for aria-describedby: the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{FOLDER_HELP}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -91,6 +98,7 @@ export default function CreateWorkspaceDialog({
               Name
             </label>
             <input
+              ref={nameRef}
               id="workspace-name"
               value={name}
               onChange={(e) => setName(e.target.value)}

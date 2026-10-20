@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import { createClient } from "@/lib/api"
 import type { ApiResponse, BrandFolderResponse, ClientResponse } from "@/lib/api"
+import type { ClientNode } from "@/lib/hooks/use-client-tree"
 import ProjectTreePanel from "@/components/dashboard/project-tree-panel"
 
 // Video review R1 (V07) — "New brand" from a brand folder's menu makes the brand IN that folder (folder A into A, B into
@@ -33,15 +34,17 @@ const FOLDERS: BrandFolderResponse[] = [
   { id: "folder-b", name: "Folder B", position: 1 },
 ]
 const reload = vi.fn()
+// The brands in the tree — none unless a test puts some in.
+const tree = vi.hoisted(() => ({ roots: [] as unknown[] }))
 
 vi.mock("@/lib/hooks/use-client-tree", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/hooks/use-client-tree")>()
   return {
     ...actual,
     useClientTree: () => ({
-      roots: [],
+      roots: tree.roots,
       clients: [],
-      byId: new Map(),
+      byId: new Map((tree.roots as ClientNode[]).map((node) => [node.id, node])),
       loading: false,
       error: null,
       enabled: true,
@@ -161,5 +164,49 @@ describe("ProjectTreePanel — New brand keeps the folder it was made from (V07)
     expect(await screen.findByRole("menuitem", { name: /^Brand\s*A client/ })).toHaveAttribute("aria-disabled", "true")
     fireEvent.click(screen.getByRole("menuitem", { name: /^Folder\s*Organize/ }))
     expect(await screen.findByRole("dialog", { name: "Create folder" })).toBeInTheDocument()
+  })
+})
+
+// Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): the name dialogs print their title and field; what renaming or grouping
+// does sits behind a (?) after the title, and stays the dialog's description for screen readers.
+describe("ProjectTreePanel — name dialogs keep their explanation in a (?)", () => {
+  beforeEach(() => {
+    selectedFolderId = "ws-1"
+    tree.roots = []
+  })
+
+  function expectInTipOnly(dialog: HTMLElement, title: string, help: string) {
+    expect(within(dialog).getByRole("button", { name: `About ${title}` })).toHaveAccessibleDescription(help)
+    expect(dialog).toHaveAccessibleDescription(help)
+    for (const node of within(dialog).getAllByText(help)) expect(node.hidden || node.classList.contains("sr-only")).toBe(true)
+  }
+
+  it("Rename brand group", async () => {
+    render(<ProjectTreePanel brand="hustlytasker." onMinimize={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Folder A actions" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename folder" }))
+
+    const dialog = await screen.findByRole("dialog", { name: "Rename brand group" })
+    expectInTipOnly(dialog, "Rename brand group", "The brands inside keep their place — only the heading changes.")
+  })
+
+  it("Create brand group", async () => {
+    render(<ProjectTreePanel brand="hustlytasker." onMinimize={() => {}} />)
+    fireEvent.click(screen.getByTitle("New brand or project"))
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Brand group/ }))
+
+    const dialog = await screen.findByRole("dialog", { name: "Create brand group" })
+    expectInTipOnly(dialog, "Create brand group", "Group brands inside this folder.")
+  })
+
+  it("Rename brand", async () => {
+    const brand = { id: 7, name: "Northstar", parentId: null, brandFolderId: null, children: [], raw: { id: 7, name: "Northstar" } }
+    tree.roots = [brand]
+    render(<ProjectTreePanel brand="hustlytasker." onMinimize={() => {}} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Northstar actions" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename brand" }))
+
+    const dialog = await screen.findByRole("dialog", { name: "Rename brand" })
+    expectInTipOnly(dialog, "Rename brand", "Everything filed under it keeps its place — only the name changes.")
   })
 })

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { Lock, Users } from "lucide-react"
 
 import { ApiError, getHqBoardAccess, getProfileMembers, setHqBoardAccess } from "@/lib/api"
@@ -8,6 +8,7 @@ import type { HqBoardAccess, HqBoardVisibility, ProfileMemberResponse } from "@/
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import HqPersonAvatar from "@/components/dashboard/hq/hq-person-avatar"
@@ -126,11 +127,14 @@ export default function HqBoardAccessDialog({
               <div className="flex items-start gap-2 rounded-lg border border-dashed border-border p-3 opacity-70">
                 <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="flex flex-col">
-                  <span className="text-sm font-medium">Hide from specific people</span>
-                  <span className="text-xs text-muted-foreground">
-                    Not built, on purpose. Access here is one list and nothing subtracts from it — a deny rule layered
-                    on an allow list is what makes effective access impossible to predict.
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-sm font-medium">Hide from specific people</span>
+                    <HelpTip
+                      topic="Hide from specific people"
+                      content="Access here is one list and nothing subtracts from it — a deny rule layered on an allow list is what makes effective access impossible to predict."
+                    />
                   </span>
+                  <span className="text-xs text-muted-foreground">Not built, on purpose.</span>
                 </span>
               </div>
             </div>
@@ -171,14 +175,15 @@ export default function HqBoardAccessDialog({
 
             {/* Effective access, not just the list: the people who get in whatever the list says are named. */}
             <div className="flex flex-col gap-1.5 rounded-lg bg-muted/50 p-2.5">
-              <span className="flex items-center gap-1.5 text-xs font-medium">
-                <Users className="size-3.5" aria-hidden="true" />
-                Who can open it
-              </span>
-              {visibility === "TEAM" ? (
-                <span className="text-xs text-muted-foreground">
-                  Everyone on the agency&apos;s team — including anyone who joins later.
+              <div className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-medium">
+                  <Users className="size-3.5" aria-hidden="true" />
+                  Who can open it
                 </span>
+                {visibility === "TEAM" && <HelpTip topic="Who can open it" content="Including anyone who joins later." />}
+              </div>
+              {visibility === "TEAM" ? (
+                <span className="text-xs text-muted-foreground">Everyone on the agency&apos;s team</span>
               ) : (
                 <>
                   <span className="text-xs text-muted-foreground">
@@ -227,31 +232,43 @@ function ScopeOption({
   onSelect,
 }: {
   label: string
+  /** What the option means — in the label's help tip, and kept as the radio's accessible description. */
   description: string
   selected: boolean
   disabled: boolean
   onSelect: () => void
 }) {
+  const id = useId()
   return (
-    <label
+    // The whole card selects the option: the label stretches over it, and the (?) sits above the stretch.
+    <div
       className={cn(
-        "flex items-start gap-2 rounded-lg border p-3",
+        "relative flex items-center gap-2 rounded-lg border p-3",
         selected ? "border-primary bg-primary/5" : "border-border",
-        disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+        disabled && "opacity-70"
       )}
     >
       <input
+        id={id}
         type="radio"
         name="hq-board-visibility"
-        className="mt-1"
         checked={selected}
         disabled={disabled}
         onChange={onSelect}
+        aria-describedby={`${id}-help`}
       />
-      <span className="flex min-w-0 flex-col">
-        <span className="text-sm font-medium">{label}</span>
-        <span className="text-xs text-muted-foreground">{description}</span>
-      </span>
-    </label>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <label
+          htmlFor={id}
+          className={cn(
+            "text-sm font-medium after:absolute after:inset-0 after:rounded-lg",
+            disabled ? "cursor-not-allowed" : "cursor-pointer"
+          )}
+        >
+          {label}
+        </label>
+        <HelpTip topic={label} content={description} descriptionId={`${id}-help`} className="z-10" />
+      </div>
+    </div>
   )
 }

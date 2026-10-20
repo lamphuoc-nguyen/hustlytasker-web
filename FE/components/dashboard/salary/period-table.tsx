@@ -43,6 +43,7 @@ import {
 } from "@/components/dashboard/salary/salary-format"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
@@ -566,15 +567,26 @@ export default function PeriodTable({
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3"
         >
           <div>
-            <p className="text-sm font-semibold text-foreground">
-              {selected.length} {selected.length === 1 ? "editor" : "editors"} selected
-            </p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-semibold text-foreground">
+                {selected.length} {selected.length === 1 ? "editor" : "editors"} selected
+              </p>
+              <HelpTip
+                topic="paying the selected editors"
+                content={
+                  selectedPayable.length > 0
+                    ? `Record the computed base and bonus for ${selectedPayable.length} unpaid ${
+                        selectedPayable.length === 1 ? "editor" : "editors"
+                      }: ${formatMoney(bulkTotal, "VND")} in all. To change a base, use Record payment on its row.`
+                    : "Nobody selected can be paid in one go: they're paid already, or have nothing or a negative base."
+                }
+              />
+            </div>
+            {/* What one click records stays in view; how it works waits behind the (?). */}
             <p className="text-xs text-muted-foreground">
               {selectedPayable.length > 0
-                ? `Record the computed base and bonus for ${selectedPayable.length} unpaid ${
-                    selectedPayable.length === 1 ? "editor" : "editors"
-                  }: ${formatMoney(bulkTotal, "VND")} in all. To change a base, use Record payment on its row.`
-                : "Nobody selected can be paid in one go: they're paid already, or have nothing or a negative base."}
+                ? `${selectedPayable.length} unpaid ${selectedPayable.length === 1 ? "editor" : "editors"}: ${formatMoney(bulkTotal, "VND")} in all`
+                : "Nobody selected can be paid in one go."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

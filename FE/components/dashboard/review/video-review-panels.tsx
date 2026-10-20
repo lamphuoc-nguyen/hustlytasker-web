@@ -3,7 +3,7 @@
 /** The states the review page shows instead of a player — nothing uploaded, still processing,
  *  failed — plus the panels around it: the client banner, the download row and the share-link
  *  dialog. Leaf components: every decision is made by VideoReviewView and arrives as a prop. */
-import { useState } from "react"
+import { useId, useRef, useState } from "react"
 import {
   AlertTriangle,
   Check,
@@ -43,6 +43,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 
@@ -89,16 +90,19 @@ export function EmptyState({
       >
         <Plus className="size-8 text-muted-foreground" strokeWidth={1.25} />
         <div>
-          <p className="text-sm font-semibold text-foreground">
-            {canUpload ? "Drop your file here, or click to browse" : "Nothing submitted yet"}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {canUpload
-              ? "Upload a video or PDF for review"
-              : hasAssignee
+          <div className="flex items-center justify-center gap-1.5">
+            <p className="text-sm font-semibold text-foreground">
+              {canUpload ? "Drop your file here, or click to browse" : "Nothing submitted yet"}
+            </p>
+            {canUpload && <HelpTip topic="uploading for review" content="Upload a video or PDF for review." />}
+          </div>
+          {!canUpload && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {hasAssignee
                 ? `Only ${assigneeName ?? "the assignee"} can submit a video or PDF for this task.`
                 : "Assign this task to someone before a video or PDF can be submitted."}
-          </p>
+            </p>
+          )}
         </div>
         {canUpload && (
           <Button
@@ -144,12 +148,18 @@ export function NextReviewPrompt({
     >
       {/* A real basis, so on a phone the buttons wrap under the text instead of squeezing it to a narrow column. */}
       <div className="min-w-0 flex-1 basis-64">
-        <p className="text-sm font-medium">Ready for the next review?</p>
-        <p className="text-xs text-muted-foreground">
-          {revision
-            ? `Version ${versionNumber} is ready to watch. The task stays in Revisions until you submit it — the notes on the previous version stay with that version.`
-            : `Version ${versionNumber} is ready to watch. The task stays In progress until you submit it — check it first if you like.`}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm font-medium">Ready for the next review?</p>
+          <HelpTip
+            topic="the next review"
+            content={
+              revision
+                ? "The task stays in Revisions until you submit it — the notes on the previous version stay with that version."
+                : "The task stays In progress until you submit it — check it first if you like."
+            }
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">Version {versionNumber} is ready to watch.</p>
       </div>
       <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" disabled={busy} onClick={onNotNow}>
@@ -195,11 +205,19 @@ export function ProcessingPanel({
     >
       <Upload className="size-8 text-muted-foreground" strokeWidth={1.5} />
       <div className="flex flex-col gap-1">
-        <p className="text-base font-medium text-foreground">Processing video…</p>
+        <div className="flex items-center justify-center gap-1.5">
+          <p className="text-base font-medium text-foreground">Processing video…</p>
+          <HelpTip
+            topic="processing"
+            content={[
+              "You can leave this page. We will update the status.",
+              "The task stays In progress — a finished upload isn't a submission. Commenting on and submitting this version open once it's ready.",
+            ]}
+          />
+        </div>
         <p className="max-w-md truncate text-xs text-muted-foreground" title={fileName}>
           Version {versionNumber} · {fileName}
         </p>
-        <p className="text-xs text-muted-foreground">You can leave this page. We will update the status.</p>
       </div>
       <ol className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
         {steps.map((step) => (
@@ -218,10 +236,6 @@ export function ProcessingPanel({
           </li>
         ))}
       </ol>
-      <p className="max-w-md text-xs text-muted-foreground">
-        The task stays In progress — a finished upload isn&apos;t a submission. Commenting on and submitting this version
-        open once it&apos;s ready.
-      </p>
       {previous && (
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="outline" size="sm" onClick={() => onWatchPrevious(previous.id)}>
@@ -455,33 +469,45 @@ export function ClientDownloadRow({
   onChange: (granted: boolean) => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
+  const helpId = useId()
+  // The face says the rule in a word (the state); the sentence behind it waits in the (?).
   if (policy !== "MANUAL") {
     return (
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Download className="size-3.5" />
-        {policy === "ALWAYS"
-          ? "Your agency lets clients download anything they can see."
-          : "Your agency lets clients download a deliverable once they approve it."}
+        {policy === "ALWAYS" ? "Client downloads · Always" : "Client downloads · After approval"}
+        <HelpTip
+          topic="Client downloads"
+          content={
+            policy === "ALWAYS"
+              ? "Your agency lets clients download anything they can see."
+              : "Your agency lets clients download a deliverable once they approve it."
+          }
+        />
       </p>
     )
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
       <div className="flex flex-col">
-        <span className="flex items-center gap-1.5 text-sm font-medium">
-          <Download className="size-3.5" />
-          Client downloads
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {granted
-            ? "Open for this task — the client can download the deliverable."
-            : "Closed. Your agency grants downloads per task."}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 text-sm font-medium">
+            <Download className="size-3.5" />
+            Client downloads
+          </span>
+          <HelpTip
+            topic="Client downloads"
+            content={["Your agency grants downloads per task.", "Open — the client can download the deliverable."]}
+            descriptionId={helpId}
+          />
+        </div>
+        <span className="text-xs text-muted-foreground">{granted ? "Open for this task" : "Closed"}</span>
       </div>
       <Switch
         checked={granted}
         disabled={!canChange || busy}
         aria-label="Allow this client to download"
+        aria-describedby={helpId}
         onCheckedChange={(next: boolean | undefined) => {
           setBusy(true)
           void onChange(next === true).finally(() => setBusy(false))
@@ -503,6 +529,9 @@ export function ClientLinkDialog({
 }) {
   const [copied, setCopied] = useState(false)
   const [password, setPassword] = useState("")
+  // The link field is what opening this dialog is for — focus it first, as before the (?) joined the header. A touch
+  // open keeps Base UI's default (the popup itself).
+  const linkInput = useRef<HTMLInputElement>(null)
   const [savingPassword, setSavingPassword] = useState(false)
 
   async function savePassword(next: string) {
@@ -535,19 +564,27 @@ export function ClientLinkDialog({
     }
   }
 
+  const linkHelp = link?.justSent
+    ? [
+        "Client contacts invited to this task get a message with their own link.",
+        "Share this one with anyone else who reviews.",
+      ]
+    : ["The link your client uses to watch, comment on and approve this delivery."]
+
   return (
     <Dialog open={link !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" initialFocus={(openType) => (openType === "touch" ? true : linkInput.current)}>
         <DialogHeader>
-          <DialogTitle>{link?.justSent ? "Sent to the client" : "Client review link"}</DialogTitle>
-          <DialogDescription>
-            {link?.justSent
-              ? "Client contacts invited to this task get a message with their own link. Share this one with anyone else who reviews."
-              : "The link your client uses to watch, comment on and approve this delivery."}
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>{link?.justSent ? "Sent to the client" : "Client review link"}</DialogTitle>
+            <HelpTip topic="Client review link" content={linkHelp} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{linkHelp.join(" ")}</DialogDescription>
         </DialogHeader>
         <div className="flex items-center gap-2">
           <input
+            ref={linkInput}
             readOnly
             value={link?.share.url ?? ""}
             onFocus={(e) => e.currentTarget.select()}

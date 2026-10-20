@@ -8,6 +8,7 @@ import type { TaskResponse } from "@/lib/api"
 import { parseTaskReferences, parseTaskResources } from "@/lib/task-resources"
 import { readRawLink } from "@/components/dashboard/project/raw-files-picker"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 
 /** Backend TASK_VERSION_CONFLICT — someone else changed this task, so nothing was written. */
@@ -112,7 +113,12 @@ export default function TaskResourceLinks({
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-border px-3.5 py-3">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Resources for this video</h3>
+      <div className="flex items-center gap-1.5">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Resources for this video</h3>
+        {/* The project's own brief, raw library and brand guidelines are not repeated here — they belong to every task
+            in the project and live above its task list. */}
+        <HelpTip topic="Resources for this video" content="Shared project resources remain available above the task list." />
+      </div>
 
       {(Object.keys(LABELS) as Field[]).map((field) => {
         const value = values[field]
@@ -197,12 +203,6 @@ export default function TaskResourceLinks({
           </div>
         )
       })}
-
-      {/* The project's own brief, raw library and brand guidelines are not repeated here — they belong to every task
-          in the project and live above its task list. */}
-      <p className="text-xs text-muted-foreground">
-        Shared project resources remain available above the task list.
-      </p>
     </div>
   )
 }

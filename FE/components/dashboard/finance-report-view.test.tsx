@@ -103,6 +103,28 @@ describe("FinanceReportView — by payroll period (round C)", () => {
     expect(screen.getByText("Showing Whole workspace (no payroll period yet)")).toBeInTheDocument()
   })
 
+  it("explains revenue behind the title's (?) and prints only what the figures leave out", async () => {
+    vi.mocked(getTasks).mockResolvedValue(
+      okResponse(page([task("t-1", "October cut", "pp-oct"), { ...task("t-3", "Unpriced cut", "pp-oct"), jobPriceUSD: null }]))
+    )
+    render(<FinanceReportView />)
+    await screen.findByText("October cut")
+
+    const about =
+      "Revenue is each task's job price in USD. Wages, profit and trends over time aren't available in reports yet."
+    expect(screen.getByRole("button", { name: "About Financial Report" })).toHaveAccessibleDescription(about)
+    expect(screen.getByText(about)).not.toBeVisible()
+    // A gap in the figures is a state: it stays printed.
+    expect(screen.getByText("1 task has no price yet.")).toBeVisible()
+  })
+
+  it("prints no note when every task has a price", async () => {
+    render(<FinanceReportView />)
+    await screen.findByText("October cut")
+    expect(screen.queryByText(/no price yet/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Only the first 5,000 tasks/)).not.toBeInTheDocument()
+  })
+
   it("still shows the report (every task) when the period list can't be read", async () => {
     vi.mocked(listPayrollPeriods).mockRejectedValue(new ApiError(500, "QA-backend-text", 9999))
     render(<FinanceReportView />)

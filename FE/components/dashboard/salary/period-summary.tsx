@@ -3,11 +3,25 @@ import { History, Info } from "lucide-react"
 import type { PayrollPeriodDetail } from "@/lib/api"
 import { formatMoney } from "@/lib/currency"
 import { formatDay } from "@/components/dashboard/salary/salary-format"
+import { HelpTip } from "@/components/ui/help-tip"
 
-function Figure({ label, value, note }: { label: string; value: string; note: string }) {
+/** What base salary is — the "Base salaries" tip. */
+export const BASE_SALARY_NOTE =
+  "Base salary is the value of the editor's completed tasks in this period, plus any adjustments."
+/** That nothing here is automatic — the "Payments recorded" tip. */
+export const PAYMENTS_NOTE =
+  "Finishing a task never records a payment on its own: a payment exists only once you record it here, and can be reverted."
+/** Why a reconstructed period is flagged — the tip of its warning. */
+export const RECONSTRUCTED_NOTE =
+  "This period was locked before payroll periods existed, so its snapshot was rebuilt from the tasks' values at the time of the update."
+
+function Figure({ label, value, note, tip }: { label: string; value: string; note: string; tip?: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
+      <div className="flex items-center gap-1.5">
+        <p className="text-xs text-muted-foreground">{label}</p>
+        {tip && <HelpTip topic={label} content={tip} />}
+      </div>
       <p className="font-heading text-xl font-bold tabular-nums text-foreground">{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">{note}</p>
     </div>
@@ -41,6 +55,7 @@ export default function PeriodSummary({ detail }: { detail: PayrollPeriodDetail 
           label="Base salaries"
           value={formatMoney(totals.base, "VND")}
           note={`${totals.editorCount} ${totals.editorCount === 1 ? "editor" : "editors"} in this period`}
+          tip={BASE_SALARY_NOTE}
         />
         <Figure
           label="Bonuses"
@@ -51,6 +66,7 @@ export default function PeriodSummary({ detail }: { detail: PayrollPeriodDetail 
           label="Payments recorded"
           value={formatMoney(totals.paid, "VND")}
           note={`${totals.paidCount} paid · ${totals.unpaidCount} unpaid`}
+          tip={PAYMENTS_NOTE}
         />
       </div>
       <p role="note" className="flex items-start gap-2 text-sm text-muted-foreground">
@@ -58,24 +74,31 @@ export default function PeriodSummary({ detail }: { detail: PayrollPeriodDetail 
         {periodStateText(detail)}
       </p>
       {detail.reconstructed && (
-        <p
+        <div
           role="note"
           className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
         >
           <History className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-          This period was locked before payroll periods existed, so its snapshot was rebuilt from the tasks&apos;
-          values at the time of the update. Check the figures before paying.
-        </p>
+          {/* The warning stays in view; why it was rebuilt waits behind the (?). */}
+          <span className="flex items-center gap-1.5">
+            <span>Snapshot rebuilt — check the figures before paying.</span>
+            <HelpTip topic="the rebuilt snapshot" content={RECONSTRUCTED_NOTE} />
+          </span>
+        </div>
       )}
-      {/* The drawing's footnote, as it applies here: nothing on this page is automatic. */}
-      <p className="rounded-xl border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-        Base salary is the value of the editor&apos;s completed tasks in this period, plus any adjustments. Finishing a
-        task never records a payment on its own: a payment exists only once you record it here, and can be reverted.
-        {foreign &&
-          (detail.ratesLive === false
-            ? " Foreign-currency figures are estimates at the fallback exchange rates."
-            : " Foreign-currency figures are estimates at today's rate; a payment converts at the rate of its own day.")}
-      </p>
+      {/* The drawing's footnote moved into the Base salaries / Payments recorded tips; the rate caveat stays a state. */}
+      {foreign && (
+        <div className="flex items-center gap-1.5 px-1">
+          <p className="text-xs text-muted-foreground">
+            {detail.ratesLive === false
+              ? "Foreign-currency figures are estimates at the fallback exchange rates."
+              : "Foreign-currency figures are estimates at today's rate."}
+          </p>
+          {detail.ratesLive !== false && (
+            <HelpTip topic="the exchange rate" content="A payment converts at the rate of its own day." />
+          )}
+        </div>
+      )}
     </div>
   )
 }

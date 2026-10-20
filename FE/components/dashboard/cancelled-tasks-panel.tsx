@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import NewDeadlineDialog, { type DeadlineTask } from "@/components/dashboard/task-view/new-deadline-dialog"
@@ -153,11 +154,12 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
       {deadlineDialog}
       <Card className="overflow-hidden p-0">
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <div>
+          <div className="flex items-center gap-1.5">
             <h2 className="text-sm font-semibold text-foreground">Cancelled tasks</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Restoring puts a task back with its assignee, or on the marketplace if it had none.
-            </p>
+            <HelpTip
+              topic="Cancelled tasks"
+              content="Restoring puts a task back with its assignee, or on the marketplace if it had none."
+            />
           </div>
           {!loading && <Badge variant="secondary">{total}</Badge>}
         </div>

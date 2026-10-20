@@ -31,6 +31,7 @@ import type {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { HelpTip } from "@/components/ui/help-tip"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -63,6 +64,8 @@ const VIDEO_QUALITY_LABELS: Record<string, string> = {
 /** Same pattern the backend validates (`RedeemCodeRequest`). */
 const REDEEM_CODE_PATTERN = /^[A-Za-z2-9]{8,16}$/
 const MAX_EXTRA_SEATS = 100
+/** The code format, in the "Redeem a code" tip — and still the code field's accessible description. */
+const REDEEM_HELP_ID = "billing-redeem-code-help"
 
 function featureLabel(key: string): string {
   return FEATURE_LABELS[key] ?? key.charAt(0) + key.slice(1).toLowerCase().replaceAll("_", " ")
@@ -314,11 +317,12 @@ export default function BillingView() {
   if (!profile) return <NoProfile />
 
   const header = (
-    <div>
+    <div className="flex items-center gap-1.5">
       <h1 className="font-heading text-2xl font-semibold text-foreground">Plans & Billing</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {profile.name}&apos;s plan, usage and payments. Payments are handled securely by Paddle.
-      </p>
+      <HelpTip
+        topic="Plans & Billing"
+        content={`${profile.name}'s plan, usage and payments. Payments are handled securely by Paddle.`}
+      />
     </div>
   )
 
@@ -495,12 +499,15 @@ export default function BillingView() {
           <Gift className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground">Redeem a code</p>
-          <p className="text-xs text-muted-foreground">
-            {isOwner
-              ? "Gift or trial code — 8 to 16 letters or digits (no 0 or 1)."
-              : "Only the profile owner can redeem codes."}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-medium text-foreground">Redeem a code</p>
+            <HelpTip
+              topic="Redeem a code"
+              content="Gift or trial code — 8 to 16 letters or digits (no 0 or 1)."
+              descriptionId={REDEEM_HELP_ID}
+            />
+          </div>
+          {!isOwner && <p className="text-xs text-muted-foreground">Only the profile owner can redeem codes.</p>}
         </div>
         <div className="flex w-full gap-1.5 sm:w-auto">
           <input
@@ -508,6 +515,7 @@ export default function BillingView() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="Enter code"
+            aria-describedby={REDEEM_HELP_ID}
             disabled={!isOwner}
             maxLength={16}
             className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 sm:w-48"
@@ -526,7 +534,13 @@ export default function BillingView() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-bold text-foreground">Choose a plan</h2>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-lg font-bold text-foreground">Choose a plan</h2>
+            <HelpTip
+              topic="Choose a plan"
+              content="Upgrades apply right away and are prorated; downgrades and cancellations take effect at the end of the billing period."
+            />
+          </div>
 
           <div className="flex items-center gap-2 rounded-full border border-border px-2.5 py-1.5">
             <UserPlus className="size-3.5 text-muted-foreground" />
@@ -646,8 +660,7 @@ export default function BillingView() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Upgrades apply right away and are prorated; downgrades and cancellations take effect at the end of the
-        billing period. Need more seats or an Enterprise plan?{" "}
+        Need more seats or an Enterprise plan?{" "}
         <a href="mailto:support@hustlytasker.xyz" className="text-amber-500 hover:underline">
           Contact support@hustlytasker.xyz
         </a>

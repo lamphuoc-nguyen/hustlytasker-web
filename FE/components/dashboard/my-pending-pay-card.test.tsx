@@ -103,6 +103,45 @@ describe("MyPendingPayCard (My pay)", () => {
     expect(getMyPendingPay).toHaveBeenCalledWith("ws-1", undefined)
   })
 
+  it("keeps the explanations behind (?) tips and the states in view", async () => {
+    render(<MyPendingPayCard />)
+    await screen.findByRole("heading", { name: "In progress" })
+
+    // The card's subtitle is now its tip; the workspace name stays as the one visible line.
+    const cardTip = screen.getByRole("button", { name: "About My pay" })
+    expect(cardTip).toHaveAccessibleDescription(
+      "Your own pay in Velox Studio, by payroll period. Only you see these figures."
+    )
+    expect(screen.getByText("Your own pay in Velox Studio, by payroll period. Only you see these figures.")).not.toBeVisible()
+    expect(screen.getByText("Velox Studio", { selector: "[data-slot=card-description]" })).toBeVisible()
+
+    // Each block explains itself behind its own (?).
+    expect(screen.getByRole("button", { name: "About In progress" })).toHaveAccessibleDescription(
+      "Your tasks still in progress or in review."
+    )
+    expect(screen.getByText("Your tasks still in progress or in review.")).not.toBeVisible()
+    expect(screen.getByRole("button", { name: "About Approved, not yet paid" })).toHaveAccessibleDescription(
+      "Completed work of this period, paid once the period is locked and your payment is recorded."
+    )
+    expect(
+      screen.getByText("Completed work of this period, paid once the period is locked and your payment is recorded.")
+    ).not.toBeVisible()
+    // The overdue warning is a state: it stays printed.
+    expect(screen.getByText("1 overdue task (300.000 đ) not counted.")).toBeVisible()
+  })
+
+  it("prints the locked state and the rate, and tips how a payment converts", async () => {
+    vi.mocked(getMyPendingPay).mockResolvedValue(okResponse(pay({ periodStatus: "LOCKED", payoutCurrency: "USD" })))
+    render(<MyPendingPayCard />)
+
+    expect(await screen.findByText("Locked in for this period, waiting for your payment to be recorded.")).toBeVisible()
+    expect(screen.getByText(/In USD at today's rate/)).toBeVisible()
+    expect(screen.getByRole("button", { name: "About the exchange rate" })).toHaveAccessibleDescription(
+      "A payment converts at the rate of its own day."
+    )
+    expect(screen.getByText("A payment converts at the rate of its own day.")).not.toBeVisible()
+  })
+
   it("reads another period when one is picked", async () => {
     vi.mocked(getMyPendingPay).mockImplementation(async (_ws, periodId) =>
       okResponse(
@@ -141,9 +180,11 @@ describe("MyPendingPayCard (My pay)", () => {
     )
     vi.mocked(getMyPayrollHistory).mockResolvedValue(okResponse([]))
     render(<MyPendingPayCard />)
-    expect(
-      await screen.findByText("This workspace has no payroll period yet. Your pay shows here once an admin creates one.")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("This workspace has no payroll period yet.")).toBeVisible()
+    // What happens next waits behind the card's (?).
+    expect(screen.getByRole("button", { name: "About My pay" })).toHaveAccessibleDescription(
+      "Your own pay in Velox Studio, by payroll period. Only you see these figures. Your pay shows here once an admin creates a payroll period."
+    )
     expect(screen.queryByRole("combobox", { name: "Period" })).not.toBeInTheDocument()
     expect(await screen.findByText("No payment recorded for you in this workspace yet.")).toBeInTheDocument()
   })

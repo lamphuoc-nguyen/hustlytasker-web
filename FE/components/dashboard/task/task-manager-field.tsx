@@ -9,6 +9,7 @@ import { canManageWorkspace } from "@/lib/access"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
+import { HelpTip } from "@/components/ui/help-tip"
 
 /** Where the manager notices go while a task has no Manager — the server's fallback (TaskManagerResolver). */
 export const NO_MANAGER_HINT = "Notices go to whoever assigned the task, or else to the workspace owners and admins."
@@ -79,7 +80,11 @@ export default function TaskManagerField({
 
   return (
     <section aria-label="Manager" className="flex flex-col gap-1.5">
-      <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Manager</h4>
+      <div className="flex items-center gap-1.5">
+        <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Manager</h4>
+        {/* "No manager" is the state on the face; where the notices go instead waits behind the (?). */}
+        {!managerId && <HelpTip topic="Manager" content={NO_MANAGER_HINT} />}
+      </div>
       {canEdit ? (
         <fieldset disabled={saving} className="min-w-0">
           <AssigneePicker
@@ -103,9 +108,7 @@ export default function TaskManagerField({
         <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
-      ) : !managerId ? (
-        <p className="text-xs text-muted-foreground">{NO_MANAGER_HINT}</p>
-      ) : demoted ? (
+      ) : !managerId ? null : demoted ? (
         <p className="text-xs text-muted-foreground">
           {DEMOTED_MANAGER_HINT}
           {canEdit ? " Pick another one." : ""}

@@ -19,12 +19,20 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { NoProfile, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import { DateField } from "@/components/ui/date-field"
 import { describeSettingChange } from "@/components/dashboard/settings/automation-settings"
+
+/** What the log covers — the tip on its title. */
+export function auditScopeText(scope: "team" | "workspace"): string {
+  return scope === "team"
+    ? "Changes across this team and every workspace in it, newest first. Personal account changes, like a password change, aren't part of a team, so they don't appear here."
+    : "Changes in this workspace, newest first. Team-wide changes — billing profiles, bonus settings, client share links — only appear in the team's log."
+}
 
 const PAGE_SIZE = 25
 /** Select needs a real value for "no filter". */
@@ -192,12 +200,10 @@ export default function AuditLogView() {
           <p className="text-xs text-muted-foreground">
             {scope === "workspace" && workspace ? `${profile.name} · ${workspace.name}` : profile.name}
           </p>
-          <h1 className="font-heading text-2xl font-semibold text-foreground">Audit log</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            {scope === "team"
-              ? "Changes across this team and every workspace in it, newest first. Personal account changes, like a password change, aren't part of a team, so they don't appear here."
-              : "Changes in this workspace, newest first. Team-wide changes — billing profiles, bonus settings, client share links — only appear in the team's log."}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-heading text-2xl font-semibold text-foreground">Audit log</h1>
+            <HelpTip topic="Audit log" content={auditScopeText(scope)} />
+          </div>
         </div>
         {isTeamAdmin && isWorkspaceAdmin && workspace && (
           <SegmentedToggle

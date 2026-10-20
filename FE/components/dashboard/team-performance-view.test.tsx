@@ -57,9 +57,20 @@ describe("TeamPerformanceView — round A2 (penalty points, error logs and grade
     expect(screen.getByText(/6 completed tasks across 2 people/)).toBeInTheDocument()
     expect(getTeamAnalytics).toHaveBeenCalledWith("ws-1", undefined, { clientId: undefined, projectFolderId: undefined })
 
-    // Nothing to expand any more: the rows are not buttons and nothing mentions penalties, errors or ranks.
-    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+    // Nothing to expand any more: the rows are not buttons and nothing mentions penalties, errors or ranks. The one
+    // button is the title's (?).
+    expect(within(list).queryByRole("button")).not.toBeInTheDocument()
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["About Workload"])
     expect(document.body.textContent ?? "").not.toMatch(/penalt|error|rank|grade/i)
+  })
+
+  it("explains the page behind the title's (?)", async () => {
+    vi.mocked(getTeamAnalytics).mockResolvedValue(ok([]))
+    render(<TeamPerformanceView />)
+
+    const tip = await screen.findByRole("button", { name: "About Workload" })
+    expect(tip).toHaveAccessibleDescription("Completed tasks within your access and the selected project or subfolder.")
+    expect(screen.getByText("Completed tasks within your access and the selected project or subfolder.")).not.toBeVisible()
   })
 
   it("shows the empty state when nobody has completed a task", async () => {

@@ -60,6 +60,7 @@ import { clearHighlight, locateQuote, paintHighlight, quoteFromRange } from "@/l
 import type { TextQuote } from "@/lib/text-anchor"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import TaskDocumentEditor from "@/components/dashboard/task-document-editor"
@@ -685,41 +686,49 @@ export default function DocumentReviewView({
               {[{ number: 0, createdAt: null as string | null }, ...versions].map((v) => {
                 const key: Viewing = v.number === 0 ? "draft" : v.number
                 const selected = viewing === key
+                // Each version card: the title's button stretches over the card (one click target), the draft's (?) sits
+                // above it. The face keeps the state — "Live" or "Frozen …" — and the draft's description is in its tip.
                 return (
-                  <li key={v.number}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setViewing(key)
-                        setViewChosen(true)
-                        setPendingQuote(null)
-                      }}
+                  <li
+                    key={v.number}
+                    className={cn(
+                      "relative flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                      selected ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/60"
+                    )}
+                  >
+                    <span
                       className={cn(
-                        "flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
-                        selected ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/60"
+                        "mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold",
+                        v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary-ink"
                       )}
                     >
-                      <span
-                        className={cn(
-                          "mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold",
-                          v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary-ink"
-                        )}
-                      >
-                        {v.number === 0 ? "Draft" : `V${v.number}`}
-                      </span>
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="text-sm font-medium">
+                      {v.number === 0 ? "Draft" : `V${v.number}`}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewing(key)
+                            setViewChosen(true)
+                            setPendingQuote(null)
+                          }}
+                          className="text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                        >
                           {v.number === 0 ? (canEdit ? "Current draft (editing)" : "Current draft") : `Version ${v.number}`}
                           {v.number !== 0 && v.number === versions[0]?.number && (
                             <span className="font-normal text-muted-foreground"> · Latest</span>
                           )}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {v.createdAt ? `Frozen ${when(v.createdAt)}` : "The live text — saved as you type"}
-                        </span>
+                        </button>
+                        {v.number === 0 && (
+                          <HelpTip topic="the current draft" content="The live text — saved as you type." className="z-10" />
+                        )}
                       </span>
-                      {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
-                    </button>
+                      <span className="text-xs text-muted-foreground">
+                        {v.createdAt ? `Frozen ${when(v.createdAt)}` : "Live"}
+                      </span>
+                    </span>
+                    {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
                   </li>
                 )
               })}
@@ -886,29 +895,38 @@ export default function DocumentReviewView({
               </p>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Kind of note">
-                  {(
-                    [
-                      ["comment", "Comment"],
-                      ["suggest", "Suggest edit"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={mode === key}
-                      onClick={() => {
-                        setMode(key)
-                        if (key === "suggest" && pendingQuote) setSuggestion(pendingQuote.quote)
-                      }}
-                      className={cn(
-                        "rounded-md py-1 text-xs font-medium transition-colors",
-                        mode === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-1.5">
+                  <div className="grid flex-1 grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Kind of note">
+                    {(
+                      [
+                        ["comment", "Comment"],
+                        ["suggest", "Suggest edit"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={mode === key}
+                        onClick={() => {
+                          setMode(key)
+                          if (key === "suggest" && pendingQuote) setSuggestion(pendingQuote.quote)
+                        }}
+                        className={cn(
+                          "rounded-md py-1 text-xs font-medium transition-colors",
+                          mode === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <HelpTip
+                    label="About Comment and Suggest edit"
+                    content={[
+                      "Comment: select words to anchor the comment, or comment on the whole document.",
+                      "Suggest edit: select the words to replace in the document.",
+                    ]}
+                  />
                 </div>
                 {pendingQuote ? (
                   <div className="flex items-start gap-1.5 rounded-md bg-muted px-2 py-1.5 text-xs">
@@ -919,11 +937,10 @@ export default function DocumentReviewView({
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {mode === "suggest"
-                      ? "Select the words to replace in the document."
-                      : "Select words to anchor the comment, or comment on the whole document."}
-                  </p>
+                  // A suggestion needs words to replace, so that step stays printed; a comment can do without.
+                  mode === "suggest" && (
+                    <p className="text-xs text-muted-foreground">Select the words to replace in the document.</p>
+                  )
                 )}
                 {suggesting && pendingQuote && (
                   <textarea
@@ -1001,7 +1018,10 @@ export default function DocumentReviewView({
       ) : (
         <>
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 text-xs text-muted-foreground">
-            <span>Version {viewing} — frozen text. Select words to comment on them.</span>
+            <span className="flex items-center gap-1.5">
+              Version {viewing} — frozen text
+              <HelpTip topic={`Version ${viewing}`} content="Select words to comment on them." />
+            </span>
             {canEdit && (
               <button type="button" className="font-medium text-foreground hover:underline" onClick={() => setViewing("draft")}>
                 Edit the current draft

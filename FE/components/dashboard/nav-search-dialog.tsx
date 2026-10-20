@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Building2, FolderKanban, FolderOpen } from "lucide-react"
 
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { withFolderScope } from "@/lib/folder-navigation"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 
 const MAX_RESULTS = 12
 
@@ -34,6 +35,8 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
   const { workspaceId, profileFolders } = useActiveWorkspace()
   const sourceFolder = profileFolders.find((folder) => folder.id === workspaceId)
   const [query, setQuery] = useState("")
+  // The (?) in the header would otherwise take the dialog's first focus; typing starts at once.
+  const inputRef = useRef<HTMLInputElement>(null)
 
   const needle = query.trim().toLowerCase()
   const hits: Hit[] = []
@@ -88,13 +91,19 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" initialFocus={inputRef}>
         <DialogHeader>
-          <DialogTitle>Search brands and projects</DialogTitle>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Search brands and projects</DialogTitle>
+            <HelpTip
+              topic="Search brands and projects"
+              content="Tasks and files have their own search on their own pages."
+            />
+          </div>
           {sourceFolder && <p className="text-sm text-muted-foreground">In {sourceFolder.name}</p>}
         </DialogHeader>
         <input
-          autoFocus
+          ref={inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -107,9 +116,7 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
 
         <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
           {!needle ? (
-            <p className="px-1 py-6 text-center text-sm text-muted-foreground">
-              Type a name. Tasks and files have their own search on their own pages.
-            </p>
+            <p className="px-1 py-6 text-center text-sm text-muted-foreground">Type a name.</p>
           ) : hits.length === 0 ? (
             <p className="px-1 py-6 text-center text-sm text-muted-foreground">Nothing matches &ldquo;{query}&rdquo;.</p>
           ) : (

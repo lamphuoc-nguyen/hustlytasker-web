@@ -56,3 +56,18 @@ describe("Brief permission and autosave controls", () => {
   })
 
 })
+
+// Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): what a brief is for sits behind the (?) after the sheet's title.
+describe("Brief — help tip", () => {
+  it.each([
+    [undefined, "Project brief", "project"],
+    ["folder-a", "Folder brief", "folder"],
+  ] as const)("folder %s: the explanation is the (?) after \"%s\", not a printed line", (folderId, title, scope) => {
+    render(<ProjectBriefSheet {...props} folderId={folderId} />)
+    const help = `Shared requirements for every task in this ${scope}. Task-specific asks stay in each task's Instructions.`
+    expect(screen.getByRole("button", { name: `About ${title}` })).toHaveAccessibleDescription(help)
+    expect(screen.getByText(help)).not.toBeVisible()
+    // The save state stays printed.
+    expect(screen.getByRole("status")).toHaveTextContent("Saved")
+  })
+})

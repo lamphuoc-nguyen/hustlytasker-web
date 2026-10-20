@@ -20,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -34,6 +35,17 @@ import { taskClientScope } from "@/components/dashboard/client-invite/invite-hel
 function scopeLabel(contact: ClientContactResponse, projects: ContactProjectOption[]): string | null {
   if (contact.projectId === null) return projects.length > 0 ? "All projects" : null
   return projects.find((p) => p.id === contact.projectId)?.name ?? "One project"
+}
+
+/**
+ * What the directory is for — the tip after the "Client contacts" heading: this section's own when framed, the sheet's
+ * header otherwise (client-contacts-sheet.tsx).
+ */
+export function clientContactsHelp(brandName: string): string[] {
+  return [
+    `Who at ${brandName} hears about their tasks, and how. Invite them to a task from Share → Invite client.`,
+    `Add the people at ${brandName} who review your work — each one gets their own review link.`,
+  ]
 }
 
 /**
@@ -167,10 +179,7 @@ export function ClientContactsSection({
 
   const body = (
     <div className="flex flex-col gap-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Who at {brandName} hears about their tasks, and how. Invite them to a task from Share → Invite client.
-        </p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="flex items-center gap-2">
           <label htmlFor={archivedSwitchId} className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
             <Switch id={archivedSwitchId} size="sm" checked={showArchived} onCheckedChange={setShowArchived} />
@@ -195,11 +204,7 @@ export function ClientContactsSection({
       ) : visible.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center">
           <UsersRound className="size-5 text-muted-foreground" aria-hidden="true" />
-          <p className="text-sm text-muted-foreground">
-            {showArchived
-              ? "No contacts yet."
-              : `No contacts yet. Add the people at ${brandName} who review your work — each one gets their own review link.`}
-          </p>
+          <p className="text-sm text-muted-foreground">No contacts yet.</p>
           {framed && addButton}
         </div>
       ) : (
@@ -275,9 +280,12 @@ export function ClientContactsSection({
           className="flex flex-col gap-2.5 rounded-xl border border-border px-3.5 py-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 id={headingId} className="text-xs font-semibold tracking-wide text-primary-ink uppercase">
-              Client contacts
-            </h3>
+            <div className="flex items-center gap-1.5">
+              <h3 id={headingId} className="text-xs font-semibold tracking-wide text-primary-ink uppercase">
+                Client contacts
+              </h3>
+              <HelpTip topic="Client contacts" content={clientContactsHelp(brandName)} />
+            </div>
             {visible.length > 0 && addButton}
           </div>
           {body}

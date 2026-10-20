@@ -94,6 +94,17 @@ function contactsHeadings() {
   return screen.queryAllByRole("heading", { name: "Client contacts" })
 }
 
+/** The empty directory: a short line on the face, the brand's own sentence in the heading's (?) (help tips). */
+async function emptyContactsFor(brand: string) {
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "About Client contacts" })).toHaveAccessibleDescription(
+      expect.stringContaining(`Add the people at ${brand} who review your work`)
+    )
+  )
+  expect(screen.getByText("No contacts yet.")).toBeVisible()
+  expect(screen.getByText(new RegExp(`Add the people at ${brand}`))).not.toBeVisible()
+}
+
 describe("ClientDetailSheet — Client contacts", () => {
   it("shows the section once, after the sheet's own loads re-render it", async () => {
     render(<ClientDetailSheet client={LUMEN} onOpenChange={() => {}} workspaceId="ws-1" />)
@@ -101,7 +112,8 @@ describe("ClientDetailSheet — Client contacts", () => {
     // Tasks, invoices and payments each land in their own render of the sheet; the contacts list loads too.
     await waitFor(() => expect(screen.queryByText("Loading tasks...")).not.toBeInTheDocument())
     await waitFor(() => expect(screen.queryByText("Loading invoices...")).not.toBeInTheDocument())
-    await screen.findByText(/No contacts yet\. Add the people at Lumen Agency/)
+    await screen.findByText("No contacts yet.")
+    await emptyContactsFor("Lumen Agency")
 
     expect(contactsHeadings()).toHaveLength(1)
     expect(screen.queryAllByLabelText("Loading contacts")).toHaveLength(0)
@@ -109,10 +121,11 @@ describe("ClientDetailSheet — Client contacts", () => {
 
   it("still shows it once after the sheet moves to another brand", async () => {
     const { rerender } = render(<ClientDetailSheet client={LUMEN} onOpenChange={() => {}} workspaceId="ws-1" />)
-    await screen.findByText(/No contacts yet\. Add the people at Lumen Agency/)
+    await screen.findByText("No contacts yet.")
+    await emptyContactsFor("Lumen Agency")
 
     rerender(<ClientDetailSheet client={NORTHWIND} onOpenChange={() => {}} workspaceId="ws-1" />)
-    await screen.findByText(/No contacts yet\. Add the people at Northwind/)
+    await emptyContactsFor("Northwind")
     await waitFor(() => expect(screen.queryByText("Loading tasks...")).not.toBeInTheDocument())
 
     expect(contactsHeadings()).toHaveLength(1)

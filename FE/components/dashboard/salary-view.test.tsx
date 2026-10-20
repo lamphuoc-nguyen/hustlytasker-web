@@ -230,7 +230,12 @@ describe("SalaryView", () => {
     render(<SalaryView />)
 
     expect(await screen.findByRole("heading", { name: "No payroll period yet" })).toBeInTheDocument()
-    expect(screen.getByText(/3 tasks are waiting for a period/)).toBeInTheDocument()
+    // The count stays printed; what periods are (and what happens to the waiting tasks) is the title's tip.
+    expect(screen.getByText("3 tasks are waiting for a period.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About payroll periods" })).toHaveAccessibleDescription(
+      "Pay, bonuses and invoices are grouped by payroll period. Periods are created by hand: once one is open, new tasks go into it. You can assign the tasks waiting for a period here once the period exists."
+    )
+    expect(screen.getByText(/Pay, bonuses and invoices are grouped by payroll period/)).not.toBeVisible()
     expect(getPayrollPeriodDetail).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Create your first period" }))
@@ -266,7 +271,11 @@ describe("SalaryView", () => {
     workspace.workspaceRole = "MEMBER"
     vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
     render(<SalaryView />)
-    expect(await screen.findByText("Ask a workspace admin to create the first period.")).toBeInTheDocument()
+    expect(await screen.findByText("Ask a workspace admin to create the first period.")).toBeVisible()
+    // No task count for them (admins only), so the tip holds the one explanation.
+    expect(screen.getByRole("button", { name: "About payroll periods" })).toHaveAccessibleDescription(
+      "Pay, bonuses and invoices are grouped by payroll period. Periods are created by hand: once one is open, new tasks go into it."
+    )
     expect(screen.queryByRole("button", { name: "Create your first period" })).not.toBeInTheDocument()
   })
 
@@ -274,6 +283,11 @@ describe("SalaryView", () => {
     workspace.profile = { id: "p-1", name: "Velox Studio", role: "USER" }
     render(<SalaryView />)
     expect(await screen.findByText("Payroll is for the team's owner and admins")).toBeInTheDocument()
+    // What to do stays printed; where their own pay is waits behind the (?).
+    expect(screen.getByText("Ask the team owner to make you a team admin if you need to see or record pay.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About payroll access" })).toHaveAccessibleDescription(
+      "Your own pay is on your profile page under My pay."
+    )
     expect(getPayrollPeriodDetail).not.toHaveBeenCalled()
   })
 

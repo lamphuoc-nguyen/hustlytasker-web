@@ -75,7 +75,7 @@ describe("ProductionAnalyticsView — by payroll period (round C)", () => {
     render(<ProductionAnalyticsView />)
 
     expect(await screen.findByText("Showing October 2026 · Open (default)")).toBeInTheDocument()
-    expect(screen.getByText(/Every task in October 2026\./)).toBeInTheDocument()
+    expect(screen.getByText("Every task in October 2026.", { selector: "p" })).toBeVisible()
     expect(vi.mocked(getProductionAnalytics).mock.calls[0][1]).toMatchObject({ periodId: undefined })
   })
 
@@ -95,7 +95,7 @@ describe("ProductionAnalyticsView — by payroll period (round C)", () => {
     await pick("All periods")
     expect(await screen.findByText("Showing All periods")).toBeInTheDocument()
     expect(vi.mocked(getProductionAnalytics).mock.lastCall?.[1]).toMatchObject({ periodId: "all" })
-    expect(screen.getByText(/Every task in your current scope\./)).toBeInTheDocument()
+    expect(screen.getByText("Every task in your current scope.", { selector: "p" })).toBeVisible()
   })
 
   it("a picked period goes as its id", async () => {
@@ -122,6 +122,50 @@ describe("ProductionAnalyticsView — by payroll period (round C)", () => {
     )
     render(<ProductionAnalyticsView />)
     expect(await screen.findByText("Showing Whole workspace (no payroll period yet)")).toBeInTheDocument()
+  })
+
+  it("keeps how things are counted behind (?) tips: the scope line, each stat card and each section", async () => {
+    vi.mocked(getProductionAnalytics).mockResolvedValue(
+      okResponse({ ...analytics(OCT_SCOPE), completedWithDueDate: 0, onTimeCompleted: 0, timeZone: "Asia/Ho_Chi_Minh" })
+    )
+    render(<ProductionAnalyticsView />)
+    await screen.findByText("Showing October 2026 · Open (default)")
+
+    const counting = "Each task counts once; its outputs and versions aren't extra tasks. Cancelled tasks are left out."
+    expect(screen.getByRole("button", { name: "About what's counted" })).toHaveAccessibleDescription(
+      `Every task in October 2026. ${counting}`
+    )
+    // An array tip is one hidden description, its paragraphs joined.
+    expect(screen.getByText(counting, { exact: false })).not.toBeVisible()
+
+    // Stat cards: figures and states on the face, descriptions in each card's own (?).
+    expect(screen.getByRole("button", { name: "About Tasks" })).toHaveAccessibleDescription(
+      "Parents counted once, outputs aren't tasks."
+    )
+    expect(screen.getByText("1 completed · 2 open")).toBeVisible()
+    expect(screen.getByText("Nothing to rate")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About On-time delivery" })).toHaveAccessibleDescription(
+      "Nothing to rate: no completed task with a due date here — that's not a low score. On time = completed at or before the due date the task had when it was completed (times in Asia/Ho_Chi_Minh). Completed tasks without a due date then aren't counted either way."
+    )
+    expect(screen.getByRole("button", { name: "About Overdue" })).toHaveAccessibleDescription(
+      "Open tasks past their due date."
+    )
+    expect(screen.getByText("Open tasks past their due date.")).not.toBeVisible()
+    // A card without a description gets no (?).
+    expect(screen.queryByRole("button", { name: "About Awaiting review" })).not.toBeInTheDocument()
+
+    expect(screen.getByRole("button", { name: "About Open work per person" })).toHaveAccessibleDescription(
+      "Team capacity isn't available — tasks carry no hour estimates. These are open task counts."
+    )
+    expect(screen.getByText("Task counts")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Review your production flow" })).toHaveAccessibleDescription(
+      "Use the filters to find delayed work and deliverables waiting for a review — then open them from the project board."
+    )
+    expect(
+      screen.getByText(
+        "Use the filters to find delayed work and deliverables waiting for a review — then open them from the project board."
+      )
+    ).not.toBeVisible()
   })
 
   it("words a failure in English, never the server's text", async () => {

@@ -23,6 +23,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import {
   Dialog,
@@ -292,11 +293,9 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
           )}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
-          <div>
+          <div className="flex items-center gap-1.5">
             <h2 className="text-sm font-semibold text-foreground">Banner</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {UPLOAD_IMAGE_TYPES_LABEL}, up to 10 MB. Cropped to 1500 × 500.
-            </p>
+            <HelpTip topic="Banner" content={`${UPLOAD_IMAGE_TYPES_LABEL}, up to 10 MB. Cropped to 1500 × 500.`} />
           </div>
           {imageButtons("banner", Boolean(current.bannerUrl))}
         </div>
@@ -313,11 +312,9 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
               </div>
             )}
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <h2 className="text-sm font-semibold text-foreground">Logo</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {UPLOAD_IMAGE_TYPES_LABEL}, up to 5 MB. Cropped to a square.
-            </p>
+            <HelpTip topic="Logo" content={`${UPLOAD_IMAGE_TYPES_LABEL}, up to 5 MB. Cropped to a square.`} />
           </div>
           {imageButtons("logo", Boolean(current.logoUrl))}
         </div>
@@ -339,9 +336,16 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="team-accent" className="text-sm font-medium text-foreground">
-              Client portal colour
-            </label>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="team-accent" className="text-sm font-medium text-foreground">
+                Client portal colour
+              </label>
+              <HelpTip
+                topic="Client portal colour"
+                content="Empty means the default colour."
+                descriptionId="team-accent-help"
+              />
+            </div>
             <div className="flex items-center gap-2">
               <input
                 type="color"
@@ -359,6 +363,8 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
                 maxLength={7}
                 readOnly={!isOwner}
                 spellCheck={false}
+                aria-invalid={accentInvalid || undefined}
+                aria-describedby={accentInvalid ? "team-accent-help team-accent-error" : "team-accent-help"}
                 onChange={(e) => setAccent(e.target.value)}
               />
               {isOwner && accent && (
@@ -367,10 +373,10 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
                 </Button>
               )}
             </div>
-            {accentInvalid ? (
-              <p className="text-xs text-destructive">Use a hex colour like #4f46e5.</p>
-            ) : (
-              <p className="text-xs text-muted-foreground">Empty means the default colour.</p>
+            {accentInvalid && (
+              <p id="team-accent-error" className="text-xs text-destructive">
+                Use a hex colour like #4f46e5.
+              </p>
             )}
           </div>
 
@@ -420,11 +426,12 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
             </h2>
           </div>
           <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div>
+            <div className="flex items-center gap-1.5">
               <p className="text-sm font-semibold text-foreground">Delete this team</p>
-              <p className="mt-0.5 max-w-sm text-xs text-muted-foreground">
-                Moves it to trash for 30 days and suspends all of its workspaces. You can restore it until then.
-              </p>
+              <HelpTip
+                topic="deleting this team"
+                content="Moves it to trash for 30 days and suspends all of its workspaces. You can restore it until then."
+              />
             </div>
             <Button
               variant="outline"
@@ -527,11 +534,12 @@ function DeletedTeamsCard() {
 
   return (
     <Card className="overflow-hidden p-0">
-      <div className="border-b border-border px-5 py-3">
+      <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
         <h2 className="text-sm font-semibold text-foreground">Deleted teams</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Teams you own stay here after deletion and can be restored for 30 days.
-        </p>
+        <HelpTip
+          topic="Deleted teams"
+          content="Teams you own stay here after deletion and can be restored for 30 days."
+        />
       </div>
       {error ? (
         <p className="px-5 py-6 text-sm text-destructive">{error}</p>

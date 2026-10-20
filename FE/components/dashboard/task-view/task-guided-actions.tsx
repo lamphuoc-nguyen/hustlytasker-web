@@ -9,10 +9,15 @@ import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { guidedActionsFor, type GuidedViewer } from "@/components/dashboard/task-view/task-flow-rules"
+
+/** What submitting does — behind the (?) next to the dialog's title. */
+const SUBMIT_HELP =
+  "The task moves to Submitted for review and your managers are told. A video uploaded on this task needs no link."
 
 function isHttpUrl(value: string) {
   try {
@@ -45,6 +50,7 @@ export default function TaskGuidedActions({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const linkId = useId()
   const notesId = useId()
+  const linkHelpId = useId()
   const linkHintId = useId()
   const linkErrorId = useId()
 
@@ -112,13 +118,19 @@ export default function TaskGuidedActions({
       )}
 
       <Dialog open={submitOpen} onOpenChange={(open) => busy !== "submit" && setSubmitOpen(open)}>
-        <DialogContent className="max-w-md">
+        {/* Typing the link can start at once, as before the (?) joined the header. A touch open keeps Base UI's default
+            (the popup itself — no keyboard popping up). */}
+        <DialogContent
+          className="max-w-md"
+          initialFocus={(openType) => (openType === "touch" ? true : document.getElementById(linkId))}
+        >
           <DialogHeader>
-            <DialogTitle>Submit for review</DialogTitle>
-            <DialogDescription>
-              The task moves to Submitted for review and your managers are told. A video uploaded on this task needs no
-              link.
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>Submit for review</DialogTitle>
+              <HelpTip label="About submitting for review" content={SUBMIT_HELP} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{SUBMIT_HELP}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-4"
@@ -128,7 +140,10 @@ export default function TaskGuidedActions({
             }}
           >
             <Field>
-              <FieldLabel htmlFor={linkId}>Delivery link (optional)</FieldLabel>
+              <div className="flex items-center gap-1.5">
+                <FieldLabel htmlFor={linkId}>Delivery link (optional)</FieldLabel>
+                <HelpTip topic="Delivery link" content="Where your manager can watch the cut." descriptionId={linkHelpId} />
+              </div>
               <Input
                 id={linkId}
                 type="url"
@@ -139,15 +154,22 @@ export default function TaskGuidedActions({
                 maxLength={2000}
                 disabled={busy === "submit"}
                 aria-invalid={linkInvalid || undefined}
-                aria-describedby={linkInvalid ? linkErrorId : linkHintId}
+                aria-describedby={
+                  linkInvalid
+                    ? `${linkHelpId} ${linkErrorId}`
+                    : current.productLink
+                      ? `${linkHelpId} ${linkHintId}`
+                      : linkHelpId
+                }
                 onChange={(e) => setLink(e.target.value)}
               />
+              {/* What the field is for waits in the (?); what an empty field does to an existing link stays printed. */}
               {linkInvalid ? (
                 <FieldError id={linkErrorId}>Enter a link that starts with http:// or https://.</FieldError>
               ) : (
-                <FieldDescription id={linkHintId}>
-                  {current.productLink ? "Leave it empty to keep the current link." : "Where your manager can watch the cut."}
-                </FieldDescription>
+                current.productLink && (
+                  <FieldDescription id={linkHintId}>Leave it empty to keep the current link.</FieldDescription>
+                )
               )}
             </Field>
             <Field>

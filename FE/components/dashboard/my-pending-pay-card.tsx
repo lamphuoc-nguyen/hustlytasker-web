@@ -16,16 +16,20 @@ import PeriodSelect from "@/components/dashboard/payroll/period-select"
 import { formatDay, paidOutText } from "@/components/dashboard/salary/salary-format"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { OVERDUE_PAY_NOTE, overdueNotCountedText } from "@/components/dashboard/pending-pay-format"
 
 /** How many payments the history shows before "Show all". */
 const HISTORY_SHOWN = 5
 
-function Block({ title, children }: { title: string; children: React.ReactNode }) {
+function Block({ title, tip, children }: { title: string; tip: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-1.5 rounded-lg border border-border px-3 py-2.5">
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      <div className="flex items-center gap-1.5">
+        <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+        <HelpTip topic={title} content={tip} />
+      </div>
       {children}
     </section>
   )
@@ -156,10 +160,17 @@ export default function MyPendingPayCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>My pay</CardTitle>
-        <CardDescription>
-          Your own pay{workspace?.name ? ` in ${workspace.name}` : ""}, by payroll period. Only you see these figures.
-        </CardDescription>
+        <div className="flex items-center gap-1.5">
+          <CardTitle>My pay</CardTitle>
+          <HelpTip
+            topic="My pay"
+            content={[
+              `Your own pay${workspace?.name ? ` in ${workspace.name}` : ""}, by payroll period. Only you see these figures.`,
+              ...(noPeriod ? ["Your pay shows here once an admin creates a payroll period."] : []),
+            ]}
+          />
+        </div>
+        {workspace?.name && <CardDescription>{workspace.name}</CardDescription>}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {!noPeriod && (
@@ -194,7 +205,7 @@ export default function MyPendingPayCard() {
         ) : data.payrollPeriodId === null ? (
           <p className="text-sm text-muted-foreground">
             {noPeriod
-              ? "This workspace has no payroll period yet. Your pay shows here once an admin creates one."
+              ? "This workspace has no payroll period yet."
               : "No payroll period is open right now. Pick a period to see your pay in it."}
           </p>
         ) : (
@@ -204,7 +215,7 @@ export default function MyPendingPayCard() {
               {data.periodStatus ? ` · ${periodStatusLabel(data.periodStatus)}` : ""}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Block title="In progress">
+              <Block title="In progress" tip="Your tasks still in progress or in review.">
                 <Amount value={formatMoney(data.pendingPayout, data.payoutCurrency)} count={data.pendingTaskCount} />
                 {overdueText ? (
                   <p role="note" className="flex items-start gap-1.5 text-xs text-foreground">
@@ -214,11 +225,12 @@ export default function MyPendingPayCard() {
                       <span className="text-muted-foreground">{OVERDUE_PAY_NOTE}</span>
                     </span>
                   </p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Your tasks still in progress or in review.</p>
-                )}
+                ) : null}
               </Block>
-              <Block title="Approved, not yet paid">
+              <Block
+                title="Approved, not yet paid"
+                tip="Completed work of this period, paid once the period is locked and your payment is recorded."
+              >
                 {data.paid && data.approvedTaskCount === 0 ? (
                   <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400">
                     <CheckCircle2 className="size-4" aria-hidden="true" />
@@ -247,20 +259,23 @@ export default function MyPendingPayCard() {
                         ))}
                       </ul>
                     )}
-                    <p className="text-xs text-muted-foreground">
-                      {data.periodStatus === "OPEN"
-                        ? "Completed work of this period, paid once the period is locked and your payment is recorded."
-                        : "Locked in for this period, waiting for your payment to be recorded."}
-                    </p>
+                    {data.periodStatus !== "OPEN" && (
+                      <p className="text-xs text-muted-foreground">
+                        Locked in for this period, waiting for your payment to be recorded.
+                      </p>
+                    )}
                   </>
                 )}
               </Block>
             </div>
             {data.payoutCurrency !== "VND" && (
-              <p className="text-xs text-muted-foreground">
-                In {data.payoutCurrency} at today&apos;s rate
-                {data.ratesLive === false ? " (fallback rates)" : ""}. A payment converts at the rate of its own day.
-              </p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-xs text-muted-foreground">
+                  In {data.payoutCurrency} at today&apos;s rate
+                  {data.ratesLive === false ? " (fallback rates)" : ""}.
+                </p>
+                <HelpTip topic="the exchange rate" content="A payment converts at the rate of its own day." />
+              </div>
             )}
           </div>
         )}

@@ -31,6 +31,7 @@ import { withFolderScope } from "@/lib/folder-navigation"
 import { notifyTasksChanged } from "@/lib/task-events"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -351,7 +352,13 @@ export default function TaskViewHeader({
         <SheetContent showCloseButton={false} className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-md">
           <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
             <div className="min-w-0">
-              <SheetTitle className="font-heading text-lg font-semibold">Status history</SheetTitle>
+              <div className="flex items-center gap-1.5">
+                <SheetTitle className="font-heading text-lg font-semibold">Status history</SheetTitle>
+                <HelpTip
+                  topic="Status history"
+                  content="Every status change and every automation that was skipped, newest first. Times are Vietnam time. Only your team sees this."
+                />
+              </div>
               <SheetDescription className="truncate text-xs text-muted-foreground">{task?.title}</SheetDescription>
             </div>
             <SheetClose
@@ -362,10 +369,6 @@ export default function TaskViewHeader({
             </SheetClose>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
-            <p className="text-xs text-muted-foreground">
-              Every status change and every automation that was skipped, newest first. Times are Vietnam time. Only your
-              team sees this.
-            </p>
             {historyOpen && task && <TaskStatusHistory taskId={task.id} refreshKey={task.version} />}
           </div>
         </SheetContent>

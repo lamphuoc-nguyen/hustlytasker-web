@@ -7,6 +7,7 @@ import type { PayrollPeriod } from "@/lib/api"
 import CreatePeriodDialog from "@/components/dashboard/payroll/create-period-dialog"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { HelpTip } from "@/components/ui/help-tip"
 
 /**
  * The Salary page of a workspace with no payroll period yet. Periods are created by hand only, so nothing is assumed:
@@ -37,17 +38,25 @@ export default function FirstPeriodEmpty({
         <EmptyMedia variant="icon">
           <CalendarPlus aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle>
-          <h2>No payroll period yet</h2>
-        </EmptyTitle>
-        <EmptyDescription>
-          Pay, bonuses and invoices are grouped by payroll period. Periods are created by hand: once one is open, new
-          tasks go into it.
-          {waiting > 0 &&
-            ` ${waiting} ${waiting === 1 ? "task is" : "tasks are"} waiting for a period. You can assign ${
-              waiting === 1 ? "it" : "them"
-            } here once the period exists.`}
-        </EmptyDescription>
+        <div className="flex items-center gap-1.5">
+          <EmptyTitle>
+            <h2>No payroll period yet</h2>
+          </EmptyTitle>
+          <HelpTip
+            topic="payroll periods"
+            content={[
+              "Pay, bonuses and invoices are grouped by payroll period. Periods are created by hand: once one is open, new tasks go into it.",
+              ...(waiting > 0
+                ? [`You can assign the ${waiting === 1 ? "task" : "tasks"} waiting for a period here once the period exists.`]
+                : []),
+            ]}
+          />
+        </div>
+        {waiting > 0 && (
+          <EmptyDescription>
+            {waiting} {waiting === 1 ? "task is" : "tasks are"} waiting for a period.
+          </EmptyDescription>
+        )}
       </EmptyHeader>
       {canWrite ? (
         <>

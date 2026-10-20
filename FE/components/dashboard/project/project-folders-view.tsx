@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
@@ -529,6 +530,9 @@ function OutputsGrid({
   )
 }
 
+/** What a project folder is — behind the (?) in its name dialog. */
+const FOLDER_HELP = "Groups this project's deliverables — by wave or by content. Raw files live in Storage, not here."
+
 function FolderNameDialog({
   open,
   folder,
@@ -565,10 +569,12 @@ function FolderNameDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{folder ? "Rename folder" : "New folder"}</DialogTitle>
-          <DialogDescription>
-            Groups this project&apos;s deliverables — by wave or by content. Raw files live in Storage, not here.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>{folder ? "Rename folder" : "New folder"}</DialogTitle>
+            <HelpTip topic={folder ? "Rename folder" : "New folder"} content={FOLDER_HELP} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{FOLDER_HELP}</DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => {

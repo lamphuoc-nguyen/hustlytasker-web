@@ -108,7 +108,16 @@ describe("BonusTiersCard", () => {
     render(<BonusTiersCard profileId="p-1" canEdit={false} />)
     expect(await screen.findByText("No bonus tiers: nobody gets a bonus.")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Save tiers" })).not.toBeInTheDocument()
-    expect(screen.getByText("Only the team's owner or admins can change bonus tiers.")).toBeInTheDocument()
+    expect(screen.getByText("Only the team's owner or admins can change bonus tiers.")).toBeVisible()
+  })
+
+  it("explains how tiers work behind the title's (?), not under it", async () => {
+    render(<BonusTiersCard profileId="p-1" canEdit />)
+    const about =
+      "When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier's percent of their base, rank 2 the next, and so on. Shared by every workspace of the team."
+    expect(screen.getByRole("button", { name: "About Bonus tiers" })).toHaveAccessibleDescription(about)
+    expect(screen.getByText(about)).not.toBeVisible()
+    expect(screen.getByRole("heading", { name: "Bonus tiers" })).toBeInTheDocument()
   })
 
   it("shows a failed read with Retry", async () => {

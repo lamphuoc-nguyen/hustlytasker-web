@@ -8,10 +8,19 @@ import type { ClientResponse } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 
 /** One row per line, at most this many, so a wrong file can't fire hundreds of writes. */
 const MAX_ROWS = 200
+
+/** What the dialog reads — the tip after its title, and still the dialog's accessible description. */
+const IMPORT_HELP = (
+  <>
+    A CSV with a <code>brand</code> column and an optional <code>project</code> column. Nothing is written until you
+    have seen what it would do.
+  </>
+)
 
 type RowState = "new-brand" | "new-project" | "exists" | "invalid"
 
@@ -78,6 +87,8 @@ export default function ImportBrandsDialog({
   onImported: () => void
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
+  // The dialog opens on the file chooser (the (?) in its header would otherwise take the first focus).
+  const dropRef = useRef<HTMLButtonElement>(null)
   const [fileName, setFileName] = useState<string | null>(null)
   const [rows, setRows] = useState<ParsedRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -201,17 +212,19 @@ export default function ImportBrandsDialog({
         onOpenChange(next)
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" initialFocus={dropRef}>
         <DialogHeader>
-          <DialogTitle>Import brands &amp; projects</DialogTitle>
-          <DialogDescription>
-            A CSV with a <code>brand</code> column and an optional <code>project</code> column. Nothing is written
-            until you have seen what it would do.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Import brands &amp; projects</DialogTitle>
+            <HelpTip topic="Import brands & projects" content={IMPORT_HELP} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{IMPORT_HELP}</DialogDescription>
         </DialogHeader>
 
         {!rows ? (
           <button
+            ref={dropRef}
             type="button"
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}

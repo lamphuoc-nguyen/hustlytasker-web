@@ -9,14 +9,9 @@ import { disconnectSocket } from "@/lib/socket"
 import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
 import { clearCreateTaskDrafts } from "@/lib/create-task-draft"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 
 export default function SignOutEverywhereCard() {
@@ -50,10 +45,13 @@ export default function SignOutEverywhereCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Sessions</CardTitle>
-        <CardDescription>
-          Signed in somewhere you no longer use? Sign out of every device at once, including this one.
-        </CardDescription>
+        <div className="flex items-center gap-1.5">
+          <CardTitle>Sessions</CardTitle>
+          <HelpTip
+            topic="Sessions"
+            content="Signed in somewhere you no longer use? Sign out of every device at once, including this one."
+          />
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {error && <FormAlert variant="error">{error}</FormAlert>}

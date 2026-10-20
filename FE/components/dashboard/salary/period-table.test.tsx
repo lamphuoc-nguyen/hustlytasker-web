@@ -173,7 +173,12 @@ describe("PeriodTable", () => {
     fireEvent.click(within(rowOf("An Nguyen")).getByRole("checkbox"))
     fireEvent.click(within(rowOf("Thu Tran")).getByRole("checkbox"))
     expect(screen.getByText("2 editors selected")).toBeInTheDocument()
-    expect(screen.getByText(/for 1 unpaid editor: 9.900.000 đ in all/)).toBeInTheDocument()
+    // What one click records stays printed; how it works is the (?) after the count.
+    expect(screen.getByText("1 unpaid editor: 9.900.000 đ in all")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About paying the selected editors" })).toHaveAccessibleDescription(
+      "Record the computed base and bonus for 1 unpaid editor: 9.900.000 đ in all. To change a base, use Record payment on its row."
+    )
+    expect(screen.getByText(/To change a base, use Record payment on its row\./)).not.toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Record 1 payment" }))
 
     const dialog = await screen.findByRole("dialog", { name: "Record 1 payment?" })
@@ -200,7 +205,8 @@ describe("PeriodTable", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Record 2 payments?" })
     expect(within(dialog).getByText("19.800.000 đ")).toBeInTheDocument()
-    expect(within(dialog).getByText(/converted at the rate of the payment date/)).toBeInTheDocument()
+    // A money consequence of this confirmation: it stays printed in the dialog.
+    expect(within(dialog).getByText(/converted at the rate of the payment date/)).toBeVisible()
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())

@@ -14,6 +14,7 @@ import { toast } from "@/components/ui/toast"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Dialog,
@@ -148,10 +149,11 @@ export default function NotificationsView() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-heading text-2xl font-semibold text-foreground">Notifications</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Your updates and action items. {unreadCount} unread.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-heading text-2xl font-semibold text-foreground">Notifications</h1>
+            <HelpTip topic="Notifications" content="Your updates and action items." />
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">{unreadCount} unread.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -170,13 +172,23 @@ export default function NotificationsView() {
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
       <div className="flex items-center justify-between">
-        <Tabs value={tab} onValueChange={(v) => v && setTab(v as Tab)}>
-          <TabsList>
-            <TabsTrigger value="unread">Unread</TabsTrigger>
-            <TabsTrigger value="all">All</TabsTrigger>
-            <TabsTrigger value="archived">Archived</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex items-center gap-1.5">
+          <Tabs value={tab} onValueChange={(v) => v && setTab(v as Tab)}>
+            <TabsList>
+              <TabsTrigger value="unread">Unread</TabsTrigger>
+              <TabsTrigger value="all">All</TabsTrigger>
+              <TabsTrigger value="archived">Archived</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {/* There is no unarchive: archiving is one-way, and saying so beats a button that doesn't exist. */}
+          <HelpTip
+            label="About archiving notifications"
+            content={[
+              "Hover any row to archive it. Archived ones move to the Archived tab.",
+              "Archived notifications stay here until you clear them. Clearing deletes them for good.",
+            ]}
+          />
+        </div>
         <button
           type="button"
           onClick={() => setClearOpen(true)}
@@ -278,15 +290,6 @@ export default function NotificationsView() {
         <Button variant="outline" onClick={loadMore} disabled={loadingMore} className="self-center">
           {loadingMore ? "Loading..." : "Load more"}
         </Button>
-      )}
-
-      {items.length > 0 && (
-        <p className="text-center text-xs text-muted-foreground">
-          {tab === "archived"
-            ? /* There is no unarchive: archiving is one-way, and saying so beats a button that doesn't exist. */
-              "Archived notifications stay here until you clear them. Clearing deletes them for good."
-            : "Hover any row to archive it. Archived ones move to the Archived tab."}
-        </p>
       )}
 
       {/* VX-NOTIFICATIONS-001 — what gets sent at all, and by which channel, is a page of its own. */}

@@ -9,6 +9,7 @@ import { formatBytes } from "@/lib/format-bytes"
 import { formatRelativeTime } from "@/lib/notification-meta"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -77,8 +78,8 @@ export default function HqItemFiles({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Attachments for this item — up to 200 MB each.</p>
+      {/* The tab is titled Files already; what goes here and the size cap sit in the upload button's tip. */}
+      <div className="flex items-center justify-end gap-1.5">
         <Button
           size="sm"
           variant="outline"
@@ -89,6 +90,7 @@ export default function HqItemFiles({
           {uploading ? <Spinner className="size-3.5" /> : <Upload className="size-3.5" />}
           {uploading ? `Uploading ${uploading}…` : "Upload files"}
         </Button>
+        <HelpTip label="About uploading files" content="Attachments for this item — up to 200 MB each." />
         <input ref={inputRef} type="file" multiple className="hidden" onChange={(e) => void upload(e.target.files)} />
       </div>
       {error && <FormAlert variant="error">{error}</FormAlert>}

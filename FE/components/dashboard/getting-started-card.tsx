@@ -10,12 +10,14 @@ import { useOnboarding } from "@/lib/hooks/use-onboarding"
 import { useSampleProject } from "@/lib/hooks/use-sample-project"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import WhereFilesGo from "@/components/dashboard/where-files-go"
+import { HelpTip } from "@/components/ui/help-tip"
+import { WHERE_FILES_GO_TIP } from "@/components/dashboard/where-files-go"
 
 interface Step {
   key: keyof Pick<OnboardingProgress, "brand" | "deliverable" | "clientAccess" | "clientFeedback">
   title: string
-  detail: string
+  /** What the step means — behind the (?) after its title; the card face shows only its state and action. */
+  detail: string | React.ReactNode[]
   /** Where to go to do it; null when it's something to wait for. */
   action: (p: OnboardingProgress) => { label: string; href: string } | null
 }
@@ -31,7 +33,10 @@ const STEPS: Step[] = [
   {
     key: "deliverable",
     title: "Upload a deliverable",
-    detail: "Upload a cut on a task — it's what the client reviews. Raw footage goes elsewhere.",
+    // Owner rule (2026-10-20): the card's (?) replaces the "Raw footage vs. deliverables" popover that sat on this card,
+    // so it holds that popover's text too — the shared copy (where-files-go.tsx), read the same way as on the project's
+    // Raw files card.
+    detail: ["Upload a cut on a task — it's what the client reviews. Raw footage goes elsewhere.", ...WHERE_FILES_GO_TIP],
     action: (p) =>
       p.taskId
         ? { label: "Open the latest task", href: `/dashboard/tasks/${p.taskId}` }
@@ -74,14 +79,25 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
       {/* Below sm the sample button drops to its own row — beside the title it squeezed the text to one word a line. */}
       <header className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold">
-            {complete ? "You're set up — first review round done" : "Getting started"}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {complete
-              ? "Every step happened for real. You can close this for good."
-              : `${done} of ${total} done — from your first brand to your client's first approval.`}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-semibold">
+              {complete ? "You're set up — first review round done" : "Getting started"}
+            </h2>
+            <HelpTip
+              topic="Getting started"
+              content={
+                complete
+                  ? "Every step happened for real. You can close this for good."
+                  : "From your first brand to your client's first approval."
+              }
+            />
+          </div>
+          {/* The count is the state; what the steps lead to is behind the (?). */}
+          {!complete && (
+            <p className="text-sm text-muted-foreground">
+              {done} of {total} done
+            </p>
+          )}
         </div>
         {!complete && (
           // VX-E03: a finished example to compare against — optional, and never counted as the agency's client.
@@ -123,10 +139,11 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
                 >
                   {isDone ? <Check className="size-3" aria-label="Done" /> : i + 1}
                 </span>
-                <span className={cn(isDone && "text-muted-foreground line-through")}>{step.title}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className={cn(isDone && "text-muted-foreground line-through")}>{step.title}</span>
+                  <HelpTip topic={step.title} content={step.detail} />
+                </span>
               </span>
-              <span className="text-xs text-muted-foreground">{step.detail}</span>
-              {step.key === "deliverable" && !isDone && <WhereFilesGo label="Raw footage vs. deliverables" />}
               {action && (
                 <Button size="xs" className="mt-auto self-start" nativeButton={false} render={<Link href={action.href} />}>
                   {action.label}

@@ -8,6 +8,7 @@ import type { EntitlementsResponse, ProfileResponse } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
@@ -100,10 +101,15 @@ export default function PlanSharingCard({
       <div className="flex items-start gap-2">
         <UsersRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div>
-          <h2 className="text-sm font-semibold text-foreground">Share this plan with your other teams</h2>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm font-semibold text-foreground">Share this plan with your other teams</h2>
+            <HelpTip
+              topic="Share this plan with your other teams"
+              content="Only teams you own can be added, and everyone's seats count toward the plan."
+            />
+          </div>
           <p className="text-xs text-muted-foreground">
-            {planLabel} covers up to {profilesIncluded} teams, including this one. Only teams you own can be added, and
-            everyone&apos;s seats count toward the plan.
+            {planLabel} covers up to {profilesIncluded} teams, including this one.
           </p>
         </div>
       </div>

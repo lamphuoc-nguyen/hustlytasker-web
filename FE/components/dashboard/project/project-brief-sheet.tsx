@@ -8,6 +8,7 @@ import type { ClientBriefResponse } from "@/lib/api"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
 import { BriefAutosave } from "./brief-autosave"
@@ -83,7 +84,13 @@ function BriefEditor({
       <SheetContent showCloseButton={false} className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-xl">
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <div className="min-w-0">
-            <SheetTitle className="font-heading text-lg font-semibold">{folderId ? "Folder brief" : "Project brief"}</SheetTitle>
+            <div className="flex items-center gap-1.5">
+              <SheetTitle className="font-heading text-lg font-semibold">{folderId ? "Folder brief" : "Project brief"}</SheetTitle>
+              <HelpTip
+                topic={folderId ? "Folder brief" : "Project brief"}
+                content={`Shared requirements for every task in this ${folderId ? "folder" : "project"}. Task-specific asks stay in each task's Instructions.`}
+              />
+            </div>
             <p className="truncate text-xs text-muted-foreground">
               {projectName}
               {brief?.updatedAt &&
@@ -103,10 +110,6 @@ function BriefEditor({
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
           {canEdit || status !== "saved" ? (
             <>
-              <p className="text-xs text-muted-foreground">
-                Shared requirements for every task in this {folderId ? "folder" : "project"}. Task-specific asks stay in each task&apos;s
-                Instructions.
-              </p>
               <div onBlur={() => void autosave.flush()}>
                 <NotesEditor value={draft} onChange={(value) => autosave.edit(value)} autoFocus disabled={!canEdit} className="min-h-72" />
               </div>

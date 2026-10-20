@@ -7,6 +7,7 @@ import type { PortalTask } from "@/lib/api"
 import { PORTAL_DELIVERABLE_BADGES, PORTAL_STATUS_STYLES } from "@/lib/constants/portal"
 import { cn, getInitials } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 
 /** The share link's role (VX-D28) — what a client holding that link may do on the real portal. */
 export type PreviewLinkRole = "VIEWER" | "COMMENTER" | "APPROVER"
@@ -139,7 +140,7 @@ export default function PortalPreviewReview({
             <span className="shrink-0 tabular-nums">{SAMPLE_AT} / {SAMPLE_DURATION}</span>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {REVIEW_TOOLS.map((tool) => (
               <button
                 key={tool.label}
@@ -157,12 +158,19 @@ export default function PortalPreviewReview({
                 {tool.label}
               </button>
             ))}
+            {canComment && (
+              <HelpTip
+                label="About the review tools"
+                content="The tools a client gets on this link. Compare needs a link that shows every version."
+              />
+            )}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            {canComment
-              ? "The tools a client gets on this link. Compare needs a link that shows every version."
-              : "A Viewer link only watches — no comment, section, drawing or compare."}
-          </p>
+          {/* What a Viewer link can't do is its state, so it stays printed. */}
+          {!canComment && (
+            <p className="text-[11px] text-muted-foreground">
+              A Viewer link only watches — no comment, section, drawing or compare.
+            </p>
+          )}
         </div>
 
         <aside className="flex flex-col rounded-xl border border-border">

@@ -47,6 +47,12 @@ describe("ReportsView", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Monthly rank" })).toBeInTheDocument()
     expect(screen.getByText("Monthly rank content")).toBeInTheDocument()
     expect(screen.queryByText("Production content")).not.toBeInTheDocument()
+    // The subtitle's explanation is the title's tip; the workspace name stays printed.
+    expect(screen.getByRole("button", { name: "About Monthly rank" })).toHaveAccessibleDescription(
+      "Editors ranked when a period's bonuses are calculated."
+    )
+    expect(screen.getByText("Editors ranked when a period's bonuses are calculated.")).not.toBeVisible()
+    expect(screen.getByText("Velox Studio")).toBeVisible()
   })
 
   it("the switch moves between the three tabs through the URL", () => {

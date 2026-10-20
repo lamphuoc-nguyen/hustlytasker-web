@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { render, screen } from "@testing-library/react"
 
 import type { ReviewAssetVersionItem, ReviewStatusHistoryEntry } from "@/lib/api"
-import {
+import ReviewHistory, {
   activityLines,
   buildHistory,
   isTaskStatusLine,
@@ -185,5 +185,13 @@ describe("PendingReopenNotice (staff)", () => {
     expect(container).toBeEmptyDOMElement()
     rerender(<PendingReopenNotice reopensAt={new Date(Date.now() - 60_000).toISOString()} />)
     expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe("ReviewHistory (the cut's uploads and decisions)", () => {
+  it("prints the empty line and no explanatory footer — that moved to the heading's (?) in the player", () => {
+    render(<ReviewHistory entries={[]} versions={[]} nameOf={() => null} loading={false} error={null} onRetry={() => {}} />)
+    expect(screen.getByText("Nothing yet — uploads and decisions on this cut show up here.")).toBeVisible()
+    expect(screen.queryByText(/Only what changed the work's state/)).not.toBeInTheDocument()
   })
 })

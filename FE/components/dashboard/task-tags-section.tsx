@@ -16,11 +16,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 
 /** Creating caps names at 30; renaming isn't capped server-side, but keeping one limit is less surprising. */
 const TAG_NAME_MAX = 30
+
+/** How tags work — behind the (?) next to the editor's title. */
+const TAGS_HELP = [
+  "Tick the tags for this task. Each admin has their own tags, up to 15 across all their workspaces.",
+  "You can only add your own tags.",
+]
 
 // Backend messages are Vietnamese (or terse English); map the codes these endpoints return.
 const TAG_ERROR_MESSAGES: Record<number, string> = {
@@ -261,10 +268,12 @@ function TagEditor({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Tags</DialogTitle>
-        <DialogDescription>
-          Tick the tags for this task. Each admin has their own tags, up to 15 across all their workspaces.
-        </DialogDescription>
+        <div className="flex items-center gap-1.5">
+          <DialogTitle>Tags</DialogTitle>
+          <HelpTip topic="Tags" content={TAGS_HELP} />
+        </div>
+        {/* Kept for aria-describedby — the dialog is still announced with it. */}
+        <DialogDescription className="sr-only">{TAGS_HELP.join(" ")}</DialogDescription>
       </DialogHeader>
 
       {loadError ? (
@@ -391,9 +400,10 @@ function TagEditor({
           </form>
 
           {othersTags.length > 0 && (
+            // What saving will do stays printed; why (only your own tags) is in the (?) next to "Tags".
             <p className="text-xs text-muted-foreground">
               {othersTags.map((t) => `“${t.name}”`).join(", ")} {othersTags.length === 1 ? "was" : "were"} added
-              by another admin and will come off this task when you save, since you can only add your own tags.
+              by another admin and will come off this task when you save.
             </p>
           )}
         </div>

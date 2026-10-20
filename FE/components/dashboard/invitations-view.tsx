@@ -59,6 +59,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   InputGroup,
   InputGroupAddon,
@@ -578,13 +579,14 @@ export default function InvitationsView() {
 
           {selectedIds.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/30 px-4 py-3">
-              <div>
+              <div className="flex items-center gap-1.5">
                 <p className="text-sm font-semibold text-foreground">
                   {selectedIds.length} {selectedIds.length === 1 ? "invite" : "invites"} selected
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  Revoke the selected pending invitations in one step.
-                </p>
+                <HelpTip
+                  topic="revoking selected invitations"
+                  content="Revoke the selected pending invitations in one step."
+                />
               </div>
               <div className="flex items-center gap-2">
                 <Button

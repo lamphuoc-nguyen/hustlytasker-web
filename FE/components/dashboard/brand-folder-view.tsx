@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Building2, ChevronLeft, FolderClosed, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
@@ -14,6 +14,7 @@ import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspa
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 import {
   Dialog,
@@ -32,6 +33,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+
+/** What a brand folder is — the tip after the folder's name. */
+const FOLDER_HELP = "A folder is a heading, so the brands keep everything they have."
+const BRANDS_DIALOG_HELP =
+  "Tick a brand to file it here; untick it to put it back at the top of the tree. A brand moves with its campaigns, projects and files — this only changes the heading it sits under."
+const RENAME_DIALOG_HELP = "The brands inside keep their place — only the heading changes."
 
 /**
  * VX-NAV-FOLDER-SAVED-001 — a brand folder's own page: Global View narrowed to one heading.
@@ -73,6 +80,10 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
   const [error, setError] = useState<string | null>(null)
   /** Brand ids with a move in flight, so a double click can't fire the same write twice. */
   const [moving, setMoving] = useState<number[]>([])
+  // The rename dialog opens on its field (its header's (?) would otherwise take the first focus).
+  const renameInputRef = useRef<HTMLInputElement>(null)
+  // The brands dialog opens on its first checkbox, as it did before the (?) joined its header.
+  const brandListRef = useRef<HTMLUListElement>(null)
 
   const folder = brandFolders.find((f) => f.id === folderId) ?? null
   const brands = roots.filter((r) => r.brandFolderId === folderId)
@@ -90,15 +101,21 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
     // Until the list has answered, "not in it" only means "not known yet".
     if (!brandFoldersLoaded) return <p className="text-sm text-muted-foreground">Loading folder...</p>
     return (
-      <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium">This folder no longer exists.</p>
-        <p className="text-sm text-muted-foreground">
-          It may have been deleted — the brands that were in it are back at the top of the{" "}
-          <Link href="/dashboard/tasks" className="underline underline-offset-2">
-            Global View
-          </Link>
-          , with everything under them untouched.
-        </p>
+      <div className="flex flex-col items-start gap-1">
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm font-medium">This folder no longer exists.</p>
+          <HelpTip
+            label="About this missing folder"
+            content="It may have been deleted — the brands that were in it are back at the top of the Global View, with everything under them untouched."
+          />
+        </div>
+        <Link
+          href="/dashboard/tasks"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+        >
+          <ChevronLeft className="size-3.5" aria-hidden="true" />
+          Global View
+        </Link>
       </div>
     )
   }
@@ -172,6 +189,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
               <FolderClosed className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="truncate">{folder.name}</span>
             </h1>
+            <HelpTip label="About brand folders" content={FOLDER_HELP} />
             <Badge variant="secondary" className="shrink-0 rounded-full px-2.5 py-1">
               {brands.length} {brands.length === 1 ? "brand" : "brands"}
             </Badge>
@@ -227,7 +245,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
           brandFolderId={folder.id}
           emptyMessage={
             canEdit
-              ? "No brands are filed here yet. Use “Brands in this folder” to move some in — a folder is a heading, so the brands keep everything they have."
+              ? "No brands are filed here yet. Use “Brands in this folder” to move some in."
               : "No brands are filed here yet."
           }
         />
@@ -236,18 +254,22 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       {/* The brands of this folder, chosen from every brand in the workspace — one write per row, applied as it's
           clicked, because a Save button over a list of independent moves only hides which one failed. */}
       <Dialog open={brandsOpen} onOpenChange={(open) => !open && setBrandsOpen(false)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className="sm:max-w-md"
+          initialFocus={() => brandListRef.current?.querySelector<HTMLElement>('[role="checkbox"]') ?? true}
+        >
           <DialogHeader>
-            <DialogTitle>Brands in “{folder.name}”</DialogTitle>
-            <DialogDescription>
-              Tick a brand to file it here; untick it to put it back at the top of the tree. A brand moves with its
-              campaigns, projects and files — this only changes the heading it sits under.
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>Brands in “{folder.name}”</DialogTitle>
+              <HelpTip topic="Brands in this folder" content={BRANDS_DIALOG_HELP} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{BRANDS_DIALOG_HELP}</DialogDescription>
           </DialogHeader>
           {roots.length === 0 ? (
             <p className="text-sm text-muted-foreground">There are no brands in this workspace yet.</p>
           ) : (
-            <ul className="-mx-2 flex max-h-80 flex-col overflow-y-auto px-2">
+            <ul ref={brandListRef} className="-mx-2 flex max-h-80 flex-col overflow-y-auto px-2">
               {roots.map((brand) => {
                 const inFolder = brand.brandFolderId === folderId
                 const elsewhere =
@@ -294,10 +316,14 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       </Dialog>
 
       <Dialog open={renameOpen} onOpenChange={(open) => !open && !busy && setRenameOpen(false)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" initialFocus={renameInputRef}>
           <DialogHeader>
-            <DialogTitle>Rename brand folder</DialogTitle>
-            <DialogDescription>The brands inside keep their place — only the heading changes.</DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>Rename brand folder</DialogTitle>
+              <HelpTip topic="Rename brand folder" content={RENAME_DIALOG_HELP} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{RENAME_DIALOG_HELP}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-1.5"
@@ -308,6 +334,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
           >
             <Label htmlFor="velox-folder-page-name">Folder Name</Label>
             <Input
+              ref={renameInputRef}
               id="velox-folder-page-name"
               autoFocus
               value={renameDraft}

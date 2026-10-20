@@ -7,16 +7,15 @@ import { ApiError, uploadPaymentQr } from "@/lib/api"
 import { publishCurrentUser, useCurrentUser } from "@/lib/hooks/use-current-user"
 import { IMAGE_MAX_BYTES, UPLOAD_IMAGE_TYPES, UPLOAD_IMAGE_TYPES_LABEL, checkImageUpload } from "@/lib/image-upload"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
+
+/** How saving works — the card's tip; the edit form keeps the one instruction that explains a disabled Save. */
+export const PAYOUT_SAVE_NOTE =
+  "The image and both fields are saved together, so choose the QR image again even if only the bank details changed. An empty field clears that value."
 
 const inputClass =
   "h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -88,8 +87,13 @@ export default function PayoutDetailsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Payout details</CardTitle>
-        <CardDescription>The QR code and bank account you get paid to.</CardDescription>
+        <div className="flex items-center gap-1.5">
+          <CardTitle>Payout details</CardTitle>
+          <HelpTip
+            topic="Payout details"
+            content={["The QR code and bank account you get paid to.", PAYOUT_SAVE_NOTE]}
+          />
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {error && <FormAlert variant="error">{error}</FormAlert>}
@@ -119,8 +123,13 @@ export default function PayoutDetailsCard() {
                 className="hidden"
               />
               <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-                <p className="text-sm font-medium text-foreground">{file ? file.name : "QR image"}</p>
-                <p>{UPLOAD_IMAGE_TYPES_LABEL}, up to 4 MB. Kept sharp and uncropped so it still scans.</p>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <p className="min-w-0 truncate text-sm font-medium text-foreground">{file ? file.name : "QR image"}</p>
+                  <HelpTip
+                    topic="QR image"
+                    content={`${UPLOAD_IMAGE_TYPES_LABEL}, up to 4 MB. Kept sharp and uncropped so it still scans.`}
+                  />
+                </div>
                 <Button
                   type="button"
                   variant="outline"
@@ -163,9 +172,9 @@ export default function PayoutDetailsCard() {
               </div>
             </div>
 
+            {/* Why Save waits for an image: the one thing to act on here, so it stays in view. */}
             <p className="text-xs text-muted-foreground">
-              The image and both fields are saved together, so choose the QR image again even if only the bank
-              details changed. An empty field clears that value.
+              Choose the QR image again, even if only the bank details changed.
             </p>
 
             <div className="flex justify-end gap-2">

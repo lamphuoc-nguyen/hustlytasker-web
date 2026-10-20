@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   useTable,
@@ -44,7 +44,7 @@ import { createFilterQuery, flattenFilterRules } from "@/components/reui/filters
 import type { FilterField, FilterQuery } from "@/components/reui/filters/filters-types"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/dialog"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   InputGroup,
   InputGroupAddon,
@@ -73,7 +74,7 @@ const MAX_PAGES = 20
 const DAY_MS = 1000 * 60 * 60 * 24
 const NO_VALUE = "__none__"
 
-interface RequestRow extends ClientRequestSummaryResponse {
+export interface RequestRow extends ClientRequestSummaryResponse {
   clientName: string | null
   parentClientName: string | null
 }
@@ -180,7 +181,8 @@ function RequestActions({
   )
 }
 
-function DeclineRequestsDialog({
+/** Exported for its tests. */
+export function DeclineRequestsDialog({
   targets,
   submitting,
   onClose,
@@ -192,6 +194,8 @@ function DeclineRequestsDialog({
   onConfirm: (note: string) => Promise<void>
 }) {
   const [note, setNote] = useState("")
+  // The reason box takes the focus as the dialog opens — not the (?) beside its label.
+  const noteRef = useRef<HTMLTextAreaElement>(null)
   const count = targets?.length ?? 0
   const single = count === 1 && targets ? targets[0] : null
 
@@ -209,7 +213,7 @@ function DeclineRequestsDialog({
 
   return (
     <Dialog open={targets !== null} onOpenChange={(next) => !next && close()}>
-      <DialogContent>
+      <DialogContent initialFocus={noteRef}>
         <DialogHeader>
           <DialogTitle>{single ? "Decline this request?" : `Decline ${count} requests?`}</DialogTitle>
           <DialogDescription>
@@ -227,14 +231,20 @@ function DeclineRequestsDialog({
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="decline-note" className="text-sm font-medium text-foreground">
-              Reason <span className="font-normal text-muted-foreground">(optional)</span>
-            </label>
-            <p className="-mt-0.5 text-xs text-muted-foreground">
-              Shown to the client on the Requests page of their portal.
-            </p>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="decline-note" className="text-sm font-medium text-foreground">
+                Reason <span className="font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <HelpTip
+                topic="Reason"
+                content="Shown to the client on the Requests page of their portal."
+                descriptionId="decline-note-help"
+              />
+            </div>
             <textarea
+              ref={noteRef}
               id="decline-note"
+              aria-describedby="decline-note-help"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g. Outside our scope this month..."
@@ -667,8 +677,10 @@ export default function TaskRequestsView() {
       <div className="flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader>
-            <CardTitle>Task Requests</CardTitle>
-            <CardDescription>Review the tasks your clients ask for.</CardDescription>
+            <div className="flex items-center gap-1.5">
+              <CardTitle>Task Requests</CardTitle>
+              <HelpTip topic="Task Requests" content="Review the tasks your clients ask for." />
+            </div>
           </CardHeader>
           <CardContent>
             <Empty>
@@ -696,19 +708,19 @@ export default function TaskRequestsView() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <h1 className="font-heading text-2xl font-semibold text-foreground">Task Requests</h1>
-          {!loading && (
-            <Badge variant="secondary" className="rounded-full px-2.5 py-1">
-              {rows.length} pending
-            </Badge>
-          )}
+          <HelpTip
+            topic="Task Requests"
+            content="Requests your clients sent through their share links. Accepting one creates an unassigned task on the Task Board."
+          />
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Requests your clients sent through their share links. Accepting one creates an unassigned
-          task on the Task Board.
-        </p>
+        {!loading && (
+          <Badge variant="secondary" className="rounded-full px-2.5 py-1">
+            {rows.length} pending
+          </Badge>
+        )}
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}

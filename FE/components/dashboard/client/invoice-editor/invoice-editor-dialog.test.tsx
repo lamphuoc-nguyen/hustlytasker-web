@@ -209,6 +209,51 @@ describe("InvoiceEditorDialog — the sheet", () => {
   })
 })
 
+describe("InvoiceEditorDialog — the settings panel's help tips (QA-OUTPUT/help-tips)", () => {
+  /** The (?) after a panel field's label: named after it, holding the sentence that used to sit under the field. */
+  function tip(topic: string) {
+    return screen.getByRole("button", { name: `About ${topic}` })
+  }
+
+  it("keeps what the panel's fields do behind a (?) next to each label; the controls keep it as their description", async () => {
+    open()
+    await ready()
+
+    expect(tip(COPY.bankDetails)).toHaveAccessibleDescription(COPY.bankHelp)
+    expect(screen.getByRole("combobox", { name: COPY.bankDetails })).toHaveAccessibleDescription(COPY.bankHelp)
+    expect(screen.getByText(COPY.bankHelp)).not.toBeVisible()
+
+    expect(tip(COPY.currency)).toHaveAccessibleDescription(COPY.currencyHelp)
+    // CurrencySelect passes aria-describedby to its trigger, so the picker keeps the sentence too.
+    expect(screen.getByRole("combobox", { name: COPY.currencyAria })).toHaveAccessibleDescription(COPY.currencyHelp)
+    expect(screen.getByText(COPY.currencyHelp)).not.toBeVisible()
+
+    expect(tip(COPY.useDeposit)).toHaveAccessibleDescription(COPY.depositHelp(CLIENT.name))
+    expect(screen.getByRole("switch", { name: COPY.useDeposit })).toHaveAccessibleDescription(
+      COPY.depositHelp(CLIENT.name),
+    )
+    expect(screen.getByText(COPY.depositHelp(CLIENT.name))).not.toBeVisible()
+    // The balance is a figure: it stays printed.
+    expect(screen.getByText(/^Deposit balance /)).toBeVisible()
+
+    // Every grouping choice is explained in one tip; the toggle keeps it as its description.
+    const grouping = tip(COPY.grouping)
+    for (const help of Object.values(COPY.groupingHelp)) {
+      expect(grouping).toHaveAccessibleDescription(expect.stringContaining(help))
+    }
+    expect(screen.getByRole("group", { name: COPY.grouping })).toHaveAccessibleDescription(
+      expect.stringContaining(COPY.groupingHelp.off),
+    )
+
+    // Send: the state line stays printed; the "Send to" field's explanation moves into its tip.
+    expect(screen.getByText(COPY.sendOff(CLIENT.name))).toBeVisible()
+    fireEvent.click(screen.getByRole("switch", { name: COPY.sendSwitch }))
+    expect(await screen.findByRole("textbox", { name: COPY.sendTo })).toHaveAccessibleDescription(COPY.sendToHelp)
+    expect(tip(COPY.sendTo)).toHaveAccessibleDescription(COPY.sendToHelp)
+    expect(screen.getByText(COPY.sendToHelp)).not.toBeVisible()
+  })
+})
+
 describe("InvoiceEditorDialog — the agency's name in the From block (owner decision 2026-10-20)", () => {
   it("opens filled with it, as text, with nothing to bill and no billing profile (no server preview yet)", async () => {
     vi.mocked(getUnbilledTasks).mockResolvedValue(ok([]))

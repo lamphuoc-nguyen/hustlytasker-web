@@ -2,8 +2,9 @@
 
 import { X } from "lucide-react"
 
+import { HelpTip } from "@/components/ui/help-tip"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
-import { ClientContactsSection } from "@/components/dashboard/client-contacts/client-contacts-section"
+import { ClientContactsSection, clientContactsHelp } from "@/components/dashboard/client-contacts/client-contacts-section"
 import type { ContactProjectOption } from "@/components/dashboard/client-contacts/client-contact-dialog"
 
 /** The project page's "Client contacts" card opens this: the same directory as the brand sheet, scoped to the page. */
@@ -35,7 +36,10 @@ export function ClientContactsSheet({
       <SheetContent showCloseButton={false} className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-md">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="min-w-0">
-            <SheetTitle className="font-heading text-lg font-semibold">Client contacts</SheetTitle>
+            <div className="flex items-center gap-1.5">
+              <SheetTitle className="font-heading text-lg font-semibold">Client contacts</SheetTitle>
+              <HelpTip topic="Client contacts" content={clientContactsHelp(brandName)} />
+            </div>
             <p className="truncate text-xs text-muted-foreground">{pageName}</p>
           </div>
           <SheetClose

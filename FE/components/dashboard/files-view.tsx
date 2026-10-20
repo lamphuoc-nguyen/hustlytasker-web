@@ -54,6 +54,7 @@ import {
 import {
   FolderNameDialog,
   MoveDialog,
+  RECENTLY_DELETED_HELP,
   RecentlyDeletedList,
   ShareLinksList,
 } from "@/components/dashboard/files/files-panels"
@@ -88,6 +89,7 @@ import {
 import { UploadAbortedError, isReviewUploadable, uploadFileToReviewLibrary } from "@/lib/review-upload"
 import { downloadReviewFolder, startBrowserDownload } from "@/lib/review-folder-download"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -1466,14 +1468,23 @@ export default function FilesView({ initialAssetId, embeddedRootId }: { initialA
           {section === "assets" && (
             <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Workspace</p>
           )}
-          <h1 className="truncate font-heading text-2xl font-semibold text-foreground">{sectionTitle}</h1>
-          {section === "assets" && (
-            <p className="text-xs text-muted-foreground">
-              {readOnly
-                ? "Files of your projects and tasks. Open one of your folders to upload into it."
-                : "Everything you clean goes to Trash first — restore it from there before it's deleted for good."}
-            </p>
-          )}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1 className="truncate font-heading text-2xl font-semibold text-foreground">{sectionTitle}</h1>
+            {/* What the page is for waits behind the (?) — Recently Deleted's restore rule too, said once here
+                rather than above its list. */}
+            {(section === "assets" || section === "recently-deleted") && (
+              <HelpTip
+                topic={sectionTitle}
+                content={
+                  section === "recently-deleted"
+                    ? RECENTLY_DELETED_HELP
+                    : readOnly
+                      ? "Files of your projects and tasks. Open one of your folders to upload into it."
+                      : "Everything you clean goes to Trash first — restore it from there before it's deleted for good."
+                }
+              />
+            )}
+          </div>
         </div>
         {section !== "recently-deleted" && (
           <div className="flex flex-wrap items-center gap-2.5">

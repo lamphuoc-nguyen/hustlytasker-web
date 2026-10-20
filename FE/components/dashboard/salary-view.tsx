@@ -33,6 +33,7 @@ import { editorName } from "@/components/dashboard/salary/salary-format"
 import TasksWithoutPeriod from "@/components/dashboard/salary/tasks-without-period"
 import { usePeriodDetail } from "@/components/dashboard/salary/use-period-detail"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 
@@ -278,10 +279,12 @@ function SalaryPage({
           <span className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <ShieldAlert className="size-5" aria-hidden="true" />
           </span>
-          <h2 className="text-base font-semibold text-foreground">Payroll is for the team&apos;s owner and admins</h2>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-semibold text-foreground">Payroll is for the team&apos;s owner and admins</h2>
+            <HelpTip topic="payroll access" content="Your own pay is on your profile page under My pay." />
+          </div>
           <p className="max-w-sm text-sm text-muted-foreground">
-            Ask the team owner to make you a team admin if you need to see or record pay. Your own pay is on your
-            profile page under My pay.
+            Ask the team owner to make you a team admin if you need to see or record pay.
           </p>
         </div>
       </div>

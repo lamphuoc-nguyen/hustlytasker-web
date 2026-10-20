@@ -17,6 +17,7 @@ import { cn, getInitials } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DateField } from "@/components/ui/date-field"
@@ -171,13 +172,22 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
         <span className="text-xs text-muted-foreground">{scopeDetail}</span>
       </div>
       <ReportScopeNote scope={scope} className="-mt-3 text-xs font-medium text-foreground" />
-      <p className="-mt-3 text-xs text-muted-foreground">
-        {preset === "period"
-          ? `Every task in ${scopeWords}.`
-          : `Tasks of ${scopeWords} due in this range — tasks with no due date, by when they were created.`}{" "}
-        Each task counts once; its outputs and versions aren&apos;t extra tasks. Cancelled tasks are left out.
-        {preset !== "period" && scope?.periodId ? " For a range across periods, pick All periods." : ""}
-      </p>
+      {/* Which tasks are counted stays in view; how they are counted waits behind the (?). */}
+      <div className="-mt-3 flex items-center gap-1.5">
+        <p className="text-xs text-muted-foreground">
+          {preset === "period" ? `Every task in ${scopeWords}.` : `Tasks of ${scopeWords} due in this range.`}
+        </p>
+        <HelpTip
+          topic="what's counted"
+          content={[
+            preset === "period"
+              ? `Every task in ${scopeWords}.`
+              : `Tasks of ${scopeWords} due in this range — tasks with no due date, by when they were created.`,
+            "Each task counts once; its outputs and versions aren't extra tasks. Cancelled tasks are left out.",
+            ...(preset !== "period" && scope?.periodId ? ["For a range across periods, pick All periods."] : []),
+          ]}
+        />
+      </div>
 
       {badRange ? (
         <FormAlert variant="error">The start date is after the end date.</FormAlert>
@@ -195,7 +205,8 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
             <Stat
               label="Tasks"
               value={String(data.tasks)}
-              detail={`${data.completed} completed · ${data.tasks - data.completed} open · parents counted once, outputs aren't tasks`}
+              detail={`${data.completed} completed · ${data.tasks - data.completed} open`}
+              hint="Parents counted once, outputs aren't tasks."
             />
             <Stat
               label="On-time delivery"
@@ -203,10 +214,15 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
               detail={
                 data.completedWithDueDate
                   ? `${data.onTimeCompleted} of ${data.completedWithDueDate} finished by the due date they had`
-                  : "Nothing to rate: no completed task with a due date here — that's not a low score"
+                  : "Nothing to rate"
               }
               // VX-E17: how "on time" is decided, so the number can be trusted.
-              hint={`On time = completed at or before the due date the task had when it was completed${data.timeZone ? ` (times in ${data.timeZone})` : ""}. Completed tasks without a due date then aren't counted either way.`}
+              hint={[
+                ...(data.completedWithDueDate
+                  ? []
+                  : ["Nothing to rate: no completed task with a due date here — that's not a low score."]),
+                `On time = completed at or before the due date the task had when it was completed${data.timeZone ? ` (times in ${data.timeZone})` : ""}. Completed tasks without a due date then aren't counted either way.`,
+              ]}
             />
             <Stat
               label="Awaiting review"
@@ -216,7 +232,7 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
             <Stat
               label="Overdue"
               value={String(data.overdue)}
-              detail="Open tasks past their due date"
+              hint="Open tasks past their due date."
               tone={data.overdue > 0 ? "warn" : undefined}
             />
           </div>
@@ -249,14 +265,16 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
 
             <Card className="flex flex-col gap-4 p-5">
               <div className="flex items-baseline justify-between gap-2">
-                <h2 className="font-heading text-lg font-semibold">Open work per person</h2>
+                <div className="flex items-center gap-1.5">
+                  <h2 className="font-heading text-lg font-semibold">Open work per person</h2>
+                  {/* VX-E17: capacity (hours against estimates) isn't available — said in the tip, the counts stay. */}
+                  <HelpTip
+                    topic="Open work per person"
+                    content="Team capacity isn't available — tasks carry no hour estimates. These are open task counts."
+                  />
+                </div>
                 <span className="text-xs text-muted-foreground">Task counts</span>
               </div>
-              {/* VX-E17: capacity (hours against estimates) isn't available — say so, and keep what is. */}
-              <p className="flex items-start gap-1.5 rounded-lg bg-muted px-2.5 py-2 text-xs text-muted-foreground">
-                <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                Team capacity isn&apos;t available — tasks carry no hour estimates. These are open task counts.
-              </p>
               {data.team.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nobody has tasks in this view.</p>
               ) : (
@@ -294,11 +312,12 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-secondary px-5 py-4 text-secondary-foreground">
-            <div>
+            <div className="flex items-center gap-1.5">
               <p className="font-heading text-base font-semibold">Review your production flow</p>
-              <p className="text-sm opacity-80">
-                Use the filters to find delayed work and deliverables waiting for a review — then open them from the project board.
-              </p>
+              <HelpTip
+                topic="Review your production flow"
+                content="Use the filters to find delayed work and deliverables waiting for a review — then open them from the project board."
+              />
             </div>
             {canSeeView(access, "WORKLOAD") && <Link
               href={clientId === undefined ? "/dashboard/team-performance" : `/dashboard/projects/${clientId}?view=workload${projectFolderId ? `&folder=${encodeURIComponent(projectFolderId)}` : ""}`}
@@ -353,17 +372,20 @@ function Stat({
 }: {
   label: string
   value: string
-  detail: string
+  /** Figures or a state under the value — never a description (that goes in `hint`). */
+  detail?: string
   tone?: "warn"
-  /** How the figure is worked out, shown under it. */
-  hint?: string
+  /** What the figure is and how it is worked out, behind a (?) after the label. An array is read as paragraphs. */
+  hint?: string | string[]
 }) {
   return (
     <Card className="flex flex-col gap-1.5 p-4">
-      <span className="text-sm text-muted-foreground">{label}</span>
+      <div className="flex items-center gap-1.5">
+        <span className="text-sm text-muted-foreground">{label}</span>
+        {hint && <HelpTip topic={label} content={hint} />}
+      </div>
       <span className={cn("font-heading text-3xl font-semibold tabular-nums", tone === "warn" && "text-destructive")}>{value}</span>
-      <span className="text-[11px] text-muted-foreground">{detail}</span>
-      {hint && <span className="border-t border-border pt-1.5 text-[10px] leading-snug text-muted-foreground/80">{hint}</span>}
+      {detail && <span className="text-[11px] text-muted-foreground">{detail}</span>}
     </Card>
   )
 }

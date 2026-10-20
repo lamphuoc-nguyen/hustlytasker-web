@@ -42,6 +42,7 @@ import {
 import { TERMINAL_PHASES, uploadStatusText, type UploadQueueItem } from "@/components/dashboard/files/upload-queue"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -76,9 +77,13 @@ export function EmptyState({ hasQuery, onUploadClick }: { hasQuery: boolean; onU
       {hasQuery ? (
         <p className="text-sm text-muted-foreground">No files match your search.</p>
       ) : !onUploadClick ? (
-        <p className="max-w-xs text-sm text-muted-foreground">
-          Nothing here yet. Files of your projects and tasks show up here — ask an admin to add or reorganise files.
-        </p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm text-muted-foreground">Nothing here yet.</p>
+          <HelpTip
+            topic="this folder"
+            content="Files of your projects and tasks show up here — ask an admin to add or reorganise files."
+          />
+        </div>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">Drag images, videos, or folders here to upload.</p>

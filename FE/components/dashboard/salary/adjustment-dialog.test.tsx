@@ -52,6 +52,22 @@ function renderDialog(target: AdjustmentTarget, defaultPeriodId: string | null =
 }
 
 describe("AdjustmentDialog", () => {
+  it("keeps the period rule behind the Period label's (?) and opens on the period picker", async () => {
+    const { dialog } = renderDialog({ userId: "u-an", name: "An Nguyen" })
+    expect(within(dialog).getByRole("button", { name: "About the period" })).toHaveAccessibleDescription(
+      "Adjustments go into an open period."
+    )
+    expect(within(dialog).getByText("Adjustments go into an open period.")).not.toBeVisible()
+    // The money consequence stays printed as the dialog's description.
+    expect(within(dialog).getByText("Adds to or takes from An Nguyen's base in an open period, with a reason.")).toBeVisible()
+    // Focus starts on the picker, not on the (?) before it.
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Period" })).toHaveFocus())
+    // The picker keeps the rule as its description (PeriodSelect passes aria-describedby to its trigger).
+    expect(within(dialog).getByRole("combobox", { name: "Period" })).toHaveAccessibleDescription(
+      "Adjustments go into an open period."
+    )
+  })
+
   it("deducts an amount with a reason in the open period", async () => {
     vi.mocked(createPayrollAdjustment).mockResolvedValue(okResponse(testAdjustment()))
     const { dialog, onAdded, onOpenChange } = renderDialog({ userId: "u-an", name: "An Nguyen" })

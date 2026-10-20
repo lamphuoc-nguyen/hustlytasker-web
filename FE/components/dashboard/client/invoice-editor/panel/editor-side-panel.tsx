@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -307,6 +308,13 @@ function TasksSection({
 // The picked option reads at a glance in both themes (the plain pressed tint is faint on a dark card).
 const PRESSED = "flex-1 data-pressed:border-ring data-pressed:font-semibold data-pressed:text-primary-ink"
 
+/** What each grouping choice prints — one tip after "Group by project", and the toggle's accessible description. */
+const GROUPING_HELP = [
+  `${COPY.groupingOff}: ${COPY.groupingHelp.off}`,
+  `${COPY.groupingHeadings}: ${COPY.groupingHelp.headings}`,
+  `${COPY.groupingLines}: ${COPY.groupingHelp.lines}`,
+]
+
 /** Group by project: Off · Headings (a bold heading per project, lines kept) · One line (per project). */
 function GroupingField({
   grouping,
@@ -319,9 +327,12 @@ function GroupingField({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span id="invoice-grouping-label" className="text-xs font-medium text-muted-foreground">
-        {COPY.grouping}
-      </span>
+      <div className="flex items-center gap-1.5">
+        <span id="invoice-grouping-label" className="text-xs font-medium text-muted-foreground">
+          {COPY.grouping}
+        </span>
+        <HelpTip topic={COPY.grouping} content={GROUPING_HELP} descriptionId="invoice-grouping-help" />
+      </div>
       <ToggleGroup
         variant="outline"
         size="sm"
@@ -345,9 +356,6 @@ function GroupingField({
           {COPY.groupingLines}
         </ToggleGroupItem>
       </ToggleGroup>
-      <p id="invoice-grouping-help" className="text-xs text-muted-foreground">
-        {COPY.groupingHelp[grouping]}
-      </p>
     </div>
   )
 }
@@ -397,9 +405,12 @@ function PaymentDetailsSection({ data, highlight, onProfileChange, onProfilesCha
         />
       ) : (
         <div className="flex flex-col gap-1">
-          <label htmlFor="invoice-bank-details" className="text-xs font-medium text-muted-foreground">
-            {COPY.bankDetails}
-          </label>
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="invoice-bank-details" className="text-xs font-medium text-muted-foreground">
+              {COPY.bankDetails}
+            </label>
+            <HelpTip topic={COPY.bankDetails} content={COPY.bankHelp} descriptionId="invoice-bank-details-help" />
+          </div>
           <Select
             items={items}
             value={doc.billingProfileId || null}
@@ -409,6 +420,7 @@ function PaymentDetailsSection({ data, highlight, onProfileChange, onProfilesCha
             <SelectTrigger
               id="invoice-bank-details"
               aria-invalid={profileIssue?.severity === "error" ? true : undefined}
+              aria-describedby="invoice-bank-details-help"
               className="h-9 w-full rounded-lg px-3 text-sm text-foreground"
             >
               <SelectValue className="min-w-0 flex-1 truncate text-left" />
@@ -421,20 +433,22 @@ function PaymentDetailsSection({ data, highlight, onProfileChange, onProfilesCha
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">{COPY.bankHelp}</p>
           {profileIssue && <p className="text-xs text-destructive">{profileIssue.message}</p>}
         </div>
       )}
       <div className="flex flex-col gap-1">
-        <span className="text-xs font-medium text-muted-foreground">{COPY.currency}</span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-medium text-muted-foreground">{COPY.currency}</span>
+          <HelpTip topic={COPY.currency} content={COPY.currencyHelp} descriptionId="invoice-currency-help" />
+        </div>
         <CurrencySelect
           value={doc.currency || profileCurrencyCode(profile)}
           onValueChange={onCurrencyChange}
           ariaLabel={COPY.currencyAria}
+          ariaDescribedBy="invoice-currency-help"
           disabled={creating}
           className="h-9 w-full rounded-lg"
         />
-        <p className="text-xs text-muted-foreground">{COPY.currencyHelp}</p>
         {currencyIssue && <p className="text-xs text-destructive">{currencyIssue.message}</p>}
       </div>
     </PanelSection>
@@ -470,12 +484,17 @@ function DepositSection({
         <>
           <p className="text-sm text-foreground">{COPY.depositBalance(formatUsd(balance))}</p>
           <Field orientation="horizontal">
-            <FieldContent>
+            <FieldContent className="flex-row items-center gap-1.5">
               <FieldLabel htmlFor="invoice-use-deposit">{COPY.useDeposit}</FieldLabel>
-              <FieldDescription>{COPY.depositHelp(client.name)}</FieldDescription>
+              <HelpTip
+                topic={COPY.useDeposit}
+                content={COPY.depositHelp(client.name)}
+                descriptionId="invoice-use-deposit-help"
+              />
             </FieldContent>
             <Switch
               id="invoice-use-deposit"
+              aria-describedby="invoice-use-deposit-help"
               checked={doc.useDeposit}
               disabled={creating}
               onCheckedChange={(checked) =>
@@ -565,9 +584,12 @@ function SendSection({ highlight, onSendChange }: PanelProps) {
       </Field>
       {doc.sendEmail && (
         <div className="flex flex-col gap-1">
-          <label htmlFor="invoice-send-to" className="text-xs font-medium text-muted-foreground">
-            {COPY.sendTo}
-          </label>
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="invoice-send-to" className="text-xs font-medium text-muted-foreground">
+              {COPY.sendTo}
+            </label>
+            <HelpTip topic={COPY.sendTo} content={COPY.sendToHelp} descriptionId="invoice-send-to-help" />
+          </div>
           <Input
             id="invoice-send-to"
             data-field="sendTo"
@@ -578,16 +600,13 @@ function SendSection({ highlight, onSendChange }: PanelProps) {
             disabled={creating}
             maxLength={254}
             aria-invalid={issue?.severity === "error" ? true : undefined}
-            aria-describedby={issue ? "invoice-send-to-error" : "invoice-send-to-help"}
+            aria-describedby={issue ? "invoice-send-to-help invoice-send-to-error" : "invoice-send-to-help"}
             onChange={(event) => setText(event.target.value)}
             onBlur={(event) => {
               setText(null)
               if (event.target.value !== sendTo) onSendChange({ sendTo: event.target.value })
             }}
           />
-          <p id="invoice-send-to-help" className="text-xs text-muted-foreground">
-            {COPY.sendToHelp}
-          </p>
           {issue && (
             <p id="invoice-send-to-error" className="text-xs text-destructive">
               {issue.message}

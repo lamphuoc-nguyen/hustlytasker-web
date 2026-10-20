@@ -76,13 +76,21 @@ import { assigneeErrorMessage } from "@/lib/task-errors"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import type { TaskColumn } from "@/lib/task-status"
 import { NO_SORT, sortTasks, type TaskSort } from "@/lib/task-sort"
-import { cn, getInitials } from "@/lib/utils"
+import { getInitials } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 import ProjectTimelineControl from "@/components/dashboard/project/project-timeline-control"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
-import { NewPageDialog, pagePreview, ProjectPageSheet } from "@/components/dashboard/project/project-pages"
+import { NewPageDialog, pageKindDescription, pagePreview, ProjectPageSheet } from "@/components/dashboard/project/project-pages"
+import {
+  BRIEF_CARD_HELP,
+  CLIENT_CONTACTS_CARD_HELP,
+  LINKS_CARD_HELP,
+  RAW_FILES_CARD_HELP,
+  ResourceCard,
+} from "@/components/dashboard/project/project-resource-card"
 import {
   SortPopover,
   ToolbarCount,
@@ -106,7 +114,6 @@ import { toast } from "@/components/ui/toast"
 import { ShareClientLinkDialog } from "@/components/dashboard/client/share-client-link-dialog"
 import ShareProjectDialog from "@/components/dashboard/project/share-project-dialog"
 import DiscussionDock from "@/components/dashboard/project/discussion-dock"
-import WhereFilesGo from "@/components/dashboard/where-files-go"
 import {
   createTasksInScope,
   moveTasksToStage,
@@ -777,13 +784,23 @@ export default function ProjectView({
     if (treeEnabled && !isWorkspaceAdmin && !treeLoading) {
       return (
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">This project isn&apos;t one of yours.</p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-medium">This project isn&apos;t one of yours.</p>
+            <HelpTip
+              topic="project access"
+              content={[
+                "You see the projects you have a task in.",
+                "Ask an admin of this workspace if you need this project.",
+              ]}
+            />
+          </div>
+          {/* The way to your own work stays a visible link — a tip can't hold one. */}
           <p className="text-sm text-muted-foreground">
-            You see the projects you have a task in. Your work is on the{" "}
+            Your work is on the{" "}
             <Link href="/dashboard/tasks" className="underline underline-offset-2">
               task list
             </Link>
-            ; ask an admin of this workspace if you need this project.
+            .
           </p>
         </div>
       )
@@ -944,7 +961,10 @@ export default function ProjectView({
           {canSetUpFolder && <Button size="sm" onClick={() => setSetupFolder(openFolder)}>Set up folder content</Button>}
         </div>}
         {contentFolderId && <div className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-xs text-muted-foreground">
-          <p className="flex-1">This folder has its own content. Empty sections stay empty.</p>
+          <div className="flex flex-1 items-center gap-1.5">
+            <p>This folder has its own content.</p>
+            <HelpTip topic="this folder's content" content="Empty sections stay empty." />
+          </div>
           {folderResources?.parentReadable && <button className="underline" onClick={leaveFolder}>Open project</button>}
           {(canEditBrief || canEditLinks || canEditContacts || isWorkspaceAdmin) && <button className="underline" onClick={() => setSetupFolder(openFolder)}>Copy from project</button>}
         </div>}
@@ -954,15 +974,16 @@ export default function ProjectView({
             {(!shownFolderId || folderResources?.briefVisible) && <ResourceCard
               icon={FileText}
               title="Brief"
-              description={briefText ?? "Campaign goals, audience and deliverables"}
+              help={BRIEF_CARD_HELP}
+              description={briefText}
               onClick={() => setBriefOpen(true)}
             />}
             {(!shownFolderId || folderResources?.filesVisible) && <ResourceCard
               icon={FolderOpen}
               title="Raw files & Assets"
-              description={openingFolder ? "Opening folder..." : "Uploads go to storage — they don't create tasks"}
+              help={RAW_FILES_CARD_HELP}
+              description={openingFolder ? "Opening folder..." : null}
               onClick={!openingFolder ? () => void openProjectFolder() : undefined}
-              extra={<WhereFilesGo />}
             />}
             {pages
               .filter((p) => p.section === "PRODUCTION")
@@ -971,6 +992,7 @@ export default function ProjectView({
                   key={page.id}
                   icon={page.kind === "DOCUMENT" ? FileText : Link2}
                   title={page.title}
+                  help={pageKindDescription(page.kind)}
                   description={pagePreview(page, briefPreview)}
                   onClick={() => setOpenPage(page)}
                 />
@@ -979,6 +1001,7 @@ export default function ProjectView({
             {(!shownFolderId || folderResources?.linksVisible) && <ResourceCard
               icon={Link2}
               title="Links"
+              help={LINKS_CARD_HELP}
               description={
                 links.length === 0
                   ? "No links yet."
@@ -994,7 +1017,7 @@ export default function ProjectView({
               <ResourceCard
                 icon={UsersRound}
                 title="Client contacts"
-                description="Who at the client gets updates and their own review link, and on which channels."
+                help={CLIENT_CONTACTS_CARD_HELP}
                 onClick={() => setContactsOpen(true)}
               />
             )}
@@ -1005,6 +1028,7 @@ export default function ProjectView({
                   key={page.id}
                   icon={page.kind === "DOCUMENT" ? FileText : Link2}
                   title={page.title}
+                  help={pageKindDescription(page.kind)}
                   description={pagePreview(page, briefPreview)}
                   onClick={() => setOpenPage(page)}
                 />
@@ -1448,44 +1472,6 @@ export default function ProjectView({
           />
         </>
       )}
-    </div>
-  )
-}
-
-/** A resource card on the project header: its name, and a preview of what's inside. The whole card opens it. */
-function ResourceCard({
-  icon: Icon,
-  title,
-  description,
-  onClick,
-  extra,
-}: {
-  icon: React.ComponentType<{ className?: string }>
-  title: string
-  description: string
-  onClick?: () => void
-  /** A small control at the foot of the card (it sits above the card's own click). */
-  extra?: React.ReactNode
-}) {
-  return (
-    <div
-      className={cn(
-        "relative flex h-28 w-60 shrink-0 flex-col gap-1.5 rounded-xl border border-border bg-background/60 px-3.5 py-3 transition-colors",
-        onClick ? "hover:border-ring hover:bg-accent/40" : "opacity-70"
-      )}
-    >
-      <span className="flex items-center gap-2 text-sm font-semibold">
-        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        {onClick ? (
-          <button type="button" onClick={onClick} className="truncate text-left after:absolute after:inset-0">
-            {title}
-          </button>
-        ) : (
-          <span className="truncate">{title}</span>
-        )}
-      </span>
-      <span className="line-clamp-3 text-xs text-muted-foreground">{description}</span>
-      {extra && <span className="relative z-10 mt-auto w-fit">{extra}</span>}
     </div>
   )
 }

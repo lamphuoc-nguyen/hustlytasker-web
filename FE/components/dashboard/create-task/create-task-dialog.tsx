@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import TaskStepper from "@/components/dashboard/create-task/task-stepper"
 import StepGeneral from "@/components/dashboard/create-task/step-general"
 import StepVideo from "@/components/dashboard/create-task/step-video"
@@ -308,13 +309,12 @@ function CreateTaskWizard({
   return (
     <>
       <div className="flex items-start justify-between gap-3 p-5 pb-0">
-        <div>
+        {/* The step's hint waits behind the (?): the stepper and the fields already say what each step holds. */}
+        <div className="flex items-center gap-1.5">
           <h2 className="text-base font-semibold text-foreground">
             Step {step}. {steps.titles[step - 1]}:
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {steps.subtitles[step - 1]}
-          </p>
+          <HelpTip topic={`Step ${step}. ${steps.titles[step - 1]}`} content={steps.subtitles[step - 1]} />
         </div>
         <DialogClose
           aria-label="Close"

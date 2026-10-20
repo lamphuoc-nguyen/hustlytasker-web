@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { Check, Copy, FolderClosed, FolderTree, Globe, Lock, RefreshCw, Settings2, UserPlus, X } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Check, Copy, FolderTree, Globe, Lock, RefreshCw, Settings2, UserPlus, X } from "lucide-react"
 
 import {
   ApiError,
@@ -17,6 +17,7 @@ import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-work
 import ProjectAccessCheck from "@/components/dashboard/project/project-access-check"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
@@ -117,6 +118,8 @@ export default function ShareProjectDialog({
 
   // Members
   const [memberQuery, setMemberQuery] = useState("")
+  // The search box takes the focus as the dialog opens, as it did before the (?) tips came above it.
+  const memberSearchRef = useRef<HTMLInputElement>(null)
   const [inviting, setInviting] = useState(false)
 
   // Guests
@@ -347,9 +350,19 @@ export default function ShareProjectDialog({
         : "Keep (forever)"
       : EXPIRY_LABELS[c]
 
+  // Why the scope line reads as it does — behind the (?) at its end.
+  const scopeHelp = [
+    ...(isBrand ? ["Campaigns added later are covered too."] : []),
+    ...(folderName
+      ? [
+          `You're in the ${folderName} folder. Folders sort your team's tasks and never appear on a client link, so a folder can't be shared by itself.`,
+        ]
+      : []),
+  ]
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent initialFocus={memberSearchRef} className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Share {projectName}</DialogTitle>
           <DialogDescription>Project access · invitations and link permissions</DialogDescription>
@@ -357,45 +370,49 @@ export default function ShareProjectDialog({
 
         {/* VX-R11: everything below is scoped to the PROJECT, whichever subfolder the page was filtered to when
             Share was opened. Say so here rather than let the folder in the tree imply a smaller share. */}
-        <div className="flex flex-col gap-1.5 rounded-lg bg-muted/50 p-2.5 text-xs text-muted-foreground">
-          <span className="flex items-start gap-1.5">
-            <FolderTree className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              {isBrand ? (
-                <>
-                  A link here covers <b className="font-medium text-foreground">{projectName}</b>
-                  {campaigns.length > 0 ? (
-                    <>
-                      {" "}
-                      and its {campaigns.length} campaign{campaigns.length === 1 ? "" : "s"} ({campaigns.join(", ")})
-                    </>
-                  ) : null}
-                  . Campaigns added later are covered too.
-                </>
-              ) : (
-                <>
-                  A link here covers <b className="font-medium text-foreground">{projectName}</b> only — not the rest
-                  of its brand.
-                </>
-              )}
-            </span>
+        <div className="flex items-start gap-1.5 rounded-lg bg-muted/50 p-2.5 text-xs text-muted-foreground">
+          <FolderTree className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {isBrand ? (
+              <>
+                A link here covers <b className="font-medium text-foreground">{projectName}</b>
+                {campaigns.length > 0 ? (
+                  <>
+                    {" "}
+                    and its {campaigns.length} campaign{campaigns.length === 1 ? "" : "s"} ({campaigns.join(", ")})
+                  </>
+                ) : null}
+                .
+              </>
+            ) : (
+              <>
+                A link here covers <b className="font-medium text-foreground">{projectName}</b> only — not the rest of
+                its brand.
+              </>
+            )}
+            {scopeHelp.length > 0 && (
+              <>
+                {" "}
+                <HelpTip topic="what a link covers" content={scopeHelp} />
+              </>
+            )}
           </span>
-          {folderName && (
-            <span className="flex items-start gap-1.5">
-              <FolderClosed className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                You&apos;re in the <b className="font-medium text-foreground">{folderName}</b> folder. Folders sort
-                your team&apos;s tasks and never appear on a client link, so a folder can&apos;t be shared by itself.
-              </span>
-            </span>
-          )}
         </div>
 
         {/* ---- Project members ---- */}
         <section className="flex flex-col gap-2" aria-label="Project members">
-          <h3 className="text-sm font-semibold">Project members</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold">Project members</h3>
+            {/* VX-R10: this once said "team members see every project", which the server has never agreed with — the
+                brands list is workspace ADMIN+, so a member never reaches this page at all. */}
+            <HelpTip
+              topic="Project members"
+              content="Admins and owners see every project in this workspace. Members work from the task list — Brands and projects don't open for them."
+            />
+          </div>
           <div className="flex gap-2">
             <input
+              ref={memberSearchRef}
               value={memberQuery}
               onChange={(e) => setMemberQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -430,19 +447,19 @@ export default function ShareProjectDialog({
               <li className="py-1.5 text-xs text-muted-foreground">Nobody on the team matches — Invite adds them.</li>
             )}
           </ul>
-          {/* VX-R10: this said "team members see every project", which the server has never agreed with — the
-              brands list is workspace ADMIN+, so a member never reaches this page at all. */}
-          <p className="text-xs text-muted-foreground">
-            Admins and owners see every project in this workspace. Members work from the task list — Brands and
-            projects don&apos;t open for them.
-          </p>
         </section>
 
         <ProjectAccessCheck workspaceId={workspaceId} projectId={projectId} members={members} tasks={tasks} />
 
         {/* ---- Project guests ---- */}
         <section className="flex flex-col gap-2" aria-label="Project guests">
-          <h3 className="text-sm font-semibold">Project guests</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold">Project guests</h3>
+            <HelpTip
+              topic="Project guests"
+              content={`Each guest gets their own link by email — naming the project, the role and its ${GUEST_LINK_DAYS}-day expiry.`}
+            />
+          </div>
           <div className="flex flex-wrap gap-2">
             <input
               type="email"
@@ -506,9 +523,6 @@ export default function ShareProjectDialog({
               ))}
             </ul>
           )}
-          <p className="text-xs text-muted-foreground">
-            Each guest gets their own link by email — naming the project, the role and its {GUEST_LINK_DAYS}-day expiry.
-          </p>
         </section>
 
         <Separator />
@@ -587,8 +601,11 @@ export default function ShareProjectDialog({
             general &&
             mode === "LINK" && (
               <p className="text-xs text-muted-foreground">
-                A link is live{general.expiresAt ? ` until ${formatDate(general.expiresAt)}` : ""}. Its address is
-                only shown when it&apos;s created — recreate it to get one to copy (the old one stops working).
+                A link is live{general.expiresAt ? ` until ${formatDate(general.expiresAt)}` : ""}.{" "}
+                <HelpTip
+                  topic="the live link"
+                  content="Its address is only shown when it's created — recreate it to get one to copy (the old one stops working)."
+                />
               </p>
             )
           )}

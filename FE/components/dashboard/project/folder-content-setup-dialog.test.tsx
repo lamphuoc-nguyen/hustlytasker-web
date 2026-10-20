@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { getFolderCopySource, previewFolderCopy, applyFolderCopy, activateFolder } from "@/lib/api"
 import type { ProjectFolderResponse, CopyCatalog, CopyPreview, CopyResult } from "@/lib/api"
-import { FolderContentSetupDialog } from "./folder-content-setup-dialog"
+import { FolderContentSetupDialog, FolderPendingList } from "./folder-content-setup-dialog"
 
 vi.mock("@/lib/api", () => ({ getFolderCopySource: vi.fn(), previewFolderCopy: vi.fn(), applyFolderCopy: vi.fn(), activateFolder: vi.fn(), activateEmptyFolders: vi.fn(), revertFolderCopy: vi.fn(), deactivateFolder: vi.fn() }))
 const folder = { id: "folder-a", name: "October videos", resourceMode: "PENDING" } as ProjectFolderResponse
@@ -40,5 +40,49 @@ describe("folder setup", () => {
     await screen.findByLabelText("Copy the project brief")
     expect(screen.queryByRole("button", { name: "Activate folder" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Return to pending" })).not.toBeInTheDocument()
+  })
+})
+
+// Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): the instruction stays printed; how a copy behaves, what copying a contact
+// brings, and what a pending folder is sit behind (?) tips.
+describe("folder setup — help tips", () => {
+  const COPY = "Copies are independent. Project content, task attachments and existing client links stay in place."
+  const CONTACTS = "Contact details only. All notification channels start off; no invitations or access are copied."
+
+  it("keeps the instruction printed and moves the copy rules into the title's (?)", async () => {
+    render(<FolderContentSetupDialog workspaceId="ws" folder={folder} canActivate isOwner onClose={vi.fn()} onChanged={vi.fn()} />)
+    await screen.findByLabelText("Copy the project brief")
+
+    expect(screen.getByText("Choose what to copy from the project.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About folder content" })).toHaveAccessibleDescription(COPY)
+    // The dialog is still described by both sentences — the second only for screen readers.
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(`Choose what to copy from the project. ${COPY}`)
+    expect(screen.getByText(COPY, { selector: "span[hidden]" })).not.toBeVisible()
+    expect(screen.getByText(COPY, { selector: ".sr-only" })).toBeInTheDocument()
+  })
+
+  it("puts what copying a contact brings in the Client contacts group's (?); the group keeps its own name", async () => {
+    vi.mocked(getFolderCopySource).mockResolvedValue(envelope({
+      ...catalog,
+      contactsAllowed: true,
+      source: { ...catalog.source, contacts: [{ id: "contact-1", name: "Mai Tran" }] },
+    } as CopyCatalog))
+    render(<FolderContentSetupDialog workspaceId="ws" folder={folder} canActivate isOwner onClose={vi.fn()} onChanged={vi.fn()} />)
+
+    expect(await screen.findByRole("group", { name: "Client contacts" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "About Client contacts" })).toHaveAccessibleDescription(CONTACTS)
+    expect(screen.getByText(CONTACTS)).not.toBeVisible()
+    expect(screen.getByLabelText("Mai Tran")).toBeInTheDocument()
+  })
+
+  it("the list of folders waiting for setup explains itself behind its (?)", () => {
+    const pending = [{ ...folder }, { id: "folder-b", name: "November videos", resourceMode: "INDEPENDENT" } as ProjectFolderResponse]
+    render(<FolderPendingList workspaceId="ws" folders={pending} onSetUp={vi.fn()} onChanged={vi.fn()} />)
+    const text = "These folders still show the project's shared content. Activate empty, or select content to copy first."
+
+    expect(screen.getByRole("heading", { name: "Folders waiting for setup" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Folders waiting for setup" })).toHaveAccessibleDescription(text)
+    expect(screen.getByText(text)).not.toBeVisible()
+    expect(screen.getByLabelText("October videos")).toBeInTheDocument()
   })
 })

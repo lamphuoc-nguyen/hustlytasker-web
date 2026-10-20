@@ -15,6 +15,7 @@ import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
 import { useNotifications } from "@/lib/hooks/use-notifications"
 import { usePendingClientRequestCount } from "@/lib/hooks/use-pending-client-request-count"
 import { buttonVariants } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import TaskRequestsView from "@/components/dashboard/task-requests-view"
 import MyInvitationsView from "@/components/dashboard/my-invitations-view"
 import NotificationsView from "@/components/dashboard/notifications-view"
@@ -121,12 +122,12 @@ function BillingSection({ profileId }: { profileId: string | null }) {
 
   return (
     <section className="flex flex-col gap-3">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <CreditCard className="size-4" aria-hidden="true" />
           Billing &amp; storage
         </h2>
-        <p className="text-sm text-muted-foreground">Payment issues and storage warnings.</p>
+        <HelpTip topic="Billing & storage" content="Payment issues and storage warnings." />
       </div>
       {failed ? (
         <p className="text-sm text-muted-foreground">Couldn&apos;t read this plan&apos;s usage.</p>

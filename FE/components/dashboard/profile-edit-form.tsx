@@ -10,14 +10,9 @@ import type { UserResponse } from "@/lib/api"
 import { publishCurrentUser } from "@/lib/hooks/use-current-user"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 
 const NICKNAME_MAX = 100
@@ -137,13 +132,9 @@ export default function ProfileEditForm() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold text-foreground">
-          Edit Profile
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Update your photo, nickname and phone number.
-        </p>
+      <div className="flex items-center gap-1.5">
+        <h1 className="font-heading text-2xl font-semibold text-foreground">Edit Profile</h1>
+        <HelpTip topic="Edit Profile" content="Update your photo, nickname and phone number." />
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
@@ -153,8 +144,10 @@ export default function ProfileEditForm() {
         <div className="flex flex-col gap-6">
           <Card>
             <CardHeader>
-              <CardTitle>Basic Information</CardTitle>
-              <CardDescription>How you appear to your team</CardDescription>
+              <div className="flex items-center gap-1.5">
+                <CardTitle>Basic Information</CardTitle>
+                <HelpTip topic="Basic Information" content="How you appear to your team." />
+              </div>
             </CardHeader>
             <CardContent className="flex flex-col gap-5">
               <div className="flex items-center gap-4">
@@ -187,12 +180,14 @@ export default function ProfileEditForm() {
                   />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-foreground">Profile Photo</p>
-                  <p className="text-xs text-muted-foreground">
-                    {uploading
-                      ? "Uploading..."
-                      : `${UPLOAD_IMAGE_TYPES_LABEL}, up to 10 MB. Cropped to a square.`}
-                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-sm font-medium text-foreground">Profile Photo</p>
+                    <HelpTip
+                      topic="Profile Photo"
+                      content={`${UPLOAD_IMAGE_TYPES_LABEL}, up to 10 MB. Cropped to a square.`}
+                    />
+                  </div>
+                  {uploading && <p className="text-xs text-muted-foreground">Uploading...</p>}
                 </div>
               </div>
 

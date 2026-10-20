@@ -16,6 +16,7 @@ import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspac
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 
 type Channel = "all" | "inApp" | "email" | "push"
 type Status = "all" | "read" | "unread" | "emailed" | "notEmailed" | "invites"
@@ -151,6 +152,7 @@ export default function NotificationLogDialog({
     notEmailed: (entries ?? []).filter((e) => e.source === "NOTIFICATION" && e.email !== "SENT").length,
   }
   const weekAgo = openedAt - 7 * 86_400_000
+  const about = `What ${workspaceName ?? "your workspace"} told the team about its tasks, and the invitations that went out.`
   const groups = [
     { label: "This week", items: shown.filter((e) => Date.parse(e.createdAt) >= weekAgo) },
     { label: "Earlier", items: shown.filter((e) => Date.parse(e.createdAt) < weekAgo) },
@@ -160,13 +162,15 @@ export default function NotificationLogDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-3 sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Mail className="size-4 text-muted-foreground" />
-            Notification Log
-          </DialogTitle>
-          <DialogDescription>
-            What {workspaceName ?? "your workspace"} told the team about its tasks, and the invitations that went out.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle className="flex items-center gap-2">
+              <Mail className="size-4 text-muted-foreground" />
+              Notification Log
+            </DialogTitle>
+            <HelpTip topic="Notification Log" content={about} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{about}</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Channel">

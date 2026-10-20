@@ -7,6 +7,7 @@ import { getTaskMediaSummary } from "@/lib/api"
 import type { TaskMediaOutput } from "@/lib/api"
 import { formatClock } from "@/lib/format-timecode"
 import { buttonVariants } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
@@ -79,12 +80,15 @@ export default function TaskOutputsSection({
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-border px-3.5 py-3">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {outputs.length} outputs
-      </h3>
-      <p className="text-xs text-muted-foreground">
-        Each output has its own versions and review. They share this task&apos;s footage links.
-      </p>
+      <div className="flex items-center gap-1.5">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          {outputs.length} outputs
+        </h3>
+        <HelpTip
+          topic="outputs"
+          content="Each output has its own versions and review. They share this task's footage links."
+        />
+      </div>
 
       <ul className="flex flex-col divide-y divide-border">
         {outputs.map((output) => {

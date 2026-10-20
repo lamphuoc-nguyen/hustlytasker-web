@@ -43,7 +43,7 @@ import { createFilterQuery, flattenFilterRules } from "@/components/reui/filters
 import type { FilterField, FilterOption, FilterQuery } from "@/components/reui/filters/filters-types"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   InputGroup,
   InputGroupAddon,
@@ -443,8 +444,10 @@ export default function MembersView() {
       <div className="flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader>
-            <CardTitle>Team Members</CardTitle>
-            <CardDescription>Manage your team and their permissions.</CardDescription>
+            <div className="flex items-center gap-1.5">
+              <CardTitle>Team Members</CardTitle>
+              <HelpTip topic="Team Members" content="Manage your team and their permissions." />
+            </div>
           </CardHeader>
           <CardContent>
             <Empty>

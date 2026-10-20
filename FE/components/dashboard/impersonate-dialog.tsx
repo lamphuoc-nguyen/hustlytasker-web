@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Eye, Search } from "lucide-react"
 
 import { getInitials } from "@/lib/utils"
@@ -17,7 +17,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
+
+/** What viewing as someone means — the dialog's tip (and its screen-reader description). */
+export const IMPERSONATE_NOTE =
+  "You'll see and act as them until you return to your account. Everything you do is logged with your name attached, and password changes are blocked."
 
 const IMPERSONATE_ERRORS: Record<number, string> = {
   1001: "No user with that username.",
@@ -47,6 +52,7 @@ export default function ImpersonateDialog({
   const [looking, setLooking] = useState(false)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const usernameRef = useRef<HTMLInputElement>(null)
 
   async function lookUp(e: React.FormEvent) {
     e.preventDefault()
@@ -96,17 +102,20 @@ export default function ImpersonateDialog({
         }
       }}
     >
-      <DialogContent>
+      {/* The username first, so typing can start at once (the (?) in the header would otherwise take focus). */}
+      <DialogContent initialFocus={usernameRef}>
         <DialogHeader>
-          <DialogTitle>View as another user</DialogTitle>
-          <DialogDescription>
-            You&apos;ll see and act as them until you return to your account. Everything you do is logged with
-            your name attached, and password changes are blocked.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>View as another user</DialogTitle>
+            <HelpTip topic="viewing as another user" content={IMPERSONATE_NOTE} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{IMPERSONATE_NOTE}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={lookUp} className="flex gap-2">
           <input
+            ref={usernameRef}
             aria-label="Username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}

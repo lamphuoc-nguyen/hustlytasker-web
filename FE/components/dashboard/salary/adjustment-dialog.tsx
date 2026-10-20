@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 
 /** Who an adjustment is for, and (from "Changes after lock") the snapshot row it makes up for. */
@@ -73,12 +74,18 @@ export default function AdjustmentDialog({
 }) {
   // No closing by Escape or a click outside while the adjustment is being added.
   const [busy, setBusy] = useState(false)
+  const periodFieldId = useId()
   return (
     <Dialog open={target !== null} onOpenChange={(open) => (open || !busy) && onOpenChange(open)}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-md"
+        // The period picker first, as before its label got a (?) — which would otherwise take focus.
+        initialFocus={() => document.getElementById(periodFieldId) ?? true}
+      >
         {target && (
           <AdjustmentForm
             key={`${target.userId}:${target.source?.itemId ?? ""}:${target.prefill?.reason ?? ""}`}
+            periodId={periodFieldId}
             workspaceId={workspaceId}
             target={target}
             defaultPeriodId={defaultPeriodId}
@@ -93,6 +100,7 @@ export default function AdjustmentDialog({
 }
 
 function AdjustmentForm({
+  periodId,
   workspaceId,
   target,
   defaultPeriodId,
@@ -100,6 +108,8 @@ function AdjustmentForm({
   onAdded,
   onBusyChange,
 }: {
+  /** The period picker's id — the dialog focuses it when it opens. */
+  periodId: string
   workspaceId: string
   target: AdjustmentTarget
   defaultPeriodId: string | null
@@ -119,7 +129,6 @@ function AdjustmentForm({
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const ids = useId()
-  const periodId = `${ids}-period`
   const amountId = `${ids}-amount`
   const reasonId = `${ids}-reason`
 
@@ -191,11 +200,19 @@ function AdjustmentForm({
 
       <div className="flex flex-col gap-4 text-sm">
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={periodId} className="font-medium text-foreground">
-            Period
-          </label>
+          <div className="flex items-center gap-1.5">
+            <label htmlFor={periodId} className="font-medium text-foreground">
+              Period
+            </label>
+            <HelpTip
+              topic="the period"
+              content="Adjustments go into an open period."
+              descriptionId={`${periodId}-help`}
+            />
+          </div>
           <PeriodSelect
             id={periodId}
+            ariaDescribedBy={`${periodId}-help`}
             workspaceId={workspaceId}
             value={period}
             onValueChange={(next) => {
@@ -207,7 +224,6 @@ function AdjustmentForm({
             placeholder="Select an open period"
             disabled={submitting}
           />
-          <p className="text-xs text-muted-foreground">Adjustments go into an open period.</p>
         </div>
 
         <fieldset className="flex flex-col gap-1.5">

@@ -14,10 +14,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { integrationErrorMessage, integrationName } from "@/components/dashboard/integrations-panel"
+
+/** What an import makes — behind the (?) after the dialog's title, and still part of its description. */
+const IMPORT_HELP = "Every file in it (up to 200) becomes a new unassigned task named after the file."
 
 /** Admins: paste a cloud folder link and get one new task per file in it. */
 export default function ImportCloudFolderDialog({
@@ -85,10 +89,12 @@ export default function ImportCloudFolderDialog({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Import tasks from a folder</DialogTitle>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>Import tasks from a folder</DialogTitle>
+              <HelpTip topic="Import tasks from a folder" content={IMPORT_HELP} />
+            </div>
             <DialogDescription>
-              Paste a Google Drive folder link. Every file in it (up to 200) becomes a new unassigned task named after the
-              file.
+              Paste a Google Drive folder link.{" "}<span className="sr-only">{IMPORT_HELP}</span>
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submit} className="flex flex-col gap-2">

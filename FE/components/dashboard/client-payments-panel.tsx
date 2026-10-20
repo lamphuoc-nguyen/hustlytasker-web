@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Plus, Trash2, Wallet } from "lucide-react"
 
 import { formatInvoiceTotal, formatUsd } from "@/lib/format-money"
@@ -17,6 +17,7 @@ import type { ClientResponse, InvoiceResponse, PaymentResponse, RecordPaymentReq
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import { formatInvoiceStatus } from "@/components/dashboard/client/create-invoice-dialog"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
@@ -100,6 +101,7 @@ export default function ClientPaymentsPanel({
    */
   reloadInvoices: () => Promise<InvoiceResponse[] | null>
 }) {
+  const invoiceFieldId = useId()
   const [payments, setPayments] = useState<PaymentResponse[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -273,9 +275,25 @@ export default function ClientPaymentsPanel({
                 className={inputClass}
               />
             </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              For invoice (optional)
-              <select value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} disabled={saving} className={inputClass}>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-1.5">
+                <label htmlFor={invoiceFieldId} className="text-xs font-medium text-muted-foreground">
+                  For invoice (optional)
+                </label>
+                <HelpTip
+                  topic="For invoice"
+                  content="The invoice is marked paid once its payments cover the total due."
+                  descriptionId={`${invoiceFieldId}-help`}
+                />
+              </div>
+              <select
+                id={invoiceFieldId}
+                value={invoiceId}
+                onChange={(e) => setInvoiceId(e.target.value)}
+                disabled={saving}
+                aria-describedby={`${invoiceFieldId}-help`}
+                className={inputClass}
+              >
                 <option value="">No specific invoice</option>
                 {openInvoices.map((invoice) => (
                   <option key={invoice.id} value={invoice.id}>
@@ -283,7 +301,7 @@ export default function ClientPaymentsPanel({
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
               Method (optional)
               <select value={method} onChange={(e) => setMethod(e.target.value)} disabled={saving} className={inputClass}>
@@ -306,11 +324,6 @@ export default function ClientPaymentsPanel({
               />
             </label>
           </div>
-          {invoiceId && (
-            <p className="text-xs text-muted-foreground">
-              The invoice is marked paid once its payments cover the total due.
-            </p>
-          )}
           {formError && <p className="text-sm text-destructive">{formError}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={resetForm}>

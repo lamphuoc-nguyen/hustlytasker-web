@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 
 /** The server's limit on a reason. */
@@ -241,6 +242,7 @@ function RecordPaymentForm({
           <label htmlFor={overrideId} className="text-foreground">
             Record a different base
           </label>
+          <HelpTip topic="Record a different base" content="Both the computed and the recorded base are kept." />
         </div>
 
         {overriding && (
@@ -299,7 +301,6 @@ function RecordPaymentForm({
                   {reasonError}
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">Both the computed and the recorded base are kept.</p>
             </div>
           </div>
         )}
@@ -321,11 +322,15 @@ function RecordPaymentForm({
             )}
           </span>
         </div>
+        {/* What the editor actually gets stays in view (a money consequence); how the rate works waits behind the (?). */}
         {currency !== "VND" && (
-          <p className="px-1 text-xs text-muted-foreground">
-            Paid in {currency}: the dong total is converted at the rate of the payment date, and the rate is saved with
-            the payment. The figure above uses today&apos;s rate.
-          </p>
+          <div className="flex items-center gap-1.5 px-1">
+            <p className="text-xs text-muted-foreground">Paid in {currency} at the rate of the payment date.</p>
+            <HelpTip
+              topic="the exchange rate"
+              content={`Paid in ${currency}: the dong total is converted at the rate of the payment date, and the rate is saved with the payment. The figure above uses today's rate.`}
+            />
+          </div>
         )}
         <p className="px-1 text-xs text-muted-foreground">Record the payment after checking the amounts.</p>
         {error && <FormAlert variant="error">{error}</FormAlert>}

@@ -88,7 +88,11 @@ describe("ClientPaymentsPanel — recording against an invoice (QA VQ-02)", () =
     fireEvent.click(await screen.findByRole("button", { name: "Record payment" }))
     fireEvent.change(screen.getByRole("combobox", { name: /For invoice/ }), { target: { value: "inv-1" } })
 
-    expect(screen.getByText("The invoice is marked paid once its payments cover the total due.")).toBeInTheDocument()
+    // The rule sits behind the (?) after "For invoice" (help tips) and stays the select's description.
+    const rule = "The invoice is marked paid once its payments cover the total due."
+    expect(screen.getByRole("button", { name: "About For invoice" })).toHaveAccessibleDescription(rule)
+    expect(screen.getByRole("combobox", { name: /For invoice/ })).toHaveAccessibleDescription(rule)
+    expect(screen.getByText(rule)).not.toBeVisible()
     expect(screen.queryByText(/Recording this marks the invoice as paid/)).not.toBeInTheDocument()
     // The option shows the server's total due, already net of the deposit.
     expect(screen.getByRole("option", { name: "Invoice INV-2026-AB12 · $250" })).toBeInTheDocument()

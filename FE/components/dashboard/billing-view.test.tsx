@@ -1,0 +1,137 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { render, screen } from "@testing-library/react"
+
+import type { ApiResponse, EntitlementsResponse, PlanResponse, UsageResponse } from "@/lib/api"
+import { getEntitlements, getPlans, getSubscription, getUsage } from "@/lib/api"
+import BillingView from "./billing-view"
+
+/**
+ * Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): Plans & Billing prints names, figures and states; the sentences that
+ * explained the page, the code field and the plan-change rules sit behind a (?) next to their titles.
+ */
+
+const state = vi.hoisted(() => ({ role: "OWNER" as "OWNER" | "ADMIN" }))
+
+vi.mock("@/lib/hooks/use-active-workspace", () => ({
+  useActiveWorkspace: () => ({
+    profile: { id: "p-1", name: "Northstar Studio", role: state.role },
+    profiles: [{ id: "p-1", name: "Northstar Studio", role: state.role }],
+    loading: false,
+    error: null,
+    reload: vi.fn(),
+  }),
+}))
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return { ...actual, getPlans: vi.fn(), getEntitlements: vi.fn(), getUsage: vi.fn(), getSubscription: vi.fn() }
+})
+
+function ok<T>(data: T): ApiResponse<T> {
+  return { code: 200, message: "OK", data }
+}
+
+const PLAN: PlanResponse = {
+  code: "STARTER" as PlanResponse["code"],
+  label: "Starter",
+  monthlyUsd: 29,
+  annualMonthlyUsd: 24,
+  seatsIncluded: 3,
+  seatCap: 10,
+  extraSeatUsd: 8,
+  storageBytes: 250e9,
+  trialDays: 14,
+  videoQuality: null,
+  fairUseMinutesPerMonth: null,
+  invoicesPerMonth: 20,
+  portalClients: 5,
+  profilesIncluded: 1,
+  retentionDays: null,
+  features: [],
+}
+
+const ENTITLEMENTS: EntitlementsResponse = {
+  profileId: "p-1",
+  hasSubscription: false,
+  isOwner: true,
+  planCode: null,
+  status: "ACTIVE" as EntitlementsResponse["status"],
+  trialing: false,
+  readOnly: false,
+  enforced: true,
+  enforcementStart: null,
+  features: [],
+  seatLimit: 3,
+  storageLimitBytes: 250e9,
+  invoicesPerMonth: 20,
+  portalClients: 5,
+  profilesIncluded: 1,
+  effectiveEnd: null,
+  daysLeft: null,
+  graceEndsAt: null,
+}
+
+const USAGE: UsageResponse = {
+  seatsUsed: 2,
+  seatLimit: 3,
+  storageUsedBytes: 1e9,
+  storageLimitBytes: 250e9,
+  invoicesThisMonth: 4,
+  invoicesPerMonth: 20,
+  portalClients: 1,
+  portalClientsLimit: 5,
+  poolProfiles: 1,
+  profilesIncluded: 1,
+  enforced: true,
+}
+
+const PAGE_HELP = "Northstar Studio's plan, usage and payments. Payments are handled securely by Paddle."
+const CODE_HELP = "Gift or trial code — 8 to 16 letters or digits (no 0 or 1)."
+const PLAN_RULES =
+  "Upgrades apply right away and are prorated; downgrades and cancellations take effect at the end of the billing period."
+
+beforeEach(() => {
+  state.role = "OWNER"
+  vi.mocked(getPlans).mockReset().mockResolvedValue(ok([PLAN]))
+  vi.mocked(getEntitlements).mockReset().mockResolvedValue(ok(ENTITLEMENTS))
+  vi.mocked(getUsage).mockReset().mockResolvedValue(ok(USAGE))
+  vi.mocked(getSubscription).mockReset().mockRejectedValue(new Error("none"))
+})
+
+describe("BillingView — help tips", () => {
+  it("puts the page's subtitle in the title's tip", async () => {
+    render(<BillingView />)
+    await screen.findByText("Redeem a code")
+    expect(screen.getByRole("button", { name: "About Plans & Billing" })).toHaveAccessibleDescription(PAGE_HELP)
+    expect(screen.getByText(PAGE_HELP)).not.toBeVisible()
+  })
+
+  it("keeps the code format behind the (?) and as the code field's description", async () => {
+    render(<BillingView />)
+    await screen.findByText("Redeem a code")
+    expect(screen.getByRole("button", { name: "About Redeem a code" })).toHaveAccessibleDescription(CODE_HELP)
+    expect(screen.getByPlaceholderText("Enter code")).toHaveAccessibleDescription(CODE_HELP)
+    expect(screen.getByText(CODE_HELP)).not.toBeVisible()
+    expect(screen.queryByText("Only the profile owner can redeem codes.")).not.toBeInTheDocument()
+  })
+
+  it("still prints the permission lines for someone who isn't the owner", async () => {
+    state.role = "ADMIN"
+    render(<BillingView />)
+    await screen.findByText("Redeem a code")
+    expect(screen.getByText("Only the profile owner can redeem codes.")).toBeVisible()
+    expect(screen.getByText("Only the profile owner can change the plan.")).toBeVisible()
+  })
+
+  it("moves the plan-change rules into the Choose a plan tip and keeps the support link visible", async () => {
+    render(<BillingView />)
+    await screen.findByText("Choose a plan")
+    expect(screen.getByRole("button", { name: "About Choose a plan" })).toHaveAccessibleDescription(PLAN_RULES)
+    expect(screen.getByText(PLAN_RULES)).not.toBeVisible()
+    expect(screen.getByText("Need more seats or an Enterprise plan?", { exact: false })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Contact support@hustlytasker.xyz" })).toHaveAttribute(
+      "href",
+      "mailto:support@hustlytasker.xyz"
+    )
+  })
+})

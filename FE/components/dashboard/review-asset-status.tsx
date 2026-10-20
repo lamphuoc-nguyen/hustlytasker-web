@@ -15,6 +15,7 @@ import { formatStatusHistoryRow } from "@/components/dashboard/task-view/status-
 import { taskStatusRows } from "@/components/dashboard/review/review-history"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -24,6 +25,9 @@ const NO_STATUS = "__none__"
 const APPROVED_STATUS = "Hoàn tất"
 /** REVIEW_ASSET_ROW_VERSION_MISMATCH — someone changed the status since this page loaded it. */
 const ROW_VERSION_MISMATCH = 1292
+/** What the history dialog lists — behind the (?) next to its title. */
+const STATUS_HISTORY_HELP =
+  "Task status moves (and skipped automations), client decisions, status changes and completion for this video, oldest first."
 
 function statusLabel(status: string | null | undefined): string {
   if (!status) return "No status"
@@ -151,11 +155,12 @@ export default function ReviewAssetStatus({
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Status history</DialogTitle>
-            <DialogDescription>
-              Task status moves (and skipped automations), client decisions, status changes and completion for this video,
-              oldest first.
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>Status history</DialogTitle>
+              <HelpTip topic="Status history" content={STATUS_HISTORY_HELP} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{STATUS_HISTORY_HELP}</DialogDescription>
           </DialogHeader>
           {/* Mounted only while open, so it reloads each time. */}
           {historyOpen && <StatusHistoryList assetId={assetId} members={members} />}

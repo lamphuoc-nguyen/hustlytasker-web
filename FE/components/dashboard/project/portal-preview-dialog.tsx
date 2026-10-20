@@ -11,6 +11,7 @@ import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { cn, getInitials } from "@/lib/utils"
 import { ProductLogo } from "@/components/brand/product-logo"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import PortalPreviewReview, { PREVIEW_ROLE_LABEL, type PreviewLinkRole } from "@/components/dashboard/project/portal-preview-review"
@@ -219,10 +220,15 @@ export default function PortalPreviewDialog({
               </span>
             </header>
 
-            <p className="border-b border-border bg-secondary px-5 py-2 text-xs text-secondary-foreground">
-              Preview · sample content, shown as a {PREVIEW_ROLE_LABEL[role]} link. This is not a live client session —
-              nothing here is sent or saved.
-            </p>
+            <div className="flex items-center gap-1.5 border-b border-border bg-secondary px-5 py-2 text-xs text-secondary-foreground">
+              <p>
+                Preview · sample content, shown as {role === "APPROVER" ? "an" : "a"} {PREVIEW_ROLE_LABEL[role]} link.
+              </p>
+              <HelpTip
+                label="About this preview"
+                content="This is not a live client session — nothing here is sent or saved."
+              />
+            </div>
 
             {openTask ? (
               <PortalPreviewReview

@@ -5,6 +5,11 @@ import type { CopyCatalog, CopySelection, CopyPreview, CopyResult, ProjectFolder
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
+/** How a copy behaves — behind the (?) after the dialog's title, and still part of its description for screen readers. */
+const COPY_HELP = "Copies are independent. Project content, task attachments and existing client links stay in place."
+const CONTACTS_HELP = "Contact details only. All notification channels start off; no invitations or access are copied."
+const PENDING_HELP = "These folders still show the project's shared content. Activate empty, or select content to copy first."
 const emptySelection = (): CopySelection => ({ brief: false, briefMode: "SKIP_IF_PRESENT", linkIds: [], pageIds: [], contactIds: [], assetIds: [], versionMode: "LATEST" })
 const outcomes: Record<string, string> = { COPY: "Will copy", COPIED: "Copied", SKIPPED_TARGET_HAS_CONTENT: "Kept the folder's existing brief", SKIPPED_NOT_READY: "Skipped — file is still processing", REVERTED: "Undone", KEPT_MODIFIED: "Kept — changed or used after copying" }
 export function FolderContentSetupDialog({ workspaceId, folder, canActivate, isOwner, onClose, onChanged }: {
@@ -37,16 +42,19 @@ export function FolderContentSetupDialog({ workspaceId, folder, canActivate, isO
     ...(catalog?.source.files.map(f => [f.id, f.name] as [string, string]) ?? []),
   ])
   const rows = result?.items ?? preview?.items
-  function choices(title: string, field: "linkIds" | "pageIds" | "contactIds" | "assetIds", items: { id: string; label: string }[]) {
-    return <fieldset className="space-y-2 rounded-lg border p-3"><legend className="px-1 text-sm font-medium">{title}</legend>
+  function choices(title: string, field: "linkIds" | "pageIds" | "contactIds" | "assetIds", items: { id: string; label: string }[], help?: string) {
+    // The fieldset is named by the title alone, so the (?) beside it isn't read as part of the group's name.
+    const titleId = `folder-copy-${field}-title`
+    return <fieldset aria-labelledby={titleId} className="space-y-2 rounded-lg border p-3"><legend className="flex items-center gap-1.5 px-1 text-sm font-medium"><span id={titleId}>{title}</span>{help && <HelpTip topic={title} content={help} />}</legend>
       {items.length === 0 && <p className="text-xs text-muted-foreground">No items to copy.</p>}
       {items.map(item => <label key={item.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selection[field].includes(item.id)} onChange={e => toggle(field, item.id, e.target.checked)} />{item.label}</label>)}
     </fieldset>
   }
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
     <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-2xl">
-      <DialogHeader><DialogTitle>{folder.name} — {result ? "Copy results" : preview ? "Review selected content" : "Set up folder content"}</DialogTitle>
-        <DialogDescription>Choose what to copy from the project. Copies are independent. Project content, task attachments and existing client links stay in place.</DialogDescription></DialogHeader>
+      <DialogHeader><div className="flex items-center gap-1.5"><DialogTitle>{folder.name} — {result ? "Copy results" : preview ? "Review selected content" : "Set up folder content"}</DialogTitle>
+        <HelpTip topic="folder content" content={COPY_HELP} /></div>
+        <DialogDescription>Choose what to copy from the project.{" "}<span className="sr-only">{COPY_HELP}</span></DialogDescription></DialogHeader>
       <div className="min-h-0 space-y-4 overflow-y-auto py-2">
         {error && <p role="alert" className="rounded border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
         {!catalog && !error && <p className="text-sm">Loading available content…</p>}
@@ -59,7 +67,7 @@ export function FolderContentSetupDialog({ workspaceId, folder, canActivate, isO
           </fieldset>}
           {catalog.linksAllowed && choices("Links", "linkIds", catalog.source.links.map(l => ({ id: l.id, label: l.label })))}
           {catalog.pagesAllowed && choices("Pages", "pageIds", catalog.source.pages.map(p => ({ id: p.id, label: p.title })))}
-          {catalog.contactsAllowed && <>{choices("Client contacts", "contactIds", catalog.source.contacts.map(c => ({ id: c.id, label: c.name })))}<p className="text-xs text-muted-foreground">Contact details only. All notification channels start off; no invitations or access are copied.</p></>}
+          {catalog.contactsAllowed && choices("Client contacts", "contactIds", catalog.source.contacts.map(c => ({ id: c.id, label: c.name })), CONTACTS_HELP)}
           {catalog.filesAllowed && <>{choices("Files", "assetIds", catalog.source.files.map(f => ({ id: f.id, label: `${f.name} · ${f.versions} version${f.versions === 1 ? "" : "s"}${f.ready ? "" : " · Processing"}` })))}
             {selection.assetIds.length > 0 && <label className="block space-y-1 text-xs">Versions<select className="block w-full rounded border bg-background p-2 text-sm" value={selection.versionMode} onChange={e => setSelection(s => ({ ...s, versionMode: e.target.value as CopySelection["versionMode"] }))}>
               <option value="LATEST">Copy latest version only</option><option value="ALL">Copy all versions</option></select></label>}</>}
@@ -87,7 +95,7 @@ export function FolderPendingList({ workspaceId, folders, onSetUp, onChanged }: 
   if (!pending.length) return null
   const ids = selected.filter(id => pending.some(f => f.id === id))
   return <section className="space-y-3 rounded-xl border p-4" aria-label="Folders waiting for setup">
-    <h2 className="text-sm font-semibold">Folders waiting for setup</h2><p className="text-xs text-muted-foreground">These folders still show the project&apos;s shared content. Activate empty, or select content to copy first.</p>
+    <div className="flex items-center gap-1.5"><h2 className="text-sm font-semibold">Folders waiting for setup</h2><HelpTip topic="Folders waiting for setup" content={PENDING_HELP} /></div>
     {pending.map(folder => <div key={folder.id} className="flex items-center justify-between gap-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(folder.id)} onChange={e => setSelected(s => e.target.checked ? [...s, folder.id] : s.filter(id => id !== folder.id))} />{folder.name}</label><Button size="sm" variant="outline" onClick={() => onSetUp(folder)}>Set up</Button></div>)}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <Button size="sm" disabled={!ids.length || busy} onClick={() => { setBusy(true); setError(null); void activateEmptyFolders(workspaceId, ids).then(() => { setSelected([]); onChanged() }).catch(e => setError(apiErrorMessage(e, "Some folders already contain prepared content. Open Set up to review them."))).finally(() => setBusy(false)) }}>{busy ? "Activating…" : `Activate selected empty (${ids.length})`}</Button>

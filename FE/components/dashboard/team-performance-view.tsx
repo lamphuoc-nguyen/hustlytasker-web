@@ -12,6 +12,7 @@ import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { ReportPeriodPicker, ReportScopeNote, useReportPeriod } from "@/components/dashboard/payroll/report-period"
 import {
@@ -95,10 +96,13 @@ export default function TeamPerformanceView({ clientId, projectFolderId }: ViewL
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-heading text-2xl font-semibold text-foreground">Workload</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Completed tasks within your access and the selected project or subfolder.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-heading text-2xl font-semibold text-foreground">Workload</h1>
+            <HelpTip
+              topic="Workload"
+              content="Completed tasks within your access and the selected project or subfolder."
+            />
+          </div>
           <ReportScopeNote scope={period.scope} className="mt-1 text-xs text-muted-foreground" />
         </div>
         <ReportPeriodPicker workspaceId={workspaceId} state={period} triggerClassName="h-9" />

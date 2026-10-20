@@ -24,6 +24,7 @@ import type { TaskHandoffLink, TaskProjectFiles } from "@/lib/api"
 import { startBrowserDownload } from "@/lib/review-folder-download"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 
 /** The editing apps a project file usually comes from — shown as the tab's hint, like Timeliner's. */
@@ -174,13 +175,23 @@ export default function ProjectFilePanel({
     <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">Project file</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold">Project file</h3>
+            {/* The drop zone's own hint (which apps, every upload kept) lives here too: a (?) inside that clickable zone
+                would sit in a role="button" and its Enter would open the file picker. */}
+            <HelpTip
+              topic="Project file"
+              content={[
+                "Back up the editing project so anyone on the team can pick this edit up.",
+                "Drop the Premiere, After Effects, Resolve, Photoshop or Illustrator project for this deliverable — or a zip of the project folder. Every upload keeps the previous one as a backup.",
+              ]}
+            />
+          </div>
           <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
             <Lock className="size-3" />
             Team only
           </span>
         </div>
-        <p className="text-xs text-muted-foreground">Back up the editing project so anyone on the team can pick this edit up.</p>
         <div className="flex items-center gap-1" aria-hidden>
           {APPS.map((app) => (
             <span
@@ -235,10 +246,6 @@ export default function ProjectFilePanel({
             <>
               <Upload className="size-5 text-muted-foreground" />
               <p className="text-sm font-semibold">{current ? "Back up a newer project file" : "Back up the project file"}</p>
-              <p className="text-xs text-muted-foreground">
-                Drop the Premiere, After Effects, Resolve, Photoshop or Illustrator project for this deliverable — or a zip
-                of the project folder. Every upload keeps the previous one as a backup.
-              </p>
               <Button
                 size="sm"
                 variant="outline"
@@ -310,7 +317,13 @@ export default function ProjectFilePanel({
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <h4 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Linked footage</h4>
+          <div className="flex items-center gap-1.5">
+            <h4 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Linked footage</h4>
+            <HelpTip
+              topic="Linked footage"
+              content="Link anything else the next editor needs — music, graphics, a whole shoot folder."
+            />
+          </div>
           {data.canEdit && !newLink && (
             <Button variant="ghost" size="xs" className="gap-1" onClick={() => setNewLink({ label: "", url: "" })}>
               <Plus className="size-3" />
@@ -318,11 +331,7 @@ export default function ProjectFilePanel({
             </Button>
           )}
         </div>
-        {data.links.length === 0 && !newLink && (
-          <p className="text-xs text-muted-foreground">
-            Link anything else the next editor needs — music, graphics, a whole shoot folder.
-          </p>
-        )}
+        {data.links.length === 0 && !newLink && <p className="text-xs text-muted-foreground">No links yet.</p>}
         {data.links.map((link, index) => (
           <div key={`${link.url}-${index}`} className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5">
             <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
@@ -413,12 +422,12 @@ export default function ProjectFilePanel({
         )}
       </section>
 
-      <div className="mt-auto flex flex-col gap-1 border-t border-border pt-4">
-        <Button variant="outline" className="gap-1.5" disabled={packing} onClick={() => void packageAll()}>
+      <div className="mt-auto flex items-center gap-1.5 border-t border-border pt-4">
+        <Button variant="outline" className="flex-1 gap-1.5" disabled={packing} onClick={() => void packageAll()}>
           {packing ? <Loader2 className="size-3.5 animate-spin" /> : <Package className="size-3.5" />}
           Download handoff package
         </Button>
-        <p className="text-center text-[11px] text-muted-foreground">Project file, footage and notes in one zip.</p>
+        <HelpTip topic="the handoff package" content="Project file, footage and notes in one zip." />
       </div>
     </div>
   )

@@ -238,9 +238,8 @@ export default function ReviewHistory({
           ))}
         </ol>
       )}
-      <p className="text-xs text-muted-foreground">
-        Only what changed the work&apos;s state. Comments are in their own tab — writing one never moves the task.
-      </p>
+      {/* What this list holds (only state changes; comments live in their own tab) is in the (?) of the "Versions and
+          review" heading above it, in the player's History tab. */}
     </div>
   )
 }

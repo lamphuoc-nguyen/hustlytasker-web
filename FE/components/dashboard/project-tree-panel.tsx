@@ -74,6 +74,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import CreateClientDialog from "@/components/dashboard/create-client-dialog"
@@ -125,6 +126,8 @@ type TreeRow =
   | { kind: "folder"; name: string; clientId: number; folderId: string; children?: undefined }
 
 const byName = (a: ClientNode, b: ClientNode) => a.name.localeCompare(b.name)
+
+const RENAME_HELP = "Everything filed under it keeps its place — only the name changes."
 
 /**
  * The Projects panel beside the rail: groups → brands (root clients) → campaigns (sub-clients). A
@@ -484,6 +487,15 @@ export default function ProjectTreePanel({
       })
     }
   }
+
+  // What each name dialog does waits behind a (?) after its title (and stays the dialog's description).
+  const folderDialogTitle = folderDialog?.mode === "rename" ? "Rename brand group" : "Create brand group"
+  const folderDialogHelp =
+    folderDialog?.mode === "rename"
+      ? "The brands inside keep their place — only the heading changes."
+      : "Group brands inside this folder."
+  const renameTitle = renaming?.parentId == null ? "Rename brand" : "Rename project"
+  const subfolderHelp = `Group tasks inside “${subfolderFor?.name ?? ""}” with a sub-folder.`
 
   return (
     <div className="flex h-full w-[246px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
@@ -928,14 +940,12 @@ export default function ProjectTreePanel({
       <Dialog open={folderDialog !== null} onOpenChange={(open) => !open && !busyNode && setFolderDialog(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>
-              {folderDialog?.mode === "rename" ? "Rename brand group" : "Create brand group"}
-            </DialogTitle>
-            <DialogDescription>
-              {folderDialog?.mode === "rename"
-                ? "The brands inside keep their place — only the heading changes."
-                : "Group brands inside this folder."}
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>{folderDialogTitle}</DialogTitle>
+              <HelpTip topic={folderDialogTitle} content={folderDialogHelp} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{folderDialogHelp}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-1.5"
@@ -995,10 +1005,12 @@ export default function ProjectTreePanel({
       <Dialog open={renaming !== null} onOpenChange={(open) => !open && !busyNode && setRenaming(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{renaming?.parentId == null ? "Rename brand" : "Rename project"}</DialogTitle>
-            <DialogDescription>
-              Everything filed under it keeps its place — only the name changes.
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>{renameTitle}</DialogTitle>
+              <HelpTip topic={renameTitle} content={RENAME_HELP} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{RENAME_HELP}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-1.5"
@@ -1035,10 +1047,12 @@ export default function ProjectTreePanel({
       <Dialog open={subfolderFor !== null} onOpenChange={(open) => !open && !busyNode && setSubfolderFor(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Create sub-folder</DialogTitle>
-            <DialogDescription>
-              Group tasks inside &ldquo;{subfolderFor?.name}&rdquo; with a sub-folder.
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>Create sub-folder</DialogTitle>
+              <HelpTip topic="Create sub-folder" content={subfolderHelp} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{subfolderHelp}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-1.5"

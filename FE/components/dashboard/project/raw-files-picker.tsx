@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -329,7 +330,13 @@ export default function RawFilesPicker({
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-3 sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Link raw files</DialogTitle>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Link raw files</DialogTitle>
+            <HelpTip
+              topic="Link raw files"
+              content="One target per task, and nothing is copied or moved: the files stay where they are, and clearing the link later leaves them alone."
+            />
+          </div>
           <DialogDescription>
             {brand ? `${brand.name} / ${project.name}` : project.name} · for “{taskTitle}”
           </DialogDescription>
@@ -553,10 +560,6 @@ export default function RawFilesPicker({
           </span>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          One target per task, and nothing is copied or moved: the files stay where they are, and clearing the link
-          later leaves them alone.
-        </p>
       </DialogContent>
     </Dialog>
   )

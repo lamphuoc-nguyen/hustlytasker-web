@@ -57,6 +57,11 @@ describe("DiscrepanciesPanel (Changes after lock)", () => {
     render(<DiscrepanciesPanel workspaceId="ws-1" periodId="pp-sep" count={2} reloadKey={0} canWrite onAdjust={onAdjust} />)
 
     expect(screen.getByRole("heading", { name: /Changes after lock/ })).toBeInTheDocument()
+    // What the list is, and what to do about it, waits behind the heading's (?).
+    const about =
+      "These tasks changed after the period was locked. The snapshot is what gets paid: add an adjustment in an open period to make up for a change."
+    expect(screen.getByRole("button", { name: "About Changes after lock" })).toHaveAccessibleDescription(about)
+    expect(screen.getByText(about)).not.toBeVisible()
     const changed = (await screen.findByRole("link", { name: "Brand film" })).closest("li")!
     expect(within(changed).getByText("Value changed")).toBeInTheDocument()
     expect(within(changed).getByText("Snapshot 500.000 đ · now 600.000 đ · Completed")).toBeInTheDocument()

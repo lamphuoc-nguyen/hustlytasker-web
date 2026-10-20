@@ -18,6 +18,7 @@ import type { HqBoard, HqFolder, HqOverview } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
@@ -120,7 +121,13 @@ function Headquarters({ profileId }: { profileId: string }) {
         </span>
         <div className="min-w-0">
           <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">HQ</p>
-          <h1 className="font-heading text-xl font-semibold text-foreground">Your headquarters.</h1>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-heading text-xl font-semibold text-foreground">Your headquarters.</h1>
+            <HelpTip
+              topic="HQ"
+              content="Your team's back-office. Nothing here is ever visible to clients or guests."
+            />
+          </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* VX-R13: the scope, at the entry point — every HQ read and write asks for an agency team role, so a
@@ -152,9 +159,6 @@ function Headquarters({ profileId }: { profileId: string }) {
           </Button>
         </div>
       </section>
-      <p className="-mt-1 text-sm text-muted-foreground">
-        Your team&apos;s back-office. Nothing here is ever visible to clients or guests.
-      </p>
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -357,7 +361,9 @@ function nameTaken(err: unknown) {
 
 /**
  * The workspace's back-office pages — the list the HQ side panel used to hold. Timeliner's HQ has no side panel, so
- * they sit here as tiles, each shown only to who may open it (the same rule the phone's "Browse" sheet uses).
+ * they sit here as tiles, each shown only to who may open it (the same rule the phone's "Browse" sheet uses). A tile
+ * shows the page's name; its one-line hint waits behind a (?) after the name. The name's link stretches over the tile,
+ * and the (?) sits above the stretch, so a press on it never opens the page.
  */
 function BackOffice() {
   const { user } = useCurrentUser()
@@ -382,19 +388,22 @@ function BackOffice() {
             {group.items.map((item) => {
               const Icon = item.icon
               return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-foreground/20 hover:bg-muted/40"
-                  >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                      {Icon && <Icon className="size-4" />}
-                    </span>
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-sm font-medium">{item.label}</span>
-                      {item.hint && <span className="truncate text-xs text-muted-foreground">{item.hint}</span>}
-                    </span>
-                  </Link>
+                <li
+                  key={item.href}
+                  className="relative flex h-full items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-foreground/20 hover:bg-muted/40 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    {Icon && <Icon className="size-4" />}
+                  </span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Link
+                      href={item.href}
+                      className="truncate text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-xl"
+                    >
+                      {item.label}
+                    </Link>
+                    {item.hint && <HelpTip topic={item.label} content={item.hint} className="z-10" />}
+                  </span>
                 </li>
               )
             })}

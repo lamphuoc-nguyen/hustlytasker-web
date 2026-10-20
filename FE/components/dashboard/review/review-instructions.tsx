@@ -7,6 +7,7 @@ import { ApiError, getTask, updateTask } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
 
 /** Pause after the last keystroke before saving. */
@@ -147,9 +148,9 @@ export default function ReviewInstructions({
 
   return (
     <div className="flex h-full flex-col gap-4 px-4 py-4 text-sm">
-      <div className="flex flex-col gap-0.5">
+      <div className="flex items-center gap-1.5">
         <h3 className="font-heading text-base font-semibold">Task instructions</h3>
-        <p className="text-xs text-muted-foreground">Notes for this task.</p>
+        <HelpTip topic="Task instructions" content="Notes for this task." />
       </div>
 
       {canEdit ? (

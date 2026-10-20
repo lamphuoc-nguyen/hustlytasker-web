@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest"
 import { updateTask, type TaskResponse } from "@/lib/api"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
@@ -61,4 +61,17 @@ it("retains the rename draft and does not announce a change when the write fails
   expect(screen.getByRole("textbox", { name: "Task name" })).toHaveValue("Keep this draft")
   expect(changed).not.toHaveBeenCalled()
   window.removeEventListener(TASKS_CHANGED_EVENT, changed)
+})
+
+it("Status history: what the sheet lists waits behind the (?) after its title; the task's name stays", async () => {
+  render(<TaskViewHeader task={task} projectName={null} canRename={false} onClose={vi.fn()} onRenamed={vi.fn()} />)
+  fireEvent.click(screen.getByRole("button", { name: "Task actions" }))
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Status history" }))
+
+  const sheet = await screen.findByRole("dialog", { name: "Status history" })
+  const help =
+    "Every status change and every automation that was skipped, newest first. Times are Vietnam time. Only your team sees this."
+  expect(within(sheet).getByRole("button", { name: "About Status history" })).toHaveAccessibleDescription(help)
+  expect(within(sheet).getByText(help)).not.toBeVisible()
+  expect(within(sheet).getByText("Old title")).toBeVisible()
 })

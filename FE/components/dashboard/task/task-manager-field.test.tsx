@@ -79,14 +79,17 @@ describe("TaskManagerField (QA VQ-16)", () => {
     const section = screen.getByRole("region", { name: "Manager" })
     expect(within(section).getByText("QA Admin")).toBeInTheDocument()
     expect(within(section).queryByText(NO_MANAGER_HINT)).not.toBeInTheDocument()
+    expect(within(section).queryByRole("button", { name: "About Manager" })).not.toBeInTheDocument()
     expect(within(section).queryByRole("combobox")).not.toBeInTheDocument()
   })
 
-  it("says \"No manager\" and where notices go instead", () => {
+  it("says \"No manager\", with where notices go instead behind the (?) after the title", () => {
     render(<Harness initial={task()} canEdit={false} />)
     const section = screen.getByRole("region", { name: "Manager" })
-    expect(within(section).getByText("No manager")).toBeInTheDocument()
-    expect(within(section).getByText(NO_MANAGER_HINT)).toBeInTheDocument()
+    expect(within(section).getByText("No manager")).toBeVisible()
+    expect(within(section).getByRole("button", { name: "About Manager" })).toHaveAccessibleDescription(NO_MANAGER_HINT)
+    // Only the (?)'s hidden description holds it — not printed under the field.
+    expect(within(section).getByText(NO_MANAGER_HINT)).not.toBeVisible()
   })
 
   it("admins pick from the workspace's owners and admins only — the wizard's list", async () => {
@@ -119,7 +122,9 @@ describe("TaskManagerField (QA VQ-16)", () => {
     fireEvent.click(within(list).getByRole("option", { name: /No manager/ }))
 
     await waitFor(() => expect(updateTask).toHaveBeenCalledWith("task-1", { managerId: "", version: 3 }))
-    await waitFor(() => expect(screen.getByText(NO_MANAGER_HINT)).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "About Manager" })).toHaveAccessibleDescription(NO_MANAGER_HINT)
+    )
   })
 
   it("picking the current Manager again sends nothing", async () => {
@@ -185,5 +190,9 @@ describe("the Instructions panel keeps notes without task properties", () => {
     )
     expect(screen.queryByRole("region", { name: "Manager" })).not.toBeInTheDocument()
     expect(screen.getByText("QA notes")).toBeInTheDocument()
+    // The panel's one-line subtitle waits behind the (?) after its title.
+    expect(screen.getByRole("heading", { name: "Task instructions" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Task instructions" })).toHaveAccessibleDescription("Notes for this task.")
+    expect(screen.getByText("Notes for this task.")).not.toBeVisible()
   })
 })

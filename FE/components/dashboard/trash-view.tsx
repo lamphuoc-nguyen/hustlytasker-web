@@ -8,6 +8,7 @@ import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import CancelledTasksPanel from "@/components/dashboard/cancelled-tasks-panel"
 import ClientTrashList from "@/components/dashboard/client-trash-list"
@@ -50,9 +51,11 @@ export default function TrashView() {
         </span>
         <div className="min-w-0">
           <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Workspace</p>
-          <h1 className="font-heading text-xl font-semibold text-foreground">Trash</h1>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-heading text-xl font-semibold text-foreground">Trash</h1>
+            <HelpTip topic="Trash" content="Cancelled tasks, deleted brands and deleted files." />
+          </div>
         </div>
-        <p className="ml-auto text-xs text-muted-foreground">Cancelled tasks, deleted brands and deleted files.</p>
       </section>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as TrashTab)}>
@@ -78,11 +81,8 @@ export default function TrashView() {
         </TabsContent>
 
         <TabsContent value="files" className="pt-3">
-          <div className="flex flex-col items-start gap-3 rounded-xl border border-border bg-card p-5">
-            <p className="text-sm text-muted-foreground">
-              Deleted files and folders stay in Storage&apos;s Recently deleted, where they can be restored into their
-              folders.
-            </p>
+          {/* Files are restored in Storage, which has their folder tree: the way there, and why, behind its (?). */}
+          <div className="flex items-center gap-1.5 rounded-xl border border-border bg-card p-5">
             <Button
               variant="outline"
               size="sm"
@@ -93,6 +93,10 @@ export default function TrashView() {
               <FolderOpen className="size-3.5" />
               Open Recently deleted
             </Button>
+            <HelpTip
+              topic="Recently deleted"
+              content="Deleted files and folders stay in Storage's Recently deleted, where they can be restored into their folders."
+            />
           </div>
         </TabsContent>
       </Tabs>

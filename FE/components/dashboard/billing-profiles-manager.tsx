@@ -14,6 +14,7 @@ import type { BillingProfileRequest, BillingProfileResponse } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 
 const inputClass =
@@ -178,7 +179,10 @@ export default function BillingProfilesManager({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-medium text-foreground">Bank details</p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm font-medium text-foreground">Bank details</p>
+          <HelpTip topic="Bank details" content="Invoices already issued keep the bank details they were created with." />
+        </div>
         <Button variant="outline" size="sm" disabled={busyId !== null} onClick={onDone}>
           Done
         </Button>
@@ -293,7 +297,6 @@ export default function BillingProfilesManager({
       )}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
-      <p className="text-xs text-muted-foreground">Invoices already issued keep the bank details they were created with.</p>
     </div>
   )
 }

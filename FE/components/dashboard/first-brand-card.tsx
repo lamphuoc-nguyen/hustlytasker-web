@@ -7,6 +7,7 @@ import { ArrowRight, Building2, Sparkles } from "lucide-react"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useSampleProject } from "@/lib/hooks/use-sample-project"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import CreateClientDialog from "@/components/dashboard/create-client-dialog"
 
 const STEPS = [
@@ -38,11 +39,12 @@ export default function FirstBrandCard({ workspaceId }: { workspaceId: string })
         <span className="flex size-10 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
           <Building2 className="size-5" />
         </span>
-        <div>
+        <div className="flex items-center gap-1.5">
           <h2 className="text-lg font-semibold">Create your first brand</h2>
-          <p className="text-sm text-muted-foreground">
-            Everything — projects, tasks, reviews — lives under a brand. Start with the one you&apos;re working on now.
-          </p>
+          <HelpTip
+            topic="brands"
+            content="Everything — projects, tasks, reviews — lives under a brand. Start with the one you're working on now."
+          />
         </div>
         <form
           className="flex flex-wrap gap-2"
@@ -70,9 +72,10 @@ export default function FirstBrandCard({ workspaceId }: { workspaceId: string })
             <Sparkles className="size-3.5" />
             {sample.sampleBrand ? "Open the sample project" : sample.busy ? "Creating the sample..." : "Explore a sample project"}
           </Button>
-          <span className="basis-full">
-            A campaign with media, a document and a parent deliverable. Remove it whenever you like.
-          </span>
+          <HelpTip
+            topic="the sample project"
+            content="A campaign with media, a document and a parent deliverable. Remove it whenever you like."
+          />
         </div>
       </div>
 
@@ -82,9 +85,10 @@ export default function FirstBrandCard({ workspaceId }: { workspaceId: string })
             <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold">
               {i + 1}
             </span>
-            <span className="flex flex-col">
+            {/* What the step means waits behind its (?) — the outline shows the steps by name. */}
+            <span className="flex items-center gap-1.5">
               <span className="text-sm font-medium">{step.title}</span>
-              <span className="text-xs text-muted-foreground">{step.detail}</span>
+              <HelpTip topic={step.title} content={step.detail} />
             </span>
           </li>
         ))}

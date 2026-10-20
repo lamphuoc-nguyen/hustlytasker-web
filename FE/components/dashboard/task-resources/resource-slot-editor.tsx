@@ -1,6 +1,7 @@
 "use client"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { resourceDownloadUrl, type ResourceInput, type ResourceSlot, type TaskResourceItem } from "@/lib/api/task-resources"
 import { uploadResourceFile } from "@/lib/resource-upload"
@@ -72,8 +73,12 @@ export default function ResourceSlotEditor({ slot, label, items, workspaceId, ta
   return <section aria-label={label} className="flex flex-col gap-2 rounded-lg border p-3"
     onDragOver={e => { if (canEdit && e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation() } }}
     onDrop={e => { if (canEdit) { e.preventDefault(); e.stopPropagation(); if (allowFiles) addFiles(Array.from(e.dataTransfer.files)) } }}>
-    <h4 className="text-xs font-semibold">{label}</h4>
-    {items.length === 0 && <p className="text-xs text-muted-foreground">{canEdit ? "Add text, paste a link or drop files here." : "—"}</p>}
+    {/* Each resource card: how to fill it waits behind the (?) after its title; the face keeps only what is in it. */}
+    <div className="flex items-center gap-1.5">
+      <h4 className="text-xs font-semibold">{label}</h4>
+      {canEdit && <HelpTip topic={label} content="Add text, paste a link or drop files here." />}
+    </div>
+    {items.length === 0 && <p className="text-xs text-muted-foreground">{canEdit ? "Nothing added yet." : "—"}</p>}
     <ul className="flex flex-col gap-1 text-xs">{items.map((item, index) => <li key={item.id ?? `${item.resourceFileId ?? item.url ?? item.libraryAssetId ?? item.libraryFolderId}:${index}`} className="flex items-center gap-2">
       <span className="min-w-0 flex-1 truncate">
         {item.available === false ? "Unavailable" : item.kind === "FILE" && item.resourceFileId && taskId ?

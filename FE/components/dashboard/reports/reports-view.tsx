@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { canManageWorkspace, canSeeMoney, canSeeView } from "@/lib/access"
 import ScopedViewGate from "@/components/dashboard/scoped-view-gate"
+import { HelpTip } from "@/components/ui/help-tip"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import FinanceReportView from "@/components/dashboard/finance-report-view"
 import MonthlyRankView from "@/components/dashboard/reports/monthly-rank-view"
@@ -51,10 +52,11 @@ export default function ReportsView({ tab }: { tab: ReportsTab }) {
       <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="font-heading text-2xl font-semibold text-foreground">Monthly rank</h1>
-            <p className="text-xs text-muted-foreground">
-              {workspace?.name ?? "This workspace"} · editors ranked when a period&apos;s bonuses are calculated
-            </p>
+            <div className="flex items-center gap-1.5">
+              <h1 className="font-heading text-2xl font-semibold text-foreground">Monthly rank</h1>
+              <HelpTip topic="Monthly rank" content="Editors ranked when a period's bonuses are calculated." />
+            </div>
+            <p className="text-xs text-muted-foreground">{workspace?.name ?? "This workspace"}</p>
           </div>
           {switcher}
         </div>

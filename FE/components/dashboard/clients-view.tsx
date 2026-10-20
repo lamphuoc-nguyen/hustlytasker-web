@@ -66,6 +66,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   InputGroup,
   InputGroupAddon,
@@ -90,6 +91,8 @@ import {
 } from "@/components/dashboard/client/clients-table-parts"
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 
+/** What Delete does to the selected brands — in the selection bar's tip, and still the Delete button's description. */
+const BULK_DELETE_HELP_ID = "clients-bulk-delete-help"
 
 export default function ClientsView() {
   const { workspaceId, access } = useActiveWorkspace()
@@ -585,17 +588,17 @@ function ClientsContent() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
+          {/* VX-CLIENTS-001 — the same word the project tree and the breadcrumbs use. A brand holds projects; a
+              sub-brand is a project under it. */}
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-heading text-2xl font-semibold text-foreground">Brands</h1>
+            <div className="flex items-center gap-1.5">
+              <h1 className="font-heading text-2xl font-semibold text-foreground">Brands</h1>
+              <HelpTip topic="Brands" content="Agency brands, projects and shared resources." />
+            </div>
             <Badge variant="secondary" className="rounded-full px-2.5 py-1">
               {clients.length} {clients.length === 1 ? "brand" : "brands"}
             </Badge>
           </div>
-          {/* VX-CLIENTS-001 — the same word the project tree and the breadcrumbs use. A brand holds projects; a
-              sub-brand is a project under it. */}
-          <p className="mt-1 text-sm text-muted-foreground">
-            Agency brands, projects and shared resources
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -660,19 +663,22 @@ function ClientsContent() {
 
             {selectedIds.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/30 px-4 py-3">
-                <div>
+                <div className="flex items-center gap-1.5">
                   <p className="text-sm font-semibold text-foreground">
                     {selectedIds.length} {selectedIds.length === 1 ? "brand" : "brands"} selected
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    Move the selected clients to trash. They can be restored within 30 days.
-                  </p>
+                  <HelpTip
+                    label="About deleting brands"
+                    content="Move the selected clients to trash. They can be restored within 30 days."
+                    descriptionId={BULK_DELETE_HELP_ID}
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
                     className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    aria-describedby={BULK_DELETE_HELP_ID}
                     onClick={removeSelected}
                   >
                     <Trash2 className="size-3.5" />

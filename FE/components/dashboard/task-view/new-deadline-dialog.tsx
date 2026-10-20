@@ -9,7 +9,8 @@ import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Button } from "@/components/ui/button"
 import { DateField } from "@/components/ui/date-field"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -20,6 +21,9 @@ import {
   suggestedNewDeadline,
   vietnamNow,
 } from "@/components/dashboard/task-view/task-flow-rules"
+
+/** What keeping the old deadline leads to — behind the (?) next to the title. */
+const OVERDUE_AGAIN = "Without a new deadline the next hourly check can mark it Overdue again."
 
 /** The task as it is right after the move or restore — its version is the one the save must carry. */
 export type DeadlineTask = Pick<TaskResponse, "id" | "title" | "deadline" | "version">
@@ -69,15 +73,24 @@ export default function NewDeadlineDialog({
 
   return (
     <Dialog open={task !== null} onOpenChange={(open) => !open && !saving && onClose(null)}>
-      <DialogContent className="max-w-md">
+      {/* The date is what this dialog asks for — focus it first, as before the (?) joined the header. A touch open keeps
+          Base UI's default (the popup itself). */}
+      <DialogContent
+        className="max-w-md"
+        initialFocus={(openType) => (openType === "touch" ? true : document.getElementById(dateId))}
+      >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <CalendarClock className="size-4 text-muted-foreground" aria-hidden="true" />
-            Set a new deadline?
-          </DialogTitle>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarClock className="size-4 text-muted-foreground" aria-hidden="true" />
+              Set a new deadline?
+            </DialogTitle>
+            <HelpTip label="About setting a new deadline" content={OVERDUE_AGAIN} />
+          </div>
+          {/* The fact stays printed; what keeping the old date leads to is in the (?) — and still read with the dialog. */}
           <DialogDescription>
-            “{task?.title}” was due {formatDeadline(task?.deadline)}, which has passed. Without a new deadline the next
-            hourly check can mark it Overdue again.
+            “{task?.title}” was due {formatDeadline(task?.deadline)}, which has passed.
+            <span className="sr-only"> {OVERDUE_AGAIN}</span>
           </DialogDescription>
         </DialogHeader>
         <form
@@ -93,23 +106,22 @@ export default function NewDeadlineDialog({
               <DateField id={dateId} value={date} onChange={setDate} min={today} disabled={saving} aria-label="Deadline date" />
             </Field>
             <Field>
-              <FieldLabel htmlFor={timeId}>Time</FieldLabel>
+              <div className="flex items-center gap-1.5">
+                <FieldLabel htmlFor={timeId}>Time</FieldLabel>
+                <HelpTip topic="Time" content="Vietnam time. 00:00 means the end of that day." descriptionId={hintId} />
+              </div>
               <Input
                 id={timeId}
                 type="time"
                 value={time}
                 disabled={saving}
-                aria-describedby={showPastError ? errorId : hintId}
+                aria-describedby={showPastError ? `${hintId} ${errorId}` : hintId}
                 aria-invalid={showPastError || undefined}
                 onChange={(e) => setTime(e.target.value)}
               />
             </Field>
           </div>
-          {showPastError ? (
-            <FieldError id={errorId}>Pick a date and time that hasn&apos;t passed yet.</FieldError>
-          ) : (
-            <FieldDescription id={hintId}>Vietnam time. 00:00 means the end of that day.</FieldDescription>
-          )}
+          {showPastError && <FieldError id={errorId}>Pick a date and time that hasn&apos;t passed yet.</FieldError>}
           {error && (
             <p role="alert" className="text-xs text-destructive">
               {error}

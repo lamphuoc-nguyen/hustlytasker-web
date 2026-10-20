@@ -32,6 +32,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
@@ -109,12 +110,12 @@ export default function AvailabilityView() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h1 className="font-heading text-2xl font-semibold text-foreground">Availability</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          When tasks can be assigned to you. Assigning someone checks the task&apos;s deadline against their
-          availability.
-        </p>
+        <HelpTip
+          topic="Availability"
+          content="When tasks can be assigned to you. Assigning someone checks the task's deadline against their availability."
+        />
       </div>
 
       {isAdmin ? (
@@ -308,12 +309,23 @@ function WorkingHoursCard({
     <Card className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-foreground">Working hours</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            {hasRules
-              ? "Tasks can only be assigned to you when they're due inside these hours. Days that are off count as unavailable."
-              : "You haven't set working hours, so tasks can be assigned to you at any time. Once you save hours, days you leave off count as unavailable."}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-semibold text-foreground">Working hours</h2>
+            <HelpTip
+              topic="Working hours"
+              content={
+                hasRules
+                  ? "Tasks can only be assigned to you when they're due inside these hours. Days that are off count as unavailable."
+                  : "Once you save hours, days you leave off count as unavailable."
+              }
+            />
+          </div>
+          {/* The state stays in view: with no hours saved, anyone can be assigned at any time. */}
+          {!hasRules && (
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              You haven&apos;t set working hours, so tasks can be assigned to you at any time.
+            </p>
+          )}
         </div>
       </div>
 
@@ -536,12 +548,16 @@ function TimeOffCard({
   return (
     <Card className="flex flex-col gap-4 p-5">
       <div>
-        <h2 className="text-base font-semibold text-foreground">Time off and extra hours</h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          Time off makes you unavailable for tasks due in that window, even during working hours. Extra hours make
-          you available outside them. Time off wins if the two overlap.
-          {isOutsideVietnamTime() && " These times are Vietnam time (UTC+7)."}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <h2 className="text-base font-semibold text-foreground">Time off and extra hours</h2>
+          <HelpTip
+            topic="Time off and extra hours"
+            content="Time off makes you unavailable for tasks due in that window, even during working hours. Extra hours make you available outside them. Time off wins if the two overlap."
+          />
+        </div>
+        {isOutsideVietnamTime() && (
+          <p className="mt-0.5 text-sm text-muted-foreground">These times are Vietnam time (UTC+7).</p>
+        )}
       </div>
 
       <form onSubmit={handleAdd} className="flex flex-col gap-3 rounded-lg border border-border p-3">
@@ -691,12 +707,16 @@ function BusyHoursCard({
     <Card className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-foreground">Busy hours</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Mark hours on a day when you can&apos;t take work. Tasks due in a busy hour can&apos;t be assigned to you.
-            &ldquo;Maybe&rdquo; is only a note for your team.
-            {isOutsideVietnamTime() && " Hours are Vietnam time (UTC+7)."}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-semibold text-foreground">Busy hours</h2>
+            <HelpTip
+              topic="Busy hours"
+              content="Mark hours on a day when you can't take work. Tasks due in a busy hour can't be assigned to you. “Maybe” is only a note for your team."
+            />
+          </div>
+          {isOutsideVietnamTime() && (
+            <p className="mt-0.5 text-sm text-muted-foreground">Hours are Vietnam time (UTC+7).</p>
+          )}
         </div>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Day
@@ -846,11 +866,12 @@ function TeamAvailability({ profileId, workspaceId }: { profileId: string; works
   return (
     <Card className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-1.5">
           <h2 className="text-base font-semibold text-foreground">Team week</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Everyone&apos;s working hours, time off and busy hours. Only each person can change their own.
-          </p>
+          <HelpTip
+            topic="Team week"
+            content="Everyone's working hours, time off and busy hours. Only each person can change their own."
+          />
         </div>
         <div className="flex items-center gap-1.5">
           <Button size="icon-sm" variant="outline" aria-label="Previous week" onClick={() => shiftWeek(-1)}>

@@ -334,7 +334,11 @@ describe("Group by project: Headings (API-CONTRACT items[].groupLabel)", () => {
     fireEvent.click(screen.getByRole("button", { name: COPY.groupingHeadings }))
     await waitFor(() => expect(descriptions()).toEqual(["Launch video", "Colour grade", "Teaser cut"]))
     expect(screen.getByRole("button", { name: COPY.groupingHeadings })).toHaveAttribute("aria-pressed", "true")
-    expect(screen.getByText(COPY.groupingHelp.headings)).toBeInTheDocument()
+    // What each choice does sits behind the (?) after "Group by project" (help tips), not under the toggle.
+    expect(screen.getByRole("button", { name: `About ${COPY.grouping}` })).toHaveAccessibleDescription(
+      expect.stringContaining(COPY.groupingHelp.headings)
+    )
+    expect(screen.getByText(COPY.groupingHelp.headings, { exact: false })).not.toBeVisible()
     expect(screen.getByText(COPY.T06)).toBeInTheDocument()
     expect(field(COPY.aHeading(1))).toHaveValue("Northwind")
     expect(field(COPY.aHeading(3))).toHaveValue("Northwind Coffee")
