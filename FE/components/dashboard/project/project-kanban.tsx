@@ -5,7 +5,7 @@ import Link from "next/link"
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core"
 import { ChevronDown, ChevronRight, Play, Plus, Send, Trash2 } from "lucide-react"
 
-import { cn, getInitials } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, TaskStatusChangeVia, TaskStatusValue } from "@/lib/api"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { COLUMN_ACCENTS, COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColumn } from "@/lib/task-status"
@@ -26,7 +26,6 @@ import {
   KanbanItemHandle,
   KanbanOverlay,
 } from "@/components/reui/kanban"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -39,7 +38,16 @@ import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
-import type { TaskRowContext } from "@/components/dashboard/project/project-task-list"
+import { PersonChip } from "@/components/ui/person-chip"
+import { StatusChip } from "@/components/ui/status-chip"
+import type { TurnSettings } from "@/lib/task-turn"
+import {
+  WRAPPING_STATUS_CHIP,
+  dueText,
+  rowTurnLabel,
+  useBoardTurnSettings,
+  type TaskRowContext,
+} from "@/components/dashboard/project/project-task-list"
 
 export type BoardDensity = "comfortable" | "compact"
 export const BOARD_DENSITIES: readonly BoardDensity[] = ["comfortable", "compact"]
@@ -59,8 +67,6 @@ export const ALL_CARD_FIELDS: CardField[] = ["type", "due", "version", "assignee
 
 /** A column's "+" makes an Untitled task with nobody on it — and such a task can only wait in To Do (spec v2 R4). */
 const canAddTo = canCreateEmptyIn
-
-const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
 type Columns = Record<string, TaskListItemResponse[]>
 
@@ -109,6 +115,11 @@ export interface ProjectKanbanProps extends CardContext {
   onSubmit?: (task: TaskListItemResponse) => void
   /** "Add task" in a column — the page creates the task, then moves it into that column. */
   onAddTask: (column: TaskColumn) => void
+  /**
+   * The signed-in viewer, for "with you" and "You" on the cards. Without it the dragging actor's `userId` (the same
+   * person: `useTaskStatusMove`) stands in.
+   */
+  currentUserId?: string | null
 }
 
 /**
@@ -135,12 +146,20 @@ export default function ProjectKanban({
   onStart,
   onSubmit,
   onAddTask,
+  currentUserId,
 }: ProjectKanbanProps) {
   const actor: TransitionActor = moveActor ?? { isAdmin: canManage, userId: null, editorsLocked: !canManage }
   const actorOf = (task: TaskListItemResponse) => taskContextOf?.(task).moveActor ?? actor
+  // Each card's board's review switches, for the turn words on its status chip (read once per board shown).
+  const turnSettings = useBoardTurnSettings(tasks.map((task) => task.workspaceId))
   const rowCardProps = (task: TaskListItemResponse) => {
     const context = taskContextOf?.(task)
-    return { canManage: context?.canManage ?? canManage, membersById: context ? new Map(context.members.map(member => [member.userId, member])) : membersById }
+    return {
+      canManage: context?.canManage ?? canManage,
+      membersById: context ? new Map(context.members.map(member => [member.userId, member])) : membersById,
+      viewerId: currentUserId ?? actorOf(task).userId ?? null,
+      turnSettings: turnSettings.get(task.workspaceId),
+    }
   }
   const sourceColumns = useMemo(() => bucket(tasks), [tasks])
   // Board-local copy for the drag's own mid-move visuals; reset whenever the page's tasks change
@@ -268,7 +287,9 @@ export default function ProjectKanban({
         {({ value, variant }) => {
           if (variant !== "item") return null
           const task = tasks.find((t) => t.id === value)
-          return task ? <BoardCard task={task} {...cardProps} {...rowCardProps(task)} canManage={false} overlay /> : null
+          // The overlay has no menu (BoardCard returns the bare card), so the real `canManage` only keeps its turn words
+          // the same as the card it lifts.
+          return task ? <BoardCard task={task} {...cardProps} {...rowCardProps(task)} overlay /> : null
         }}
       </KanbanOverlay>
     </Kanban>
@@ -284,6 +305,8 @@ function BoardCard({
   density,
   fields,
   canManage,
+  viewerId,
+  turnSettings,
   overlay = false,
   onOpen,
   onCancel,
@@ -292,6 +315,10 @@ function BoardCard({
 }: CardContext & {
   task: TaskListItemResponse
   canManage: boolean
+  /** The signed-in viewer: "with you" on the chip, "You" on the assignee. */
+  viewerId: string | null
+  /** The card's board's review switches; undefined while unknown. */
+  turnSettings?: TurnSettings
   overlay?: boolean
   onOpen?: (taskId: string) => void
   onCancel?: (task: TaskListItemResponse) => void
@@ -308,12 +335,14 @@ function BoardCard({
   const outputs = summary?.outputs ?? []
   const canExpand = show("version") && outputs.length > 1 && !overlay
   const projectName = task.clientId != null ? projectNameOf(task.clientId) : null
+  // D9: the exact status plus who acts next — the same words as the list row, on the column's own hue.
+  const turn = rowTurnLabel(task, { viewerId, membersById, settings: turnSettings, viewerManagesBoard: canManage })
 
-  // "Sep 22 · V2" — the version is the latest delivered cut, not the task's lock counter. With several outputs the
-  // expand toggle below says how many; a single output needs no toggle.
+  // "Due Sep 22 · V2" — the date says what it is; the version is the latest delivered cut, not the task's lock
+  // counter. With several outputs the expand toggle below says how many; a single output needs no toggle.
   const meta = [
     show("type") && !comfortable ? task.type : null,
-    show("due") && task.deadline ? dueFormatter.format(new Date(task.deadline)) : null,
+    show("due") && task.deadline ? dueText(task.deadline) : null,
     show("version") && summary?.latestVersion ? `V${summary.latestVersion}` : null,
   ]
     .filter(Boolean)
@@ -326,11 +355,14 @@ function BoardCard({
     </div>
   )
 
-  const avatar = show("assignee") && assigneeName && (
-    <Avatar className={cn("shrink-0", comfortable ? "size-6" : "size-5")} title={assigneeName}>
-      <AvatarImage src={assignee?.avatarUrl ?? undefined} />
-      <AvatarFallback className="text-[10px]">{getInitials(assigneeName)}</AvatarFallback>
-    </Avatar>
+  // The assignee by name (not a bare avatar with a tooltip); the viewer reads "You".
+  const person = show("assignee") && assigneeName && (
+    <PersonChip
+      name={assigneeName}
+      avatarUrl={assignee?.avatarUrl}
+      isYou={!!viewerId && task.assigneeId === viewerId}
+      className="max-w-[60%] shrink"
+    />
   )
 
   const card = (
@@ -368,7 +400,7 @@ function BoardCard({
               iconClassName="size-5"
             />
             {show("type") && (
-              <span className="absolute top-1.5 left-1.5 rounded bg-background/90 px-1.5 py-px text-[10px] font-medium">
+              <span className="absolute top-1.5 left-1.5 rounded bg-background/90 px-1.5 py-px text-xs font-medium">
                 {task.type}
               </span>
             )}
@@ -387,18 +419,24 @@ function BoardCard({
         </div>
       )}
 
-      {(meta || avatar || task.overdue || (!comfortable && projectName)) && (
-        <div className={cn("flex items-center gap-2", comfortable && "px-0.5")}>
-          {/* The server's flag (status Overdue, or past due while C3 is on) — never worked out from the date here. */}
-          <TaskOverdueBadge overdue={task.overdue} status={task.status} size="sm" />
-          <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">{meta}</span>
+      <div className={cn("flex min-w-0", comfortable && "px-0.5")}>
+        {/* A card is too narrow for the longest status with its turn on one line: the chip wraps rather than cut it. */}
+        <StatusChip status={task.status} turn={turn} className={WRAPPING_STATUS_CHIP} />
+      </div>
+
+      {(meta || person || task.overdue || (!comfortable && projectName)) && (
+        <div className={cn("flex min-w-0 items-center gap-2", comfortable && "px-0.5")}>
+          {/* The server's flag (status Overdue, or past due while C3 is on) — never worked out from the date here.
+              Default size: "Overdue" is a status, so it keeps the 12 px floor. */}
+          <TaskOverdueBadge overdue={task.overdue} status={task.status} />
+          {meta && <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">{meta}</span>}
           {!comfortable && projectName && (
-            <span className="max-w-24 shrink-0 truncate rounded-full bg-secondary px-1.5 py-px text-[10px] text-secondary-foreground">
+            <span className="max-w-24 shrink-0 truncate rounded-full bg-secondary px-1.5 py-px text-xs text-secondary-foreground">
               {projectName}
             </span>
           )}
           <span className="ml-auto" />
-          {avatar}
+          {person}
         </div>
       )}
 

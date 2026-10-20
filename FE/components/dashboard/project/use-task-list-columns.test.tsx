@@ -1,48 +1,85 @@
 import { act, renderHook } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import type { ListColumn } from "./project-task-list"
+import { ALL_LIST_COLUMNS, GLOBAL_LIST_COLUMNS, type ListColumn } from "./project-task-list"
+import { DEFAULT_VISIBLE_COLUMNS } from "./task-list-defaults"
 import { useTaskListColumns } from "./use-task-list-columns"
 
 const FIELDS: ListColumn[] = ["assignee", "pricing", "notes", "raw", "brolls", "collect", "submission", "references"]
+const D10 = [...DEFAULT_VISIBLE_COLUMNS]
 
-describe("task columns default to visible", () => {
-  it.each(["global:ws-1", "ws-1/project-2", "ws-1/project-2/folder-a"])("opens %s with every field", (scope) => {
+describe("task columns start with the owner's D10 set (decision D10)", () => {
+  it.each(["global:ws-1", "ws-1/project-2", "ws-1/project-2/folder-a"])("opens %s with only the default fields", (scope) => {
     const { result } = renderHook(() => useTaskListColumns(scope, FIELDS))
-    expect(result.current.columns).toEqual(FIELDS)
+    expect(result.current.columns).toEqual(["assignee", "pricing"])
   })
 
-  it("only hides fields explicitly toggled, preserving simultaneous changes and display order", () => {
-    const { result } = renderHook(() => useTaskListColumns("global:ws-1", FIELDS))
+  it("shows a board's (and Global View's) list in D10 order: Status, Deadline, Project, Open feedback, Chat, Assignee, Manager, Pricing, Period", () => {
+    const { result } = renderHook(() => useTaskListColumns("global:ws-1", GLOBAL_LIST_COLUMNS))
+    expect(result.current.columns).toEqual(D10)
+  })
+
+  it("keeps Global View's Folder and Brand in Details until switched on", () => {
+    const { result } = renderHook(() => useTaskListColumns("team:p-1", ["sourceFolder", ...GLOBAL_LIST_COLUMNS]))
+    expect(result.current.columns).toEqual(D10)
+    expect(result.current.columns).not.toContain("sourceFolder")
+    expect(result.current.columns).not.toContain("brand")
+  })
+
+  it("gives a project's own list the D10 set without Project (every row is in that project)", () => {
+    const { result } = renderHook(() => useTaskListColumns("ws-1/project-2", ALL_LIST_COLUMNS))
+    expect(result.current.columns).toEqual(D10.filter((column) => column !== "project"))
+  })
+
+  it("orders the brand page's catalogue (project-view.tsx builds it from ALL_LIST_COLUMNS.slice(1)) without losing or doubling a column", () => {
+    const brandPage: ListColumn[] = ["chat", "project", ...ALL_LIST_COLUMNS.slice(1)]
+    expect(new Set(brandPage).size).toBe(brandPage.length)
+    const { result } = renderHook(() => useTaskListColumns("ws-1/brand-1", brandPage))
+    expect(result.current.columns).toEqual(D10)
+  })
+
+  it("puts a field switched on after the defaults, and hides a default switched off, in one tick", () => {
+    const { result } = renderHook(() => useTaskListColumns("global:ws-1", GLOBAL_LIST_COLUMNS))
     act(() => {
-      result.current.setColumnVisible("notes", false)
-      result.current.setColumnVisible("raw", false)
+      result.current.setColumnVisible("notes", true)
+      result.current.setColumnVisible("chat", false)
+      result.current.setColumnVisible("type", true)
     })
-    expect(result.current.columns).toEqual(FIELDS.filter((field) => field !== "notes" && field !== "raw"))
-    act(() => result.current.setColumnVisible("notes", true))
-    expect(result.current.columns).toEqual(FIELDS.filter((field) => field !== "raw"))
+    expect(result.current.columns).toEqual([...D10.filter((column) => column !== "chat"), "type", "notes"])
+    act(() => result.current.setColumnVisible("chat", true))
+    expect(result.current.columns).toEqual([...D10, "type", "notes"])
   })
 
-  it("shows newly introduced fields in an already open page without overriding explicit choices", () => {
+  it("lets a newly offered field follow the defaults, without overriding what the viewer switched", () => {
     const { result, rerender } = renderHook(({ available }) => useTaskListColumns("global:ws-1", available), {
       initialProps: { available: ["assignee", "pricing"] as ListColumn[] },
     })
     act(() => result.current.setColumnVisible("pricing", false))
-    rerender({ available: FIELDS })
-    expect(result.current.columns).toEqual(FIELDS.filter((field) => field !== "pricing"))
+    rerender({ available: [...FIELDS, "status", "manager"] })
+    expect(result.current.columns).toEqual(["status", "assignee", "manager"])
   })
 
   it.each(["ws-1/project-2/folder-a", "ws-1/project-3", "ws-2/project-2"])(
-    "does not carry hidden columns to %s or back to the original page",
+    "does not carry switched fields to %s or back to the original page",
     (nextScope) => {
       const { result, rerender } = renderHook(({ scope }) => useTaskListColumns(scope, FIELDS), {
         initialProps: { scope: "ws-1/project-2" },
       })
-      act(() => result.current.setColumnVisible("raw", false))
+      act(() => {
+        result.current.setColumnVisible("raw", true)
+        result.current.setColumnVisible("assignee", false)
+      })
+      expect(result.current.columns).toEqual(["pricing", "raw"])
       rerender({ scope: nextScope })
-      expect(result.current.columns).toEqual(FIELDS)
+      expect(result.current.columns).toEqual(["assignee", "pricing"])
       rerender({ scope: "ws-1/project-2" })
-      expect(result.current.columns).toEqual(FIELDS)
+      expect(result.current.columns).toEqual(["assignee", "pricing"])
     }
   )
+
+  it("has no role input: every viewer of a page starts from the same set", () => {
+    // The defaults come from the page's catalogue alone (D10: Owner, Supervisor and Editor alike). What each column
+    // shows a viewer is still the server's masking (money, own pay), not this hook's.
+    expect(useTaskListColumns.length).toBe(2)
+  })
 })

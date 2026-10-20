@@ -8,7 +8,7 @@
 import { Check, ChevronDown, Loader2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import type { ReviewAssetVersionItem } from "@/lib/api"
+import type { ReviewAssetVersionItem, ReviewState } from "@/lib/api"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 const PENDING_LABELS: Record<string, string> = {
@@ -16,6 +16,24 @@ const PENDING_LABELS: Record<string, string> = {
   UPLOADED: "Uploaded",
   PROCESSING: "Processing",
   FAILED: "Failed",
+}
+
+/**
+ * A ready version's own review state, as text. Only a decision on the client's review link moves it off "Ready"
+ * (GuestDecisionServiceImpl → ReviewVersionRepository.casReviewState): the portal and the team's actions don't, so the
+ * words name the client and a version without a decision just reads "Ready".
+ */
+const READY_STATE_LABELS: Record<ReviewState, string> = {
+  DRAFT: "Ready",
+  AWAITING_REVIEW: "Ready",
+  CHANGES_REQUESTED: "Client requested changes",
+  APPROVED: "Client approved",
+}
+
+/** The status a version row shows: how far its upload got, or, once it's ready, its review state. */
+export function versionStatusText(version: Pick<ReviewAssetVersionItem, "pipelineStatus" | "reviewState">): string {
+  if (version.pipelineStatus !== "READY") return PENDING_LABELS[version.pipelineStatus] ?? version.pipelineStatus
+  return READY_STATE_LABELS[version.reviewState] ?? "Ready"
 }
 
 function uploadedAt(iso: string) {
@@ -81,25 +99,30 @@ export default function ReviewVersionsPopover({
                   disabled={!ready}
                   onClick={() => onChange(v.id)}
                   className={cn(
-                    "flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                    // Not dimmed when it can't be opened yet: its status must stay readable (>= 4.5:1).
+                    "flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors disabled:cursor-not-allowed",
                     selected ? "bg-muted" : "hover:bg-muted/60"
                   )}
                 >
-                  <span className="mt-0.5 rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-bold text-primary-ink">
+                  <span className="mt-0.5 rounded-md bg-primary/15 px-1.5 py-0.5 text-xs font-bold text-primary-ink">
                     V{v.versionNumber}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                    <span className="flex flex-wrap items-center gap-x-1.5 text-sm font-medium">
                       {v.current ? "Latest Version" : `Version ${v.versionNumber}`}
-                      {!ready &&
-                        (v.pipelineStatus === "FAILED" ? (
-                          <span className="text-xs font-normal text-destructive">Failed</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
-                            <Loader2 className="size-3 animate-spin" />
-                            {PENDING_LABELS[v.pipelineStatus] ?? v.pipelineStatus}
-                          </span>
-                        ))}
+                      <span
+                        data-slot="version-status"
+                        className={cn(
+                          "inline-flex items-center gap-1 text-xs font-normal",
+                          v.pipelineStatus === "FAILED" ? "text-destructive" : "text-muted-foreground"
+                        )}
+                      >
+                        <span aria-hidden="true">·</span>
+                        {!ready && v.pipelineStatus !== "FAILED" && (
+                          <Loader2 aria-hidden="true" className="size-3 animate-spin" />
+                        )}
+                        {versionStatusText(v)}
+                      </span>
                     </span>
                     {/* R6 (V14): each version keeps its own original file name, uploader, date and comments. */}
                     <span className="truncate text-xs text-foreground/80" title={v.fileName}>

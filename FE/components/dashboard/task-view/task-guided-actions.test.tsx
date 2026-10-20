@@ -88,3 +88,53 @@ describe("TaskGuidedActions — Submit for review", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(task({ version: 6 })))
   })
 })
+
+describe("TaskGuidedActions — size, label and lime (WP1.C)", () => {
+  const STATUS_ASSIGNED = "Nhận task"
+  const STATUS_A4 = "Đã sửa feedback (nội bộ)"
+
+  function show(current: TaskResponse, viewer = { userId: "editor", isAdmin: false }) {
+    render(<TaskGuidedActions task={current} viewer={viewer} onChanged={vi.fn()} />)
+  }
+
+  it("Start is lime, at the default size, and its name stays visible on a phone (PLAN-REVIEW #28)", () => {
+    show(task({ status: STATUS_ASSIGNED }))
+    const start = screen.getByRole("button", { name: "Start" })
+    expect(start).toHaveClass("bg-primary", "h-8")
+    expect(start).not.toHaveClass("h-7")
+    const label = within(start).getByText("Start")
+    expect(label).toBeVisible()
+    expect(label.className).not.toMatch(/sr-only/)
+  })
+
+  it("only the assignee gets Start", () => {
+    show(task({ status: STATUS_ASSIGNED }), { userId: "someone-else", isAdmin: true })
+    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument()
+  })
+
+  it("Submit for review is lime on In progress, at the default size; below sm its icon carries it", () => {
+    show(task())
+    const submit = screen.getByRole("button", { name: "Submit for review" })
+    expect(submit).toHaveClass("bg-primary", "h-8")
+    // The bar's phone row keeps Start's word; Submit's word stays for screen readers only below sm.
+    expect(within(submit).getByText("Submit for review")).toHaveClass("max-sm:sr-only")
+  })
+
+  it("Submit for review is outline at Internal feedback fixed, where Approve & send is the decision", () => {
+    show(task({ status: STATUS_A4 }), { userId: "manager", isAdmin: true })
+    const submit = screen.getByRole("button", { name: "Submit for review" })
+    expect(submit).not.toHaveClass("bg-primary")
+    expect(submit).toHaveClass("bg-background", "h-8")
+  })
+
+  it("never more than one lime button", () => {
+    for (const status of [STATUS_ASSIGNED, STATUS_IN_PROGRESS, "Revision", STATUS_A4]) {
+      const view = render(
+        <TaskGuidedActions task={task({ status })} viewer={{ userId: "editor", isAdmin: true }} onChanged={vi.fn()} />
+      )
+      const lime = view.container.querySelectorAll("button.bg-primary")
+      expect(lime.length, status).toBeLessThanOrEqual(1)
+      view.unmount()
+    }
+  })
+})

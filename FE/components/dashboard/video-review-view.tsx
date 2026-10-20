@@ -35,7 +35,6 @@ import {
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
 import { cn } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
-import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
 import { canManageWorkspace } from "@/lib/access"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import {
@@ -79,7 +78,7 @@ import { describeTaskUploadError, uploadFileForTaskReview, UploadAbortedError, t
 import { startBrowserDownload } from "@/lib/review-folder-download"
 import { muxThumbnailUrl } from "@/lib/video-preview"
 import { qualityLevels, setQualityLevel, useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
-import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
 import { useEntitlements } from "@/lib/hooks/use-entitlements"
 import {
   DRAWING_COLORS,
@@ -158,7 +157,6 @@ import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
 import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
 import { reviewPanelCollapseClass } from "@/components/dashboard/review/review-panel-layout"
 import CompareComments from "@/components/dashboard/review/compare-comments"
-import { managedByLabel } from "@/components/dashboard/task/task-manager-field"
 import { versionLabel } from "@/components/dashboard/review/version-select"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
 import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
@@ -169,9 +167,15 @@ import VersionCompare from "@/components/dashboard/review/version-compare"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
 import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
-import { showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import { guidedActionsFor, showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 import { ReviewPageBreadcrumb } from "@/components/dashboard/review/review-page-breadcrumb"
+import NextStepStrip from "@/components/dashboard/next-step-strip"
+import DeliveryLink from "@/components/dashboard/task-view/delivery-link"
+import StatusChip from "@/components/ui/status-chip"
+import PersonChip from "@/components/ui/person-chip"
+import { deliveryLinkShown, limeAction, nextStep } from "@/lib/next-step"
+import { turnLabel, whoseTurn, type TurnInput } from "@/lib/task-turn"
 
 /* ─────────────────────────────────────────────
    Review-pipeline status constants
@@ -183,7 +187,6 @@ const REVIEW_A4 = "Đã sửa feedback (nội bộ)" // editor confirmed interna
 const REVIEW_A5 = "Đã gửi video (khách)" // sent to the client
 const REVIEW_A6 = "Đã nhận feedback (khách)" // client requested changes
 const REVIEW_A7 = "Đã sửa feedback (khách)" // editor confirmed client fix
-const TASK_COMPLETED = "Hoàn tất" // the task is done
 
 const POLL_INTERVAL_MS = 4000
 /** Re-reads of the task after a version turns READY, waiting for the backend's automatic move to A2. */
@@ -786,6 +789,21 @@ export default function VideoReviewView({
   const sendingOlderCut = !!reviewAsset && sendTarget.olderOnScreen
   // The head's number — what the client receives.
   const sendVersionNumber = reviewAsset ? (reviewAsset.headVersionNumber ?? reviewAsset.versionNumber) : null
+
+  // D11 / PLAN-REVIEW #12 — what is rendered, never wider than the can* above (those stay as they are). Request changes
+  // and Confirm fix done are the version's own endpoints (markReviewFeedbackDone / confirmReviewFixDone take its asset):
+  // with no version they would do nothing, so they aren't offered. A link-only task goes back through the stage menu,
+  // and the next-step strip says so.
+  // On Submitted for review / Internal feedback fixed / Client feedback fixed the decision acts on a finished cut — the one
+  // on screen, else the head the server sends (sendTarget; the head is the newest READY version). With none finished yet
+  // (the first upload still processing) the strip says the decision opens once it's ready, so the decisions wait for it
+  // instead of sitting beside that line (Approve & send would only answer 1562 then).
+  const decisionStatus = status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7
+  const decisionWaitsForCut = decisionStatus && !!reviewAsset && sendVersionId === null
+  const showRequestChanges = canRequestChanges && !!reviewAsset && !decisionWaitsForCut
+  const showConfirmFix = canConfirmFix && !!reviewAsset
+  const showApproveAndSend = canApproveAndSend && !decisionWaitsForCut
+  const showConfirmComplete = canConfirmComplete && !decisionWaitsForCut
 
   // At Sent to client, someone who may send asks once whether the client's link still works: copying only SHOWS a live
   // link (it never mints one), so a 1564 here just means "offer Approve & send again".
@@ -1484,8 +1502,15 @@ export default function VideoReviewView({
 
   const replyTarget = replyTo ? [...comments, ...clientComments].find((c) => c.id === replyTo) : null
   const sidebarTab: PanelTab = chosenTab ?? (reviewAsset === null ? "instructions" : "comments")
-  const { byId: clientsById } = useClientTree()
+  const { byId: clientsById, foldersByClient } = useClientTree()
   const clientName = task?.clientId != null ? clientsById.get(task.clientId)?.name ?? null : null
+  // The page's "Brand › Project" (a campaign under its brand), else the brand alone, else the name the task carries.
+  const place = task ? taskPlace(clientsById, foldersByClient, task.clientId, null) : null
+  const placeText = place?.brand
+    ? place.project
+      ? `${place.brand.name} › ${place.project.name}`
+      : place.brand.name
+    : clientName
   const assigneeMember = task?.assigneeId ? members.find((m) => m.userId === task.assigneeId) : undefined
 
   // Timeliner keeps one list: the team's notes (locked — the client never sees them) and the client's, together.
@@ -1541,32 +1566,76 @@ export default function VideoReviewView({
           }
         })
 
-  const hasDecision = canRequestChanges || canConfirmFix || canApproveAndSend || canConfirmComplete
-  // VX-R12: what you may do here is role AND status together, never one admin flag. When that combination leaves
-  // nothing to press, say which half of it is the reason instead of showing an empty space.
-  function emptyDecisionNote(): string | null {
-    if (hasDecision) return null
-    if (!reviewAsset) return "Upload a version — there's nothing to decide on yet."
-    if (!isReady) return "This version is still processing. The decision opens once it's ready to watch."
-    if (!canManage) return "Decisions on this cut belong to the task's editor and the workspace's admins."
-    // Start and Submit for review are the header's guided buttons.
-    if (guidedAction === "start") return "Press Start first — then submit this cut for review."
-    if (guidedAction === "submit") return "Submit for review when this cut is ready for a reviewer."
-    if (status === REVIEW_A5) {
-      return "It's with the client now. It comes back when they approve or ask for changes — or when a new version is uploaded."
-    }
-    if (status === TASK_COMPLETED) {
-      return "This task is complete. New comments and versions don't reopen it — an admin can, from the status menu."
-    }
-    const label = status && isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : (status ?? "unknown")
-    return `Nothing to decide while the task is "${label}".`
+  // PLAN-REVIEW #12: from the buttons actually rendered, so an empty decision area is never a group of nothing.
+  const hasDecision = showRequestChanges || showConfirmFix || showApproveAndSend || showConfirmComplete
+
+  /* ---- next step (PLAN WP1.D): one state line, its explanation behind the strip's (?) ----
+   * VX-R12: what you may do here is role AND status together, never one admin flag. The strip says whose move it is
+   * and what that move is, from lib/next-step.ts — the notes that used to sit in title= on the decision group and the
+   * stage menu (emptyDecisionNote, sendIsWithAnAdmin, the link-gone / older-cut / "resolving isn't approving" lines)
+   * moved there, split into a state line and its (?), with "a manager" for "an admin". Every permission fact is an
+   * input from data the page already has: callerCanSendToClient, the board role, the assignee and Manager links. */
+  const managerMember = task?.managerId ? members.find((m) => m.userId === task.managerId) : undefined
+  const turnNames = {
+    assignee: assigneeMember ? memberDisplayName(assigneeMember) : null,
+    manager: managerMember ? memberDisplayName(managerMember) : null,
   }
-  const decisionNote = emptyDecisionNote()
-  // The assignee sees the round's own buttons but not the send, because the workspace keeps that with an admin.
-  const sendIsWithAnAdmin =
-    !canApproveAndSend &&
-    reviewAsset?.callerCanSendToClient === false &&
-    (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7)
+  const turnInput: TurnInput | null = task
+    ? {
+        status: task.status,
+        assigneeId: task.assigneeId,
+        managerId: task.managerId ?? null,
+        isArchived: task.isArchived,
+        clientReview: task.clientReview,
+        settings: reviewRules,
+        // The server's answer for this viewer once a version exists. Before that, a board manager always may
+        // (ReviewSendPolicy.ADMIN) — words only: the chip's "with you", never a button.
+        callerCanSendToClient: reviewAsset ? reviewAsset.callerCanSendToClient : isWorkspaceAdmin ? true : undefined,
+      }
+    : null
+  // The cut on screen finished processing: a picked older cut, else the latest upload.
+  const onScreenReady = viewVersionId !== null ? activeVersion?.pipelineStatus === "READY" : isReady
+  // "Ready" as the strip means it: on a decision status, that the cut the decision acts on is finished (it waits above
+  // otherwise); elsewhere, the cut on screen.
+  const stepReady = decisionStatus ? !decisionWaitsForCut : onScreenReady
+  // A failed upload isn't "still processing": with no finished cut to speak of, the stage's failure notice speaks alone.
+  const cutFailed = reviewAsset?.pipelineStatus === "FAILED" && !stepReady
+  // Unknown means nothing extra (PLAN §2.3): no line until the task, its version answer and the viewer are known.
+  const step =
+    task && turnInput && reviewAsset !== undefined && currentUser && !cutFailed
+      ? nextStep({
+          ...turnInput,
+          kind: task.kind,
+          viewer: { userId: currentUser.id, isBoardManager: isWorkspaceAdmin },
+          names: turnNames,
+          hasVersion: !!reviewAsset,
+          versionNumber: sendVersionNumber,
+          ready: stepReady,
+          clientLinkGone,
+          sendingOlderCut,
+          guidedAction,
+        })
+      : null
+  const turn = turnInput ? turnLabel(whoseTurn(turnInput), { userId: currentUser?.id ?? null }, turnNames) : null
+  // D11: a task waiting for review with no version shows the link saved on it, neutrally (WP0.2 rule, WP0.3 row).
+  const showDeliveryLink =
+    !!task &&
+    reviewAsset !== undefined &&
+    deliveryLinkShown({ status, hasVersion: !!reviewAsset, productLink: task.productLink })
+  // The one lime button of the view (PLAN §2.5, lib/next-step.ts limeAction). The header's Start / Submit for review
+  // (TaskGuidedActions, the same guidedActionsFor) count too, so a decision here is never lime beside them.
+  const headerGuided = guidedActionsFor(task, { userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin })
+  const lime = limeAction({
+    status,
+    isAssignee,
+    offered: {
+      start: headerGuided.start,
+      submit: headerGuided.submit,
+      approveSend: showApproveAndSend,
+      markComplete: showConfirmComplete,
+      upload: canUpload,
+    },
+  })
   const composerPlaceholder = replyTarget
     ? "Write a reply..."
     : section?.endMs != null
@@ -1651,57 +1720,62 @@ export default function VideoReviewView({
         className="size-8 shrink-0 rounded-md bg-muted object-cover"
       />
     ) : null
+  // Default size; lime only for the assignee's fix round (limeAction "upload"), outline otherwise.
   const uploadButton = canUpload ? (
     // The backend decides whether a new cut is allowed now (assignee only, review state) — this only offers it.
-    <Button size="sm" variant="outline" className="gap-1.5" onClick={pickUploadFile}>
-      {reviewAsset ? <Plus className="size-3.5" /> : <Upload className="size-3.5" />}
+    <Button variant={lime === "upload" ? "default" : "outline"} onClick={pickUploadFile}>
+      {reviewAsset ? <Plus aria-hidden="true" /> : <Upload aria-hidden="true" />}
       {reviewAsset ? "New Version" : "Upload file"}
     </Button>
   ) : null
-  // The decision for the whole cut — separate from resolving single notes, and next to the stage it moves.
+  // The decision for the whole cut — separate from resolving single notes, and next to the stage it moves. Default size;
+  // Approve & send (or Mark complete when it isn't offered) is the lime one; Request changes and Confirm fix done never
+  // are. What the decision means is in the next-step strip, never in a title= on this group.
   const decisionButtons = hasDecision ? (
-    <div
-      className="flex items-center gap-1.5"
-      title={
-        sendIsWithAnAdmin
-          ? "Approve & send isn't yours here — the workspace keeps sending to the client with an admin."
-          : clientLinkGone
-            ? "The client link expired or was revoked. Approve & send gives the client a new one."
-            : sendingOlderCut && reviewAsset
-              ? `Applies to the latest cut (Version ${sendVersionNumber ?? reviewAsset.versionNumber}), not the one on screen. Switch to it to approve & send.`
-              : "Resolving comments doesn't approve the cut."
-      }
-    >
-      {canRequestChanges && (
-        <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => setConfirmDecision("request-changes")}>
-          {actionLoading === "request-changes" && <Loader2 className="size-3.5 animate-spin" />}
+    <div role="group" aria-label="Review decision" className="flex items-center gap-1.5">
+      {showRequestChanges && (
+        <Button variant="outline" disabled={actionLoading !== null} onClick={() => setConfirmDecision("request-changes")}>
+          {actionLoading === "request-changes" && <Loader2 className="animate-spin" aria-hidden="true" />}
           Request changes
         </Button>
       )}
-      {canConfirmFix && (
-        <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={confirmFix}>
-          {actionLoading === "confirm-fix" && <Loader2 className="size-3.5 animate-spin" />}
+      {showConfirmFix && (
+        <Button variant="outline" disabled={actionLoading !== null} onClick={confirmFix}>
+          {actionLoading === "confirm-fix" && <Loader2 className="animate-spin" aria-hidden="true" />}
           Confirm fix done
         </Button>
       )}
-      {canApproveAndSend && (
-        <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => setConfirmDecision("approve-send")}>
-          {actionLoading === "approve-send" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+      {showApproveAndSend && (
+        <Button
+          variant={lime === "approve-send" ? "default" : "outline"}
+          disabled={actionLoading !== null}
+          onClick={() => setConfirmDecision("approve-send")}
+        >
+          {actionLoading === "approve-send" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
           Approve &amp; send
         </Button>
       )}
-      {canConfirmComplete && (
-        <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={confirmComplete}>
-          {actionLoading === "confirm-complete" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+      {showConfirmComplete && (
+        <Button
+          variant={lime === "mark-complete" ? "default" : "outline"}
+          disabled={actionLoading !== null}
+          onClick={confirmComplete}
+        >
+          {actionLoading === "confirm-complete" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
           Mark complete
         </Button>
       )}
     </div>
   ) : null
   const stageSelect = task ? (
-    <span title={decisionNote ?? undefined} className="inline-flex">
-      <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />
-    </span>
+    <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />
+  ) : null
+  // Under the header (overlay) or the title (page): the state line, and D11's link while there's no version.
+  const nextStepArea = step ? (
+    <div className="flex flex-col gap-2">
+      <NextStepStrip line={step.line} help={step.help} />
+      {showDeliveryLink && task && <DeliveryLink url={task.productLink} />}
+    </div>
   ) : null
   const downloadButton = (
     <Button
@@ -2657,6 +2731,9 @@ export default function VideoReviewView({
           }
         />
       )}
+      {overlay && nextStepArea && (
+        <div className="shrink-0 border-b border-border bg-background px-3 py-2">{nextStepArea}</div>
+      )}
 
       {/* Page variant: where this is, what it is, which cut */}
       {!overlay && (
@@ -2672,31 +2749,45 @@ export default function VideoReviewView({
                   <span className="truncate">{taskLoading ? "Loading…" : task?.title ?? "Task not found"}</span>
                   {versionControl}
                 </h1>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  {status && (
-                    <span
-                      className={cn(
-                        "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
-                        isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
-                    </span>
-                  )}
+                {/* The exact status and whose move it is (D9), then where the task sits and who holds it — people as
+                    chips, the viewer as "You". A person whose name hasn't loaded yet is left out, not guessed. */}
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+                  {status && <StatusChip status={status} turn={turn} className="shrink-0" />}
                   {task && <TaskOverdueBadge overdue={task.overdue} status={task.status} focusable />}
-                  <span>
-                    {[
-                      clientName,
-                      assigneeMember
-                        ? `Assigned to ${memberDisplayName(assigneeMember)}`
-                        : task && !task.assigneeId
-                          ? "Unassigned"
-                          : null,
-                      managedByLabel(task, members),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
+                  {[
+                    placeText ? <span>{placeText}</span> : null,
+                    assigneeMember ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        Assigned to
+                        <PersonChip
+                          name={memberDisplayName(assigneeMember)}
+                          avatarUrl={assigneeMember.avatarUrl}
+                          isYou={!!currentUser && assigneeMember.userId === currentUser.id}
+                        />
+                      </span>
+                    ) : task && !task.assigneeId ? (
+                      <span>Unassigned</span>
+                    ) : null,
+                    managerMember ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        Managed by
+                        <PersonChip
+                          name={memberDisplayName(managerMember)}
+                          avatarUrl={managerMember.avatarUrl}
+                          isYou={!!currentUser && managerMember.userId === currentUser.id}
+                        />
+                      </span>
+                    ) : task && !task.managerId ? (
+                      <span>No manager</span>
+                    ) : null,
+                  ]
+                    .filter((part) => part !== null)
+                    .map((part, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && <span aria-hidden="true">·</span>}
+                        {part}
+                      </Fragment>
+                    ))}
                 </div>
               </div>
             </div>
@@ -2709,12 +2800,17 @@ export default function VideoReviewView({
                 onChanged={setTask}
               />
               {decisionButtons}
+              {/* The stage menu the strip points managers to (send a link-only task back, decide on Overdue, reopen a
+                  completed one) — the same control as the overlay's; for everyone else the status chip says it all. */}
+              {isWorkspaceAdmin && stageSelect}
               {uploadButton}
               {needsHeaderPanelToggle && panelToggleButton}
               {reviewAsset && downloadButton}
               {shareButton}
             </div>
           </div>
+
+          {nextStepArea}
 
           {showsPendingPayNote(task, { userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin }) && (
             <p role="note" className="flex items-start gap-2 text-xs text-muted-foreground">

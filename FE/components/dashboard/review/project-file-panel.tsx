@@ -23,9 +23,11 @@ import {
 import type { TaskHandoffLink, TaskProjectFiles } from "@/lib/api"
 import { startBrowserDownload } from "@/lib/review-folder-download"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
+import { FEEDBACK_CUE_TONES } from "@/components/dashboard/review/feedback-cue-chips"
 
 /** The editing apps a project file usually comes from — shown as the tab's hint, like Timeliner's. */
 const APPS = [
@@ -42,6 +44,19 @@ function uploadedOn(iso: string) {
 
 function errorText(err: unknown, fallback: string) {
   return err instanceof ApiError || err instanceof Error ? err.message : fallback
+}
+
+/**
+ * E5 · the current project file, in the VersionChip's "current" look (outline Badge, 12 px, `primary/15 +
+ * primary-ink`). A word only, not "V<n> · Current": a project file has no version number (the API sends none, and any
+ * upload can be deleted, so a count of the kept ones would renumber them).
+ */
+function CurrentChip() {
+  return (
+    <Badge variant="outline" data-slot="current-chip" className={cn("h-5.5 font-semibold", FEEDBACK_CUE_TONES.accent)}>
+      Current
+    </Badge>
+  )
 }
 
 export default function ProjectFilePanel({
@@ -187,7 +202,7 @@ export default function ProjectFilePanel({
               ]}
             />
           </div>
-          <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+          <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
             <Lock className="size-3" />
             Team only
           </span>
@@ -197,7 +212,7 @@ export default function ProjectFilePanel({
             <span
               key={app.short}
               title={app.name}
-              className={cn("flex size-6 items-center justify-center rounded-md text-[10px] font-bold", app.className)}
+              className={cn("flex size-6 items-center justify-center rounded-md text-xs font-bold", app.className)}
             >
               {app.short}
             </span>
@@ -238,7 +253,7 @@ export default function ProjectFilePanel({
               <div className="h-1.5 w-full max-w-60 overflow-hidden rounded-full bg-muted">
                 <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
               </div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-meta text-muted-foreground">
                 {formatBytes(progress.loaded)} / {formatBytes(progress.total)} ({pct}%)
               </p>
             </>
@@ -278,11 +293,9 @@ export default function ProjectFilePanel({
                   <span className="truncate text-sm font-medium" title={file.fileName}>
                     {file.fileName}
                   </span>
-                  {file.current && (
-                    <span className="shrink-0 rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary-ink">Current</span>
-                  )}
+                  {file.current && <CurrentChip />}
                 </span>
-                <span className="truncate text-[11px] text-muted-foreground">
+                <span className="truncate text-meta text-muted-foreground">
                   {[formatBytes(file.sizeBytes), nameOf(file.uploadedById), uploadedOn(file.createdAt)].filter(Boolean).join(" · ")}
                 </span>
               </span>
@@ -318,7 +331,7 @@ export default function ProjectFilePanel({
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <h4 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Linked footage</h4>
+            <h4 className="text-meta font-semibold text-muted-foreground">Linked footage</h4>
             <HelpTip
               topic="Linked footage"
               content="Link anything else the next editor needs — music, graphics, a whole shoot folder."
@@ -399,7 +412,7 @@ export default function ProjectFilePanel({
       </section>
 
       <section className="flex flex-col gap-2">
-        <h4 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Handoff notes</h4>
+        <h4 className="text-meta font-semibold text-muted-foreground">Handoff notes</h4>
         {data.canEdit ? (
           <textarea
             value={notesValue}
@@ -415,7 +428,7 @@ export default function ProjectFilePanel({
           <p className="text-sm whitespace-pre-wrap text-foreground">{data.notes || "No notes yet."}</p>
         )}
         {data.handoffUpdatedAt && (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-meta text-muted-foreground">
             {savingHandoff ? "Saving…" : `Saved ${uploadedOn(data.handoffUpdatedAt)}`}
             {nameOf(data.handoffUpdatedById) ? ` by ${nameOf(data.handoffUpdatedById)}` : ""}
           </p>

@@ -6,6 +6,7 @@ import { Play, Send } from "lucide-react"
 import { startTask, submitTask } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
+import { limeAction } from "@/lib/next-step"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
@@ -32,6 +33,9 @@ function isHttpUrl(value: string) {
  * Spec v2 §10 — the guided buttons of the task view: Start (the assignee, from Assigned) and Submit for review (the
  * assignee or an admin, from In progress / Revision / Internal feedback fixed). Each one IS its move, so switch T4 never
  * locks them. Buttons this person may not use aren't shown. Confirm fix done stays on the review screen.
+ *
+ * Lime follows `limeAction` (lib/next-step.ts): Start always, Submit for review on In progress and Revision only —
+ * outline at Internal feedback fixed. Which buttons show is still `guidedActionsFor`, unchanged.
  */
 export default function TaskGuidedActions({
   task,
@@ -57,6 +61,13 @@ export default function TaskGuidedActions({
   const actions = guidedActionsFor(task, viewer)
   if (!task || (!actions.start && !actions.submit)) return null
   const current = task
+  // PLAN §2.5 / WP1.C: one lime per view. Start is lime whenever it's offered (Assigned); Submit for review is lime on In
+  // progress and Revision, and outline at Internal feedback fixed, where Approve & send is the decision (limeAction).
+  const lime = limeAction({
+    status: current.status,
+    isAssignee: viewer.userId !== null && current.assigneeId === viewer.userId,
+    offered: { start: actions.start, submit: actions.submit },
+  })
 
   async function start() {
     setBusy("start")
@@ -103,16 +114,21 @@ export default function TaskGuidedActions({
 
   return (
     <>
+      {/* Default size (28 px), the core action's target. Start's name stays visible on a phone too (PLAN-REVIEW #28). */}
       {actions.start && (
-        <Button size="sm" className="gap-1.5" disabled={busy !== null} onClick={() => void start()}>
-          {busy === "start" ? <Spinner className="size-3.5" /> : <Play className="size-3.5" aria-hidden="true" />}
-          {/* The header is one row: on a phone the icon carries it, the name stays for screen readers. */}
-          <span className="max-sm:sr-only">Start</span>
+        <Button
+          variant={lime === "start" ? "default" : "outline"}
+          disabled={busy !== null}
+          onClick={() => void start()}
+        >
+          {busy === "start" ? <Spinner className="size-4" /> : <Play aria-hidden="true" />}
+          <span>Start</span>
         </Button>
       )}
       {actions.submit && (
-        <Button size="sm" className="gap-1.5" disabled={busy !== null} onClick={openSubmit}>
-          <Send className="size-3.5" aria-hidden="true" />
+        <Button variant={lime === "submit" ? "default" : "outline"} disabled={busy !== null} onClick={openSubmit}>
+          <Send aria-hidden="true" />
+          {/* On a phone the header's action row is short: the icon carries Submit, the name stays for screen readers. */}
           <span className="max-sm:sr-only">Submit for review</span>
         </Button>
       )}

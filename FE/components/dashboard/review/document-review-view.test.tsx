@@ -1,28 +1,40 @@
 import { useEffect } from "react"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { TaskDocumentResponse, TaskResponse } from "@/lib/api"
-import { getDocumentVersion } from "@/lib/api"
+import { getDocumentComments, getDocumentVersion, getDocumentVersions } from "@/lib/api"
+import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { nextStep } from "@/lib/next-step"
 import DocumentReviewView from "@/components/dashboard/review/document-review-view"
+
+/** The viewer and their board role — each test sets the person it needs. */
+const viewer = { userId: "owner", role: "OWNER" }
+const MEMBERS: WorkspaceMemberRow[] = [
+  { userId: "editor", role: "MEMBER", username: "linh", displayName: "Linh", avatarUrl: null },
+  { userId: "mgr", role: "ADMIN", username: "mia", displayName: "Mia", avatarUrl: null },
+]
 
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => ({
     profile: { id: "profile-1" },
     workspaceId: "ws-1",
-    workspaceRole: "OWNER",
+    workspaceRole: viewer.role,
     loading: false,
     error: null,
     reload: vi.fn(),
   }),
 }))
-vi.mock("@/lib/hooks/use-current-user", () => ({ useCurrentUser: () => ({ user: { id: "owner" } }) }))
+vi.mock("@/lib/hooks/use-current-user", () => ({ useCurrentUser: () => ({ user: { id: viewer.userId } }) }))
 vi.mock("@/lib/hooks/use-workspace-members", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/hooks/use-workspace-members")>()),
-  useWorkspaceMembers: () => ({ members: [] }),
+  useWorkspaceMembers: () => ({ members: MEMBERS, loading: false, error: null }),
 }))
-vi.mock("@/lib/hooks/use-client-tree", () => ({ useClientTree: () => ({ byId: new Map() }) }))
+vi.mock("@/lib/hooks/use-client-tree", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/hooks/use-client-tree")>()),
+  useClientTree: () => ({ byId: new Map(), foldersByClient: new Map() }),
+}))
 vi.mock("@/lib/hooks/use-polling", () => ({ usePolling: () => {} }))
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -42,7 +54,11 @@ vi.mock("@/components/dashboard/task-document-editor", () => ({
     return <div>Draft editor</div>
   },
 }))
-vi.mock("@/components/dashboard/task-view/task-view-header", () => ({ default: () => null }))
+// The header has its own tests; the page variant still uses its responsibility line and turn words.
+vi.mock("@/components/dashboard/task-view/task-view-header", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/dashboard/task-view/task-view-header")>()),
+  default: () => null,
+}))
 vi.mock("@/components/dashboard/task-view/task-stage-select", () => ({ default: () => null }))
 vi.mock("@/components/dashboard/task-view/task-guided-actions", () => ({ default: () => null }))
 vi.mock("@/components/dashboard/task-view/task-status-history", () => ({ TaskStatusHistorySection: () => null }))
@@ -59,10 +75,15 @@ const TASK = {
   assigneeId: "owner",
 } as TaskResponse
 
-async function renderView() {
-  render(<DocumentReviewView taskId="task-1" initialTask={TASK} />)
+async function renderView(task: TaskResponse = TASK, variant: "page" | "overlay" = "page") {
+  render(<DocumentReviewView taskId="task-1" initialTask={task} variant={variant} />)
   await screen.findByText("Draft editor")
 }
+
+beforeEach(() => {
+  viewer.userId = "owner"
+  viewer.role = "OWNER"
+})
 
 describe("DocumentReviewView — help behind the (?)", () => {
   it("the composer: one (?) explains both kinds of note; only the suggestion's must-do step stays printed", async () => {
@@ -106,5 +127,174 @@ describe("DocumentReviewView — help behind the (?)", () => {
       "Select words to comment on them."
     )
     expect(within(banner).getByRole("button", { name: "Edit the current draft" })).toBeVisible()
+  })
+})
+
+describe("DocumentReviewView — next step, status and decisions (WP1.C)", () => {
+  const A2 = "Đã nộp video (nội bộ)"
+
+  function strip() {
+    return document.querySelector<HTMLElement>('[data-slot="next-step-strip"]')
+  }
+
+  function limeButtons() {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>("button.bg-primary"))
+  }
+
+  it("testeditor on In progress: the strip says nextStep's line, Submit for review is the only lime", async () => {
+    viewer.userId = "editor"
+    viewer.role = "MEMBER"
+    const task = { ...TASK, assigneeId: "editor", managerId: "mgr" } as TaskResponse
+    await renderView(task)
+
+    const expected = nextStep({
+      status: task.status,
+      kind: "DOCUMENT",
+      assigneeId: "editor",
+      managerId: "mgr",
+      clientReview: null,
+      viewer: { userId: "editor", isBoardManager: false },
+      names: { assignee: "Linh", manager: "Mia" },
+      hasVersion: true,
+      versionNumber: 1,
+      ready: true,
+      guidedAction: "submit",
+    })
+    await waitFor(() => expect(strip()).not.toBeNull())
+    expect(within(strip()!).getByRole("status")).toHaveTextContent(expected.line)
+    expect(expected.line).toBe("Your turn: press Submit for review when the draft is ready.")
+    // The decision row's old hover title now waits in the strip's (?), after the step's own help.
+    expect(within(strip()!).getByRole("button", { name: "About next step" })).toHaveAccessibleDescription(
+      "Submitting for review freezes the draft as the next version. Resolving comments doesn't approve the document."
+    )
+
+    const submit = screen.getByRole("button", { name: "Submit for review" })
+    expect(limeButtons()).toEqual([submit])
+    expect(submit).toHaveClass("h-8")
+    expect(document.querySelector('[data-slot="document-decisions"]')).not.toHaveAttribute("title")
+
+    // The status as a chip with the turn; the people as chips, "You" for the viewer.
+    expect(document.querySelector('[data-slot="status-chip"]')).toHaveTextContent("In progress · with you")
+    const line = document.querySelector<HTMLElement>('[data-slot="task-responsibility"]')!
+    expect(within(line).getByText("Assigned to").nextElementSibling).toHaveTextContent("You")
+    expect(within(line).getByText("Managed by").nextElementSibling).toHaveTextContent("Mia")
+  })
+
+  it("testsupervisor on Submitted for review: nextStep's line, Approve is the only lime, both decisions at full size", async () => {
+    viewer.userId = "mgr"
+    viewer.role = "ADMIN"
+    const task = { ...TASK, status: A2, assigneeId: "editor", managerId: "mgr" } as TaskResponse
+    await renderView(task)
+
+    const expected = nextStep({
+      status: A2,
+      kind: "DOCUMENT",
+      assigneeId: "editor",
+      managerId: "mgr",
+      clientReview: null,
+      viewer: { userId: "mgr", isBoardManager: true },
+      names: { assignee: "Linh", manager: "Mia" },
+      hasVersion: true,
+      versionNumber: 1,
+      ready: true,
+      guidedAction: null,
+    })
+    await waitFor(() => expect(strip()).not.toBeNull())
+    expect(within(strip()!).getByRole("status")).toHaveTextContent(expected.line)
+    expect(expected.line).toBe("Your turn: review V1, then approve or request changes.")
+    expect(within(strip()!).getByRole("button", { name: "About next step" })).toHaveAccessibleDescription(
+      "Documents aren't shown on the client portal — approving completes the task for the team. Resolving comments doesn't approve the document."
+    )
+
+    const approve = screen.getByRole("button", { name: "Approve" })
+    const changes = screen.getByRole("button", { name: "Request changes" })
+    expect(limeButtons()).toEqual([approve])
+    expect(changes).not.toHaveClass("bg-primary")
+    expect(approve).toHaveClass("h-8")
+    expect(changes).toHaveClass("h-8")
+    expect(document.querySelector('[data-slot="status-chip"]')).toHaveTextContent("Submitted for review · with you")
+  })
+
+  it("typing a note never adds a second lime", async () => {
+    viewer.userId = "editor"
+    viewer.role = "MEMBER"
+    await renderView({ ...TASK, assigneeId: "editor" } as TaskResponse)
+    fireEvent.change(screen.getByRole("textbox", { name: "Comment" }), { target: { value: "Tighten the intro" } })
+    const send = screen.getByRole("button", { name: "Send" })
+    expect(send).toBeEnabled()
+    expect(send).not.toHaveClass("bg-primary")
+    expect(limeButtons()).toHaveLength(1)
+  })
+
+  it("the overlay puts the strip under the task header", async () => {
+    viewer.userId = "editor"
+    viewer.role = "MEMBER"
+    await renderView({ ...TASK, assigneeId: "editor" } as TaskResponse, "overlay")
+    await waitFor(() => expect(strip()).not.toBeNull())
+    expect(within(strip()!).getByRole("status")).toHaveTextContent(
+      "Your turn: press Submit for review when the draft is ready."
+    )
+    // The same band as the video task view's strip: ruled off from the document below it.
+    expect(strip()!.parentElement).toHaveClass("border-b", "bg-background")
+  })
+
+  it("says nothing extra until the versions answer", async () => {
+    let finish!: (value: Awaited<ReturnType<typeof getDocumentVersions>>) => void
+    vi.mocked(getDocumentVersions).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    await renderView()
+    expect(strip()).toBeNull()
+    finish({ code: 200, message: "OK", data: [] })
+    await waitFor(() => expect(strip()).not.toBeNull())
+  })
+
+  it("says nothing when the versions can't be read, rather than 'No version yet' beside Approve", async () => {
+    viewer.userId = "mgr"
+    viewer.role = "ADMIN"
+    vi.mocked(getDocumentVersions).mockRejectedValueOnce(new Error("offline"))
+    await renderView({ ...TASK, status: A2, assigneeId: "editor", managerId: "mgr" } as TaskResponse)
+    // The decisions are still offered (they don't depend on the list) …
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeVisible()
+    // … but whether a version exists is unknown, so no step is claimed.
+    await waitFor(() => expect(getDocumentVersions).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(strip()).toBeNull()
+    expect(screen.queryByText("No version yet — there's nothing to decide on.")).not.toBeInTheDocument()
+  })
+
+  it("the writer's Accept says why it's off when a frozen version is open, as text", async () => {
+    viewer.userId = "editor"
+    viewer.role = "MEMBER"
+    vi.mocked(getDocumentComments).mockResolvedValueOnce({
+      code: 200,
+      message: "OK",
+      data: [
+        {
+          id: "s1",
+          parentId: null,
+          kind: "SUGGESTION",
+          revision: 1,
+          quote: "Frozen",
+          quotePrefix: "",
+          quoteSuffix: " words",
+          quoteStart: 0,
+          suggestion: "Fresh",
+          body: "",
+          status: "OPEN",
+          author: { userId: "mgr", name: "Mia", avatarUrl: null },
+          resolvedBy: null,
+          resolvedAt: null,
+          createdAt: "2026-10-02T03:00:00Z",
+          canResolve: true,
+          canDecide: true,
+          canDelete: false,
+        },
+      ],
+    })
+    await renderView({ ...TASK, status: A2, assigneeId: "editor" } as TaskResponse)
+    const accept = await screen.findByRole("button", { name: "Accept" })
+    expect(accept).toBeDisabled()
+    expect(accept).not.toHaveAttribute("title")
+    expect(accept).not.toHaveClass("bg-primary")
+    expect(screen.getByText("Open the current draft to apply it.")).toBeVisible()
   })
 })
