@@ -205,8 +205,9 @@ export default function ShareProjectDialog({
       toast.add({
         type: "success",
         title: data.directAdd ? `${who} was added to the workspace` : `Invitation sent to ${who}`,
-        // Invited as MEMBER (an Editor): the same scope as the Project members tip — never "every project" (VX-R10).
-        description: "Editors see the projects that hold their tasks.",
+        // Invited as MEMBER (an Editor): the same scope as the Project members tip — never "every project" (VX-R10), and
+        // never "only their tasks' projects" either (EditorClientScope.navigationClientIds adds the granted projects).
+        description: "Editors see the projects that hold their tasks, plus any project shared with them.",
       })
       setMemberQuery("")
     } catch (err) {

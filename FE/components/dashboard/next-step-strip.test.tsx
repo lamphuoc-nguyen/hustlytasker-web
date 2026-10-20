@@ -59,6 +59,26 @@ describe("NextStepStrip", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/^Your turn: upload a new version with the fixes\.$/)
   })
 
+  it("names the (?) after a custom label without lowering a name or an acronym in it", () => {
+    renderStrip(
+      <>
+        <NextStepStrip label="Waiting on Minh" line="With Minh for review." help="Minh reviews it next." />
+        <NextStepStrip label="QA check" line="With Minh for review." help="Minh reviews it next." />
+      </>
+    )
+    expect(screen.getByRole("button", { name: "About waiting on Minh" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "About QA check" })).toBeInTheDocument()
+  })
+
+  it.each<[string, React.ReactNode]>([
+    ["an empty list", []],
+    ["an empty string", ""],
+    ["null", null],
+  ])("shows no (?) for %s of help", (_, help) => {
+    renderStrip(<NextStepStrip line={LINE} help={help} />)
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+
   it.each<NextStepAction["variant"]>([undefined, "outline", "link"])(
     "renders the action as an outline or link button, never lime (variant %s)",
     (variant) => {

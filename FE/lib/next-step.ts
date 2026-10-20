@@ -288,7 +288,13 @@ export function nextStep(input: NextStepInput): NextStep {
       return step(`${CLIENT_ASKED} It's with ${assigneeName}.`)
     }
     if (input.clientLinkGone && maySend) return step(LINK_GONE, LINK_GONE_HELP)
-    if (mark === "awaiting" || mark === "none") return step(WITH_CLIENT, WITH_CLIENT_HELP)
+    // AWAITING: V7 takes a new cut back to Submitted for review, live link or not (the mark alone is enough).
+    if (mark === "awaiting") return step(WITH_CLIENT, WITH_CLIENT_HELP)
+    // No mark: every send writes AWAITING (TaskRepository.casSendToClient), so this is an old row. A new cut then moves
+    // the task only through a live link (V7) or C1 (V1 — A5 is in V1_FROM): the help's "or when a new version is
+    // uploaded" holds for every link state only with C1 on. The client may still decide on the portal (A5 is a client
+    // round status — PortalDerive.wasSentToClient).
+    if (mark === "none") return step(WITH_CLIENT, c1 === true && WITH_CLIENT_HELP)
     return step("Sent to the client.")
   }
 

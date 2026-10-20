@@ -120,10 +120,11 @@ describe("MyPendingPayCard (My pay)", () => {
     expect(screen.getByText("Velox Studio", { selector: "[data-slot=card-description]" })).toBeVisible()
 
     // Each block explains itself behind its own (?).
+    // The figure counts Assigned and Waiting-to-assign tasks too, so the tip doesn't say "in progress or in review".
     expect(screen.getByRole("button", { name: "About In progress" })).toHaveAccessibleDescription(
-      "Your tasks still in progress or in review."
+      "Your tasks of this period that aren't completed yet, except Overdue ones."
     )
-    expect(screen.getByText("Your tasks still in progress or in review.")).not.toBeVisible()
+    expect(screen.getByText("Your tasks of this period that aren't completed yet, except Overdue ones.")).not.toBeVisible()
     expect(screen.getByRole("button", { name: "About Approved, not yet paid" })).toHaveAccessibleDescription(
       "Completed work of this period, paid once the period is locked and your payment is recorded."
     )

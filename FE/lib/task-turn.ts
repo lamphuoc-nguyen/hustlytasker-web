@@ -144,10 +144,10 @@ export function clientMarkOf(
  * been with the client by then), true otherwise with extended permissions on — at Submitted for review and Internal
  * feedback fixed that still depends on the task's history, so it is a "maybe". Null while the switches are unknown.
  *
- * For the turn words only ("in review" vs the Manager's name). Never offer, hide or enable a button on it: whether a
- * person may send is the server's `callerCanSendToClient` (owner decision D1).
+ * For the turn words only ("in review" vs the Manager's name), so it stays inside this module: nothing may offer, hide
+ * or enable a button on it — whether a person may send is the server's `callerCanSendToClient` (owner decision D1).
  */
-export function editorMaySendBySwitches(status: string, settings: TurnSettings | null | undefined): boolean | null {
+function editorMaySendBySwitches(status: string, settings: TurnSettings | null | undefined): boolean | null {
   const extended = settings?.extendedEditorPermissions
   if (typeof extended !== "boolean") return null
   if (!extended) return false

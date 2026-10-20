@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 import type { TaskKind, TaskListItemResponse, WorkspaceRole } from "@/lib/api"
 import type { GlobalFolderContext } from "@/lib/hooks/use-workspace-global-data"
-import type { ProjectTaskListProps } from "./project/project-task-list"
+import { GLOBAL_LIST_COLUMNS, LIST_COLUMN_LABELS, type ListColumn, type ProjectTaskListProps } from "./project/project-task-list"
 import { EMPTY_TASK_FILTERS, UNASSIGNED, type TaskFilters } from "./project/task-filter-popover"
+import { useTaskListColumns } from "./project/use-task-list-columns"
 import WorkspaceGlobalView from "./workspace-global-view"
 
 interface FilterProps { value: TaskFilters; onApply: (next: TaskFilters) => void; showPeople?: boolean }
@@ -87,13 +88,26 @@ beforeEach(() => {
   ])
 })
 
-it("shows both months with source-aware rights and default information columns", () => {
+it("shows both months with source-aware rights and the page's default columns", async () => {
   render(<WorkspaceGlobalView />)
   expect(screen.getByText("October cut · October/2026")).toHaveAttribute("data-manage", "true")
   expect(screen.getByText("October cut · October/2026")).toHaveAttribute("data-money", "true")
   expect(screen.getByText("September cut · September/2026")).toHaveAttribute("data-manage", "false")
   expect(screen.getByText("September cut · September/2026")).toHaveAttribute("data-money", "false")
-  expect(screen.getByLabelText("Task table")).toHaveTextContent("raw,manager,tags,notes,brolls,collect,submission,references,script,delivery")
+  // Which columns start visible is the column hook's rule (use-task-list-columns.ts, tested there); this page's part
+  // is handing it its own catalogue — the source board first, then the agency-wide list columns.
+  const catalogue: ListColumn[] = ["sourceFolder", ...GLOBAL_LIST_COLUMNS]
+  const { result } = renderHook(() => useTaskListColumns("team:team", catalogue))
+  expect(result.current.columns.length).toBeGreaterThan(0)
+  const shown = () => screen.getByLabelText("Task table").querySelector("p")?.textContent?.split(",") ?? []
+  expect(shown().join(",")).toBe(result.current.columns.join(","))
+  // The catalogue really starts with the source board, and its switch reaches the table whatever the default is.
+  const hadSource = shown().includes("sourceFolder")
+  fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+  const items = await screen.findAllByRole("menuitemcheckbox")
+  expect(items.map(item => item.textContent)).toEqual(catalogue.map(column => LIST_COLUMN_LABELS[column]))
+  fireEvent.click(items[0])
+  await waitFor(() => expect(shown().includes("sourceFolder")).toBe(!hadSource))
 })
 it("requires an explicit target folder before creating from Global, never defaults to last selected month", async () => {
   render(<WorkspaceGlobalView />)
@@ -218,6 +232,14 @@ describe("no board yet", () => {
     expect(screen.getByText("Use the + in the sidebar to add one.")).toBeInTheDocument()
     expect(screen.queryByText(/Ask your agency's Owner/)).not.toBeInTheDocument()
     expect(screen.queryByText(/\d+ (boards?|tasks?|folders?)|assigned to you/)).not.toBeInTheDocument()
+  })
+
+  it("adds no '0 shown' beside the empty state when a filter is left on", () => {
+    mocks.data = data([], [])
+    render(<WorkspaceGlobalView />)
+    apply({ kinds: new Set<TaskKind>(["DOCUMENT"]) })
+    expect(screen.getByRole("heading", { level: 2, name: "You're not on a board yet." })).toBeInTheDocument()
+    expect(screen.queryByText(/shown/)).not.toBeInTheDocument()
   })
 
   it("tells everyone else who adds them, without the + hint", () => {

@@ -208,10 +208,8 @@ function DetailsBody({ taskId, workspaceId, title, context, shownElsewhere, vari
   const board = place?.board ?? workspaces.find((folder) => folder.id === (task?.workspaceId ?? workspaceId))?.name ?? null
   const meta = detailsMeta({ board, brand: where?.brand, project: where?.project })
   const canManage = context.canManage
-  const help = [
-    "Details hold the fields that aren't in the list's columns.",
-    canManage ? "Only fields with a value are listed. Empty fields lists the ones you can fill here." : "Only fields with a value are listed.",
-  ]
+  // Set once the fields are arranged: the tip names "Empty fields" only when that list is on screen.
+  let emptyListed = false
 
   // For Storage pickers: the task's own node is the "project"; its parent brand only when it is a campaign.
   const pickerProject = where?.project ?? where?.brand ?? null
@@ -373,6 +371,7 @@ function DetailsBody({ taskId, workspaceId, title, context, shownElsewhere, vari
     const listItem = toListItem(current.task, current.tags)
     const fields = detailFields({ task: current.task, tags: current.tags, subfolder: where?.subfolder, columns: current.columns, values: current.values })
     const { shown, empty } = arrangeDetailFields(fields, { shownElsewhere, canManage }, placement)
+    emptyListed = empty.length > 0
     body = (
       <div className="flex flex-col gap-5">
         {loaded.refreshError && (
@@ -402,6 +401,11 @@ function DetailsBody({ taskId, workspaceId, title, context, shownElsewhere, vari
       </div>
     )
   }
+
+  const help = [
+    "Details hold the fields that aren't in the list's columns.",
+    emptyListed ? "Only fields with a value are listed. Empty fields lists the ones you can fill here." : "Only fields with a value are listed.",
+  ]
 
   return (
     <>

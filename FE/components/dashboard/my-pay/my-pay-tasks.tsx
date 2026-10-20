@@ -15,9 +15,17 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 
-/** The three groups, in the order of the period's figures (plan §8.2.3). */
+/**
+ * The three groups, in the order of the period's figures (plan §8.2.3). "In progress" is the server's
+ * `TaskStatusCatalog.PENDING_PAY` — Waiting to assign, Assigned, In progress, Revision and every review status — so its
+ * tip doesn't name statuses (the same words as the "In progress" figure above it).
+ */
 const GROUPS: readonly { bucket: MyPayBucket; title: string; tip: string }[] = [
-  { bucket: "IN_PROGRESS", title: "In progress", tip: "Your tasks still in progress or in review." },
+  {
+    bucket: "IN_PROGRESS",
+    title: "In progress",
+    tip: "Your tasks of this period that aren't completed yet, except Overdue ones.",
+  },
   { bucket: "NOT_COUNTED_OVERDUE", title: "Not counted (Overdue)", tip: OVERDUE_PAY_NOTE },
   {
     bucket: "APPROVED",

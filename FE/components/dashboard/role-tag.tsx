@@ -48,7 +48,8 @@ export function RoleTag({ role, scope, help, className }: RoleTagProps) {
         <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", ROLE_TAG_TONE.icon)} />
         <span className="min-w-0 truncate">{scope ? `${role} · ${scope}` : role}</span>
       </span>
-      {help ? (
+      {/* Empty help (an empty permission list, an empty string) shows no (?): a tip with nothing behind it is noise. */}
+      {(Array.isArray(help) ? help.length > 0 : help != null && help !== false && help !== "") ? (
         <HelpTip label={role === "Mixed roles" ? "About mixed roles" : `About the ${role} role`} content={help} />
       ) : null}
     </span>

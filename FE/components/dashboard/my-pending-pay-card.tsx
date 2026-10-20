@@ -180,7 +180,8 @@ export function MyPaySummary({
         {data.periodStatus ? ` · ${periodStatusLabel(data.periodStatus)}` : ""}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Block title="In progress" tip="Your tasks still in progress or in review.">
+        {/* PENDING_PAY on the server: Assigned and Waiting to assign count here too, not only "In progress" and review. */}
+        <Block title="In progress" tip="Your tasks of this period that aren't completed yet, except Overdue ones.">
           <Amount value={formatMoney(data.pendingPayout, data.payoutCurrency)} count={data.pendingTaskCount} />
           {overdueText ? (
             <p role="note" className="flex items-start gap-1.5 text-xs text-foreground">

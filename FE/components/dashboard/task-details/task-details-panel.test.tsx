@@ -193,6 +193,32 @@ describe("TaskDetailsPanel", () => {
     window.removeEventListener(TASKS_CHANGED_EVENT, changed)
   })
 
+  it("keeps the fields when the re-read after a save fails, says so, and Retry re-reads", async () => {
+    serve()
+    const onTaskSaved = vi.fn()
+    vi.mocked(setTaskColumnValue).mockResolvedValue(ok(null))
+    renderPanel({ context: { canManage: true, canViewMoney: false, members: [] }, onTaskSaved })
+    await screen.findByRole("heading", { name: "Properties" })
+
+    vi.mocked(getTask).mockRejectedValueOnce(new Error("offline"))
+    fireEvent.click(screen.getByRole("button", { name: "Open on the product" }))
+    const input = screen.getByRole("textbox", { name: "Hook" })
+    fireEvent.change(input, { target: { value: "Start on the logo" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't refresh the details.")
+    expect(setTaskColumnValue).toHaveBeenCalledWith("task-1", "c1", "Start on the logo")
+    // The saved panel stays: no skeleton, no load error, the fields are still there.
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Properties" })).toBeInTheDocument()
+    expect(onTaskSaved).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await waitFor(() => expect(onTaskSaved).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(getTask).toHaveBeenCalledTimes(3)
+  })
+
   it("Escape in a custom field's text box cancels that edit, not the panel", async () => {
     serve()
     const onOpenChange = vi.fn()
@@ -279,6 +305,17 @@ describe("TaskDetailsPanel", () => {
     await screen.findByRole("heading", { name: "Properties" })
     expect(screen.getByRole("button", { name: "About Details" })).toHaveAccessibleDescription(
       "Details hold the fields that aren't in the list's columns. Only fields with a value are listed. Empty fields lists the ones you can fill here.",
+    )
+  })
+
+  it("doesn't name Empty fields in the (?) when there is no such list", async () => {
+    // Nothing optional belongs to this task, and Delivery folder and Notes have values: a manager has nothing to fill.
+    serve({ ...baseTask, propertySet: [] } as unknown as TaskResponse)
+    renderPanel({ context: { canManage: true, canViewMoney: false, members: [] } })
+    await screen.findByRole("heading", { name: "Properties" })
+    expect(screen.queryByText(/Empty fields/)).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "About Details" })).toHaveAccessibleDescription(
+      "Details hold the fields that aren't in the list's columns. Only fields with a value are listed.",
     )
   })
 })

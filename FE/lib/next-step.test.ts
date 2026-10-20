@@ -228,7 +228,11 @@ const cases: Case[] = [
 
   // ---- Sent to client (Table B; V7 for a new cut)
   ["A5 · awaiting · assignee", input(A5, AS.assignee, { clientReview: "AWAITING" }), { line: "It's with the client now.", help: [WITH_CLIENT_HELP] }],
-  ["A5 · no mark · manager", input(A5, AS.manager, { clientReview: null, callerCanSendToClient: true }), { line: "It's with the client now.", help: [WITH_CLIENT_HELP] }],
+  // No mark at A5 is an old row (every send writes AWAITING): a new cut moves it only through a live link (V7) or C1 (V1).
+  ["A5 · no mark · manager · C1 off: no 'new version' promise", input(A5, AS.manager, { clientReview: null, callerCanSendToClient: true }), { line: "It's with the client now." }],
+  ["A5 · no mark · assignee · C1 on (V1 takes A5 to Submitted for review)", input(A5, AS.assignee, { clientReview: null, settings: C1_ON }), { line: "It's with the client now.", help: [WITH_CLIENT_HELP] }],
+  ["A5 · no mark · other · switches unknown", input(A5, AS.other, { clientReview: null, settings: null }), { line: "It's with the client now." }],
+  ["A5 · awaiting · C1 off: V7 needs only the mark", input(A5, AS.other, { clientReview: "AWAITING" }), { line: "It's with the client now.", help: [WITH_CLIENT_HELP] }],
   ["A5 · approved · manager", input(A5, AS.manager, { clientReview: "APPROVED" }), { line: "Client approved V3. Mark complete." }],
   ["A5 · approved · manager, number unknown", input(A5, AS.manager, { clientReview: "APPROVED", versionNumber: null }), { line: "Client approved. Mark complete." }],
   ["A5 · approved · assignee", input(A5, AS.assignee, { clientReview: "APPROVED" }), { line: "Approved by the client · a manager marks it complete." }],
@@ -406,6 +410,10 @@ describe("nextStep — every combination (statuses × relation × mark × C1, C2
                             if (texts.includes(V7_HELP)) {
                               check(status === A5 || (status === A6 && !t3), "V7 help outside A5/A6-without-T3", where)
                             }
+                            // "…or when a new version is uploaded": V7 on the AWAITING mark, or C1 (V1) for a markless A5.
+                            if (texts.includes(WITH_CLIENT_HELP)) {
+                              check(status === A5 && (clientReview === "AWAITING" || (clientReview === null && c1)), "with-client help without V7 or C1", where)
+                            }
                             // At A6 the next step is the upload, never Confirm fix done first (PLAN-REVIEW #5).
                             if (status === A6 || (t3 && status === A3)) check(!/Confirm fix done/.test(result.line), "Confirm fix done first", where)
 
@@ -534,5 +542,7 @@ describe("no permission is computed here (owner decision D1)", () => {
     // No role → capability table: role names never appear as values.
     expect(text).not.toMatch(/["'](OWNER|ADMIN|SUPERVISOR|EDITOR|MEMBER)["']/)
     expect(text).not.toMatch(/isWorkspaceAdmin\s*\(|canManageWorkspace\s*\(\s*[a-z]/)
+    // No exported "may / can" helper another screen could gate a button on (the turn's switch reading stays private).
+    expect(text).not.toMatch(/export\s+(?:async\s+)?(?:function|const|let)\s+\w*(?:[Cc]an|[Mm]ay)[A-Z]\w*/)
   })
 })

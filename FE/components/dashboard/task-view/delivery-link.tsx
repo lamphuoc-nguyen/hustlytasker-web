@@ -10,9 +10,29 @@ export const DELIVERY_LINK_TONE = {
 } as const
 
 /**
+ * Control, invisible and direction-changing characters (C0/C1 controls, soft hyphen, ALM, zero-width and bidi
+ * marks/embeddings/overrides/isolates, word joiners, BOM). A decoded path keeps them escaped, so the address the row
+ * shows can't be hidden, reordered or made to read as something else.
+ */
+function isInvisible(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0
+  return (
+    code < 0x20 ||
+    (code >= 0x7f && code <= 0x9f) ||
+    code === 0xad ||
+    code === 0x61c ||
+    (code >= 0x200b && code <= 0x200f) ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2060 && code <= 0x206f) ||
+    code === 0xfeff
+  )
+}
+
+/**
  * The link to open (the parsed, normalised URL) and its short form "host/path" (no scheme, query, fragment or trailing
  * slash), or null unless it is an http(s) URL. Anything else — `javascript:`, `mailto:`, a bare word — never renders.
- * The host stays as the URL parser gives it (punycode for an internationalised name).
+ * The host stays as the URL parser gives it (punycode for an internationalised name); the path is decoded for reading,
+ * except for invisible characters, which stay escaped.
  */
 export function parseDeliveryLink(url: string | null | undefined): { href: string; display: string } | null {
   if (!url) return null
@@ -25,7 +45,7 @@ export function parseDeliveryLink(url: string | null | undefined): { href: strin
   if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.host) return null
   let path = parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/$/, "")
   try {
-    path = decodeURI(path)
+    path = Array.from(decodeURI(path), (char) => (isInvisible(char) ? encodeURIComponent(char) : char)).join("")
   } catch {
     // A malformed escape: show the path as it came.
   }

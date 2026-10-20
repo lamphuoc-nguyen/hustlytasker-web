@@ -417,6 +417,12 @@ export function currentPortalNote(
 }
 
 const S = TASK_STATUS_LABELS
+/**
+ * Assigned, in both spellings. A reassigned task keeps the client's mark (API `casAssign` writes Nhận task and leaves
+ * `clientReview`), but Start comes first there (Table C), and with “Move to review when a cut is ready” on an upload
+ * before Start moves the task to Overdue and tells the managers (E1). So the banner gives it no "Next: upload…" line.
+ */
+const NOT_STARTED: ReadonlySet<string> = new Set(["Nhận task", "Đã nhận task"])
 const C1_SWITCH = "“Move to review when a cut is ready”"
 const T3_SWITCH = "“Submit revised versions automatically”"
 const T3_WHO = "you are the task's Editor, or an Owner or Supervisor of this board"
@@ -484,7 +490,8 @@ export function afterUploadHelp(task: Pick<TaskResponse, "status" | "assigneeId"
  * link (which sets `clientReview` only; its notes arrive as client comments on the version). A new cut clears a live
  * verdict (V7), but a /r/ decision leaves an earlier round's portal note in place — so the note is printed only through
  * {@link currentPortalNote}. A Completed or Cancelled task (or an archived one) gets no "Next: upload…" line: nothing
- * an upload does moves it (R1), and its next step is a manager's, not a new version.
+ * an upload does moves it (R1), and its next step is a manager's, not a new version. Neither does an Assigned task: its
+ * next step is Start, and an upload before Start can move it to Overdue (see {@link NOT_STARTED}).
  */
 export function ClientReviewBanner({
   task,
@@ -511,7 +518,7 @@ export function ClientReviewBanner({
           <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
             {note ?? "Their notes are in the comments. Filter by Client to see them."}
           </p>
-          {canUpload && !isClosedTask(task) && (
+          {canUpload && !isClosedTask(task) && !NOT_STARTED.has(task.status) && (
             <div className="flex items-center gap-1.5">
               <p className="text-xs text-muted-foreground">Next: upload a new version with the fixes.</p>
               <HelpTip topic="what happens after you upload" content={afterUploadHelp(task)} />

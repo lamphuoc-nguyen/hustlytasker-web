@@ -72,8 +72,9 @@
  * The same roles as one class each: `type-page`, `type-section`, `type-body`, `type-meta` (the @utility rules below).
  * Pitfalls:
  * - Inside `cn()`, prefer the `type-*` class. With its default config tailwind-merge reads every `text-<role>` class as
- *   a text colour: it drops the role when any `text-<colour>` follows (`text-muted-foreground`, `text-foreground`,
- *   `text-primary-ink`) and keeps a `text-sm` beside it.
+ *   a text colour, so a `text-<role>` and a `text-<colour>` (`text-muted-foreground`, `text-foreground`,
+ *   `text-primary-ink`) cancel out: only the later one survives, which drops either the role or the colour. It keeps a
+ *   `text-sm` beside the role.
  * - Tailwind emits the role rules (`text-<role>` and `type-*`) before the size, line-height, font-weight, font-family
  *   and colour utilities, so on the same element those utilities win whatever the class order. A role does not replace
  *   a size the element already has (for example a component's built-in `text-sm`); put it where no size is set.

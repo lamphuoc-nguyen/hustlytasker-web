@@ -118,7 +118,10 @@ describe("Share project — help tips", () => {
 
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", description: "Editors see the projects that hold their tasks." })
+        expect.objectContaining({
+          type: "success",
+          description: "Editors see the projects that hold their tasks, plus any project shared with them.",
+        })
       )
     )
     expect(inviteToWorkspace).toHaveBeenCalledWith("ws-1", { usernameOrEmail: "mia@example.test", role: "MEMBER" })

@@ -143,8 +143,9 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
   function startCreating(column: TaskColumn | null = null) { setCreateStage(column); setCreateFolderId(""); setCreateOpen(true) }
   const permittedContexts = view in VIEW_KEYS ? contexts.filter(context => canSeeView(context.access, VIEW_KEYS[view as keyof typeof VIEW_KEYS])) : contexts
   const showProjectBoard = projectLevel && !(view in VIEW_KEYS)
-  // The views that show `visibleTasks`; Folders, Workload, Calendar and Analytics are not narrowed by the toolbar.
-  const filtersShow = showProjectBoard || view === "list" || view === "kanban"
+  // The views that show `visibleTasks`; Folders, Workload, Calendar and Analytics are not narrowed by the toolbar. With
+  // no board there is no list to narrow (the empty state shows instead), so no "0 shown" either.
+  const filtersShow = contexts.length > 0 && (showProjectBoard || view === "list" || view === "kanban")
   const narrowed = filtersShow && (query.trim() !== "" || taskFilterCount(appliedFilters) > 0)
   // Agency Owner/Supervisor: the sidebar's check for creating a board (project-tree-panel.tsx `canCreateFolder`).
   const canCreateBoards = profile?.role === "OWNER" || profile?.role === "ADMIN"

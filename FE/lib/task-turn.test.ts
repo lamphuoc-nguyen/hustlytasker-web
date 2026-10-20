@@ -4,7 +4,6 @@ import {
   ASSIGNED_LEGACY,
   CANCELLED_LEGACY,
   clientMarkOf,
-  editorMaySendBySwitches,
   turnLabel,
   whoseTurn,
   type TurnActor,
@@ -184,12 +183,15 @@ describe("whoseTurn — review decisions follow the send switches (ReviewSendPol
     expect(actorOf(task(A2, { settings: response }))).toBe("reviewers")
   })
 
-  it("editorMaySendBySwitches", () => {
-    expect(editorMaySendBySwitches(A2, null)).toBeNull()
-    expect(editorMaySendBySwitches(A2, OFF)).toBe(false)
-    expect(editorMaySendBySwitches(A2, ext({}))).toBe(true)
-    expect(editorMaySendBySwitches(A7, ext({ supervisorReviewEveryRound: true }))).toBe(false)
-    expect(editorMaySendBySwitches(A4, ext({ supervisorReviewEveryRound: true }))).toBe(true)
+  it("the switches only pick the turn words: 'you' still needs the server's answer, whatever they say", () => {
+    // Extended permissions on, every round off: the editor may well send — but without callerCanSendToClient nobody,
+    // not even the task's Manager, reads "with you" (owner decision D1: permission facts are inputs).
+    for (const status of [A2, A4, A7]) {
+      const turn = whoseTurn(task(status, { settings: ext({}) }))
+      expect(turn.youAllowed).toBe(false)
+      expect(turnLabel(turn, { userId: EDITOR }, NAMES)).toBe("in review")
+      expect(turnLabel(turn, { userId: MANAGER }, NAMES)).toBe("in review")
+    }
   })
 
   it("the send switches change nothing outside the three decision statuses", () => {

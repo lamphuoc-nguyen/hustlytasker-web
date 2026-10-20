@@ -22,6 +22,18 @@ describe("DeliveryLink", () => {
     expect(parseDeliveryLink("  https://vimeo.com/12345/  ")?.display).toBe("vimeo.com/12345")
   })
 
+  it("decodes the path for reading but keeps invisible and direction-changing characters escaped", () => {
+    // A readable path stays readable.
+    expect(parseDeliveryLink("https://example.com/Th%C3%A1ng%209/cut")?.display).toBe("example.com/Tháng 9/cut")
+    // A right-to-left override would make the rest of the path read backwards; a zero-width space would hide a gap.
+    const link = parseDeliveryLink("https://example.com/files/%E2%80%AEvom.exe")
+    expect(link?.display).toBe("example.com/files/%E2%80%AEvom.exe")
+    expect(link?.display).not.toMatch(/[​-‏‪-‮⁦-⁩]/)
+    expect(parseDeliveryLink("https://example.com/a%E2%80%8Bb%00c")?.display).toBe("example.com/a%E2%80%8Bb%00c")
+    // The link itself is the URL as parsed, untouched.
+    expect(link?.href).toBe("https://example.com/files/%E2%80%AEvom.exe")
+  })
+
   it.each([
     ["javascript:alert(1)"],
     ["mailto:someone@example.com"],

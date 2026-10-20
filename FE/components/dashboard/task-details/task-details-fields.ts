@@ -4,8 +4,9 @@ import { hasTaskProperty, TASK_PROPERTY_LABELS } from "@/lib/task-properties"
 
 /**
  * Owner decision D10 (2026-10-21): the list's default columns for Owner, Supervisor and Editor, in display order.
- * The Details panel never repeats one of them. Ids are the list's column ids (`ListColumn` in project-task-list.tsx),
- * plus "task" and "openFeedback" for the two that aren't optional list columns.
+ * The Details panel never repeats one of them. Ids are the list's column ids (`ListColumn` in project-task-list.tsx;
+ * "due" is Deadline), except "task" (always shown, never an optional column) and "openFeedback", which the list calls
+ * "revisions" (task-list-defaults.test.ts maps it). The panel has no field for either, so neither id can hide one.
  */
 export const D10_DEFAULT_COLUMNS = [
   "task", "status", "due", "project", "openFeedback", "chat", "assignee", "manager", "pricing", "period",

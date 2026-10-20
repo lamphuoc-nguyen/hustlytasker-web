@@ -50,6 +50,16 @@ describe("RoleTag", () => {
     expect(screen.queryByRole("button")).toBeNull()
   })
 
+  it("renders no (?) for empty help (an empty list of allowed actions, an empty string)", () => {
+    renderTag(
+      <>
+        <RoleTag role="Editor" help={[]} />
+        <RoleTag role="Guest" help="" />
+      </>
+    )
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+
   it("names a single role's (?) after the role", () => {
     renderTag(<RoleTag role="Supervisor" help="Whole board, money off." />)
     expect(screen.getByRole("button")).toHaveAccessibleName("About the Supervisor role")

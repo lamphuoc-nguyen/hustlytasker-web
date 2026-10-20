@@ -269,6 +269,29 @@ describe("ClientReviewBanner — the client asked for changes", () => {
     expect(screen.queryByText(NEXT)).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "About what happens after you upload" })).not.toBeInTheDocument()
   })
+
+  it.each([
+    ["Assigned", "Nhận task"],
+    ["Assigned, legacy spelling", "Đã nhận task"],
+  ])(
+    "%s (a reassigned task keeps the mark, API casAssign): no Next upload line — Start comes first, and with C1 on an upload before Start moves it to Overdue (E1)",
+    (_, status) => {
+      render(<ClientReviewBanner task={changesTask({ status })} canUpload />)
+      expect(screen.getByText(/^Client requested changes/)).toBeVisible()
+      expect(screen.getByText(NOTES_IN_COMMENTS)).toBeVisible()
+      expect(screen.queryByText(NEXT)).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "About what happens after you upload" })).not.toBeInTheDocument()
+    }
+  )
+
+  it.each([A2, A3, A5, A7, "Revision", "Đang thực hiện", "Đã sửa feedback (nội bộ)", "Quá hạn"])(
+    "%s: the uploader gets the Next line and its (?)",
+    (status) => {
+      render(<ClientReviewBanner task={changesTask({ status })} canUpload />)
+      expect(screen.getByText(NEXT)).toBeVisible()
+      expect(afterUploadTip()).toHaveAccessibleDescription(afterUploadHelp(changesTask({ status })).join(" "))
+    }
+  )
 })
 
 describe("afterUploadHelp: true for T3 on/off and C1 on/off (API TaskSyncServiceImpl V7, applyReadyTable, T3)", () => {
@@ -281,6 +304,7 @@ describe("afterUploadHelp: true for T3 on/off and C1 on/off (API TaskSyncService
     // Outside the client group V7 only clears the mark; C1 decides.
     ["Revision", `The task moves to Submitted for review only when ${C1} is on. Otherwise it stays in Revision.`],
     ["Đang thực hiện", `The task moves to Submitted for review only when ${C1} is on. Otherwise it stays in In progress.`],
+    ["Đã sửa feedback (nội bộ)", `The task moves to Submitted for review only when ${C1} is on. Otherwise it stays in Internal feedback fixed.`],
     // E1 (C1) before Start, both spellings of Assigned.
     ["Nhận task", `The task moves to Overdue only when ${C1} is on. Otherwise it stays in Assigned.`],
     ["Đã nhận task", `The task moves to Overdue only when ${C1} is on. Otherwise it stays in Assigned.`],
@@ -288,6 +312,8 @@ describe("afterUploadHelp: true for T3 on/off and C1 on/off (API TaskSyncService
     [A3, `The task moves to Internal feedback fixed if ${T3} is on and ${T3_WHO}. Otherwise it stays in Fixing internal feedback.`],
     [A2, "The task stays in Submitted for review."],
     ["Quá hạn", "The task stays in Overdue."],
+    // No edge of the READY table starts in the queue (applyReadyTable: target null).
+    ["Đang đợi giao", "The task stays in Waiting to assign."],
   ])("%s", (status, outcome) => {
     expect(afterUploadHelp(changesTask({ status }))).toEqual([LINK_GOES, outcome])
   })

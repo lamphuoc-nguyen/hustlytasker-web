@@ -42,6 +42,20 @@ export interface NextStepStripProps {
 }
 
 /**
+ * The (?) is named after the label in running text — "About next step". Only a leading capital is lowered, so a name
+ * or an acronym in the label keeps its case ("Waiting on Minh" → "About waiting on Minh", "QA check" stays).
+ */
+function helpTopic(label: string): string {
+  return /^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label
+}
+
+/** Empty help (no text, an empty list) shows no (?): a tip with nothing behind it is noise. */
+function hasHelp(help: ReactNode): boolean {
+  if (Array.isArray(help)) return help.length > 0
+  return help != null && help !== false && help !== ""
+}
+
+/**
  * E4 · "Next step": one short state line under a task's header, with any explanation behind a (?). The line is the
  * only `role="status"` (a change is announced politely; the label, the (?) and the action are not part of it).
  * The strip renders what it is given and decides nothing.
@@ -62,7 +76,7 @@ export function NextStepStrip({ label = "Next step", line, help, action, classNa
           <p role="status" className={cn("min-w-0 text-sm text-pretty", NEXT_STEP_STRIP_TONE.line)}>
             {line}
           </p>
-          {help ? <HelpTip topic={label.toLowerCase()} content={help} className="mt-0.5" /> : null}
+          {hasHelp(help) ? <HelpTip topic={helpTopic(label)} content={help} className="mt-0.5" /> : null}
         </div>
       </div>
       {action ? (

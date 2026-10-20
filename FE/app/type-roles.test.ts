@@ -158,13 +158,27 @@ describe("meta role contrast", () => {
   )
 })
 
+/*
+ * The recipes must be in the comment itself: "font-heading text-page" and friends also appear in the @utility @apply
+ * lines, so searching the whole file would pass with the comment deleted.
+ */
 describe("type role recipes comment", () => {
+  const comment = (raw.match(/\/\*[\s\S]*?\*\//g) ?? []).find((c) => c.includes("Type roles (E1)")) ?? ""
+
+  it("sits right before the @theme block that declares the role tokens", () => {
+    expect(comment, "the 'Type roles (E1)' comment").not.toBe("")
+    const after = raw.slice(raw.indexOf(comment) + comment.length)
+    expect(after).toMatch(/^\s*@theme\s*\{\s*--text-page\s*:/)
+  })
+
   it.each([
-    "font-heading text-page",
-    "font-heading text-section",
-    "`text-body`",
-    "text-meta text-muted-foreground",
-  ])("documents the recipe %s", (recipe) => {
-    expect(raw).toContain(recipe)
+    ["page title", "`font-heading text-page`"],
+    ["section title", "`font-heading text-section`"],
+    ["body", "`text-body`"],
+    ["meta", "`text-meta text-muted-foreground`"],
+  ])("documents the %s recipe %s", (role, recipe) => {
+    const line = comment.split("\n").find((l) => new RegExp(`^\\s*\\*\\s+${role}\\s+=`).test(l))
+    expect(line, `recipe line for ${role}`).toBeDefined()
+    expect(line).toContain(recipe)
   })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { TaskColumnView } from "@/lib/api"
+import { LIST_COLUMN_LABELS } from "@/components/dashboard/project/project-task-list"
 import { RESOURCE_COLUMNS } from "@/components/dashboard/project/task-property-cell"
 import {
   arrangeDetailFields,
@@ -43,6 +44,11 @@ describe("the Details field catalogue", () => {
       "type", "tags", "subfolder", "raw", "brolls", "collect", "submission", "references", "script", "delivery", "notes",
       "custom:a", "custom:b",
     ])
+  })
+
+  it("names the D10 defaults by the list's own column ids (Task aside; Open feedback is the list's `revisions`)", () => {
+    const listIds = D10_DEFAULT_COLUMNS.filter((id) => id !== "task").map((id) => (id === "openFeedback" ? "revisions" : id))
+    for (const key of listIds) expect(Object.keys(LIST_COLUMN_LABELS)).toContain(key)
   })
 
   it("uses the same resource slots as the list's resource columns", () => {

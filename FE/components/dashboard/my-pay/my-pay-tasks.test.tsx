@@ -124,6 +124,27 @@ describe("MyPayTasks", () => {
     expect(screen.queryByText(/Hoàn tất|Đang thực hiện|Quá hạn/)).not.toBeInTheDocument()
   })
 
+  it("explains In progress without naming statuses: Assigned and Waiting-to-assign tasks count there too", async () => {
+    vi.mocked(getMyPayItems).mockResolvedValue(
+      okResponse(
+        response({
+          items: [
+            item({ taskId: "t-a", title: "Not started", status: "Nhận task" }),
+            item({ taskId: "t-w", title: "Back in the queue", status: "Đang đợi giao" }),
+          ],
+        })
+      )
+    )
+    render(<MyPayTasks workspaceId="ws-1" periodId={null} />)
+    await screen.findByRole("heading", { name: "In progress" })
+    const progress = group("In progress")
+    expect(within(progress).getByText("Brand A › September campaign · Assigned")).toBeInTheDocument()
+    expect(within(progress).getByText("Brand A › September campaign · Waiting to assign")).toBeInTheDocument()
+    const tip = within(progress).getByRole("button", { name: "About In progress" })
+    expect(tip).toHaveAccessibleDescription("Your tasks of this period that aren't completed yet, except Overdue ones.")
+    expect(tip).not.toHaveAccessibleDescription(/in progress or in review/)
+  })
+
   it("lists adjustments with their sign and reason; only one tied to a task opens it", async () => {
     vi.mocked(getMyPayItems).mockResolvedValue(
       okResponse(
