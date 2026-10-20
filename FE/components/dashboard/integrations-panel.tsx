@@ -9,6 +9,7 @@ import type { IntegrationProvider, IntegrationResponse } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
@@ -24,6 +25,10 @@ export const INTEGRATION_PROVIDERS: { id: IntegrationProvider; name: string; des
     description: "Connects your Dropbox account. Importing tasks from Dropbox folders isn't available yet.",
   },
 ]
+
+/** Who a connection belongs to — shown in the help tip of the section this panel sits in. */
+export const INTEGRATIONS_SCOPE_NOTE =
+  "Connections are yours alone — other members connect their own accounts, and they only apply to this workspace."
 
 export function integrationName(provider: string): string {
   return INTEGRATION_PROVIDERS.find((p) => p.id === provider)?.name ?? provider
@@ -107,10 +112,6 @@ export default function IntegrationsPanel({ workspaceId }: { workspaceId: string
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-xs text-muted-foreground">
-        Connections are yours alone — other members connect their own accounts, and they only apply to this workspace.
-      </p>
-
       {loadError ? (
         <FormAlert variant="error">
           {loadError}{" "}
@@ -138,11 +139,14 @@ export default function IntegrationsPanel({ workspaceId }: { workspaceId: string
                     <Cloud className="size-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-foreground">{provider.name}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-semibold text-foreground">{provider.name}</p>
+                      <HelpTip topic={provider.name} content={provider.description} />
+                    </div>
                     <p className="text-xs text-muted-foreground">
                       {connection
                         ? `Connected${connection.accountEmail ? ` as ${connection.accountEmail}` : ""} · since ${formatDateLabel(connection.createdAt)}`
-                        : provider.description}
+                        : "Not connected"}
                     </p>
                   </div>
                   {confirmDisconnect === provider.id ? (

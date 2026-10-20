@@ -10,6 +10,7 @@ import { availabilityRange } from "@/lib/availability-range"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Switch } from "@/components/ui/switch"
 
 const DAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -91,11 +92,12 @@ export default function WorkloadCapacityPanel({
 
   return (
     <section className="flex flex-col gap-3" aria-label="Workload capacity">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h2 className="font-heading text-lg font-semibold">Workload capacity</h2>
-        <p className="text-xs text-muted-foreground">
-          What a team&apos;s capacity would be built from. Shown from your real data; nothing is calculated or saved yet.
-        </p>
+        <HelpTip
+          topic="Workload capacity"
+          content="What a team's capacity would be built from. Shown from your real data; nothing is calculated or saved yet."
+        />
       </div>
 
       <Row
@@ -134,16 +136,13 @@ export default function WorkloadCapacityPanel({
       />
 
       {locked && (
-        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted p-4">
-          <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <div className="flex flex-col gap-0.5">
-            <p className="text-sm font-semibold">This feature is not available for this agency</p>
-            <p className="text-xs text-muted-foreground">
-              Workload capacity isn&apos;t part of any plan yet, and nothing calculates capacity from these settings — the
-              figures above are your team&apos;s own working hours, not a capacity result. Contact your agency
-              administrator to review availability.
-            </p>
-          </div>
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-muted p-4">
+          <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <p className="text-sm font-semibold">This feature is not available for this agency</p>
+          <HelpTip
+            topic="workload availability"
+            content="Workload capacity isn't part of any plan yet, and nothing calculates capacity from these settings — the figures above are your team's own working hours, not a capacity result. Contact your agency administrator to review availability."
+          />
         </div>
       )}
 
@@ -164,11 +163,13 @@ function Row({ title, description, value, checked }: { title: string; descriptio
   return (
     <Card className="flex flex-row items-start justify-between gap-4 p-4 opacity-80">
       <div className="flex flex-col gap-1">
-        <label htmlFor={id} className="flex items-center gap-1.5 text-sm font-semibold">
-          {title}
-          <Lock className="size-3.5 text-muted-foreground" aria-label="Locked" />
-        </label>
-        <p id={`${id}-d`} className="text-xs text-muted-foreground">{description}</p>
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={id} className="flex items-center gap-1.5 text-sm font-semibold">
+            {title}
+            <Lock className="size-3.5 text-muted-foreground" aria-label="Locked" />
+          </label>
+          <HelpTip topic={title} content={description} descriptionId={`${id}-d`} />
+        </div>
         <p className="text-xs font-medium text-foreground">{value}</p>
       </div>
       <Switch id={id} checked={checked} disabled aria-describedby={`${id}-d`} />

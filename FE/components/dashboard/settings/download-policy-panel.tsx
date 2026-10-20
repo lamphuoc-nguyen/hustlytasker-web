@@ -7,6 +7,7 @@ import type { ClientDownloadPolicy } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 
 const OPTIONS: { value: ClientDownloadPolicy; title: string; description: string }[] = [
@@ -86,47 +87,61 @@ export default function DownloadPolicyPanel({ workspaceId, canEdit }: { workspac
   return (
     <section className="flex flex-col gap-4" aria-label="Download policy">
       <div>
-        <h2 className="font-heading text-lg font-semibold">Download policy</h2>
-        <p className="text-xs text-muted-foreground">
-          When clients of this workspace may download a deliverable — on the review link and in the portal.
-          {!canEdit && " Only workspace admins can change this."}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <h2 className="font-heading text-lg font-semibold">Download policy</h2>
+          <HelpTip
+            topic="Download policy"
+            content={[
+              "When clients of this workspace may download a deliverable — on the review link and in the portal.",
+              "Downloads are the original file. Video is streamed either way, so this doesn't stop a client recording their screen — it decides whether we hand them the master.",
+            ]}
+          />
+        </div>
+        {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change this.</p>}
       </div>
 
       <div className="flex flex-col gap-3" role="radiogroup" aria-label="Download policy">
         {OPTIONS.map((option) => {
           const selected = draft === option.value
+          const id = `${name}-${option.value}`
+          const editable = canEdit && !saving
           return (
-            <label
+            // The whole card selects the option: the label stretches over it, and the (?) sits above the stretch.
+            <div
               key={option.value}
               className={cn(
-                "flex items-start gap-3 rounded-xl border border-border bg-card p-4 transition-colors",
+                "relative flex items-center gap-3 rounded-xl border border-border bg-card p-4 transition-colors",
                 selected && "border-primary",
-                canEdit && !saving ? "cursor-pointer hover:border-ring" : "cursor-default"
+                editable && "hover:border-ring"
               )}
             >
               <input
+                id={id}
                 type="radio"
                 name={name}
                 value={option.value}
                 checked={selected}
                 disabled={!canEdit || saving}
                 onChange={() => setDraft(option.value)}
-                className="mt-0.5 size-4 accent-primary"
+                aria-describedby={`${id}-help`}
+                className="size-4 accent-primary"
               />
-              <span className="flex flex-col gap-1">
-                <span className="text-sm font-semibold">{option.title}</span>
-                <span className="text-xs text-muted-foreground">{option.description}</span>
-              </span>
-            </label>
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor={id}
+                  className={cn(
+                    "text-sm font-semibold after:absolute after:inset-0 after:rounded-xl",
+                    editable ? "cursor-pointer" : "cursor-default"
+                  )}
+                >
+                  {option.title}
+                </label>
+                <HelpTip topic={option.title} content={option.description} descriptionId={`${id}-help`} className="z-10" />
+              </div>
+            </div>
           )
         })}
       </div>
-
-      <p className="text-xs text-muted-foreground">
-        Downloads are the original file. Video is streamed either way, so this doesn&apos;t stop a client recording
-        their screen — it decides whether we hand them the master.
-      </p>
 
       {canEdit && (
         <div className="flex justify-end gap-2">

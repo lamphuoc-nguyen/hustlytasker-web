@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import {
   Dialog,
@@ -208,15 +209,15 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
       {canManage && (
         <>
           <Card className="flex flex-col gap-3 p-5">
-            <div>
+            <div className="flex items-center gap-1.5">
               <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                 <KeyRound className="size-4" />
                 Team ID
               </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Someone who runs another team can use this ID to request access to {profile.name}. Approved
-                people join as users — they still need a workspace invite to see any tasks.
-              </p>
+              <HelpTip
+                topic="Team ID"
+                content={`Someone who runs another team can use this ID to request access to ${profile.name}. Approved people join as users — they still need a workspace invite to see any tasks.`}
+              />
             </div>
             <div className="flex items-center gap-2">
               <code className="min-w-0 flex-1 truncate rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-xs text-foreground">
@@ -239,15 +240,15 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
           ) : (
             <>
               <Card className="overflow-hidden p-0">
-                <div className="border-b border-border px-5 py-3">
+                <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     Access requests
                     {requests.length > 0 && <Badge variant="secondary">{requests.length}</Badge>}
                   </h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Nobody is notified when a request arrives, so check back here. Approving uses a seat on
-                    your plan.
-                  </p>
+                  <HelpTip
+                    topic="Access requests"
+                    content="Nobody is notified when a request arrives, so check back here. Approving uses a seat on your plan."
+                  />
                 </div>
                 {loading ? (
                   <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading requests...</p>
@@ -294,11 +295,12 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
               </Card>
 
               <Card className="overflow-hidden p-0">
-                <div className="border-b border-border px-5 py-3">
+                <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
                   <h2 className="text-sm font-semibold text-foreground">People with access</h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Everyone in {profile.name}. Removing someone also removes them from every workspace in it.
-                  </p>
+                  <HelpTip
+                    topic="People with access"
+                    content={`Everyone in ${profile.name}. Removing someone also removes them from every workspace in it.`}
+                  />
                 </div>
                 {loading ? (
                   <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading people...</p>
@@ -383,11 +385,12 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
 
       {canRequest && (
         <Card className="flex items-center justify-between gap-4 p-5">
-          <div>
+          <div className="flex items-center gap-1.5">
             <h2 className="text-sm font-semibold text-foreground">Join another team</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Ask for access with that team&apos;s ID. One of its admins has to approve it.
-            </p>
+            <HelpTip
+              topic="Join another team"
+              content="Ask for access with that team's ID. One of its admins has to approve it."
+            />
           </div>
           <RequestAccessDialog />
         </Card>

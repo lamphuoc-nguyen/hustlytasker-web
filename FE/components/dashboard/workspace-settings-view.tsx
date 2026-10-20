@@ -24,6 +24,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Dialog,
@@ -35,7 +36,7 @@ import {
 } from "@/components/ui/dialog"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import TeamAccessPanel from "@/components/dashboard/team-access-panel"
-import IntegrationsPanel, { integrationName } from "@/components/dashboard/integrations-panel"
+import IntegrationsPanel, { INTEGRATIONS_SCOPE_NOTE, integrationName } from "@/components/dashboard/integrations-panel"
 import DownloadPolicyPanel from "@/components/dashboard/settings/download-policy-panel"
 import PortalAppearancePanel from "@/components/dashboard/settings/portal-appearance-panel"
 import PlanFeatureRow from "@/components/dashboard/settings/plan-feature-row"
@@ -204,9 +205,15 @@ export default function WorkspaceSettingsView({
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div>
-        <h1 className="font-heading text-2xl font-semibold text-foreground">Agency settings</h1>
-        {/* Scope first: these apply to the whole workspace — personal preferences are labelled where they appear. */}
-        <p className="text-xs text-muted-foreground">{workspace.name} · Settings apply to this workspace</p>
+        <div className="flex items-center gap-1.5">
+          <h1 className="font-heading text-2xl font-semibold text-foreground">Agency settings</h1>
+          {/* Scope first: these apply to the whole workspace — personal preferences are labelled where they appear. */}
+          <HelpTip
+            topic="Agency settings"
+            content="Settings apply to this workspace. Personal preferences are labelled where they appear."
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">{workspace.name}</p>
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
@@ -226,11 +233,9 @@ export default function WorkspaceSettingsView({
       {tab === "general" && (
         <div className="flex flex-col gap-5">
           <Card className="overflow-hidden p-0">
-            <div className="border-b border-border px-5 py-3">
+            <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
               <h2 className="text-sm font-semibold text-foreground">Workspace</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Read-only — there&apos;s no rename yet, ask engineering if you need one.
-              </p>
+              <HelpTip topic="Workspace" content="Read-only — there's no rename yet. Ask engineering if you need one." />
             </div>
             <div className="flex items-center justify-between border-b border-border px-5 py-3 text-sm">
               <span className="text-muted-foreground">Name</span>
@@ -245,10 +250,11 @@ export default function WorkspaceSettingsView({
               <span className="font-medium text-foreground">{members.length}</span>
             </div>
             <div className="flex items-center justify-between px-5 py-3 text-sm">
-              <span className="text-muted-foreground">Marketplace</span>
-              <span className="font-medium text-foreground">
-                {workspace.marketplaceOpen ? "Open" : "Closed"} — managed from the Tasks page
+              <span className="flex items-center gap-1.5">
+                <span className="text-muted-foreground">Marketplace</span>
+                <HelpTip topic="Marketplace" content="Managed from the Tasks page." />
               </span>
+              <span className="font-medium text-foreground">{workspace.marketplaceOpen ? "Open" : "Closed"}</span>
             </div>
           </Card>
 
@@ -273,12 +279,21 @@ export default function WorkspaceSettingsView({
 
             <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
               <div>
-                <p className="text-sm font-semibold text-foreground">Leave this workspace</p>
-                <p className="mt-0.5 max-w-sm text-xs text-muted-foreground">
-                  {isSoleOwner
-                    ? "You're the only owner — promote another member or delete the workspace instead."
-                    : "You'll lose access immediately. Another admin can re-invite you later."}
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-sm font-semibold text-foreground">Leave this workspace</p>
+                  {!isSoleOwner && (
+                    <HelpTip
+                      topic="leaving this workspace"
+                      content="You'll lose access immediately. Another admin can re-invite you later."
+                    />
+                  )}
+                </div>
+                {/* Why Leave is disabled: the one thing to act on here, so it stays in view. */}
+                {isSoleOwner && (
+                  <p className="mt-0.5 max-w-sm text-xs text-muted-foreground">
+                    You&apos;re the only owner — promote another member or delete the workspace instead.
+                  </p>
+                )}
               </div>
               <Button
                 variant="outline"
@@ -293,12 +308,12 @@ export default function WorkspaceSettingsView({
 
             {isOwner && (
               <div className="flex items-center justify-between gap-4 px-5 py-4">
-                <div>
+                <div className="flex items-center gap-1.5">
                   <p className="text-sm font-semibold text-foreground">Delete this workspace</p>
-                  <p className="mt-0.5 max-w-sm text-xs text-muted-foreground">
-                    Moves it to trash for 30 days. Tasks, comments, and members go with it — restorable, not
-                    gone for good.
-                  </p>
+                  <HelpTip
+                    topic="deleting this workspace"
+                    content="Moves it to trash for 30 days. Tasks, comments, and members go with it — restorable, not gone for good."
+                  />
                 </div>
                 <Button
                   variant="outline"
@@ -320,9 +335,12 @@ export default function WorkspaceSettingsView({
           <MemberPermissionsPanel key={`member-access:${workspaceId}`} workspaceId={workspaceId} />
           {(canManageTeamAccess || canRequestTeamAccess) && (
             <section className="flex flex-col gap-3">
-              <div>
+              <div className="flex items-center gap-1.5">
                 <h2 className="font-heading text-lg font-semibold">Access from other teams</h2>
-                <p className="text-xs text-muted-foreground">Applies to this team&apos;s profile, across its workspaces.</p>
+                <HelpTip
+                  topic="Access from other teams"
+                  content="Applies to this team's profile, across its workspaces."
+                />
               </div>
               <TeamAccessPanel
                 key={profile.id}
@@ -344,11 +362,12 @@ export default function WorkspaceSettingsView({
               <DownloadPolicyPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
             </div>
           )}
-          <div className="mt-4">
+          <div className="mt-4 flex items-center gap-1.5">
             <h2 className="font-heading text-lg font-semibold">Portal features</h2>
-            <p className="text-xs text-muted-foreground">
-              What clients can see and do. Portal access itself is switched on per client, on the Clients page.
-            </p>
+            <HelpTip
+              topic="Portal features"
+              content="What clients can see and do. Portal access itself is switched on per client, on the Clients page."
+            />
           </div>
           <PlanFeatureRow
             title="Client portal"
@@ -390,9 +409,9 @@ export default function WorkspaceSettingsView({
             onOpenTeamPermissions={() => openTab("team")}
           />
           <section className="flex flex-col gap-3">
-            <div>
+            <div className="flex items-center gap-1.5">
               <h2 className="font-heading text-lg font-semibold">Review</h2>
-              <p className="text-xs text-muted-foreground">How cuts are reviewed on the task review page.</p>
+              <HelpTip topic="Review" content="How cuts are reviewed on the task review page." />
             </div>
             <PlanFeatureRow
               title="Version compare"
@@ -402,9 +421,12 @@ export default function WorkspaceSettingsView({
             <PlanLink />
           </section>
           <section className="flex flex-col gap-3">
-            <div>
+            <div className="flex items-center gap-1.5">
               <h2 className="font-heading text-lg font-semibold">Storage connections</h2>
-              <p className="text-xs text-muted-foreground">Bring footage in from the drives your team already uses.</p>
+              <HelpTip
+                topic="Storage connections"
+                content={["Bring footage in from the drives your team already uses.", INTEGRATIONS_SCOPE_NOTE]}
+              />
             </div>
             <IntegrationsPanel key={workspaceId} workspaceId={workspaceId} />
           </section>
@@ -420,11 +442,13 @@ export default function WorkspaceSettingsView({
           <span className="w-fit rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
             Personal · only you
           </span>
-          <h2 className="text-sm font-semibold">Your notifications</h2>
-          <p className="text-xs text-muted-foreground">
-            Notifications are set per person, not for the whole workspace — changing them here doesn&apos;t affect
-            anyone else on the team.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm font-semibold">Your notifications</h2>
+            <HelpTip
+              topic="Your notifications"
+              content="Notifications are set per person, not for the whole workspace — changing them here doesn't affect anyone else on the team."
+            />
+          </div>
           <Link
             href="/dashboard/notifications/preferences"
             className="w-fit text-sm font-medium underline underline-offset-2"
@@ -436,9 +460,13 @@ export default function WorkspaceSettingsView({
 
       {tab === "trash" && canSeeTrash && (
         <div className="flex flex-col gap-3">
-          <p className="text-xs text-muted-foreground">
-            Every workspace deleted across {profile.name} — not just this one.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm font-semibold text-foreground">Deleted workspaces</h2>
+            <HelpTip
+              topic="Deleted workspaces"
+              content={`Every workspace deleted across ${profile.name} — not just this one.`}
+            />
+          </div>
           <Card className="overflow-hidden p-0">
             {trashLoading ? (
               <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading trash...</p>

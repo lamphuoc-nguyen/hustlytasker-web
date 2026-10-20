@@ -13,6 +13,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
 })
 
 const TITLE = MONTHLY_RANK_ADJUSTMENTS_TITLE
+const DESCRIPTION =
+  "Off: editors are ranked by the pay of their completed tasks, the order bonus tiers use. On: each editor's adjustments in the period are added before ranking. Bonuses already given never change."
 
 /** A workspace on the defaults: every switch off — the Monthly rank does not count adjustments (V87). */
 function settings(overrides: Partial<WorkspaceSettingsResponse> = {}): WorkspaceSettingsResponse {
@@ -84,11 +86,13 @@ describe("General › Payroll — Count adjustments in the Monthly rank", () => 
     await renderPanel(settings(), true)
 
     expect(screen.getByRole("heading", { name: "Payroll" })).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        "Off: editors are ranked by the pay of their completed tasks, the order bonus tiers use. On: each editor's adjustments in the period are added before ranking. Bonuses already given never change."
-      )
-    ).toBeInTheDocument()
+    // What the switch does waits behind the (?) next to its title: not printed on the page, still read with the switch.
+    expect(screen.getByRole("button", { name: "About Payroll" })).toHaveAccessibleDescription(
+      "How pay is ranked in Reports & Analytics."
+    )
+    expect(screen.getByRole("button", { name: `About ${TITLE}` })).toHaveAccessibleDescription(DESCRIPTION)
+    expect(screen.getByRole("switch")).toHaveAccessibleDescription(DESCRIPTION)
+    expect(screen.getByText(DESCRIPTION)).not.toBeVisible()
     expect(switchInput()).not.toBeChecked()
     expect(switchInput()).toBeEnabled()
     expect(screen.queryByText(/Only workspace admins can change this/)).not.toBeInTheDocument()

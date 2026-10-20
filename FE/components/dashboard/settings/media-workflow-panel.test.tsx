@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { ApiResponse, UpdateWorkspaceSettingsRequest, WorkspaceSettingsResponse } from "@/lib/api"
 import { getWorkspaceSettings, updateWorkspaceSettings } from "@/lib/api"
@@ -183,5 +183,40 @@ describe("Media & workflow — AC34: T2 needs C2", () => {
     expect(switchInput(T2)).toBeDisabled()
     expect(switchInput(T2)).not.toBeChecked()
     expect(screen.getByText(`Needs "${C2}" to be on.`)).toBeInTheDocument()
+  })
+})
+
+describe("Media & workflow — explanations wait behind a (?)", () => {
+  it("prints titles and states only; every explanation is a help tip that is also read with its switch", async () => {
+    await renderPanel(settings(), true)
+
+    // The section's intro and the "always on" rule used to be a banner; now they sit in the headings' tips.
+    const intro = screen.getByRole("button", { name: "About Media & workflow" })
+    expect(intro).toHaveAccessibleDescription(/Review steps that run by themselves\..*Changes apply from when you save/)
+    expect(screen.getByText(/Each switch starts off/)).not.toBeVisible()
+    expect(screen.getByRole("button", { name: "About Core moves" })).toHaveAccessibleDescription(
+      /^What the board does by itself as work comes in\. Always on, no switch: a new cut/
+    )
+    expect(screen.getByRole("button", { name: "About Optional automations" })).toHaveAccessibleDescription(
+      "Extra steps for agencies that want less clicking."
+    )
+
+    // One tip per switch, after its title, holding the full wording.
+    for (const title of SWITCHES) {
+      expect(screen.getByRole("button", { name: `About ${title}` })).toBeInTheDocument()
+    }
+    expect(screen.getByRole("button", { name: `About ${C1}` })).toHaveAccessibleDescription(
+      /^When a new cut finishes processing, the task moves to/
+    )
+
+    // T5's kinds of wait: the title is shown, what it reminds about is in the tip and on the switch.
+    const waits = screen.getByRole("list", { name: "Kinds of wait" })
+    const waitTips = within(waits).getAllByRole("button", { name: /^About / })
+    expect(waitTips).toHaveLength(3)
+    for (const tip of waitTips) expect(tip).toHaveAccessibleDescription(/^Reminds the /)
+    for (const sw of within(waits).getAllByRole("switch")) expect(sw).toHaveAccessibleDescription(/^Reminds the /)
+
+    // State stays in view: why T2 can't be used yet.
+    expect(screen.getByText(`Needs "${C2}" to be on.`)).toBeVisible()
   })
 })
