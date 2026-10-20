@@ -4,7 +4,7 @@ import { useId, useState } from "react"
 
 import { createPayrollAdjustment } from "@/lib/api"
 import type { CreatePayrollAdjustmentRequest } from "@/lib/api"
-import { formatMoney, groupDong, parseAmount } from "@/lib/currency"
+import { DONG_SYMBOL, formatMoney, groupDong, parseAmount } from "@/lib/currency"
 import { payrollErrorMessage } from "@/lib/payroll-errors"
 import { refreshPayrollPeriods, usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import { cn } from "@/lib/utils"
@@ -261,7 +261,7 @@ function AdjustmentForm({
               className="h-9 w-full rounded-lg border border-border bg-background pr-8 pl-3 text-right text-sm font-medium tabular-nums text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
             />
             <span aria-hidden="true" className="pointer-events-none absolute right-3 text-sm text-muted-foreground">
-              ₫
+              {DONG_SYMBOL}
             </span>
           </div>
           {amountError ? (

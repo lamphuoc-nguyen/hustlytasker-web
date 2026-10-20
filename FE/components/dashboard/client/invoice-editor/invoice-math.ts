@@ -1,6 +1,5 @@
 import type { BillingProfileResponse, InvoicePreviewResponse } from "@/lib/api"
-import { BILLING_CURRENCIES, type BillingCurrencyCode } from "@/lib/currency"
-import { isDongCurrency } from "@/lib/format-money"
+import { BILLING_CURRENCIES, currencyCodeOf, isDongCurrency, type BillingCurrencyCode } from "@/lib/currency"
 
 import { lineAmount, type InvoiceDoc } from "./invoice-model"
 import { roundHalfUp } from "./sheet-format"
@@ -16,16 +15,8 @@ export function currencyScaleOf(printed: string | null | undefined): number {
   return isDongCurrency(printed) ? 0 : 2
 }
 
-/** The billing currency a printed currency names ("$" → USD, "€" → EUR, "VNĐ" → VND), or null when it names none. */
-export function currencyCodeOf(printed: string | null | undefined): BillingCurrencyCode | null {
-  const value = printed?.trim()
-  if (!value) return null
-  if (isDongCurrency(value)) return "VND"
-  if (value.toUpperCase() === "US$") return "USD"
-  const byCode = BILLING_CURRENCIES.find((c) => c.code === value.toUpperCase())
-  if (byCode) return byCode.code
-  return BILLING_CURRENCIES.find((c) => c.symbol === value)?.code ?? null
-}
+/** The billing currency a printed currency names ("$" → USD, "€" → EUR, "VNĐ" → VND) — shared with the invoice lists. */
+export { currencyCodeOf }
 
 /**
  * The currency a picked billing currency is stored as: its symbol, except the dong — "VND", as the server freezes it

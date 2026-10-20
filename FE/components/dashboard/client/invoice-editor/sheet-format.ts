@@ -1,4 +1,4 @@
-import { formatVnd, isDongCurrency } from "@/lib/format-money"
+import { formatVnd, isDongCurrency } from "@/lib/currency"
 
 /**
  * What the PDF prints, copied exactly (OpenPdfInvoiceRenderer, API-CONTRACT §7): the fixed labels, the money format

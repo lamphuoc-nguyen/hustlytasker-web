@@ -5,7 +5,7 @@
  */
 export const OVERDUE_PAY_NOTE = "Overdue tasks aren't counted in pending pay until a manager moves them back into the flow."
 
-/** "2 overdue tasks (1.500.000 ₫) not counted" — null when there are none. */
+/** "2 overdue tasks (1.500.000 đ) not counted" — null when there are none. */
 export function overdueNotCountedText(count: number | null | undefined, amount: string): string | null {
   if (!count || count <= 0) return null
   return `${count} overdue ${count === 1 ? "task" : "tasks"} (${amount}) not counted`

@@ -59,12 +59,12 @@ describe("DiscrepanciesPanel (Changes after lock)", () => {
     expect(screen.getByRole("heading", { name: /Changes after lock/ })).toBeInTheDocument()
     const changed = (await screen.findByRole("link", { name: "Brand film" })).closest("li")!
     expect(within(changed).getByText("Value changed")).toBeInTheDocument()
-    expect(within(changed).getByText("Snapshot 500.000 ₫ · now 600.000 ₫ · Completed")).toBeInTheDocument()
-    expect(within(changed).getByText("+100.000 ₫")).toBeInTheDocument()
+    expect(within(changed).getByText("Snapshot 500.000 đ · now 600.000 đ · Completed")).toBeInTheDocument()
+    expect(within(changed).getByText("+100.000 đ")).toBeInTheDocument()
 
     const deleted = screen.getByText("Old teaser").closest("li")!
     expect(within(deleted).getByText("Task deleted")).toBeInTheDocument()
-    expect(within(deleted).getByText("Made up in October 2026: -300.000 ₫")).toBeInTheDocument()
+    expect(within(deleted).getByText("Made up in October 2026: -300.000 đ")).toBeInTheDocument()
     expect(within(deleted).queryByRole("button", { name: /Add adjustment/ })).not.toBeInTheDocument()
 
     fireEvent.click(within(changed).getByRole("button", { name: "Add adjustment for Brand film" }))
@@ -91,11 +91,11 @@ describe("DiscrepanciesPanel (Changes after lock)", () => {
 
     const row = (await screen.findByRole("link", { name: "Brand film" })).closest("li")!
     expect(within(row).getByText("Back as in the snapshot")).toBeInTheDocument()
-    expect(within(row).getByText("Made up in October 2026: -300.000 ₫")).toBeInTheDocument()
+    expect(within(row).getByText("Made up in October 2026: -300.000 đ")).toBeInTheDocument()
     expect(
       within(row).getByText(/The task matches the snapshot again: remove the adjustment in October 2026 while that period is open/)
     ).toBeInTheDocument()
-    expect(within(row).getByText("+300.000 ₫")).toBeInTheDocument()
+    expect(within(row).getByText("+300.000 đ")).toBeInTheDocument()
     expect(within(row).queryByRole("button", { name: /Add adjustment/ })).not.toBeInTheDocument()
   })
 

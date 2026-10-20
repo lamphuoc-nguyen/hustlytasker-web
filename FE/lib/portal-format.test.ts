@@ -41,5 +41,11 @@ describe("formatPortalMoney", () => {
     expect(formatPortalMoney(1069.2, "USD")).toBe("$1,069.20")
     expect(formatPortalMoney(45, "$")).toBe("45.00 $")
     expect(formatPortalMoney(45, null)).toBe("45.00")
+    // Owner decision 2026-10-20: another billing currency shows its own symbol and cents, whether the code or the
+    // symbol was stored; dollars as before.
+    expect(formatPortalMoney(1250, "AUD")).toBe("A$1,250.00")
+    expect(formatPortalMoney(980, "€")).toBe("€980.00")
+    expect(formatPortalMoney(75.5, "£")).toBe("£75.50")
+    expect(formatPortalMoney(1000, "SGD")).toBe("S$1,000.00")
   })
 })

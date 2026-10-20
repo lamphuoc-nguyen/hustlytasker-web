@@ -60,6 +60,28 @@ describe("PortalBillingView — deposit line and outstanding count (QA R1 review
     expect(screen.getAllByText("1.500.000 đ").length).toBeGreaterThanOrEqual(2) // the line's rate and amount
   })
 
+  it("prints a euro or Australian dollar invoice in its own currency (owner decision 2026-10-20)", () => {
+    givenInvoices([
+      invoice({
+        currency: "€",
+        subtotal: 1000,
+        totalDue: 980,
+        items: [{ description: "Edit A", quantity: 1, unitPrice: 1000, amount: 1000 }],
+      }),
+    ])
+
+    const { unmount } = render(<PortalBillingView />)
+
+    const footer = screen.getByText("Subtotal").closest("tfoot") as HTMLElement
+    const rows = within(footer).getAllByRole("row").map((r) => r.textContent)
+    expect(rows).toEqual(["Subtotal€1,000.00", "Less deposit-€20.00", "Total due€980.00"])
+    unmount()
+
+    givenInvoices([invoice({ currency: "AUD", subtotal: 1250, totalDue: 1250, items: [] })])
+    render(<PortalBillingView />)
+    expect(screen.getAllByText("A$1,250.00").length).toBeGreaterThanOrEqual(1)
+  })
+
   it("shows no deposit line when the total equals the subtotal", () => {
     givenInvoices([invoice({ totalDue: 300 })])
 

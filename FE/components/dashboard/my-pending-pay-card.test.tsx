@@ -86,12 +86,12 @@ describe("MyPendingPayCard (My pay)", () => {
 
     expect(screen.getByText("My pay")).toBeInTheDocument()
     const progress = (await screen.findByRole("heading", { name: "In progress" })).closest("section")!
-    expect(within(progress).getByText("1.500.000 ₫")).toBeInTheDocument()
+    expect(within(progress).getByText("1.500.000 đ")).toBeInTheDocument()
     expect(within(progress).getByText("2 tasks")).toBeInTheDocument()
-    expect(within(progress).getByText("1 overdue task (300.000 ₫) not counted.")).toBeInTheDocument()
+    expect(within(progress).getByText("1 overdue task (300.000 đ) not counted.")).toBeInTheDocument()
 
     const approved = screen.getByRole("heading", { name: "Approved, not yet paid" }).closest("section")!
-    expect(within(approved).getByText("4.500.000 ₫")).toBeInTheDocument()
+    expect(within(approved).getByText("4.500.000 đ")).toBeInTheDocument()
     expect(within(approved).getByText("Ronda")).toBeInTheDocument()
     expect(within(approved).getByText("No brand")).toBeInTheDocument()
 
@@ -121,9 +121,9 @@ describe("MyPendingPayCard (My pay)", () => {
     fireEvent.click(option)
 
     await waitFor(() => expect(getMyPendingPay).toHaveBeenLastCalledWith("ws-1", "pp-sep"))
-    expect(await screen.findByText("Includes a 900.000 ₫ bonus.")).toBeInTheDocument()
+    expect(await screen.findByText("Includes a 900.000 đ bonus.")).toBeInTheDocument()
     const approved = screen.getByRole("heading", { name: "Approved, not yet paid" }).closest("section")!
-    expect(within(approved).getByText("9.900.000 ₫")).toBeInTheDocument()
+    expect(within(approved).getByText("9.900.000 đ")).toBeInTheDocument()
   })
 
   it("says so when the period is paid", async () => {

@@ -48,9 +48,9 @@ describe("RecordPaymentDialog (VX-PAYROLL-CONFIRM)", () => {
     const { dialog, onOpenChange, onRecorded } = renderRecord()
 
     expect(within(dialog).getByText("An Nguyen · September 2026")).toBeInTheDocument()
-    expect(within(dialog).getByText("9.000.000 ₫")).toBeInTheDocument()
+    expect(within(dialog).getByText("9.000.000 đ")).toBeInTheDocument()
     expect(within(dialog).getByText("Bonus (Rank 1)")).toBeInTheDocument()
-    expect(within(dialog).getByText("9.900.000 ₫")).toBeInTheDocument()
+    expect(within(dialog).getByText("9.900.000 đ")).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Record payment" }))
 
@@ -70,7 +70,7 @@ describe("RecordPaymentDialog (VX-PAYROLL-CONFIRM)", () => {
     fireEvent.change(base, { target: { value: "8500000" } })
     expect(base).toHaveValue("8.500.000")
     // Both figures side by side.
-    expect(within(dialog).getByText("8.500.000 ₫")).toBeInTheDocument()
+    expect(within(dialog).getByText("8.500.000 đ")).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Record payment" }))
     expect(await within(dialog).findByText("Add a reason for recording a different base.")).toBeInTheDocument()
@@ -96,19 +96,19 @@ describe("RecordPaymentDialog (VX-PAYROLL-CONFIRM)", () => {
 
   it("shows today's estimate and rate for a foreign-currency editor", () => {
     const { dialog } = renderRecord(testEditor({ payoutCurrency: "USD", payoutRate: 25000, payoutAmount: 396 }))
-    expect(within(dialog).getByText("≈ $396 at 1 USD = 25.000 ₫")).toBeInTheDocument()
+    expect(within(dialog).getByText("≈ $396 at 1 USD = 25.000 đ")).toBeInTheDocument()
     expect(within(dialog).getByText(/converted at the rate of the payment date/)).toBeInTheDocument()
   })
 
   it("shows the server's converted figure, and marks an override's figure as an estimate", () => {
     // The server rounds on its side (HALF_UP): its figure is shown as is, never worked out again here.
     const { dialog } = renderRecord(testEditor({ payoutCurrency: "USD", payoutRate: 25000, payoutAmount: 396.01 }))
-    expect(within(dialog).getByText("≈ $396.01 at 1 USD = 25.000 ₫")).toBeInTheDocument()
+    expect(within(dialog).getByText("≈ $396.01 at 1 USD = 25.000 đ")).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Record a different base" }))
     fireEvent.change(within(dialog).getByLabelText("Base to record (VND)"), { target: { value: "8500000" } })
-    expect(within(dialog).getByText("9.400.000 ₫")).toBeInTheDocument()
-    expect(within(dialog).getByText("≈ $376 at 1 USD = 25.000 ₫ (estimate for the new base)")).toBeInTheDocument()
+    expect(within(dialog).getByText("9.400.000 đ")).toBeInTheDocument()
+    expect(within(dialog).getByText("≈ $376 at 1 USD = 25.000 đ (estimate for the new base)")).toBeInTheDocument()
   })
 
   it("can't be closed by Escape while the payment is being recorded", async () => {

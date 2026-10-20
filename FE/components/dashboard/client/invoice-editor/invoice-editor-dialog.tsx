@@ -28,8 +28,7 @@ import {
   readCreateTaskDraft,
   systemClock,
 } from "@/lib/create-task-draft"
-import { formatMoney as formatCurrencyMoney } from "@/lib/currency"
-import { formatVnd } from "@/lib/format-money"
+import { formatMoney } from "@/lib/currency"
 import { useCreateTaskDraft } from "@/lib/hooks/use-create-task-draft"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useStoredPreference } from "@/lib/hooks/use-stored-preference"
@@ -137,11 +136,6 @@ export interface InvoiceEditorDialogProps {
    * name), and its preview supplies the name when this is unknown.
    */
   agencyName?: string | null
-}
-
-/** The editor's chrome (action bar, toasts, announcements): the dong as the paper prints it, "1.500.000 đ". */
-function formatMoney(amount: number, code: string): string {
-  return code === "VND" ? formatVnd(amount) : formatCurrencyMoney(amount, code)
 }
 
 type CloseRequest = (reason: string, event: Event | undefined) => void

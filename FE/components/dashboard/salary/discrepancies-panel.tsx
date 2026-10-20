@@ -15,7 +15,7 @@ import { breakdownPath, discrepancyKindLabels } from "@/components/dashboard/sal
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
-/** "+100.000 ₫" / "-100.000 ₫" / "0 ₫". */
+/** "+100.000 đ" / "-100.000 đ" / "0 đ". */
 export function signedMoney(amount: number): string {
   return `${amount > 0 ? "+" : ""}${formatMoney(amount, "VND")}`
 }

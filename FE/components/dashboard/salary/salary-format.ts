@@ -77,14 +77,14 @@ export function formatDayTime(iso: string | null | undefined): string | null {
   return Number.isNaN(date.getTime()) ? null : DAY_TIME.format(date)
 }
 
-/** "1 USD = 25.400 ₫" — a rate is VND per unit of the payout currency. */
+/** "1 USD = 25.400 đ" — a rate is VND per unit of the payout currency. */
 export function rateText(currency: string, rate: number | null | undefined): string | null {
   if (!rate || currency === "VND") return null
   return `1 ${currency} = ${formatMoney(rate, "VND")}`
 }
 
 /**
- * What a recorded payment paid out, in the currency it was paid in: "$354.30 at 1 USD = 25.400 ₫", or the dong total
+ * What a recorded payment paid out, in the currency it was paid in: "$354.30 at 1 USD = 25.400 đ", or the dong total
  * for a VND payment.
  */
 export function paidOutText(payment: Pick<PayrollResponse, "payoutCurrency" | "payoutAmount" | "payoutRate" | "totalAmount">): string {

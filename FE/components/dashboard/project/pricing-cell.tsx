@@ -4,8 +4,7 @@ import { useState } from "react"
 import { Loader2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { formatVnd } from "@/lib/format-money"
-import { billingCurrency, formatMoney, groupAmount, parseAmount } from "@/lib/currency"
+import { billingCurrency, formatMoney, formatVnd, groupAmount, parseAmount } from "@/lib/currency"
 import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
 import { CurrencySelect } from "@/components/dashboard/currency-select"
 import { Button } from "@/components/ui/button"
@@ -33,7 +32,6 @@ interface PricingCellProps {
 }
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null)
-const RATE = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
 
 // A currency-only edit must preserve the numeric amount, including cents when switching to dong.
 // Dong uses dots for grouping and a comma for decimals; the other billing currencies use the reverse.
@@ -260,11 +258,11 @@ export default function PricingCell({
   const rateParts = ratesInPlay
     .map((code) => {
       const r = vndPerUnit(rates, code)
-      return r != null ? `1 ${code} = ${RATE.format(r)} đ` : null
+      return r != null ? `1 ${code} = ${formatVnd(r)}` : null
     })
     .filter(Boolean)
   const rateLine = sameQuote && usdRate
-    ? `Client price kept at its rate: 1 USD = ${RATE.format(usdRate)} đ`
+    ? `Client price kept at its rate: 1 USD = ${formatVnd(usdRate)}`
     : rateParts.length > 0
       ? `${rateParts.join(" · ")} · ${rates?.live ? "live rate" : "fallback rate"}`
       : rates

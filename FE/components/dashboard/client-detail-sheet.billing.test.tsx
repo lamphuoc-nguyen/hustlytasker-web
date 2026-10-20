@@ -199,6 +199,21 @@ describe("ClientDetailSheet — the dong and the agency's name (owner decision 2
     expect(screen.getByRole("option", { name: "Invoice INV-2026-VND1 · 1.500.000 đ" })).toBeInTheDocument()
   })
 
+  it("lists an invoice in another currency with its own symbol and cents, in Billing history and the invoice choice", async () => {
+    const eur = { ...invoice("SENT"), id: "inv-eur", invoiceNumber: "INV-2026-EUR1", totalDue: 980, currency: "€" }
+    const aud = { ...invoice("SENT"), id: "inv-aud", invoiceNumber: "INV-2026-AUD1", totalDue: 1250, currency: "AUD" }
+    const usd = { ...invoice("SENT"), currency: "$" }
+    vi.mocked(getClientInvoices).mockResolvedValue(ok([eur, aud, usd]))
+    render(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+    expect(await screen.findByText("Invoice INV-2026-EUR1")).toBeInTheDocument()
+    expect(screen.getByText("€980.00")).toBeInTheDocument()
+    expect(screen.getByText("A$1,250.00")).toBeInTheDocument()
+    expect(screen.getByText("$250")).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Record payment" }))
+    expect(screen.getByRole("option", { name: "Invoice INV-2026-EUR1 · €980.00" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "Invoice INV-2026-AUD1 · A$1,250.00" })).toBeInTheDocument()
+  })
+
   it("names the agency a workspace belongs to: its own team, else the active one", () => {
     const profiles = [
       { id: "p-1", name: "Lumen Studio" },

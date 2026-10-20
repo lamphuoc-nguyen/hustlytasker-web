@@ -33,6 +33,7 @@ import {
 } from "@/lib/api"
 import type { PriceTemplateResponse, TagCategoryResponse, TaskKind } from "@/lib/api"
 import { canManageWorkspace } from "@/lib/access"
+import { DONG_SYMBOL, formatVnd } from "@/lib/currency"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
@@ -537,7 +538,7 @@ function BulkCreateForm({
             </Field>
             <Field label="Editor reward (VND)">
               <div className="flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background px-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
-                <span className="text-sm text-muted-foreground">₫</span>
+                <span className="text-sm text-muted-foreground">{DONG_SYMBOL}</span>
                 <input
                   inputMode="numeric"
                   value={wage ? vnd.format(wage) : ""}
@@ -552,12 +553,12 @@ function BulkCreateForm({
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">Exchange rate</dt>
                 <dd className="text-foreground tabular-nums">
-                  {rate ? `1 USD = ${vnd.format(rate)} ₫` : "Loading today's rate…"}
+                  {rate ? `1 USD = ${formatVnd(rate)}` : "Loading today's rate…"}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">Revenue</dt>
-                <dd className="font-semibold text-foreground tabular-nums">₫ {vnd.format(revenue)}</dd>
+                <dd className="font-semibold text-foreground tabular-nums">{formatVnd(revenue)}</dd>
               </div>
               {editorShare !== null && <EditorShareRow share={editorShare} />}
             </dl>
@@ -761,7 +762,7 @@ function PriceTemplatesMenu({
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {t.priceUSD != null ? `$${usdFormat.format(t.priceUSD)}` : "—"}
                   {" · "}
-                  {t.wageVND != null ? `₫${vnd.format(t.wageVND)}` : "—"}
+                  {t.wageVND != null ? formatVnd(t.wageVND) : "—"}
                 </span>
               </span>
               <button

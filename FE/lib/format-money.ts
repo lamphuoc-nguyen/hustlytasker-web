@@ -1,4 +1,7 @@
-export const VND_FORMATTER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
+import { currencyCodeOf, formatInvoiceMoney, formatVnd, isDongCurrency } from "@/lib/currency"
+
+/** The dong format lives with the other currencies in `lib/currency` — one formatter for the whole app. */
+export { formatVnd, isDongCurrency }
 
 export const USD_FORMATTER = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -6,24 +9,15 @@ export const USD_FORMATTER = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 })
 
-export function formatVnd(amount: number): string {
-  return `${VND_FORMATTER.format(Math.round(amount))} đ`
-}
-
-/** The ways a dong is written in a billing profile or on an invoice: the code and the symbols (đ, ₫, VNĐ), any case. */
-const DONG_MARKS = new Set(["VND", "₫", "Đ", "VNĐ"])
-
-/** True for the dong, however it was written ("VND", "₫", "đ", "VNĐ"); false for blank or any other currency. */
-export function isDongCurrency(currency: string | null | undefined): boolean {
-  return !!currency && DONG_MARKS.has(currency.trim().toUpperCase())
-}
-
 /**
- * An invoice's figure in the admin's lists (Billing history, the payments panel): the dong as the invoice's PDF prints it,
- * "1.500.000 đ" (owner decision 2026-10-20); every other invoice as before.
+ * An invoice's figure in the admin's lists (Billing history, the payments panel): in the invoice's own currency — the dong
+ * as the invoice's PDF prints it, "1.500.000 đ"; "A$1,250.00", "€980.00", "£75.50"… with their cents (owner decision
+ * 2026-10-20). A dollar invoice (or one with no currency) reads as before, "$1,250".
  */
 export function formatInvoiceTotal(amount: number, currency: string | null | undefined): string {
-  return isDongCurrency(currency) ? formatVnd(amount) : formatUsd(amount)
+  if (isDongCurrency(currency)) return formatVnd(amount)
+  if (!currency?.trim() || currencyCodeOf(currency) === "USD") return formatUsd(amount)
+  return formatInvoiceMoney(amount, currency)
 }
 
 export function formatUsd(amount: number): string {
