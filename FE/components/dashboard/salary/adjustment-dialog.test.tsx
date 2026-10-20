@@ -59,7 +59,7 @@ describe("AdjustmentDialog", () => {
     await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Period" })).toHaveTextContent("October 2026"))
     fireEvent.click(within(dialog).getByRole("radio", { name: "Deduct pay" }))
     fireEvent.change(within(dialog).getByLabelText("Amount in VND"), { target: { value: "150000" } })
-    expect(within(dialog).getByText("An Nguyen's base changes by -150.000 ₫.")).toBeInTheDocument()
+    expect(within(dialog).getByText("An Nguyen's base changes by -150.000 đ.")).toBeInTheDocument()
     fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "One cut redone for free" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Add adjustment" }))
 
@@ -214,7 +214,7 @@ describe("RemoveAdjustmentDialog", () => {
       />
     )
     const dialog = screen.getByRole("dialog")
-    expect(within(dialog).getByText("-150.000 ₫ for An Nguyen: One cut redone for free. Their base goes back without it.")).toBeInTheDocument()
+    expect(within(dialog).getByText("-150.000 đ for An Nguyen: One cut redone for free. Their base goes back without it.")).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove adjustment" }))
     await waitFor(() => expect(deletePayrollAdjustment).toHaveBeenCalledWith("ws-1", "pp-oct", "adj-1"))
     await waitFor(() => expect(onRemoved).toHaveBeenCalled())

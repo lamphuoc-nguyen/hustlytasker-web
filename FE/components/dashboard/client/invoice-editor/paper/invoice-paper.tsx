@@ -154,7 +154,11 @@ function IssuerBlock() {
         <EditableText
           field="issuer.name"
           value={doc.issuer.name}
-          defaultText={mode === "edit" ? defaults.issuerName || undefined : printedName || undefined}
+          // A name on the sheet shows as itself; a blank one shows (and prints) the agency's name. Only a blank field takes
+          // the default, so leaving the prefilled name untouched never blanks it.
+          defaultText={
+            doc.issuer.name ? undefined : mode === "edit" ? defaults.issuerName || undefined : printedName || undefined
+          }
           onCommit={(value) => actions.setParty("issuer", "name", value)}
           label={COPY.aIssuerName}
           placeholder={COPY.issuerNameEmpty}
@@ -190,7 +194,7 @@ function IssuerBlock() {
 function TitleField() {
   const { doc, actions, issues } = useEditor()
   const { layout } = usePaper()
-  // Helvetica Bold 22 pt on the sheet; 24 px on the phone layout.
+  // Noto Sans Bold 22 pt on the sheet (the PDF's title); 24 px on the phone layout.
   const size = layout === "sheet" ? "text-[29.33px]" : "text-[24px]"
   return (
     <EditableText
@@ -201,7 +205,7 @@ function TitleField() {
       label={COPY.aTitle}
       maxLength={LIMITS.short}
       align={layout === "sheet" ? "right" : "left"}
-      className={cn("leading-[1.25] font-bold", size)}
+      className={cn("font-bold", size)}
       previewClassName={cn("font-bold", size)}
       issue={fieldIssue(issues, "title")}
     />

@@ -289,7 +289,7 @@ describe("MonthlyRankView", () => {
     expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("Anh")
     expect(rows[1]).toHaveTextContent(formatMoney(-200000, "VND"))
     expect(rows[1]).toHaveTextContent("Rank 1 · 10%")
-    // Chi has no adjustment: the server sends 0, shown as 0 ₫ (column order: #, Tasks, Base pay, Adjustments, …).
+    // Chi has no adjustment: the server sends 0, shown as 0 đ (column order: #, Tasks, Base pay, Adjustments, …).
     expect(within(rows[2]).getAllByRole("cell")[3]).toHaveTextContent(formatMoney(0, "VND"))
     expect(rows[2]).not.toHaveTextContent("No adjustments")
     expect(within(rows[3]).getByRole("rowheader")).toHaveTextContent("dan")
@@ -478,7 +478,7 @@ describe("MonthlyRankView", () => {
     expect(screen.getByText(/Its snapshot holds no completed task with an editor, so there is nothing to rank\. The Salary page shows any adjustments\./)).toBeInTheDocument()
   })
 
-  it("an editor listed only for adjustments that net to 0 shows 0 ₫ in Adjustments, never 'No adjustments'", async () => {
+  it("an editor listed only for adjustments that net to 0 shows 0 đ in Adjustments, never 'No adjustments'", async () => {
     // ke2-final review finding: +200 000 and -200 000 for Dan, no task — the server lists him (adjustments counted) with
     // adjustmentsVnd 0, the same value it sends for an editor without any adjustment.
     vi.mocked(getPayrollPeriodRanking).mockResolvedValue(

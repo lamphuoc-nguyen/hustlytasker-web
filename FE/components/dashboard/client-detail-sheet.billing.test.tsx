@@ -20,7 +20,7 @@ import {
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import { emptyPeriodList, okResponse, testPeriodList } from "@/lib/test-fixtures/payroll-periods"
 import { toast } from "@/components/ui/toast"
-import ClientDetailSheet, { invoicesInPeriod } from "./client-detail-sheet"
+import ClientDetailSheet, { agencyNameFor, invoicesInPeriod } from "./client-detail-sheet"
 
 // Only the calls the sheet makes are replaced; types and everything else in the API module stay real.
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -182,6 +182,48 @@ describe("ClientDetailSheet — billing (QA VQ-01, VQ-02)", () => {
 
     expect(await screen.findByText("Paid")).toBeInTheDocument()
     expect(screen.queryByText("Sent")).not.toBeInTheDocument()
+  })
+})
+
+describe("ClientDetailSheet — the dong and the agency's name (owner decision 2026-10-20)", () => {
+  it("lists a dong invoice's total as \"1.500.000 đ\" (stored currency VND), others as before", async () => {
+    const vnd = { ...invoice("SENT"), id: "inv-vnd", invoiceNumber: "INV-2026-VND1", totalDue: 1500000, currency: "VND" }
+    const usd = { ...invoice("SENT"), currency: "USD" }
+    vi.mocked(getClientInvoices).mockResolvedValue(ok([vnd, usd]))
+    render(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+    expect(await screen.findByText("Invoice INV-2026-VND1")).toBeInTheDocument()
+    expect(screen.getByText("1.500.000 đ")).toBeInTheDocument()
+    expect(screen.getByText("$250")).toBeInTheDocument()
+    // The payments panel's invoice choice too.
+    fireEvent.click(await screen.findByRole("button", { name: "Record payment" }))
+    expect(screen.getByRole("option", { name: "Invoice INV-2026-VND1 · 1.500.000 đ" })).toBeInTheDocument()
+  })
+
+  it("lists an invoice in another currency with its own symbol and cents, in Billing history and the invoice choice", async () => {
+    const eur = { ...invoice("SENT"), id: "inv-eur", invoiceNumber: "INV-2026-EUR1", totalDue: 980, currency: "€" }
+    const aud = { ...invoice("SENT"), id: "inv-aud", invoiceNumber: "INV-2026-AUD1", totalDue: 1250, currency: "AUD" }
+    const usd = { ...invoice("SENT"), currency: "$" }
+    vi.mocked(getClientInvoices).mockResolvedValue(ok([eur, aud, usd]))
+    render(<ClientDetailSheet client={CLIENT} onOpenChange={() => {}} workspaceId="ws-1" />)
+    expect(await screen.findByText("Invoice INV-2026-EUR1")).toBeInTheDocument()
+    expect(screen.getByText("€980.00")).toBeInTheDocument()
+    expect(screen.getByText("A$1,250.00")).toBeInTheDocument()
+    expect(screen.getByText("$250")).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Record payment" }))
+    expect(screen.getByRole("option", { name: "Invoice INV-2026-EUR1 · €980.00" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "Invoice INV-2026-AUD1 · A$1,250.00" })).toBeInTheDocument()
+  })
+
+  it("names the agency a workspace belongs to: its own team, else the active one", () => {
+    const profiles = [
+      { id: "p-1", name: "Lumen Studio" },
+      { id: "p-2", name: "Other Team" },
+    ]
+    const workspaces = [{ id: "ws-1", profileId: "p-1" }]
+    expect(agencyNameFor("ws-1", { profile: profiles[1], profiles, workspaces })).toBe("Lumen Studio")
+    expect(agencyNameFor("ws-9", { profile: profiles[1], profiles, workspaces })).toBe("Other Team")
+    expect(agencyNameFor("ws-1", { profile: { id: "p-3", name: "  " } })).toBeNull()
+    expect(agencyNameFor("ws-1", {})).toBeNull()
   })
 })
 

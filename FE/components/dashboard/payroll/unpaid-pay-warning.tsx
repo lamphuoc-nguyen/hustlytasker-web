@@ -55,7 +55,7 @@ function tasks(count: number) {
 }
 
 /**
- * "Mia has 3 completed tasks not paid yet (1.550.000 ₫). They will still be paid from the period — remove anyway?" The amount
+ * "Mia has 3 completed tasks not paid yet (1.550.000 đ). They will still be paid from the period — remove anyway?" The amount
  * is left out when the server sends none (round D: a workspace admin who isn't a team admin gets the counts only).
  */
 export function unpaidPaySentence(name: string, check: UnpaidPayCheck, showWorkspaces = false): string | null {

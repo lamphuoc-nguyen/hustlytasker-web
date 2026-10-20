@@ -16,7 +16,17 @@ describe("sheet format (what the PDF prints)", () => {
     expect(formatSheetAmount("$", 1069.2)).toBe("$1069.20")
     expect(formatSheetAmount("USD", 45)).toBe("USD45.00")
     expect(formatSheetAmount(null, 1.005)).toBe("1.01")
-    expect(formatSheetAmount("VND", 1250000)).toBe("VND1250000.00")
+  })
+
+  it("the dong as \"1.500.000 đ\" — whole units, dots every three, đ after (owner decision 2026-10-20)", () => {
+    expect(formatSheetAmount("VND", 1500000)).toBe("1.500.000 đ")
+    expect(formatSheetAmount("VND", 1250000.5)).toBe("1.250.001 đ") // HALF_UP, like the server
+    expect(formatSheetAmount("VND", 0)).toBe("0 đ")
+    expect(formatSheetAmount("VND", 999)).toBe("999 đ")
+    // However the dong was written in a billing profile or an older invoice.
+    for (const dong of ["₫", "đ", "VNĐ", "vnd"]) expect(formatSheetAmount(dong, 45000)).toBe("45.000 đ")
+    // Every other currency unchanged.
+    expect(formatSheetAmount("€", 1500000)).toBe("€1500000.00")
   })
 
   it("dates as dd/MM/yyyy, percents without trailing zeros, the due label upper-cased", () => {
@@ -33,10 +43,18 @@ describe("sheet format (what the PDF prints)", () => {
     expect(sheetLines("   ")).toEqual([])
   })
 
-  it("finds the first character Helvetica / WinAnsi can't print", () => {
+  it("finds the first character the embedded Noto Sans can't print", () => {
+    // Vietnamese, the dong sign and the usual punctuation print since the PDF embeds Noto Sans (finding 17).
     expect(firstUnprintableChar("Café — “quoted” €")).toBeNull()
-    expect(firstUnprintableChar("Hà Nội")).toBe("ộ")
-    expect(firstUnprintableChar("1.000 ₫")).toBe("₫")
+    expect(firstUnprintableChar("Hà Nội")).toBeNull()
+    expect(firstUnprintableChar("1.000 ₫ · Đặng Thị Hồng · NGUYỄN VĂN ĐỨC")).toBeNull()
+    expect(firstUnprintableChar("Ελληνικά, Кириллица, ₩ ₹ ₺")).toBeNull()
+    expect(firstUnprintableChar("Tab\there\nnext line")).toBeNull()
+    // What the font lacks is still dropped by the PDF: emoji (a surrogate pair, reported whole), CJK, Thai.
+    expect(firstUnprintableChar("Thanks 🙏 a lot")).toBe("🙏")
+    expect(firstUnprintableChar("東京 office")).toBe("東")
+    expect(firstUnprintableChar("ราคา ฿100")).toBe("ร")
+    expect(firstUnprintableChar(null)).toBeNull()
   })
 
   it("rounds half up", () => {

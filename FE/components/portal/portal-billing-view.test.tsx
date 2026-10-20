@@ -42,6 +42,46 @@ describe("PortalBillingView — deposit line and outstanding count (QA R1 review
     expect(rows).toEqual(["Subtotal$300.00", "Less deposit-$50.00", "Total due$250.00"])
   })
 
+  it("prints dong figures as \"1.500.000 đ\", like the invoice's PDF (owner decision 2026-10-20)", () => {
+    givenInvoices([
+      invoice({
+        currency: "VND",
+        subtotal: 1500000,
+        totalDue: 1000000,
+        items: [{ description: "Dựng phim", quantity: 1, unitPrice: 1500000, amount: 1500000 }],
+      }),
+    ])
+
+    render(<PortalBillingView />)
+
+    const footer = screen.getByText("Subtotal").closest("tfoot") as HTMLElement
+    const rows = within(footer).getAllByRole("row").map((r) => r.textContent)
+    expect(rows).toEqual(["Subtotal1.500.000 đ", "Less deposit-500.000 đ", "Total due1.000.000 đ"])
+    expect(screen.getAllByText("1.500.000 đ").length).toBeGreaterThanOrEqual(2) // the line's rate and amount
+  })
+
+  it("prints a euro or Australian dollar invoice in its own currency (owner decision 2026-10-20)", () => {
+    givenInvoices([
+      invoice({
+        currency: "€",
+        subtotal: 1000,
+        totalDue: 980,
+        items: [{ description: "Edit A", quantity: 1, unitPrice: 1000, amount: 1000 }],
+      }),
+    ])
+
+    const { unmount } = render(<PortalBillingView />)
+
+    const footer = screen.getByText("Subtotal").closest("tfoot") as HTMLElement
+    const rows = within(footer).getAllByRole("row").map((r) => r.textContent)
+    expect(rows).toEqual(["Subtotal€1,000.00", "Less deposit-€20.00", "Total due€980.00"])
+    unmount()
+
+    givenInvoices([invoice({ currency: "AUD", subtotal: 1250, totalDue: 1250, items: [] })])
+    render(<PortalBillingView />)
+    expect(screen.getAllByText("A$1,250.00").length).toBeGreaterThanOrEqual(1)
+  })
+
   it("shows no deposit line when the total equals the subtotal", () => {
     givenInvoices([invoice({ totalDue: 300 })])
 
@@ -165,6 +205,36 @@ describe("PortalBillingView — the invoice editor's sheet (V99)", () => {
     const footer = screen.getByText("Subtotal").closest("tfoot") as HTMLElement
     expect(within(footer).queryByText(/^Discount/)).not.toBeInTheDocument()
     expect(within(footer).queryByText(/^Tax/)).not.toBeInTheDocument()
+  })
+
+  it("a voided invoice hides the bank details too, like its PDF (owner decision 2026-10-19)", () => {
+    const billing = {
+      beneficiaryName: "NGUYEN VAN A",
+      bankName: "Vietcombank",
+      accountNumber: "0011223344",
+      swiftCode: "BFTVVNVX",
+      address: "198 Tran Quang Khai",
+      currency: "USD",
+    }
+    givenInvoices([
+      invoice({ id: "void", invoiceNumber: "INV-2026-VOID", status: "VOID", billing, paymentLink: "https://pay.example.com/v" }),
+      invoice({ id: "live", invoiceNumber: "INV-2026-LIVE", status: "SENT", billing }),
+    ])
+
+    render(<PortalBillingView />)
+
+    const voidCard = screen.getByRole("heading", { name: "INV-2026-VOID" }).closest("article") as HTMLElement
+    expect(within(voidCard).queryByText("Payment details")).not.toBeInTheDocument()
+    expect(within(voidCard).queryByText("0011223344")).not.toBeInTheDocument()
+    expect(within(voidCard).queryByText("Vietcombank")).not.toBeInTheDocument()
+    expect(within(voidCard).queryByText("Pay online")).not.toBeInTheDocument()
+    // The voided card still shows the invoice itself.
+    expect(within(voidCard).getByText("Edit A")).toBeInTheDocument()
+    // A live invoice of the same client keeps its payment details.
+    const liveCard = screen.getByRole("heading", { name: "INV-2026-LIVE" }).closest("article") as HTMLElement
+    expect(within(liveCard).getByText("Payment details")).toBeInTheDocument()
+    expect(within(liveCard).getByText("0011223344")).toBeInTheDocument()
+    expect(within(liveCard).getByText("Vietcombank")).toBeInTheDocument()
   })
 
   it("shows an edited due label on a due-on-receipt invoice, as the PDF prints it", () => {

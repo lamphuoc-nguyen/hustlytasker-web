@@ -120,7 +120,7 @@ describe("SalaryView", () => {
     expect(await screen.findByText("October 2026 · Payroll period")).toBeInTheDocument()
     await waitFor(() => expect(getPayrollPeriodDetail).toHaveBeenCalledWith("ws-1", "pp-oct"))
     expect(await screen.findByText("Base salaries")).toBeInTheDocument()
-    expect(screen.getByText("17.000.000 ₫")).toBeInTheDocument()
+    expect(screen.getByText("17.000.000 đ")).toBeInTheDocument()
     expect(screen.getByText(/Live figures from this period's tasks/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Calculate bonuses" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: /Tasks without a period/ })).toBeInTheDocument()

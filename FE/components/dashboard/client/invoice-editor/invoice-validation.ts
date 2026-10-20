@@ -222,8 +222,9 @@ function serverMessage(field: string, code: number | undefined, ctx: { subtotal:
 
 /**
  * W-01 on what the PDF prints without the admin typing it: the agency's name when the From name is blank, the client's
- * name when the Bill to name is blank, the billing profile's bank details and the currency. The PDF font drops what it
- * can't print (Vietnamese letters, "₫"…), so these warn exactly like typed text does. Warnings only: nothing is blocked.
+ * name when the Bill to name is blank, the billing profile's bank details and the currency. The PDF font (Noto Sans,
+ * embedded) prints Vietnamese and "₫" but drops what it lacks (emoji, CJK…), so these warn exactly like typed text does.
+ * Warnings only: nothing is blocked.
  */
 export function printedDefaultIssues(
   doc: Pick<InvoiceDoc, "issuer" | "billTo">,

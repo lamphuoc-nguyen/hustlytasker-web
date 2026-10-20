@@ -786,13 +786,26 @@ export interface InitialDocOptions {
   /** Headings by project (ignored when `grouped`). */
   headings?: boolean
   sendEmail: boolean
+  /**
+   * The agency's name (owner decision 2026-10-20): the From block starts filled with it, as real text the admin can edit,
+   * and it is sent on create. Blank when unknown (the server's preview then supplies it).
+   */
+  issuerName?: string | null
 }
 
 /** What the editor opens on: today's date, the remembered due preset, nothing billed until the list arrives. */
-export function initialDoc({ today, client, duePreset, grouped, headings = false, sendEmail }: InitialDocOptions): InvoiceDoc {
+export function initialDoc({
+  today,
+  client,
+  duePreset,
+  grouped,
+  headings = false,
+  sendEmail,
+  issuerName,
+}: InitialDocOptions): InvoiceDoc {
   return {
     title: "",
-    issuer: { name: "", address: "", email: "" },
+    issuer: { name: issuerName?.trim() ?? "", address: "", email: "" },
     billTo: { name: client.name, address: "", email: "" },
     invoiceNumber: "",
     issueDate: today,

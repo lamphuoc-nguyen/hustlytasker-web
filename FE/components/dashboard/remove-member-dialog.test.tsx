@@ -63,7 +63,7 @@ describe("RemoveMemberDialog — unpaid-pay warning (round C, contract §4.6)", 
     expect(screen.getByText("Checking unpaid pay...")).toBeInTheDocument()
     const dialog = await screen.findByRole("dialog")
     const warning = await within(dialog).findByText(/Mia has 3 completed tasks not paid yet/)
-    expect(warning).toHaveTextContent("1.550.000 ₫")
+    expect(warning).toHaveTextContent("1.550.000 đ")
     expect(warning).toHaveTextContent("They will still be paid from the period — remove anyway?")
     expect(within(dialog).getByText("October 2026 · Open")).toBeInTheDocument()
     expect(within(dialog).getByText("September 2026 · Locked")).toBeInTheDocument()
@@ -134,7 +134,7 @@ describe("checkMemberUnpaidPay / unpaidPaySentence", () => {
     expect(check.owed.map((w) => w.workspaceName)).toEqual(["Production"])
     expect(check.unchecked).toEqual(["Studio"])
     expect(unpaidPaySentence("Mia", check, true)).toBe(
-      "Mia has 3 completed tasks not paid yet (1.550.000 ₫) in Production. They will still be paid from the period — remove anyway?"
+      "Mia has 3 completed tasks not paid yet (1.550.000 đ) in Production. They will still be paid from the period — remove anyway?"
     )
     expect(unpaidPaySentence("Mia", { owed: [], unchecked: [] })).toBeNull()
   })
@@ -152,7 +152,7 @@ describe("checkMemberUnpaidPay / unpaidPaySentence", () => {
     expect(warning).toHaveTextContent(
       "Mia has 3 completed tasks not paid yet. They will still be paid from the period — remove anyway?"
     )
-    expect(within(dialog).queryByText(/₫/)).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/đ/)).not.toBeInTheDocument()
     expect(within(dialog).getByText("October 2026 · Open")).toBeInTheDocument()
   })
 })

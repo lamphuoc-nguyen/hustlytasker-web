@@ -63,9 +63,9 @@ describe("PeriodTable", () => {
   it("shows each editor's server figures, bonus tier and payment state", () => {
     renderTable()
     const an = rowOf("An Nguyen")
-    expect(within(an).getByText("9.000.000 ₫")).toBeInTheDocument()
+    expect(within(an).getByText("9.000.000 đ")).toBeInTheDocument()
     expect(within(an).getByText("Rank 1 · 10%")).toBeInTheDocument()
-    expect(within(an).getByText("9.900.000 ₫")).toBeInTheDocument()
+    expect(within(an).getByText("9.900.000 đ")).toBeInTheDocument()
     expect(within(an).getByText("Unpaid")).toBeInTheDocument()
     // The status badge and the row's Paid button.
     expect(within(rowOf("Thu Tran")).getAllByText("Paid")).toHaveLength(2)
@@ -113,7 +113,7 @@ describe("PeriodTable", () => {
         }),
       ],
     })
-    expect(screen.getByText("incl. -150.000 ₫ adjusted")).toBeInTheDocument()
+    expect(screen.getByText("incl. -150.000 đ adjusted")).toBeInTheDocument()
     expect(screen.getByText("Reverted")).toBeInTheDocument()
     expect(screen.getByText("Payment reverted")).toBeInTheDocument()
 
@@ -123,7 +123,7 @@ describe("PeriodTable", () => {
     expect(screen.getByRole("button", { name: "Hide An Nguyen's breakdown" })).toHaveAttribute("aria-expanded", "true")
 
     expect(screen.getByText("Ronda › October launch › Edit")).toBeInTheDocument()
-    expect(screen.getByText("6.000.000 ₫")).toBeInTheDocument()
+    expect(screen.getByText("6.000.000 đ")).toBeInTheDocument()
     expect(screen.getByText("Leo Nieto")).toBeInTheDocument()
     expect(screen.getByText("One cut redone for free")).toBeInTheDocument()
     expect(screen.getByText(/Reverted by Owner Olivia on 3 Oct 2026/)).toBeInTheDocument()
@@ -149,9 +149,9 @@ describe("PeriodTable", () => {
       payoutRate: 25000,
     })
     renderTable({ rows: [testEditor({ paymentStatus: "PAID", payment: paid, payments: [paid], payoutCurrency: "USD" })] })
-    expect(screen.getByText("Paid $376 at 1 USD = 25.000 ₫")).toBeInTheDocument()
+    expect(screen.getByText("Paid $376 at 1 USD = 25.000 đ")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Show An Nguyen's breakdown" }))
-    expect(screen.getByText(/Base changed from 9.000.000 ₫ to 8.500.000 ₫/)).toBeInTheDocument()
+    expect(screen.getByText(/Base changed from 9.000.000 đ to 8.500.000 đ/)).toBeInTheDocument()
     expect(screen.getByText("One cut redone")).toBeInTheDocument()
   })
 
@@ -173,12 +173,12 @@ describe("PeriodTable", () => {
     fireEvent.click(within(rowOf("An Nguyen")).getByRole("checkbox"))
     fireEvent.click(within(rowOf("Thu Tran")).getByRole("checkbox"))
     expect(screen.getByText("2 editors selected")).toBeInTheDocument()
-    expect(screen.getByText(/for 1 unpaid editor: 9.900.000 ₫ in all/)).toBeInTheDocument()
+    expect(screen.getByText(/for 1 unpaid editor: 9.900.000 đ in all/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Record 1 payment" }))
 
     const dialog = await screen.findByRole("dialog", { name: "Record 1 payment?" })
     const line = within(dialog).getByText("An Nguyen").closest("li")!
-    expect(line).toHaveTextContent("9.000.000 ₫ + 900.000 ₫ = 9.900.000 ₫")
+    expect(line).toHaveTextContent("9.000.000 đ + 900.000 đ = 9.900.000 đ")
     expect(within(dialog).queryByText("Thu Tran")).not.toBeInTheDocument()
     expect(props.onRecordMany).not.toHaveBeenCalled()
 
@@ -199,7 +199,7 @@ describe("PeriodTable", () => {
     fireEvent.click(bulk)
 
     const dialog = await screen.findByRole("dialog", { name: "Record 2 payments?" })
-    expect(within(dialog).getByText("19.800.000 ₫")).toBeInTheDocument()
+    expect(within(dialog).getByText("19.800.000 đ")).toBeInTheDocument()
     expect(within(dialog).getByText(/converted at the rate of the payment date/)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
 
@@ -218,10 +218,10 @@ describe("PeriodTable", () => {
     renderTable({ rows: [testEditor({ paymentStatus: "PAID", payment: paid, payments: [paid] })] })
     const an = rowOf("An Nguyen")
     // Base + Bonus adds up to the Total.
-    expect(within(an).getByText("8.500.000 ₫")).toBeInTheDocument()
-    expect(within(an).getByText("recorded · computed 9.000.000 ₫")).toBeInTheDocument()
-    expect(within(an).getByText("9.400.000 ₫")).toBeInTheDocument()
-    expect(within(an).getByText("8.500.000 ₫").parentElement).toHaveAttribute("title", "Recorded base: One cut redone")
+    expect(within(an).getByText("8.500.000 đ")).toBeInTheDocument()
+    expect(within(an).getByText("recorded · computed 9.000.000 đ")).toBeInTheDocument()
+    expect(within(an).getByText("9.400.000 đ")).toBeInTheDocument()
+    expect(within(an).getByText("8.500.000 đ").parentElement).toHaveAttribute("title", "Recorded base: One cut redone")
   })
 
   it("is read-only for someone who can't write payroll", () => {

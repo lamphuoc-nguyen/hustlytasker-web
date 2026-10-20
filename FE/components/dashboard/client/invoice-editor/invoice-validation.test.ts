@@ -90,9 +90,10 @@ describe("validateSheet (UX-SPEC §18.2, mirrors the server)", () => {
     ])
   })
 
-  it("warns about characters the PDF font drops", () => {
-    expect(messages(doc({ notes: "Cảm ơn" }))).toEqual([["notes", COPY.W01("ả")]])
+  it("warns only about characters the PDF font drops: Vietnamese and ₫ print", () => {
+    expect(messages(doc({ notes: "Cảm ơn quý khách — 1.000.000 ₫" }))).toEqual([])
     expect(messages(doc({ notes: "Café — “ok” €5" }))).toEqual([])
+    expect(messages(doc({ notes: "Cảm ơn 🙏" }))).toEqual([["notes", COPY.W01("🙏")]])
   })
 
   it("asks for a valid Send to address only when sending", () => {
@@ -146,10 +147,10 @@ describe("printedDefaultIssues (W-01 on what prints by default)", () => {
 
   it("warns about the names printed for blank fields, the bank details and the currency", () => {
     const issues = printedDefaultIssues(doc({ issuer: { name: "", address: "", email: "" }, billTo: { name: "", address: "", email: "" } }), {
-      issuerName: "Công ty Việt",
-      billToName: "Đức Anh",
-      profile: bank,
-      currency: "₩",
+      issuerName: "Công ty 東京",
+      billToName: "Đức Anh 🙂",
+      profile: { ...bank, address: "Số 1 Lê Lợi · ราคา" },
+      currency: "฿",
     })
     expect(issues.map((i) => [i.field, i.severity])).toEqual([
       ["issuer.name", "warning"],
@@ -157,8 +158,10 @@ describe("printedDefaultIssues (W-01 on what prints by default)", () => {
       ["billingProfileId", "warning"],
       ["currency", "warning"],
     ])
-    expect(issues[0].message).toBe(COPY.W01b("ệ"))
-    expect(issues[2].message).toBe(COPY.W01b("ố"))
+    expect(issues[0].message).toBe(COPY.W01b("東"))
+    expect(issues[1].message).toBe(COPY.W01b("🙂"))
+    expect(issues[2].message).toBe(COPY.W01b("ร"))
+    expect(issues[3].message).toBe(COPY.W01b("฿"))
   })
 
   it("says nothing when the name is typed (its own check runs) or everything prints", () => {
@@ -166,8 +169,8 @@ describe("printedDefaultIssues (W-01 on what prints by default)", () => {
       printedDefaultIssues(doc({ issuer: { name: "Acme", address: "", email: "" }, billTo: { name: "Northwind", address: "", email: "" } }), {
         issuerName: "Công ty",
         billToName: "Khách",
-        profile: { ...bank, address: "1 Main St" },
-        currency: "€",
+        profile: bank,
+        currency: "₫",
       }),
     ).toEqual([])
   })

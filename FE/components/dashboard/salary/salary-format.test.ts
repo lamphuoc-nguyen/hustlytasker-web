@@ -37,12 +37,12 @@ describe("salary-format", () => {
   })
 
   it("shows a foreign payout with its rate, a dong one as the total", () => {
-    expect(rateText("USD", 25400)).toBe("1 USD = 25.400 ₫")
+    expect(rateText("USD", 25400)).toBe("1 USD = 25.400 đ")
     expect(rateText("VND", 1)).toBeNull()
     expect(paidOutText(testPayment({ payoutCurrency: "USD", payoutAmount: 389.76, payoutRate: 25400 }))).toBe(
-      "$389.76 at 1 USD = 25.400 ₫"
+      "$389.76 at 1 USD = 25.400 đ"
     )
-    expect(paidOutText(testPayment())).toBe("9.900.000 ₫")
+    expect(paidOutText(testPayment())).toBe("9.900.000 đ")
     expect(payoutEstimateText(testEditor({ payoutCurrency: "USD", payoutAmount: 389.76 }))).toBe("≈ $389.76")
     expect(payoutEstimateText(testEditor())).toBeNull()
   })

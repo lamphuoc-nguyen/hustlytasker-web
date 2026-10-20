@@ -7,6 +7,8 @@
  * on the task board.
  */
 
+import { currencyCodeOf, formatInvoiceMoney, formatVnd, isDongCurrency } from "@/lib/currency"
+
 const DATE_FORMATTER = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
@@ -36,11 +38,19 @@ export function formatPortalDateTime(iso: string | null | undefined): string | n
 /**
  * Invoice amounts carry their own currency (the real invoices say "$45.00"
  * next to a "Change your CURRENCY ----> USD" line), so this never assumes one.
- * An unknown or missing code degrades to a plain number rather than silently
- * labelling the amount as dollars.
+ * The dong and the other billing currencies use the app's shared invoice format
+ * (`formatInvoiceMoney`: "1.500.000 đ", "A$1,250.00", "€980.00"). Dollars and
+ * unknown codes go through Intl; an unknown or missing code degrades to a plain
+ * number rather than silently labelling the amount as dollars.
  */
 export function formatPortalMoney(amount: number, currency: string | null | undefined): string {
+  // Owner decision 2026-10-20: the dong as the invoice's PDF prints it, "1.500.000 đ" (whatever symbol was stored).
+  if (isDongCurrency(currency)) return formatVnd(amount)
   if (!currency) return amount.toFixed(2)
+  // Owner decision 2026-10-20: an invoice in another billing currency shows its own symbol and cents ("A$1,250.00",
+  // "€980.00") — the stored symbol used to fall through to "980.00 €". Dollar invoices read exactly as before.
+  const code = currencyCodeOf(currency)
+  if (code && code !== "USD") return formatInvoiceMoney(amount, currency)
   try {
     return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount)
   } catch {

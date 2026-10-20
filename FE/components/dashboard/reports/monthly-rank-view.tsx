@@ -311,7 +311,7 @@ function RankRow({ row, withAdjustments }: { row: PayrollRankingRow; withAdjustm
       <td className="px-2 py-2.5 text-right tabular-nums">{formatMoney(row.baseVnd, "VND")}</td>
       {withAdjustments && (
         <td className="px-2 py-2.5 text-right tabular-nums">
-          {/* 0 is shown as 0 ₫, never as "none": the server sends 0 both for no adjustment and for adjustments that
+          {/* 0 is shown as 0 đ, never as "none": the server sends 0 both for no adjustment and for adjustments that
               net to 0 (an editor listed for adjustments only can have a net 0). */}
           <span className={cn(adjustments < 0 && "text-destructive", adjustments === 0 && "text-muted-foreground")}>
             {signedMoney(adjustments)}

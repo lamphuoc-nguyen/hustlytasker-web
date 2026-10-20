@@ -77,7 +77,7 @@ describe("TeamAccessPanel — removing someone checks their unpaid pay in every 
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }))
     expect(
       await screen.findByText(
-        "Mia has 2 completed tasks not paid yet (800.000 ₫) in Production. They will still be paid from the period — remove anyway?"
+        "Mia has 2 completed tasks not paid yet (800.000 đ) in Production. They will still be paid from the period — remove anyway?"
       )
     ).toBeInTheDocument()
     expect(getMemberUnpaidPay).toHaveBeenCalledWith("ws-a", "u-mia")

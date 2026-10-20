@@ -1,6 +1,7 @@
 "use client"
 
 import { Field } from "@/components/dashboard/create-task/field"
+import { DONG_SYMBOL, formatVnd } from "@/lib/currency"
 import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
 import type { CreateTaskFormData } from "@/components/dashboard/create-task/types"
 
@@ -9,8 +10,6 @@ interface StepFinanceProps {
   onChange: (patch: Partial<CreateTaskFormData>) => void
 }
 
-const vndFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
-const rateFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
 
 export default function StepFinance({ form, onChange }: StepFinanceProps) {
   const jobPriceUsd = Number(form.jobPriceUsd) || 0
@@ -38,7 +37,7 @@ export default function StepFinance({ form, onChange }: StepFinanceProps) {
 
         <Field label="Editor reward (VND)">
           <div className="flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background px-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
-            <span className="text-sm text-muted-foreground">₫</span>
+            <span className="text-sm text-muted-foreground">{DONG_SYMBOL}</span>
             <input
               type="number"
               min={0}
@@ -51,9 +50,9 @@ export default function StepFinance({ form, onChange }: StepFinanceProps) {
         </Field>
       </div>
 
-      <Field label={usdRate ? `Revenue (1 USD = ${rateFormatter.format(usdRate)} VND, today's rate)` : "Revenue (loading today's rate…)"}>
+      <Field label={usdRate ? `Revenue (1 USD = ${formatVnd(usdRate)}, today's rate)` : "Revenue (loading today's rate…)"}>
         <div className="flex h-11 items-center rounded-lg bg-foreground px-3 text-sm font-semibold text-background">
-          ₫ {vndFormatter.format(revenueVnd)}
+          {formatVnd(revenueVnd)}
         </div>
       </Field>
     </div>

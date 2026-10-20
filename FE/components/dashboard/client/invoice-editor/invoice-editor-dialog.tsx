@@ -130,6 +130,12 @@ export interface InvoiceEditorDialogProps {
    * the new sheet's starting point (a prefill, not an edit).
    */
   previousInvoices?: InvoiceResponse[] | null
+  /**
+   * The agency's name (the workspace's team, `Profile.name`) — owner decision 2026-10-20: the From block opens filled with
+   * it (real text, editable) and Create sends it. The server's rule is the same (a blank issuer name prints the agency's
+   * name), and its preview supplies the name when this is unknown.
+   */
+  agencyName?: string | null
 }
 
 type CloseRequest = (reason: string, event: Event | undefined) => void
@@ -234,6 +240,7 @@ function InvoiceEditor({
   onCreated,
   onViewInvoice,
   previousInvoices,
+  agencyName,
   userId,
   closeRequestRef,
   paperRegionRef,
@@ -267,6 +274,7 @@ function InvoiceEditor({
         grouped: groupingPref === "lines",
         headings: groupingPref === "headings",
         sendEmail: sendPref === "on",
+        issuerName: agencyName,
       }),
       prefill,
     )
@@ -326,7 +334,9 @@ function InvoiceEditor({
 
   // ─── Server data ───
 
-  const issuerPrefilled = useRef(false)
+  // The From block's name is filled once, automatically: from the agency's name at opening when it is known, else from the
+  // server's first preview. After that a blank name is the admin's choice (it still prints the agency's name).
+  const issuerPrefilled = useRef(Boolean(initial.base.issuer.name))
   const reconciled = useRef(false)
 
   const handleTasksLoaded = useCallback(
@@ -462,7 +472,7 @@ function InvoiceEditor({
   // What prints when a field is left blank (the agency's and the client's names) and the bank details: the same PDF font
   // check as typed text (W-01).
   const defaultIssues = printedDefaultIssues(doc, {
-    issuerName: preview.lastData?.defaultIssuerName ?? null,
+    issuerName: agencyName?.trim() || (preview.lastData?.defaultIssuerName ?? null),
     billToName: preview.lastData?.defaultBillToName ?? client.name,
     profile,
     currency: printedCurrency,
@@ -497,7 +507,9 @@ function InvoiceEditor({
   const figures = serverFresh && preview.data ? serverFigures(preview.data, localFigures) : localFigures
   const mismatches = serverFresh ? figureMismatches(figures, localFigures, scale) : []
   const currency = serverFresh && preview.data?.currency != null ? preview.data.currency : printedCurrency
-  const defaultIssuerName = preview.lastData?.defaultIssuerName ?? null
+  // What a blank From name prints: issuer name = this sheet's edit > the agency's name (the billing profile has no issuer
+  // name of its own) — the same rule as the server (InvoiceServiceImpl.writeBillingSnapshot).
+  const defaultIssuerName = agencyName?.trim() || (preview.lastData?.defaultIssuerName ?? null)
   const issuerNamePending =
     !defaultIssuerName && !doc.issuer.name && (preview.status === "pending" || (data.profilesLoading || data.tasksLoading))
 

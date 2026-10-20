@@ -4,6 +4,7 @@ import { useState } from "react"
 import { ChevronDown } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { formatVnd } from "@/lib/currency"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
@@ -17,7 +18,6 @@ interface StepPreviewProps {
   periodLabel?: string
 }
 
-const vndFormatter = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
 const usdFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 })
 
 export function Pill({ children }: { children: React.ReactNode }) {
@@ -111,9 +111,9 @@ export default function StepPreview({ form, members, periodLabel }: StepPreviewP
       <Section title="Finance" defaultOpen>
         <div className="grid grid-cols-2 gap-3">
           <PreviewRow label="Task price" value={`$ ${usdFormatter.format(jobPriceUsd)}`} />
-          <PreviewRow label="Editor reward" value={`₫ ${vndFormatter.format(editorRewardVnd)}`} />
+          <PreviewRow label="Editor reward" value={formatVnd(editorRewardVnd)} />
         </div>
-        <PreviewRow label="Revenue" value={`₫ ${vndFormatter.format(revenueVnd)}`} />
+        <PreviewRow label="Revenue" value={formatVnd(revenueVnd)} />
       </Section>
 
       <Section title="Assets" defaultOpen>

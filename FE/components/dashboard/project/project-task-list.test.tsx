@@ -303,7 +303,7 @@ describe("ProjectTaskList", () => {
       taskContextOf: () => ({ canManage, canViewMoney: false, members: [], moveActor: { isAdmin: canManage, userId: "me", editorsLocked: false } }),
     })} />)
     const own = gridOf(screen.getByText("Own cut"))
-    expect(own).toHaveTextContent("250.000 ₫")
+    expect(own).toHaveTextContent("250.000 đ")
     expect(own).not.toHaveTextContent("123,456")
     expect(within(own).queryByTitle("Editor's share of the client price")).not.toBeInTheDocument()
     expect(within(own).queryByLabelText("Edit pricing")).not.toBeInTheDocument()
@@ -316,7 +316,7 @@ describe("ProjectTaskList", () => {
       currentUserId: "me", columns: ["pricing"],
       taskContextOf: () => ({ canManage: false, canViewMoney: false, members: [], moveActor: { isAdmin: false, userId: "me", editorsLocked: false } }),
     })} />)
-    expect(gridOf(screen.getByText("Legacy own cut"))).toHaveTextContent("320.000 ₫")
+    expect(gridOf(screen.getByText("Legacy own cut"))).toHaveTextContent("320.000 đ")
     expect(gridOf(screen.getByText("Legacy own cut"))).not.toHaveTextContent("$")
   })
 

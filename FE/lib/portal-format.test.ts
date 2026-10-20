@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { invoiceDepositApplied, isOutstandingInvoice } from "@/lib/portal-format"
+import { formatPortalMoney, invoiceDepositApplied, isOutstandingInvoice } from "@/lib/portal-format"
 
 describe("invoiceDepositApplied", () => {
   it("is the gap between the subtotal and the total due", () => {
@@ -29,5 +29,23 @@ describe("isOutstandingInvoice", () => {
     expect(isOutstandingInvoice({ status: "PAID", totalDue: 250 })).toBe(false)
     expect(isOutstandingInvoice({ status: "VOID", totalDue: 250 })).toBe(false)
     expect(isOutstandingInvoice({ status: "SENT", totalDue: 0 })).toBe(false)
+  })
+})
+
+describe("formatPortalMoney", () => {
+  it("prints the dong as the invoice PDF does, \"1.500.000 đ\", whatever symbol the invoice stored", () => {
+    for (const dong of ["VND", "₫", "đ", "VNĐ"]) expect(formatPortalMoney(1500000, dong)).toBe("1.500.000 đ")
+  })
+
+  it("leaves every other currency as before", () => {
+    expect(formatPortalMoney(1069.2, "USD")).toBe("$1,069.20")
+    expect(formatPortalMoney(45, "$")).toBe("45.00 $")
+    expect(formatPortalMoney(45, null)).toBe("45.00")
+    // Owner decision 2026-10-20: another billing currency shows its own symbol and cents, whether the code or the
+    // symbol was stored; dollars as before.
+    expect(formatPortalMoney(1250, "AUD")).toBe("A$1,250.00")
+    expect(formatPortalMoney(980, "€")).toBe("€980.00")
+    expect(formatPortalMoney(75.5, "£")).toBe("£75.50")
+    expect(formatPortalMoney(1000, "SGD")).toBe("S$1,000.00")
   })
 })

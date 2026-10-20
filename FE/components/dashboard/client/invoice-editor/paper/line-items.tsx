@@ -276,7 +276,7 @@ function LineTable({ showDisc }: { showDisc: boolean }) {
 }
 
 /**
- * The bold heading a run of lines prints under (the PDF's group row: a cell across the table, Helvetica Bold 10, the
+ * The bold heading a run of lines prints under (the PDF's group row: a cell across the table, Noto Sans Bold 10, the
  * row rule under it). In Edit it is a field: renaming it renames the whole run; clearing it removes the heading.
  */
 function HeadingField({ line, index, label }: { line: SheetLine; index: number; label: string }) {

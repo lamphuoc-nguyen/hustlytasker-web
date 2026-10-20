@@ -205,11 +205,12 @@ export const COPY = {
   currencyFormat: "Use a currency symbol or code of up to 8 characters.",
   amountTooLarge: "That amount is too large.",
   lineTaskGone: "This task can't be billed on this invoice any more.",
+  // W-01 — only characters outside the PDF's font (emoji, CJK, Thai…): Vietnamese letters and "₫" print (finding 17).
   W01: (char: string) =>
-    `The PDF can't print some of these characters (like “${char}”) yet. They'll be missing from the client's PDF.`,
+    `Some characters here (like “${char}”) aren't in the PDF's font. They'll be missing from the client's PDF.`,
   /** W-01 on what prints by default (a blank name, the bank details). */
   W01b: (char: string) =>
-    `What prints here has characters the PDF can't print (like “${char}”). They'll be missing from the client's PDF.`,
+    `What prints here has characters that aren't in the PDF's font (like “${char}”). They'll be missing from the client's PDF.`,
 
   // Toasts
   T01: "Line removed",

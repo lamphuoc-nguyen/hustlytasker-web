@@ -83,12 +83,14 @@ function InvoiceCard({ invoice }: { invoice: PortalInvoice }) {
   const due = formatPortalDate(invoice.dueDate)
   // V99: the server's own "Less Deposit" figure (net of any discount and tax); older builds: the printed gap.
   const deposit = invoice.depositApplied ?? invoiceDepositApplied(invoice)
-  // A voided invoice asks for nothing: like its PDF, no discount or tax rows and no payment link (the PDF prints
-  // "Voided — nothing is due" and no PAYMENT INFORMATION). What older builds showed on a voided card is kept.
+  // A voided invoice asks for nothing: like its PDF ("Voided — nothing is due", no PAYMENT INFORMATION), no discount or
+  // tax rows and no payment details at all — neither the payment link nor the bank details (owner decision 2026-10-19).
+  // The other rows a voided card showed before are kept.
   const voided = invoice.status === "VOID"
   const discount = voided ? 0 : (invoice.discountAmount ?? 0)
   const tax = voided ? 0 : (invoice.taxAmount ?? 0)
   const paymentLink = voided ? null : (invoice.paymentLink ?? null)
+  const bank = voided ? null : invoice.billing
   const lineDiscounts = invoice.items.some((item) => (item.discountPercent ?? 0) > 0)
   const columns = lineDiscounts ? 5 : 4
   const billTo =
@@ -280,7 +282,7 @@ function InvoiceCard({ invoice }: { invoice: PortalInvoice }) {
         </div>
       )}
 
-      {(invoice.billing || paymentLink) && <BankDetails billing={invoice.billing} paymentLink={paymentLink} />}
+      {(bank || paymentLink) && <BankDetails billing={bank} paymentLink={paymentLink} />}
     </article>
   )
 }
