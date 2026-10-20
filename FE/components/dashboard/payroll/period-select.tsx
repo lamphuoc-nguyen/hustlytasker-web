@@ -96,6 +96,8 @@ export interface PeriodSelectProps {
   ariaLabel?: string
   /** The trigger's id, for an outside `<label htmlFor>`. */
   id?: string
+  /** Id(s) of what describes the picker — e.g. the help tip after its label (`HelpTip descriptionId`). */
+  ariaDescribedBy?: string
   disabled?: boolean
   /** Status pills in the trigger and the options (default true). */
   showStatus?: boolean
@@ -124,6 +126,7 @@ export default function PeriodSelect({
   placeholder = "Select a period",
   ariaLabel,
   id,
+  ariaDescribedBy,
   disabled,
   showStatus = true,
   className,
@@ -209,7 +212,7 @@ export default function PeriodSelect({
             size={size === "sm" ? "xs" : "sm"}
             className={cn("gap-1", triggerClassName)}
             disabled={disabled}
-            aria-describedby={emptyId}
+            aria-describedby={ariaDescribedBy ? `${emptyId} ${ariaDescribedBy}` : emptyId}
             onClick={() => setCreateOpen(true)}
           >
             <Plus aria-hidden="true" />
@@ -234,6 +237,7 @@ export default function PeriodSelect({
             ref={triggerRef}
             id={id}
             aria-label={label}
+            aria-describedby={ariaDescribedBy}
             aria-busy={list.loading || undefined}
             size={size}
             className={cn("max-w-full min-w-40 text-foreground", triggerClassName)}

@@ -57,6 +57,22 @@ describe("HelpTip — accessibility", () => {
     )
   })
 
+  it("takes an inverse tone for a dark surface, without changing what it says", () => {
+    renderTip(
+      <>
+        <HelpTip topic="Payment terms" content={TEXT} />
+        <HelpTip topic="Version 2" content="You can leave this page." tone="inverse" />
+      </>
+    )
+    expect(trigger()).toHaveAttribute("data-tone", "default")
+    expect(trigger()).toHaveClass("text-muted-foreground")
+    const inverse = screen.getByRole("button", { name: "About Version 2" })
+    expect(inverse).toHaveAttribute("data-tone", "inverse")
+    expect(inverse).toHaveClass("text-white/60")
+    expect(inverse).not.toHaveClass("text-muted-foreground")
+    expect(inverse).toHaveAccessibleDescription("You can leave this page.")
+  })
+
   it("reads an array as paragraphs, spaced for the screen reader too", async () => {
     renderTip(<HelpTip topic="Download policy" content={["First paragraph.", "Second paragraph."]} />)
     const button = screen.getByRole("button", { name: "About Download policy" })

@@ -12,18 +12,25 @@ export function CurrencySelect({
   value,
   onValueChange,
   ariaLabel,
+  ariaDescribedBy,
   disabled,
   className,
 }: {
   value: string
   onValueChange: (code: string) => void
   ariaLabel: string
+  /** Id(s) of what describes the picker — e.g. the help tip after its label (`HelpTip descriptionId`). */
+  ariaDescribedBy?: string
   disabled?: boolean
   className?: string
 }) {
   return (
     <Select items={CURRENCY_ITEMS} value={value} onValueChange={(v) => v && onValueChange(v)} disabled={disabled}>
-      <SelectTrigger aria-label={ariaLabel} className={cn("h-8 w-[6.5rem] shrink-0 text-sm", className)}>
+      <SelectTrigger
+        aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        className={cn("h-8 w-[6.5rem] shrink-0 text-sm", className)}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

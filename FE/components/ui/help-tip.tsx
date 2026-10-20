@@ -23,9 +23,21 @@ type HelpTipProps = {
    * whose `aria-describedby` pointed at the help text that this tip replaces.
    */
   descriptionId?: string
+  /**
+   * `inverse` for a (?) on a dark surface that stays dark in both themes — the black player/compare pane: the muted
+   * glyph would vanish there, so it takes the white family of the text around it. The tooltip itself is unchanged.
+   */
+  tone?: "default" | "inverse"
   /** Classes for the (?) button, e.g. to nudge its vertical alignment next to a large heading. */
   className?: string
 }
+
+const TONES = {
+  default:
+    "text-muted-foreground hover:text-foreground focus-visible:text-foreground focus-visible:ring-ring/50 data-popup-open:text-foreground",
+  inverse:
+    "text-white/60 hover:text-white focus-visible:text-white focus-visible:ring-white/50 data-popup-open:text-white",
+} as const
 
 // Whether the focus being handled right now arrived by the Tab key. Only then does focus open a tip: focus that code
 // moves (a dialog focusing its first button as it opens, focus restored after a menu closes) leaves it closed.
@@ -74,6 +86,7 @@ export function HelpTip({
   side = "top",
   align = "center",
   descriptionId: descriptionIdProp,
+  tone = "default",
   className,
 }: HelpTipProps) {
   const [open, setOpen] = React.useState(false)
@@ -101,6 +114,7 @@ export function HelpTip({
         id={triggerId}
         type="button"
         data-slot="help-tip"
+        data-tone={tone}
         aria-label={name}
         aria-describedby={descriptionId}
         // A press on the (?) is a request to read it, not to dismiss it.
@@ -119,9 +133,9 @@ export function HelpTip({
         }}
         className={cn(
           // 16 px glyph box with a larger invisible hit area for fingers.
-          "relative inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-full align-middle text-muted-foreground transition-colors outline-none",
+          "relative inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-full align-middle transition-colors outline-none focus-visible:ring-2",
           "after:absolute after:-inset-1.5 after:content-['']",
-          "hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:text-foreground",
+          TONES[tone],
           className
         )}
       >
