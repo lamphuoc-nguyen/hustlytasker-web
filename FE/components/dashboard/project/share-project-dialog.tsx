@@ -205,7 +205,8 @@ export default function ShareProjectDialog({
       toast.add({
         type: "success",
         title: data.directAdd ? `${who} was added to the workspace` : `Invitation sent to ${who}`,
-        description: "Team members see every project in this workspace.",
+        // Invited as MEMBER (an Editor): the same scope as the Project members tip — never "every project" (VX-R10).
+        description: "Editors see the projects that hold their tasks.",
       })
       setMemberQuery("")
     } catch (err) {
@@ -403,11 +404,12 @@ export default function ShareProjectDialog({
         <section className="flex flex-col gap-2" aria-label="Project members">
           <div className="flex items-center gap-1.5">
             <h3 className="text-sm font-semibold">Project members</h3>
-            {/* VX-R10: this once said "team members see every project", which the server has never agreed with — the
-                brands list is workspace ADMIN+, so a member never reaches this page at all. */}
+            {/* VX-R10 / UX WP0.5: this once said "team members see every project", which the server has never agreed
+                with. API crm/service/impl/EditorClientScope: admins see everything; an editor's navigation is the
+                projects their tasks sit in, plus the projects granted to them (navigationClientIds). */}
             <HelpTip
               topic="Project members"
-              content="Admins and owners see every project in this workspace. Members work from the task list — Brands and projects don't open for them."
+              content="Owners and Supervisors see every project in this board. Editors see the projects that hold their tasks, plus any project shared with them."
             />
           </div>
           <div className="flex gap-2">

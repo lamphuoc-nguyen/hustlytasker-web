@@ -235,7 +235,7 @@ export default function WorkspaceSettingsView({
           <Card className="overflow-hidden p-0">
             <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
               <h2 className="text-sm font-semibold text-foreground">Workspace</h2>
-              <HelpTip topic="Workspace" content="Read-only — there's no rename yet. Ask engineering if you need one." />
+              <HelpTip topic="Workspace" content="Read-only for now." />
             </div>
             <div className="flex items-center justify-between border-b border-border px-5 py-3 text-sm">
               <span className="text-muted-foreground">Name</span>

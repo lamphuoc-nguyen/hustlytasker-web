@@ -109,10 +109,14 @@ describe("MyPendingPayCard (My pay)", () => {
 
     // The card's subtitle is now its tip; the workspace name stays as the one visible line.
     const cardTip = screen.getByRole("button", { name: "About My pay" })
+    // Payroll readers do see everyone's pay on Salary, so the tip never claims "only you see these figures".
     expect(cardTip).toHaveAccessibleDescription(
-      "Your own pay in Velox Studio, by payroll period. Only you see these figures."
+      "Your own pay in Velox Studio, by payroll period. Other people's pay isn't shown here."
     )
-    expect(screen.getByText("Your own pay in Velox Studio, by payroll period. Only you see these figures.")).not.toBeVisible()
+    expect(
+      screen.getByText("Your own pay in Velox Studio, by payroll period. Other people's pay isn't shown here.")
+    ).not.toBeVisible()
+    expect(cardTip).not.toHaveAccessibleDescription(/Only you see/)
     expect(screen.getByText("Velox Studio", { selector: "[data-slot=card-description]" })).toBeVisible()
 
     // Each block explains itself behind its own (?).
@@ -183,7 +187,7 @@ describe("MyPendingPayCard (My pay)", () => {
     expect(await screen.findByText("This workspace has no payroll period yet.")).toBeVisible()
     // What happens next waits behind the card's (?).
     expect(screen.getByRole("button", { name: "About My pay" })).toHaveAccessibleDescription(
-      "Your own pay in Velox Studio, by payroll period. Only you see these figures. Your pay shows here once an admin creates a payroll period."
+      "Your own pay in Velox Studio, by payroll period. Other people's pay isn't shown here. Your pay shows here once an admin creates a payroll period."
     )
     expect(screen.queryByRole("combobox", { name: "Period" })).not.toBeInTheDocument()
     expect(await screen.findByText("No payment recorded for you in this workspace yet.")).toBeInTheDocument()
@@ -212,6 +216,39 @@ describe("MyPendingPayCard (My pay)", () => {
     expect(await screen.findByText("September 2026")).toBeInTheDocument()
     expect(getMyPayrollHistory).toHaveBeenCalledTimes(2)
     expect(getMyPendingPay).toHaveBeenCalledTimes(payReads)
+  })
+
+  it("prints the payment statuses at 12 px, Paid with a check and no low-contrast green", async () => {
+    render(<MyPendingPayCard />)
+    const reverted = await screen.findByText("Reverted")
+    expect(reverted).toHaveClass("text-xs")
+    const paid = screen.getAllByText("Paid", { selector: "[data-slot=badge], span" }).find((el) => el.querySelector("svg"))
+    expect(paid).toBeDefined()
+    expect(paid).toHaveClass("text-xs")
+    expect(paid?.className).not.toMatch(/emerald-600/)
+  })
+
+  it("follows a controlled period and hands picks to its owner", async () => {
+    const onPeriodChange = vi.fn()
+    vi.mocked(getMyPendingPay).mockImplementation(async (_ws, periodId) =>
+      okResponse(periodId === "pp-sep" ? pay({ payrollPeriodId: "pp-sep", periodName: "September 2026", periodStatus: "LOCKED" }) : pay())
+    )
+    const { rerender } = render(<MyPendingPayCard periodId="pp-sep" onPeriodChange={onPeriodChange} />)
+    const picker = await screen.findByRole("combobox", { name: "Period" })
+    await waitFor(() => expect(picker).toHaveTextContent("September 2026"))
+    expect(getMyPendingPay).toHaveBeenCalledWith("ws-1", "pp-sep")
+
+    fireEvent.click(picker)
+    const option = within(await screen.findByRole("listbox")).getByRole("option", { name: /October 2026/ })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    expect(onPeriodChange).toHaveBeenCalledWith("pp-oct")
+    // Controlled: the card waits for its owner to pass the new period.
+    expect(getMyPendingPay).not.toHaveBeenCalledWith("ws-1", "pp-oct")
+
+    rerender(<MyPendingPayCard periodId="pp-oct" onPeriodChange={onPeriodChange} />)
+    await waitFor(() => expect(getMyPendingPay).toHaveBeenLastCalledWith("ws-1", "pp-oct"))
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Period" })).toHaveTextContent("October 2026"))
   })
 
   it("is not shown on a plan without payroll", () => {

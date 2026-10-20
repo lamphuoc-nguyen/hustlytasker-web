@@ -18,6 +18,8 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { isKnownTaskStatus, TASK_STATUS_LABELS } from "@/lib/constants/task"
+import { isClosedTask } from "@/lib/task-transition-rules"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { formatBytes } from "@/lib/format-bytes"
 import { setReviewSharePassword } from "@/lib/api"
@@ -395,9 +397,94 @@ export function ProcessingState({
 }
 
 /**
+ * The portal note that belongs to the client's current request for changes, or null.
+ *
+ * `clientFeedback` is never cleared. Only a portal Request changes writes it, together with `clientReviewedAt`. A /r/
+ * decision and the "Reopen after new feedback" switch set `clientReview` alone (API `TaskRepository.settleGuestClientReview`),
+ * and a new send or a new cut clears `clientReviewedAt` (`casSendToClient`, `revokeClientExposure`). So a note with no
+ * review time is an earlier round's, and printing it would show an old request as the current one (PLAN-REVIEW #3).
+ *
+ * Known limit, not fixable from the task alone: a portal Approve writes `clientReviewedAt` too
+ * (`casApproveByClient`), so a /r/ Request changes later in the same round keeps the Approve's time and whatever note an
+ * earlier round left; and on a closed task the portal stores a new note but keeps the old review time (R1). The task
+ * carries nothing that tells these apart from a fresh portal request — that needs the API.
+ */
+export function currentPortalNote(
+  task: Pick<TaskResponse, "clientReview" | "clientFeedback" | "clientReviewedAt">
+): string | null {
+  if (task.clientReview !== "CHANGES" || task.clientReviewedAt == null) return null
+  return task.clientFeedback?.trim() || null
+}
+
+const S = TASK_STATUS_LABELS
+const C1_SWITCH = "“Move to review when a cut is ready”"
+const T3_SWITCH = "“Submit revised versions automatically”"
+const T3_WHO = "you are the task's Editor, or an Owner or Supervisor of this board"
+
+/**
+ * What a new version does to a task the client asked to change, once it is ready — the copy behind the banner's (?).
+ * Each sentence holds for every switch combination; it branches on the status only, which the page has. Source: API
+ * `review/service/impl/TaskSyncServiceImpl.java` — V7 `revokeClientLinkOnNewCut` (always on), then the C1 table
+ * `applyReadyTable` and T3 `autoSubmitRevisedVersion` / `t3SkipReason`; links in `review/util/ClientLinkRevoker.java`.
+ */
+export function afterUploadHelp(task: Pick<TaskResponse, "status" | "assigneeId" | "isArchived">): string[] {
+  // R1: a closed task is never moved, and only the links that show the uploaded output are taken back. (The banner
+  // gives a closed task no Next line, so no (?) either; this keeps the function true for any task it is given.)
+  if (isClosedTask(task)) {
+    return [
+      "When the new version is ready, any link that shows this output stops working.",
+      `${S["Hoàn tất"]} or ${S["Đã huỷ"]} tasks don't move.`,
+    ]
+  }
+  // V7: an open task carrying the client's mark is "with the client": its client link goes, whatever the switches.
+  const revoked = "When the new version is ready, the client's current link stops working."
+  const status = task.status
+  // "Đã nhận task" is the legacy spelling of Assigned: still read, never written.
+  const label = status === "Đã nhận task" ? S["Nhận task"] : isKnownTaskStatus(status) ? S[status] : null
+  const stays = `Otherwise it stays in ${label}.`
+  switch (status) {
+    // V7 + T3 (decision 2026-10-03): the client round's fix goes on to A7 when T3 may act for the uploader, else A2.
+    case "Đã nhận feedback (khách)":
+      return [
+        revoked,
+        `The task then moves to ${S["Đã sửa feedback (khách)"]} if ${T3_SWITCH} is on and ${T3_WHO}. Otherwise it moves to ${S["Đã nộp video (nội bộ)"]}.`,
+      ]
+    // V7: the rest of the client group goes back to internal review, with no switch.
+    case "Đã gửi video (khách)":
+    case "Đã sửa feedback (khách)":
+      return [revoked, `The task then moves to ${S["Đã nộp video (nội bộ)"]}.`]
+    // Outside the client group V7 only clears the mark; C1 (V1) decides the move.
+    case "Revision":
+    case "Đang thực hiện":
+    case "Đã sửa feedback (nội bộ)":
+      return [revoked, `The task moves to ${S["Đã nộp video (nội bộ)"]} only when ${C1_SWITCH} is on. ${stays}`]
+    // E1 (C1): a cut before Start.
+    case "Nhận task":
+    case "Đã nhận task":
+      return [revoked, `The task moves to ${S["Quá hạn"]} only when ${C1_SWITCH} is on. ${stays}`]
+    // The internal fix round: T3 or nothing.
+    case "Đang sửa feedback (nội bộ)":
+      return [
+        revoked,
+        `The task moves to ${S["Đã sửa feedback (nội bộ)"]} if ${T3_SWITCH} is on and ${T3_WHO}. ${stays}`,
+      ]
+    // A2 (already there), Overdue (E1b keeps it), Waiting to assign (no edge starts there).
+    case "Đã nộp video (nội bộ)":
+    case "Quá hạn":
+    case "Đang đợi giao":
+      return [revoked, `The task stays in ${label}.`]
+    default:
+      return [revoked]
+  }
+}
+
+/**
  * The client's latest verdict on the delivery. `clientReview` is set by both client channels — the portal's
- * approve / request-changes (which also stores the typed `clientFeedback`) and the /r/ review link (whose notes
- * arrive as client comments). A new upload clears a live AWAITING/CHANGES verdict, so this can't go stale.
+ * approve / request-changes (which also stores the typed `clientFeedback` and `clientReviewedAt`) and the /r/ review
+ * link (which sets `clientReview` only; its notes arrive as client comments on the version). A new cut clears a live
+ * verdict (V7), but a /r/ decision leaves an earlier round's portal note in place — so the note is printed only through
+ * {@link currentPortalNote}. A Completed or Cancelled task (or an archived one) gets no "Next: upload…" line: nothing
+ * an upload does moves it (R1), and its next step is a manager's, not a new version.
  */
 export function ClientReviewBanner({
   task,
@@ -413,6 +500,7 @@ export function ClientReviewBanner({
   const box = compact ? "rounded-lg px-3 py-2" : "rounded-xl px-4 py-3"
 
   if (task.clientReview === "CHANGES") {
+    const note = currentPortalNote(task)
     return (
       <div className={cn("flex gap-3 border border-amber-500/30 bg-amber-500/5", box)}>
         <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -421,12 +509,13 @@ export function ClientReviewBanner({
             Client requested changes{when && <span className="font-normal text-muted-foreground"> · {when}</span>}
           </p>
           <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
-            {task.clientFeedback?.trim() || "See the Client tab for their comments on the video."}
+            {note ?? "Their notes are in the comments. Filter by Client to see them."}
           </p>
-          {canUpload && (
-            <p className="text-xs text-muted-foreground">
-              Upload a new version to address this, then submit it for review.
-            </p>
+          {canUpload && !isClosedTask(task) && (
+            <div className="flex items-center gap-1.5">
+              <p className="text-xs text-muted-foreground">Next: upload a new version with the fixes.</p>
+              <HelpTip topic="what happens after you upload" content={afterUploadHelp(task)} />
+            </div>
           )}
         </div>
       </div>

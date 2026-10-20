@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-import type { ReviewShareLinkResponse } from "@/lib/api"
+import type { ReviewShareLinkResponse, TaskResponse } from "@/lib/api"
 import {
+  afterUploadHelp,
   ClientDownloadRow,
   ClientLinkDialog,
+  ClientReviewBanner,
+  currentPortalNote,
   EmptyState,
   NextReviewPrompt,
   ProcessingPanel,
@@ -167,5 +170,156 @@ describe("ClientLinkDialog", () => {
     const help = "The link your client uses to watch, comment on and approve this delivery."
     expect(within(dialog).getByRole("button", { name: "About Client review link" })).toHaveAccessibleDescription(help)
     expect(dialog).toHaveAccessibleDescription(help)
+  })
+})
+
+// ─── ClientReviewBanner (UX WP0.5; PLAN-REVIEW #3 and #5) ───
+
+const A2 = "Đã nộp video (nội bộ)"
+const A3 = "Đang sửa feedback (nội bộ)"
+const A5 = "Đã gửi video (khách)"
+const A6 = "Đã nhận feedback (khách)"
+const A7 = "Đã sửa feedback (khách)"
+
+function changesTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
+  return {
+    id: "t-1",
+    status: A6,
+    assigneeId: "u-ed",
+    isArchived: false,
+    clientReview: "CHANGES",
+    clientFeedback: null,
+    clientReviewedAt: null,
+    ...overrides,
+  } as TaskResponse
+}
+
+const NOTES_IN_COMMENTS = "Their notes are in the comments. Filter by Client to see them."
+const NEXT = "Next: upload a new version with the fixes."
+const LINK_GOES = "When the new version is ready, the client's current link stops working."
+const C1 = "“Move to review when a cut is ready”"
+const T3 = "“Submit revised versions automatically”"
+const T3_WHO = "you are the task's Editor, or an Owner or Supervisor of this board"
+
+function afterUploadTip() {
+  return screen.getByRole("button", { name: "About what happens after you upload" })
+}
+
+describe("ClientReviewBanner — the client asked for changes", () => {
+  it("a fresh portal request prints the client's note and its date", () => {
+    render(
+      <ClientReviewBanner
+        task={changesTask({ clientFeedback: "  Trim the intro to 3 seconds.  ", clientReviewedAt: "2026-10-18T09:00:00Z" })}
+        canUpload={false}
+      />
+    )
+    expect(screen.getByText("Trim the intro to 3 seconds.")).toBeVisible()
+    expect(screen.getByText(/· Oct 1[78], 2026/)).toBeVisible()
+    expect(screen.queryByText(NOTES_IN_COMMENTS)).not.toBeInTheDocument()
+  })
+
+  it("stale portal note (PLAN-REVIEW #3): a /r/ request keeps an old clientFeedback but no review time, so the old note is not printed", () => {
+    // settleGuestClientReview sets clientReview = CHANGES alone; the note from an earlier portal round is still stored.
+    render(<ClientReviewBanner task={changesTask({ clientFeedback: "Round 1: swap the music." })} canUpload={false} />)
+    expect(screen.queryByText("Round 1: swap the music.")).not.toBeInTheDocument()
+    expect(screen.getByText(NOTES_IN_COMMENTS)).toBeVisible()
+    // The date is shown only when known.
+    expect(screen.getByText(/^Client requested changes/)).toHaveTextContent(/^Client requested changes$/)
+  })
+
+  it("never points at a tab that doesn't exist; the notes are in the comment filter", () => {
+    const noSuchTab = /Client\s+tab/i
+    const { rerender } = render(<ClientReviewBanner task={changesTask()} canUpload />)
+    expect(screen.queryByText(noSuchTab)).not.toBeInTheDocument()
+    rerender(<ClientReviewBanner task={changesTask({ clientReviewedAt: "2026-10-18T09:00:00Z", clientFeedback: "  " })} canUpload />)
+    expect(screen.queryByText(noSuchTab)).not.toBeInTheDocument()
+    expect(screen.getByText(NOTES_IN_COMMENTS)).toBeVisible()
+  })
+
+  it("the uploader gets one Next line; what happens after the upload waits behind its (?)", () => {
+    render(<ClientReviewBanner task={changesTask({ status: A6 })} canUpload />)
+    expect(screen.getByText(NEXT)).toBeVisible()
+    expect(screen.queryByText(/then submit it for review/)).not.toBeInTheDocument()
+    const outcome = `The task then moves to Client feedback fixed if ${T3} is on and ${T3_WHO}. Otherwise it moves to Submitted for review.`
+    expect(afterUploadTip()).toHaveAccessibleDescription(`${LINK_GOES} ${outcome}`)
+    expectOnlyInTip(LINK_GOES)
+    expectOnlyInTip(outcome)
+  })
+
+  it("no Next line and no (?) for someone who can't upload", () => {
+    render(<ClientReviewBanner task={changesTask()} canUpload={false} />)
+    expect(screen.queryByText(NEXT)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /About/ })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["Completed", { status: "Hoàn tất" }],
+    ["Cancelled", { status: "Đã huỷ", isArchived: true }],
+    ["Cancelled, legacy spelling", { status: "Đã hủy" }],
+    ["archived", { status: A6, isArchived: true }],
+  ] as const)("%s: the client's request stays, but no Next line, as an upload never moves the task (R1)", (_, closed) => {
+    render(
+      <ClientReviewBanner
+        task={changesTask({ ...closed, clientFeedback: "Swap the music.", clientReviewedAt: "2026-10-18T09:00:00Z" })}
+        canUpload
+      />
+    )
+    expect(screen.getByText(/^Client requested changes/)).toBeVisible()
+    expect(screen.getByText("Swap the music.")).toBeVisible()
+    expect(screen.queryByText(NEXT)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "About what happens after you upload" })).not.toBeInTheDocument()
+  })
+})
+
+describe("afterUploadHelp: true for T3 on/off and C1 on/off (API TaskSyncServiceImpl V7, applyReadyTable, T3)", () => {
+  it.each([
+    // V7 always on; at A6 T3 decides A7 vs A2 for the uploader. C1 plays no part.
+    [A6, `The task then moves to Client feedback fixed if ${T3} is on and ${T3_WHO}. Otherwise it moves to Submitted for review.`],
+    // V7 always on: A5 and A7 go back to A2 whatever the switches.
+    [A5, "The task then moves to Submitted for review."],
+    [A7, "The task then moves to Submitted for review."],
+    // Outside the client group V7 only clears the mark; C1 decides.
+    ["Revision", `The task moves to Submitted for review only when ${C1} is on. Otherwise it stays in Revision.`],
+    ["Đang thực hiện", `The task moves to Submitted for review only when ${C1} is on. Otherwise it stays in In progress.`],
+    // E1 (C1) before Start, both spellings of Assigned.
+    ["Nhận task", `The task moves to Overdue only when ${C1} is on. Otherwise it stays in Assigned.`],
+    ["Đã nhận task", `The task moves to Overdue only when ${C1} is on. Otherwise it stays in Assigned.`],
+    // The internal fix round: T3 or nothing.
+    [A3, `The task moves to Internal feedback fixed if ${T3} is on and ${T3_WHO}. Otherwise it stays in Fixing internal feedback.`],
+    [A2, "The task stays in Submitted for review."],
+    ["Quá hạn", "The task stays in Overdue."],
+  ])("%s", (status, outcome) => {
+    expect(afterUploadHelp(changesTask({ status }))).toEqual([LINK_GOES, outcome])
+  })
+
+  it("names only the switch that can act: none at A5 and A7, T3 at A6, C1 for Revision", () => {
+    for (const status of [A5, A7]) expect(afterUploadHelp(changesTask({ status })).join(" ")).not.toMatch(/“/)
+    expect(afterUploadHelp(changesTask({ status: A6 })).join(" ")).not.toContain(C1)
+    expect(afterUploadHelp(changesTask({ status: "Revision" })).join(" ")).not.toContain(T3)
+  })
+
+  it("closed tasks never move; only links showing this output stop (R1, ClientLinkRevoker)", () => {
+    const closed = [
+      "When the new version is ready, any link that shows this output stops working.",
+      "Completed or Cancelled tasks don't move.",
+    ]
+    expect(afterUploadHelp(changesTask({ status: "Hoàn tất" }))).toEqual(closed)
+    expect(afterUploadHelp(changesTask({ status: "Đã huỷ" }))).toEqual(closed)
+    expect(afterUploadHelp(changesTask({ status: A6, isArchived: true }))).toEqual(closed)
+  })
+
+  it("an unknown status says only what always happens", () => {
+    expect(afterUploadHelp(changesTask({ status: "Posted" }))).toEqual([LINK_GOES])
+  })
+})
+
+describe("currentPortalNote: the portal note of the current request only", () => {
+  it("needs CHANGES and a review time; trims; blank is no note", () => {
+    const at = "2026-10-18T09:00:00Z"
+    expect(currentPortalNote({ clientReview: "CHANGES", clientReviewedAt: at, clientFeedback: " Fix the logo " })).toBe("Fix the logo")
+    expect(currentPortalNote({ clientReview: "CHANGES", clientReviewedAt: null, clientFeedback: "Old" })).toBeNull()
+    expect(currentPortalNote({ clientReview: "CHANGES", clientReviewedAt: at, clientFeedback: "   " })).toBeNull()
+    expect(currentPortalNote({ clientReview: "APPROVED", clientReviewedAt: at, clientFeedback: "Old" })).toBeNull()
+    expect(currentPortalNote({ clientReview: null, clientReviewedAt: null, clientFeedback: "Old" })).toBeNull()
   })
 })

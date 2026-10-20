@@ -118,9 +118,9 @@ describe("Agency settings › General", () => {
     expect(screen.queryByText(/Settings apply to this workspace/)).not.toBeVisible()
 
     // Workspace card: values stay; "managed from the Tasks page" is now the Marketplace row's tip.
-    expect(tip("Workspace")).toHaveAccessibleDescription(
-      "Read-only — there's no rename yet. Ask engineering if you need one."
-    )
+    // UX WP0.5: a state, not a referral to a team the customer can't reach.
+    expect(tip("Workspace")).toHaveAccessibleDescription("Read-only for now.")
+    expect(screen.queryByText(/Ask engineering/)).not.toBeInTheDocument()
     expect(screen.getByText("Open")).toBeVisible()
     expect(tip("Marketplace")).toHaveAccessibleDescription("Managed from the Tasks page.")
 

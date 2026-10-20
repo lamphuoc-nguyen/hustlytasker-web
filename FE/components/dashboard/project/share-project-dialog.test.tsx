@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-import { getClientShareLinks } from "@/lib/api"
+import { getClientShareLinks, inviteToWorkspace } from "@/lib/api"
 import type { ClientShareLinkResponse } from "@/lib/api"
+import { toast } from "@/components/ui/toast"
 import ShareProjectDialog from "./share-project-dialog"
 
 // Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): Share prints the sections, the people, the links and their states; who
@@ -11,7 +12,7 @@ import ShareProjectDialog from "./share-project-dialog"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, getClientShareLinks: vi.fn() }
+  return { ...actual, getClientShareLinks: vi.fn(), inviteToWorkspace: vi.fn() }
 })
 // The access check has its own test.
 vi.mock("@/components/dashboard/project/project-access-check", () => ({ default: () => null }))
@@ -58,8 +59,9 @@ describe("Share project — help tips", () => {
   it("moves the section explanations into the (?) after each heading", async () => {
     renderShare()
     const dialog = await screen.findByRole("dialog")
+    // UX WP0.5: who sees which project, as the server scopes it (API crm/service/impl/EditorClientScope).
     const members =
-      "Admins and owners see every project in this workspace. Members work from the task list — Brands and projects don't open for them."
+      "Owners and Supervisors see every project in this board. Editors see the projects that hold their tasks, plus any project shared with them."
     const guests = "Each guest gets their own link by email — naming the project, the role and its 30-day expiry."
 
     expect(tip(dialog, "About Project members")).toHaveAccessibleDescription(members)
@@ -97,6 +99,31 @@ describe("Share project — help tips", () => {
     expect(await within(dialog).findByText(/A link is live\./)).toBeVisible()
     expect(tip(dialog, "About the live link")).toHaveAccessibleDescription(why)
     expect(within(dialog).getByText(why)).not.toBeVisible()
+  })
+
+  it("inviting an Editor never promises them every project (VX-R10)", async () => {
+    vi.mocked(inviteToWorkspace).mockResolvedValue({
+      code: 200,
+      message: "OK",
+      data: { directAdd: true },
+    } as Awaited<ReturnType<typeof inviteToWorkspace>>)
+    const add = vi.spyOn(toast, "add")
+    renderShare()
+    const dialog = await screen.findByRole("dialog")
+
+    fireEvent.change(within(dialog).getByPlaceholderText("Search by name, or type an email to invite"), {
+      target: { value: "mia@example.test" },
+    })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Invite" }))
+
+    await waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "success", description: "Editors see the projects that hold their tasks." })
+      )
+    )
+    expect(inviteToWorkspace).toHaveBeenCalledWith("ws-1", { usernameOrEmail: "mia@example.test", role: "MEMBER" })
+    for (const [arg] of add.mock.calls) expect(JSON.stringify(arg)).not.toMatch(/every project/)
+    add.mockRestore()
   })
 
   it("the member search still takes the focus as the dialog opens, not a (?) above it", async () => {
