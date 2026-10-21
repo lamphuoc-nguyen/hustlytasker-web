@@ -62,6 +62,8 @@ describe("BonusTiersCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add tier" }))
     expect(screen.getByLabelText("Rank 3")).toHaveValue("0")
     fireEvent.change(screen.getByLabelText("Rank 3"), { target: { value: "1" } })
+    // Outline, not lime (D12): the Salary page keeps its one lime fill for the period step.
+    expect(screen.getByRole("button", { name: "Save tiers" }).className).not.toContain("bg-primary")
     fireEvent.click(screen.getByRole("button", { name: "Save tiers" }))
 
     await waitFor(() =>

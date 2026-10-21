@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
 import {
   CalendarDays,
   ChartNoAxesColumn,
@@ -291,8 +291,10 @@ export default function ActionTrayView() {
 
         {view === "list" && needsAction.length > 0 && (
           <section className="flex flex-col gap-3">
-            {needsAction.map((task) => (
-              <ActionCard key={task.id} task={task} onDone={refresh} />
+            {/* Lime on the first card only (the next decision); the others' Approve is outlined. The aside's "Get updates"
+                (portal-updates-card.tsx, outside this file) is a second lime fill on this page until its own fix. */}
+            {needsAction.map((task, index) => (
+              <ActionCard key={task.id} task={task} onDone={refresh} primary={index === 0} />
             ))}
           </section>
         )}
@@ -340,9 +342,7 @@ export default function ActionTrayView() {
 
         {view === "list" && reviewed.length > 0 && (
           <section className="flex flex-col gap-3">
-            <h2 className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-              Already reviewed
-            </h2>
+            <h2 className="text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">Already reviewed</h2>
             <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
               {reviewed.map((task) => (
                 <TaskRow key={task.id} task={task} rated={ratedIds.has(task.id)} onRated={markRated} />
@@ -362,15 +362,21 @@ export default function ActionTrayView() {
 
 function StatusBadge({ task }: { task: PortalTask }) {
   return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-        PORTAL_STATUS_STYLES[task.status]
-      )}
-    >
+    <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold", PORTAL_STATUS_STYLES[task.status])}>
       {PORTAL_STATUS_LABELS[task.status]}
     </span>
   )
+}
+
+/**
+ * WP3.G (B8) — the version the card shows the client, "V3": the snapshot's `deliverable.versionNumber`, the latest output
+ * as sent to them. The decision routes carry no version (they act on the task as it is), so this names what the client
+ * is looking at; the team's side stores it with each Request changes note (B2). Null for a delivery with no media (a
+ * link-only task), where the buttons stay unnamed.
+ */
+function deliveredVersionTag(task: Pick<PortalTask, "deliverable">): string | null {
+  const version = task.deliverable?.versionNumber
+  return version != null ? `V${version}` : null
 }
 
 function DeliveryLink({ task }: { task: PortalTask }) {
@@ -388,13 +394,15 @@ function DeliveryLink({ task }: { task: PortalTask }) {
   )
 }
 
-function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) {
+function ActionCard({ task, onDone, primary }: { task: PortalTask; onDone: () => void; primary: boolean }) {
   const { token, access, periods } = usePortal()
   const [approving, setApproving] = useState(false)
   const [changesOpen, setChangesOpen] = useState(false)
+  const titleId = useId()
 
   const deadline = formatPortalDate(task.deadline)
   const periodName = portalPeriodName(periods, task.payrollPeriodId)
+  const version = deliveredVersionTag(task)
 
   async function handleApprove() {
     setApproving(true)
@@ -402,7 +410,11 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
       await approveDeliverable(token, task.id)
       // Approving records the client's OK; the team still confirms the work on their side (spec v2 §9.5), so nothing
       // here may read as "finished".
-      toast.add({ type: "success", title: `Approved "${task.title}"`, description: "Thanks — the team will finalise it." })
+      toast.add({
+        type: "success",
+        title: version ? `Approved ${version} of "${task.title}"` : `Approved "${task.title}"`,
+        description: "Thanks — the team will finalise it.",
+      })
       onDone()
     } catch (err) {
       toast.add({
@@ -419,7 +431,9 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
     <article className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 className="text-base font-semibold text-foreground">{task.title}</h3>
+          <h3 id={titleId} className="text-base font-semibold text-foreground">
+            {task.title}
+          </h3>
           {deadline && (
             <p className="text-sm text-muted-foreground">Due {deadline}</p>
           )}
@@ -429,21 +443,30 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {/* VX-D28: only an Approver link decides; Viewer/Commenter links see the work without the buttons. */}
+        {/* VX-D28: only an Approver link decides; Viewer/Commenter links see the work without the buttons. Each button
+            names the version on the card (B8) and is described by the card's title, so a list of them stays apart. */}
         {access.canApprove ? (
           <>
-            <Button size="sm" className="gap-1.5" disabled={approving} onClick={handleApprove}>
+            <Button
+              size="sm"
+              variant={primary ? "default" : "outline"}
+              className="gap-1.5"
+              disabled={approving}
+              aria-describedby={titleId}
+              onClick={handleApprove}
+            >
               {approving ? <Spinner className="size-4" /> : <CheckCircle2 className="size-4" />}
-              Approve
+              {version ? `Approve ${version}` : "Approve"}
             </Button>
             <Button
               size="sm"
               variant="outline"
               className="gap-1.5"
+              aria-describedby={titleId}
               onClick={() => setChangesOpen(true)}
             >
               <MessageSquareWarning className="size-4" />
-              Request changes
+              {version ? `Request changes on ${version}` : "Request changes"}
             </Button>
           </>
         ) : (
@@ -483,12 +506,16 @@ function RequestChangesDialog({
   const [submitting, setSubmitting] = useState(false)
   // The (?) in the header is the first thing a dialog would focus; the note is where the client starts typing.
   const feedbackRef = useRef<HTMLTextAreaElement>(null)
+  const version = deliveredVersionTag(task)
 
   async function handleSubmit() {
     setSubmitting(true)
     try {
       await requestChanges(token, task.id, { feedback })
-      toast.add({ type: "success", title: "Your notes have been sent" })
+      toast.add({
+        type: "success",
+        title: version ? `Your notes on ${version} have been sent` : "Your notes have been sent",
+      })
       setFeedback("")
       onOpenChange(false)
       onDone()
@@ -508,7 +535,7 @@ function RequestChangesDialog({
       <DialogContent className="sm:max-w-lg" initialFocus={feedbackRef}>
         <DialogHeader>
           <div className="flex items-center gap-1.5">
-            <DialogTitle>Request changes</DialogTitle>
+            <DialogTitle>{version ? `Request changes on ${version}` : "Request changes"}</DialogTitle>
             <HelpTip
               topic="Request changes"
               content="The more specific the better — this goes straight to the people doing the work."
@@ -554,7 +581,13 @@ function TaskRow({
   const [rateOpen, setRateOpen] = useState(false)
   const deadline = formatPortalDate(task.deadline)
   const periodName = portalPeriodName(periods, task.payrollPeriodId)
+  // WP3.G (CO-23): `clientReviewedAt` dates portal decisions only — a send or a review-link decision clears it — while the
+  // portal note is never cleared. So the note is the open request's only while the work is at Changes requested with
+  // that time; otherwise it belongs to an earlier round, or a later decision replaced it, and printing it (under the
+  // approval's date, or with none) would mislead.
   const reviewedAt = formatPortalDateTime(task.clientReviewedAt)
+  const notesOfThisRequest =
+    task.status === "CHANGES_REQUESTED" && reviewedAt && task.clientFeedback ? task.clientFeedback : null
   // The backend lets approved (or completed) work be rated once.
   const canRate = task.status === "APPROVED"
 
@@ -583,12 +616,12 @@ function TaskRow({
           <StatusBadge task={task} />
         </div>
       </div>
-      {task.clientFeedback && (
+      {notesOfThisRequest && (
         <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
           <span className="font-medium text-foreground">Your notes</span>
-          {reviewedAt && <span className="text-xs"> · {reviewedAt}</span>}
+          <span className="text-xs"> · {reviewedAt}</span>
           <br />
-          {task.clientFeedback}
+          {notesOfThisRequest}
         </p>
       )}
       {canRate && !rated && (

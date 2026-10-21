@@ -119,6 +119,13 @@ const toggleFor = (title: string) => screen.getByLabelText(new RegExp(`^(Collaps
 /** The grid — header or row — that `el` sits in. Its children are the cells, one per column track. */
 const gridOf = (el: HTMLElement) => el.closest("[style*='grid-template-columns']") as HTMLElement
 
+/**
+ * The status pill in a cell: the read-only chip (a locked cell also holds its lock and the reason's hidden
+ * description), or the status menu's trigger dressed as the same chip.
+ */
+const chipIn = (cell: HTMLElement) =>
+  (cell.querySelector<HTMLElement>('[data-slot="status-chip"]') ?? cell.querySelector<HTMLElement>('[role="combobox"]'))!
+
 beforeEach(() => {
   vi.mocked(getTaskColumns).mockReset().mockResolvedValue({ data: { columns: [], values: [] } } as never)
   // Unknown review switches unless a test says otherwise: chips at a review decision then omit the name.
@@ -512,10 +519,10 @@ describe("ProjectTaskList — status automation v2 (spec §10)", () => {
       />
     )
     expect(within(statusCell("mine")).queryByRole("combobox")).not.toBeInTheDocument()
-    expect(within(statusCell("mine")).getByText("In progress").closest("[title]")).toHaveAttribute(
-      "title",
-      "Your agency locked status changes for editors. Use Start, Submit for review or Confirm fix done."
-    )
+    // CO-14: the reason sits behind a lock after the chip (keyboard-reachable), never only in a title=.
+    const reason = "Your agency locked status changes for editors. Use Start, Submit for review or Confirm fix done."
+    expect(within(statusCell("mine")).getByRole("button", { name: "Why the status is locked" })).toHaveAccessibleDescription(reason)
+    expect(statusCell("mine").querySelector("[title]")).toBeNull()
   })
 
   it("leaves an editor's Overdue and with-the-client tasks to a manager", () => {
@@ -526,10 +533,44 @@ describe("ProjectTaskList — status automation v2 (spec §10)", () => {
     )
     expect(within(statusCell("late")).queryByRole("combobox")).not.toBeInTheDocument()
     expect(within(statusCell("sent")).queryByRole("combobox")).not.toBeInTheDocument()
-    expect(within(statusCell("sent")).getByText("Sent to client").closest("[title]")).toHaveAttribute(
-      "title",
+    expect(within(statusCell("sent")).getByRole("button", { name: "Why the status is locked" })).toHaveAccessibleDescription(
       "This task is with the client. A manager moves it from here."
     )
+    expect(statusCell("sent").querySelector("[title]")).toBeNull()
+  })
+
+  it("CO-14: the lock opens its reason as a tip (a tap toggles it), and the chip keeps it as its description", async () => {
+    render(
+      <ProjectTaskList
+        {...props({ canManage: false, moveActor: editor, tasks: [mine("sent", SENT)] })}
+      />
+    )
+    const reason = "This task is with the client. A manager moves it from here."
+    const cell = statusCell("sent")
+    // The chip itself says the status; its wrapper carries the reason as the description.
+    expect(chipIn(cell)).toHaveTextContent(/^Sent to client$/)
+    expect(chipIn(cell).parentElement).toHaveAccessibleDescription(reason)
+    // No per-row text: the reason isn't printed until asked for.
+    expect(within(cell).getByText(reason)).not.toBeVisible()
+
+    const lock = within(cell).getByRole("button", { name: "Why the status is locked" })
+    fireEvent.pointerDown(lock, { pointerType: "touch" })
+    fireEvent.click(lock)
+    expect(await screen.findByText(reason, { selector: '[data-slot="tooltip-content"]' })).toBeInTheDocument()
+  })
+
+  it("CO-14: an editable status, or a read-only one with nothing to say, has no lock", () => {
+    render(
+      <ProjectTaskList
+        {...props({
+          canManage: false,
+          moveActor: editor,
+          tasks: [mine("mine", IN_PROGRESS), { ...task("theirs", IN_PROGRESS), assigneeId: "ed-2" }],
+        })}
+      />
+    )
+    expect(within(statusCell("mine")).queryByRole("button", { name: "Why the status is locked" })).toBeNull()
+    expect(within(statusCell("theirs")).queryByRole("button", { name: "Why the status is locked" })).toBeNull()
   })
 
   it("shows the server's overdue flag, not one worked out from the deadline", () => {
@@ -654,13 +695,37 @@ describe("ProjectTaskList — one status language and the D10 columns (WP1.B)", 
       expect(statusCell("a3")).toHaveTextContent("Fixing internal feedback · with Linh")
       // No Manager on the task: "a manager", never a guessed name.
       expect(statusCell("waiting")).toHaveTextContent("Waiting to assign · with a manager")
-      // Sent to client: the list can't tell "waiting for the client" from "approved" until backend gap B1.
-      expect(statusCell("a5")).toHaveTextContent(/^Sent to client$/)
+      // Sent to client on a server without B1's clientApproved: the list can't tell "waiting" from "approved".
+      expect(chipIn(statusCell("a5"))).toHaveTextContent(/^Sent to client$/)
+    })
+
+    // B1 (CO-17): the server says whether the client approved, so Sent to client names who acts next.
+    it.each([
+      { viewer: "the editor", currentUserId: "ed-1", canManage: false, approved: "Sent to client · with Mai" },
+      { viewer: "the task's Manager", currentUserId: "mai", canManage: true, approved: "Sent to client · with you" },
+      { viewer: "an Owner who is not its Manager", currentUserId: "owner", canManage: true, approved: "Sent to client · with Mai" },
+    ])("B1, for $viewer: approved → a manager's turn; not yet → the client's", ({ currentUserId, canManage, approved }) => {
+      const sent = (id: string, extra: Partial<TaskListItemResponse>) =>
+        ({ ...task(id, A5), assigneeId: "ed-1", managerId: "mai", clientChangesOpen: false, ...extra }) as TaskListItemResponse
+      render(<ProjectTaskList {...props({
+        tasks: [
+          sent("approved", { clientApproved: true }),
+          sent("waiting-client", { clientApproved: false }),
+          sent("no-manager", { clientApproved: true, managerId: null }),
+          sent("changes", { clientApproved: false, clientChangesOpen: true }),
+        ],
+        members: roster, currentUserId, canManage, columns: ["status"],
+      })} />)
+      expect(statusCell("approved")).toHaveTextContent(approved)
+      expect(statusCell("waiting-client")).toHaveTextContent("Sent to client · with the client")
+      expect(statusCell("no-manager")).toHaveTextContent("Sent to client · with a manager")
+      // C2 off: the request is marked and the status stays — the fix is the editor's.
+      expect(statusCell("changes")).toHaveTextContent(currentUserId === "ed-1" ? "Sent to client · with you" : "Sent to client · with Dang")
     })
 
     it("omits the name at a review decision while the board's switches are unknown", () => {
       render(<ProjectTaskList {...props({ tasks: rows, members: roster, currentUserId: "ed-1", canManage: false, moveActor: editorActor, columns: ["status"] })} />)
-      expect(statusCell("a7")).toHaveTextContent(/^Client feedback fixed$/)
+      expect(chipIn(statusCell("a7"))).toHaveTextContent(/^Client feedback fixed$/)
       // Turns that don't depend on the switches still show.
       expect(statusCell("a6")).toHaveTextContent("Client requested changes · with you")
     })
@@ -769,6 +834,19 @@ describe("ProjectTaskList — one status language and the D10 columns (WP1.B)", 
       expect(openFeedbackText(undefined)).toBeNull()
     })
 
+    it("B6: counts every live version once notes stay open on an older one; the same words while all sit on the current one", () => {
+      // V1's notes still open after V2 landed: they stay in the count.
+      expect(openFeedbackText(summary({ openFeedbackCount: 2, openFeedbackAllVersions: 5 }))).toBe("5 open across versions")
+      expect(openFeedbackText(summary({ openFeedbackCount: 0, openFeedbackAllVersions: 3 }))).toBe("3 open across versions")
+      expect(openFeedbackText(summary({ outputCount: 2, openFeedbackCount: 1, openFeedbackAllVersions: 4 }))).toBe("4 open across versions")
+      // Everything open is on the current version(s): the count says where, as before.
+      expect(openFeedbackText(summary({ openFeedbackCount: 2, openFeedbackAllVersions: 2 }))).toBe("V3 · 2 open")
+      expect(openFeedbackText(summary({ outputCount: 3, openFeedbackCount: 5, openFeedbackAllVersions: 5 }))).toBe("5 open on current versions")
+      expect(openFeedbackText(summary({ openFeedbackCount: 0, openFeedbackAllVersions: 0 }))).toBeNull()
+      // A server before B6 (no field): the current versions' count, as before.
+      expect(openFeedbackText(summary({ openFeedbackCount: 2 }))).toBe("V3 · 2 open")
+    })
+
     it("shows the words on the row, and a dash when nothing is open", () => {
       render(<ProjectTaskList {...props({
         columns: ["revisions"],
@@ -782,6 +860,15 @@ describe("ProjectTaskList — one status language and the D10 columns (WP1.B)", 
       expect(gridOf(screen.getByText("one"))).toHaveTextContent("V3 · 2 open")
       expect(gridOf(screen.getByText("many"))).toHaveTextContent("4 open on current versions")
       expect(gridOf(screen.getByText("none"))).toHaveTextContent("—")
+    })
+
+    it("B6: a row whose older version still holds notes says so", () => {
+      render(<ProjectTaskList {...props({
+        columns: ["revisions"],
+        tasks: [task("older", IN_PROGRESS)],
+        media: { older: summary({ taskId: "older", openFeedbackCount: 0, openFeedbackAllVersions: 3 }) },
+      })} />)
+      expect(gridOf(screen.getByText("older"))).toHaveTextContent("3 open across versions")
     })
   })
 

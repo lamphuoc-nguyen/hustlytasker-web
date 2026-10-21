@@ -95,7 +95,11 @@ export interface TurnInput {
   clientReview?: string | null
   /** List: `TaskListItemResponse.clientChangesOpen` (the server's clientReview = CHANGES test). */
   clientChangesOpen?: boolean | null
-  /** List: the client approved (backend gap B1). Undefined until the server sends it — then Sent to client is "unknown". */
+  /**
+   * List: the client approved — B1 `TaskListItemResponse.clientApproved` (the client mark is APPROVED; it stays true
+   * after Completed, which is why only Sent to client reads it here). Undefined on a server before B1: Sent to client is
+   * then "unknown" and the chip shows the status alone.
+   */
   clientApproved?: boolean | null
   settings?: TurnSettings | null
   /**
@@ -133,7 +137,8 @@ export function clientMarkOf(
   }
   if (input.clientChangesOpen === true) return "changes"
   if (input.clientApproved === true) return "approved"
-  // The list can't tell "waiting for the client" from "approved" until B1 sends clientApproved.
+  // B1: with both flags false the client hasn't decided (AWAITING) or there is no mark — both read "with the client".
+  // Without clientApproved (a server before B1) the list can't tell "waiting for the client" from "approved".
   if (input.clientApproved === false && input.clientChangesOpen === false) return "awaiting"
   return "unknown"
 }

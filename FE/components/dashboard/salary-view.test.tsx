@@ -321,3 +321,88 @@ describe("SalaryView", () => {
     expect(await screen.findByText("October 2026 · Payroll period")).toBeInTheDocument()
   })
 })
+
+/** Buttons painted with the lime fill (`bg-primary` is the Button default variant's fill). */
+function limeButtons(root: ParentNode = document): HTMLButtonElement[] {
+  return [...root.querySelectorAll("button")].filter((button) => button.className.split(/\s+/).includes("bg-primary"))
+}
+
+describe("SalaryView — lime discipline and who reads an adjustment's reason (WP3.F)", () => {
+  it("open period: the payroll table holds no lime fill; Calculate bonuses is the period's lime step", async () => {
+    render(<SalaryView />)
+    const record = await screen.findByRole("button", { name: "Record payment for An Nguyen" })
+    const table = record.closest("table")!
+    expect(limeButtons(table)).toHaveLength(0)
+    expect(screen.getByRole("button", { name: "Calculate bonuses" })).toHaveClass("bg-primary")
+    // The payroll table and the period's header carry one lime fill between them. ("Assign period" in Tasks without a
+    // period and "Save tiers" in Bonus tiers are lime in components this package doesn't own: reported, not changed.)
+    const header = screen.getByRole("heading", { name: "Salary" }).closest("div")!.parentElement!
+    expect(limeButtons(header).map((button) => button.textContent?.trim())).toEqual(["Calculate bonuses"])
+  })
+
+  it("locked period: Record payment is outline on every row and Close period is the lime step", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(testPeriodList({ periods: [SEP_2026], defaultPeriodId: null })))
+    vi.mocked(getPayrollPeriodDetail).mockResolvedValue(okResponse(testDetail()))
+    render(<SalaryView />)
+    const record = await screen.findByRole("button", { name: "Record payment for An Nguyen" })
+    expect(record).toBeEnabled()
+    expect(record).not.toHaveClass("bg-primary")
+    expect(limeButtons(record.closest("table")!)).toHaveLength(0)
+    expect(await screen.findByRole("button", { name: "Close period" })).toHaveClass("bg-primary")
+  })
+
+  it("an adjustment from a member's row says, by the Reason field, that they will see the reason (O4)", async () => {
+    render(<SalaryView />)
+    fireEvent.click(await screen.findByRole("button", { name: "Show An Nguyen's breakdown" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Add adjustment" }))
+    const dialog = await screen.findByRole("dialog", { name: "Add adjustment" })
+    expect(within(dialog).getByText("An Nguyen will see this reason with their pay.")).toBeVisible()
+  })
+
+  it("an adjustment for someone who is no longer a member promises nothing", async () => {
+    vi.mocked(getPayrollPeriodDetail).mockImplementation(async (_ws, periodId) =>
+      okResponse(
+        periodId === "pp-oct"
+          ? { ...OPEN_DETAIL, editors: OPEN_DETAIL.editors.map((e) => (e.userId === "u-an" ? { ...e, member: false } : e)) }
+          : testDetail()
+      )
+    )
+    render(<SalaryView />)
+    fireEvent.click(await screen.findByRole("button", { name: "Show An Nguyen's breakdown" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Add adjustment" }))
+    const dialog = await screen.findByRole("dialog", { name: "Add adjustment" })
+    expect(within(dialog).queryByText(/will see this reason/)).not.toBeInTheDocument()
+  })
+
+  it("paying the editor who completed a task after lock: the pre-filled reason doesn't name the other editor", async () => {
+    const changed = testDiscrepancy({
+      kinds: ["ASSIGNEE_CHANGED"],
+      liveAssigneeId: "u-bao",
+      liveAssigneeName: "Bao Le",
+      liveCompleted: true,
+      liveValue: 400000,
+    })
+    vi.mocked(getPayrollPeriodDetail).mockImplementation(async (_ws, periodId) =>
+      okResponse(periodId === "pp-oct" ? OPEN_DETAIL : testDetail({ discrepancyCount: 1 }))
+    )
+    vi.mocked(getPayrollDiscrepancies).mockResolvedValue(
+      okResponse({ payrollPeriodId: "pp-sep", periodName: "September 2026", periodStatus: "LOCKED", count: 1, discrepancies: [changed] })
+    )
+    vi.mocked(getWorkspaceMembers).mockResolvedValue(
+      okResponse([{ id: "m-bao", userId: "u-bao", workspaceId: "ws-1", role: "MEMBER", joinedAt: "2026-01-01T00:00:00" }])
+    )
+    render(<SalaryView />)
+    await screen.findByText("Calculate bonuses")
+    await pickPeriod(/September 2026/)
+
+    fireEvent.click(await screen.findByRole("button", { name: "Pay Bao Le for Brand film" }))
+    const dialog = await screen.findByRole("dialog", { name: "Add adjustment" })
+    const reason = within(dialog).getByLabelText("Reason")
+    expect(reason).toHaveValue('Completed "Brand film" after September 2026 was locked')
+    expect((reason as HTMLTextAreaElement).value).not.toContain("An Nguyen")
+    // Only the manager reads the description, which still says whom the snapshot pays.
+    expect(within(dialog).getByText(/snapshot pays to An Nguyen/)).toBeInTheDocument()
+    // Bao Le is a member of the folder: the dialog says Bao Le will read the reason.
+    expect(within(dialog).getByText("Bao Le will see this reason with their pay.")).toBeVisible()
+  })
+})

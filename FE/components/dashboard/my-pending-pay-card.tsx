@@ -1,7 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useId, useState } from "react"
-import { AlarmClock, CheckCircle2, RotateCcw } from "lucide-react"
+import Link from "next/link"
+import { AlarmClock, ArrowRight, CheckCircle2, RotateCcw } from "lucide-react"
 
 import { getMyPayrollHistory, getMyPendingPay } from "@/lib/api"
 import type { MyPendingPayResponse, PayrollResponse } from "@/lib/api"
@@ -10,12 +11,13 @@ import { formatMoney } from "@/lib/currency"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useEntitlements } from "@/lib/hooks/use-entitlements"
 import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
+import { canReadPayroll } from "@/lib/payroll-access"
 import { periodStatusLabel } from "@/lib/payroll-periods"
 import { Badge } from "@/components/reui/badge"
 import PeriodSelect from "@/components/dashboard/payroll/period-select"
 import { formatDay, paidOutText } from "@/components/dashboard/salary/salary-format"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { OVERDUE_PAY_NOTE, overdueNotCountedText } from "@/components/dashboard/pending-pay-format"
@@ -336,9 +338,14 @@ export interface MyPendingPayCardProps {
  * (Overdue tasks left out, and said so), what is approved but not paid yet (by brand), and the payments recorded for
  * them (reverted ones too). Only their own figures. On plans with payroll, once a workspace is open. Its parts
  * (`useMyPendingPay`, `MyPaySummary`, `MyPayHistory`) also build the My pay page (`components/dashboard/my-pay`).
+ *
+ * CO-12 (owner default Q4): the card stays a summary and links to the full screen at `/dashboard/salary`, named after what
+ * that route shows this person (`canReadPayroll`, the route's own rule): "My pay" for a non-reader, "Salary" for a
+ * payroll reader. While that isn't known, no link — it never promises a screen the route won't show.
  */
 export default function MyPendingPayCard({ periodId, onPeriodChange }: MyPendingPayCardProps = {}) {
-  const { profile, workspaceId, workspaces } = useActiveWorkspace()
+  const { profile, workspaceId, workspaces, access } = useActiveWorkspace()
+  const reader = canReadPayroll({ profileRole: profile?.role, access })
   const workspace = workspaces.find((w) => w.id === workspaceId) ?? null
   const { hasFeature, loading: planLoading } = useEntitlements(profile?.id ?? null)
   const enabled = !!workspaceId && !planLoading && hasFeature(PAYROLL_FEATURE)
@@ -373,6 +380,14 @@ export default function MyPendingPayCard({ periodId, onPeriodChange }: MyPending
           />
         </div>
         {workspace?.name && <CardDescription>{workspace.name}</CardDescription>}
+        {reader !== "unknown" && (
+          <CardAction>
+            <Link href="/dashboard/salary" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              {reader ? "Open Salary" : "Open My pay"}
+              <ArrowRight aria-hidden="true" />
+            </Link>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {!noPeriod && (

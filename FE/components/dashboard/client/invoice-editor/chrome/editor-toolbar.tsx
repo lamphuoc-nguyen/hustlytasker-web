@@ -1,6 +1,5 @@
 "use client"
 
-import type { ComponentType } from "react"
 import {
   Eye,
   FileText,
@@ -16,7 +15,6 @@ import {
   X,
 } from "lucide-react"
 
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -25,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { SegmentedToggle, type SegmentedToggleOption } from "@/components/ui/segmented-toggle"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -35,38 +34,14 @@ import { stepZoom, ZOOM_OPTIONS, type PaperZoom } from "../paper-metrics"
 export type EditorMode = "edit" | "preview"
 export type EditorLayout = "wide" | "medium" | "narrow"
 
-/**
- * The mode switch — the design system's SegmentedToggle look, with the toggle semantics it doesn't have yet
- * (`role="group"` + `aria-pressed`). SegmentedToggle itself has 13 callers, so it isn't changed for this.
- */
+const MODE_OPTIONS: SegmentedToggleOption<EditorMode>[] = [
+  { value: "edit", label: COPY.modeEdit, icon: Pencil },
+  { value: "preview", label: COPY.modePreview, icon: Eye },
+]
+
+/** The mode switch: the shared SegmentedToggle (a named radio group; selected is never a lime fill, D12). */
 export function ModeToggle({ mode, onChange }: { mode: EditorMode; onChange: (mode: EditorMode) => void }) {
-  const options: { value: EditorMode; label: string; icon: ComponentType<{ className?: string }> }[] = [
-    { value: "edit", label: COPY.modeEdit, icon: Pencil },
-    { value: "preview", label: COPY.modePreview, icon: Eye },
-  ]
-  return (
-    <div
-      role="group"
-      aria-label={COPY.modeGroup}
-      className="no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border p-1"
-    >
-      {options.map(({ value, label, icon: Icon }) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={mode === value}
-          onClick={() => onChange(value)}
-          className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-            mode === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          <Icon className="size-3.5" />
-          {label}
-        </button>
-      ))}
-    </div>
-  )
+  return <SegmentedToggle aria-label={COPY.modeGroup} value={mode} onChange={onChange} options={MODE_OPTIONS} />
 }
 
 function IconButton({

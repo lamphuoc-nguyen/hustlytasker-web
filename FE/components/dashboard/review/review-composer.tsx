@@ -209,7 +209,7 @@ export default function ReviewComposer({
         <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
           <span className="truncate">{title}</span>
           {anchor && mode !== "general" && (
-            <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary-ink">
+            <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-primary-ink">
               {anchor}
             </span>
           )}
@@ -372,7 +372,7 @@ export default function ReviewComposer({
         />
 
         <span
-          className="ml-auto inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+          className="ml-auto inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
           title={
             audience === "internal"
               ? "Team only — the client never sees internal notes"
@@ -382,7 +382,9 @@ export default function ReviewComposer({
           {audience === "internal" ? <Lock className="size-3" /> : null}
           {audience === "internal" ? "Internal" : "Client can see"}
         </span>
-        <Button size="icon-sm" onClick={onSubmit} disabled={!canSend} aria-label="Send comment">
+        {/* Outline, never lime (CO-08, E8): the review page's one lime fill is its next action (Start, a decision,
+            upload), and a note's Send would make a second one. The document composer is outline too. */}
+        <Button variant="outline" size="icon-sm" onClick={onSubmit} disabled={!canSend} aria-label="Send comment">
           {posting ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
         </Button>
       </div>

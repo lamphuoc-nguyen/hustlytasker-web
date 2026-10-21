@@ -7,7 +7,7 @@ import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import { AUG_2026, OCT_2026, SEP_2026, okResponse, testPeriod, testPeriodList } from "@/lib/test-fixtures/payroll-periods"
 import { testAdjustment } from "@/lib/test-fixtures/payroll-salary"
 import { toast } from "@/components/ui/toast"
-import AdjustmentDialog, { type AdjustmentTarget } from "./adjustment-dialog"
+import AdjustmentDialog, { reasonAudienceText, type AdjustmentTarget } from "./adjustment-dialog"
 import RemoveAdjustmentDialog from "./remove-adjustment-dialog"
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -214,6 +214,59 @@ describe("AdjustmentDialog", () => {
     const { dialog } = renderDialog({ userId: "u-an", name: "An Nguyen" }, null)
     expect(await within(dialog).findByText("No open period")).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: "Create period" })).toBeInTheDocument()
+  })
+})
+
+describe("AdjustmentDialog — who reads the reason (owner O4, CO-09)", () => {
+  it("tells the manager, by the Reason field, that a member will see the reason with their pay", () => {
+    const { dialog } = renderDialog({ userId: "u-an", name: "An Nguyen", member: true })
+    const line = within(dialog).getByText("An Nguyen will see this reason with their pay.")
+    expect(line).toBeVisible()
+    // The Reason field keeps it as its description, so a screen reader hears it while typing.
+    expect(within(dialog).getByLabelText("Reason")).toHaveAccessibleDescription("An Nguyen will see this reason with their pay.")
+    // Never a promise about a channel that isn't used: no email, no notification.
+    expect(line.textContent).not.toMatch(/email|notif|message/i)
+  })
+
+  it("keeps the line next to a missing-reason error, and the field described by both", async () => {
+    const { dialog } = renderDialog({ userId: "u-an", name: "An Nguyen", member: true })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add adjustment" }))
+    expect(await within(dialog).findByText("Add a reason for this adjustment.")).toBeInTheDocument()
+    expect(within(dialog).getByLabelText("Reason")).toHaveAccessibleDescription(
+      "Add a reason for this adjustment. An Nguyen will see this reason with their pay."
+    )
+  })
+
+  it("promises nothing for someone who left the folder, or when membership isn't known", () => {
+    const { dialog } = renderDialog({ userId: "u-an", name: "An Nguyen", member: false })
+    expect(within(dialog).queryByText(/will see this reason/)).not.toBeInTheDocument()
+    expect(within(dialog).getByLabelText("Reason")).not.toHaveAttribute("aria-describedby")
+  })
+
+  it("starts the sentence with a capital when the name is a fallback", () => {
+    expect(reasonAudienceText("this editor")).toBe("This editor will see this reason with their pay.")
+    expect(reasonAudienceText("Bao Le")).toBe("Bao Le will see this reason with their pay.")
+  })
+})
+
+describe("AdjustmentDialog — one lime fill (WP3.F, D12)", () => {
+  it("marks the picked direction in the NavLink look with an inset ring, never lime; Add adjustment is the one lime", () => {
+    const { dialog } = renderDialog({ userId: "u-an", name: "An Nguyen", member: true })
+    const add = within(dialog).getByRole("radio", { name: "Add pay" })
+    const picked = add.closest("label")!
+    const other = within(dialog).getByRole("radio", { name: "Deduct pay" }).closest("label")!
+    expect(add).toBeChecked()
+    expect(picked).toHaveClass("bg-primary/10", "text-primary-ink", "font-semibold", "inset-ring", "inset-ring-primary-ink")
+    expect(picked).not.toHaveClass("bg-primary")
+    expect(other).toHaveClass("text-muted-foreground")
+    expect(other).not.toHaveClass("bg-primary/10")
+
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Deduct pay" }))
+    expect(other).toHaveClass("bg-primary/10", "inset-ring")
+    expect(picked).not.toHaveClass("bg-primary/10")
+
+    const lime = [...dialog.querySelectorAll("button, label")].filter((el) => el.className.split(/\s+/).includes("bg-primary"))
+    expect(lime.map((el) => el.textContent)).toEqual(["Add adjustment"])
   })
 })
 

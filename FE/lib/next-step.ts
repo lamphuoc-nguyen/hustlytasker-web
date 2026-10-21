@@ -69,6 +69,13 @@ export interface NextStepInput extends TurnInput {
   sendingOlderCut?: boolean
   /** The guided button this person has: `guidedReviewAction(...)`, or {@link guidedActionOf} of `guidedActionsFor(...)`. */
   guidedAction?: GuidedAction
+  /**
+   * CO-13 — a finished version newer than the newest one holding open notes is up: the fix is uploaded (the fact the
+   * Confirm fix done dialog warns on; {@link fixUploadedFrom}). Read at Fixing internal feedback and Client requested
+   * changes with T3 known off, where the cut doesn't move the task (at Client requested changes only with no client
+   * mark: with one, V7 would have moved the task). Undefined or null = not known: no claim.
+   */
+  fixUploaded?: boolean | null
 }
 
 /** `guidedActionsFor`'s pair as the single guided action the strip talks about. */
@@ -132,6 +139,13 @@ const V7_HELP = "When it's ready, the task moves back to Submitted for review by
 const CONFIRM_AFTER_HELP = "When it's ready, press Confirm fix done."
 // TaskTransitionGuard 1541 (editors can't leave Overdue) + Table A (a finished cut never moves Overdue).
 const OVERDUE_HELP = "A new version doesn't move it out of Overdue — a manager does."
+// CO-13: T3 off and the fix is up. Confirm fix done resolves the output's open notes and moves the task (API
+// TaskTransitionGuard.FIX_TARGET: Fixing internal feedback → Internal feedback fixed, Client requested changes → Client
+// feedback fixed; Table C), whatever the switches.
+const CONFIRM_FIX_NOW = "Your turn: press Confirm fix done."
+function confirmFixHelp(target: string): string {
+  return `It marks the open notes resolved and moves the task to ${target}.`
+}
 
 /* ---- helpers ---- */
 
@@ -260,7 +274,10 @@ export function nextStep(input: NextStepInput): NextStep {
       const processing = input.hasVersion && !ready
       if (t3 === true) return step(processing ? PROCESSING : FIX_UPLOAD, T3_HELP)
       if (t3 === false) {
-        return processing ? step(PROCESSING, CONFIRM_AFTER_HELP) : step("Your turn: upload a new version, then press Confirm fix done.")
+        if (processing) return step(PROCESSING, CONFIRM_AFTER_HELP)
+        // CO-13: the fix is up and the cut doesn't move the task (T3 off) — Confirm fix done is the next press.
+        if (input.fixUploaded === true) return step(CONFIRM_FIX_NOW, confirmFixHelp(TASK_STATUS_LABELS[S.A4]))
+        return step("Your turn: upload a new version, then press Confirm fix done.")
       }
       return step(processing ? PROCESSING : FIX_UPLOAD)
     }
@@ -302,8 +319,16 @@ export function nextStep(input: NextStepInput): NextStep {
     if (!assigneeId) return step(`${CLIENT_ASKED} ${NO_EDITOR_ON_TASK}`)
     if (isAssignee) {
       // As at Fixing internal feedback: a cut still processing is the fix, so the line says so instead of "upload".
-      const line = input.hasVersion && !ready ? PROCESSING : FIX_UPLOAD
+      const processing = input.hasVersion && !ready
+      const line = processing ? PROCESSING : FIX_UPLOAD
       if (t3 === true) return step(line, T3_HELP)
+      // CO-13: T3 off and a finished fix is up while the task is still here — V7 didn't take it back (no client mark and
+      // no live link when it finished), so Confirm fix done is the next press. Only with no client mark: while the
+      // client holds one, any cut that finished since would already have moved the task (V7 clears the mark as it
+      // runs), so a "newer" head here is the cut the client saw, and older notes left open don't make it the fix.
+      if (t3 === false && !processing && mark === "none" && input.fixUploaded === true) {
+        return step(CONFIRM_FIX_NOW, confirmFixHelp(TASK_STATUS_LABELS[S.A7]))
+      }
       // T3 off and the client holds a mark: V7 takes the link back and pulls the task to Submitted for review. With no
       // mark it depends on a live link this page can't see — no claim.
       if (t3 === false && (mark === "awaiting" || mark === "changes" || mark === "approved")) return step(line, V7_HELP)
@@ -370,16 +395,21 @@ function managerDecision(
 
 /* ---- the single lime button (PLAN §2.5, WP1.C/WP1.D) ---- */
 
-export type LimeAction = "start" | "submit" | "approve-send" | "mark-complete" | "upload"
+export type LimeAction = "start" | "submit" | "approve-send" | "mark-complete" | "upload" | "confirm-fix"
 
 export interface LimeInput {
   status: string | null | undefined
   /** The viewer is the task's assignee (upload is theirs). */
   isAssignee: boolean
   /**
+   * CO-13 — the fix is uploaded and finished ({@link NextStepInput.fixUploaded}): at Fixing internal feedback and Client
+   * requested changes the assignee's next press is Confirm fix done, so the lime moves there from Upload.
+   */
+  fixUploaded?: boolean | null
+  /**
    * The buttons this view renders right now — a button that isn't there is never lime. A document's "Approve" (it
-   * completes the task) counts as `markComplete`. Confirm fix done and Request changes are never lime, so they have no
-   * field.
+   * completes the task) counts as `markComplete`. Request changes is never lime, so it has no field; Confirm fix done
+   * is lime only for the assignee once the fix is uploaded (CO-13).
    */
   offered: {
     start?: boolean
@@ -387,6 +417,7 @@ export interface LimeInput {
     approveSend?: boolean
     markComplete?: boolean
     upload?: boolean
+    confirmFix?: boolean
   }
 }
 
@@ -394,7 +425,8 @@ export interface LimeInput {
  * Which one button is lime: Start on Assigned; Submit for review on In progress and Revision (never at Internal feedback
  * fixed, where Approve & send is the decision); Approve & send at Submitted for review, Internal feedback fixed and
  * Client feedback fixed; Mark complete when it's offered and Approve & send isn't lime (at Sent to client a client's
- * approval wins over re-sending a dead link); Upload for the editor of a fix round. Anything else: none.
+ * approval wins over re-sending a dead link); Upload for the editor of a fix round — or, once their fix is uploaded and
+ * finished (CO-13), Confirm fix done. Anything else: none.
  */
 export function limeAction(input: LimeInput): LimeAction | null {
   const { status, offered } = input
@@ -404,8 +436,30 @@ export function limeAction(input: LimeInput): LimeAction | null {
   if (offered.approveSend && DECISION_STATUSES.has(status)) return "approve-send"
   if (offered.approveSend && status === S.A5 && !offered.markComplete) return "approve-send"
   if (offered.markComplete) return "mark-complete"
-  if (offered.upload && input.isAssignee && (status === S.A3 || status === S.A6)) return "upload"
+  const fixRound = status === S.A3 || status === S.A6
+  if (offered.confirmFix && input.isAssignee && fixRound && input.fixUploaded === true) return "confirm-fix"
+  if (offered.upload && input.isAssignee && fixRound) return "upload"
   return null
+}
+
+/**
+ * CO-13 — whether the fix is uploaded: a finished version newer than the newest version holding open notes. The same
+ * fact the Confirm fix done dialog warns on (`fixNotUploadedYet`), from the open notes per live version. Null when it
+ * isn't known: a count that couldn't be read, no open note anywhere (nothing says which version the fix answers), or no
+ * finished version.
+ */
+export function fixUploadedFrom(
+  counts: readonly { order: number; open: number | null }[],
+  newestReadyVersionNumber: number | null | undefined
+): boolean | null {
+  if (typeof newestReadyVersionNumber !== "number") return null
+  if (counts.some((c) => c.open === null)) return null
+  let holding: number | null = null
+  for (const c of counts) {
+    if ((c.open ?? 0) > 0 && (holding === null || c.order > holding)) holding = c.order
+  }
+  if (holding === null) return null
+  return newestReadyVersionNumber > holding
 }
 
 /* ---- D11 delivery link ---- */
@@ -431,4 +485,22 @@ export function deliveryLinkShown(input: {
   productLink: string | null | undefined
 }): boolean {
   return input.status === S.A2 && !input.hasVersion && isHttpUrl(input.productLink)
+}
+
+/* ---- B4r: who saved the link, and the note of the latest submission ---- */
+
+/**
+ * B4r — the submit note shows while the task waits for a review decision (Submitted for review, Internal feedback fixed,
+ * Client feedback fixed). It is the note of the latest submission (`submitNote`; the server clears it when a later
+ * submission had none — an automatic move into review, Confirm fix done), so it never reads as an older round's. Not on
+ * a closed or archived task, and never for a blank note or a server before V101 (no field).
+ */
+export function submitNoteShown(input: {
+  status: string | null | undefined
+  isArchived?: boolean | null
+  submitNote: string | null | undefined
+}): boolean {
+  if (!input.status || input.isArchived === true) return false
+  if (!DECISION_STATUSES.has(input.status)) return false
+  return typeof input.submitNote === "string" && input.submitNote.trim().length > 0
 }

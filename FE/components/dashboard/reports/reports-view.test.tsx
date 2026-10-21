@@ -58,14 +58,15 @@ describe("ReportsView", () => {
   it("the switch moves between the three tabs through the URL", () => {
     const { unmount } = render(<ReportsView tab="production" />)
     expect(screen.getByText("Production content")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Monthly rank" }))
+    // The tab switch is the shared SegmentedToggle, a radio group (WP3.F, D12).
+    fireEvent.click(screen.getByRole("radio", { name: "Monthly rank" }))
     expect(replace).toHaveBeenLastCalledWith("/dashboard/reports?view=rank")
     unmount()
 
     render(<ReportsView tab="rank" />)
-    fireEvent.click(screen.getByRole("button", { name: "Finance" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Finance" }))
     expect(replace).toHaveBeenLastCalledWith("/dashboard/reports?view=finance")
-    fireEvent.click(screen.getByRole("button", { name: "Production" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Production" }))
     expect(replace).toHaveBeenLastCalledWith("/dashboard/reports")
   })
 

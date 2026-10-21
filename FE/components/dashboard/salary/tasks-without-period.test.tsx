@@ -62,6 +62,8 @@ describe("TasksWithoutPeriod", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Assign to" })).toHaveTextContent("October 2026"))
     const assign = screen.getByRole("button", { name: "Assign period" })
     expect(assign).toBeDisabled()
+    // Outline, not lime (D12): the Salary page keeps its one lime fill for the period step.
+    expect(assign.className).not.toContain("bg-primary")
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all 2" }))
     expect(screen.getByText("2 selected")).toBeInTheDocument()
     fireEvent.click(assign)

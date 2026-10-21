@@ -8,9 +8,11 @@ import { checkManualMove } from "@/lib/task-transition-rules"
 import {
   NO_VERSION_SEND_BACK,
   deliveryLinkShown,
+  fixUploadedFrom,
   guidedActionOf,
   limeAction,
   nextStep,
+  submitNoteShown,
   type LimeAction,
   type LimeInput,
   type NextStep,
@@ -478,6 +480,7 @@ describe("limeAction — one lime per view (PLAN §2.5)", () => {
     ["Upload isn't lime for someone else", A3, { upload: true }, false, null],
     ["Upload isn't lime outside the fix rounds", A2, { upload: true }, true, null],
     ["Upload isn't lime in production", IN_PROGRESS, { upload: true }, true, null],
+    ["Confirm fix done isn't lime before the fix is known to be up", A3, { upload: true, confirmFix: true }, true, "upload"],
     ["nothing offered", A2, {}, true, null],
     ["closed", COMPLETED, {}, false, null],
   ])("%s", (_name, status, offered, isAssignee, expected) => {
@@ -488,25 +491,147 @@ describe("limeAction — one lime per view (PLAN §2.5)", () => {
     expect(limeAction({ status: null, isAssignee: true, offered: { start: true } })).toBeNull()
   })
 
+  it("CO-13: once the assignee's fix is up and finished, the lime moves from Upload to Confirm fix done", () => {
+    const fixed = (status: string, offered: LimeInput["offered"], isAssignee = true) =>
+      limeAction({ status, isAssignee, offered, fixUploaded: true })
+    expect(fixed(A3, { upload: true, confirmFix: true })).toBe("confirm-fix")
+    expect(fixed(A6, { upload: true, confirmFix: true })).toBe("confirm-fix")
+    // Only the assignee's: a board manager may confirm too, but the fix round is the editor's (no lime for them).
+    expect(fixed(A3, { upload: false, confirmFix: true }, false)).toBeNull()
+    // Never outside the fix rounds, never a button that isn't there.
+    expect(fixed(A4, { confirmFix: true })).toBeNull()
+    expect(fixed(A3, { upload: true })).toBe("upload")
+    // Not known (or not up): Upload stays the lime.
+    expect(limeAction({ status: A3, isAssignee: true, offered: { upload: true, confirmFix: true }, fixUploaded: null })).toBe("upload")
+    expect(limeAction({ status: A6, isAssignee: true, offered: { upload: true, confirmFix: true }, fixUploaded: false })).toBe("upload")
+  })
+
   it("only ever picks a button that is offered, never Submit at Internal feedback fixed", () => {
-    const keys = ["start", "submit", "approveSend", "markComplete", "upload"] as const
+    const keys = ["start", "submit", "approveSend", "markComplete", "upload", "confirmFix"] as const
     const fieldOf: Record<LimeAction, (typeof keys)[number]> = {
       start: "start",
       submit: "submit",
       "approve-send": "approveSend",
       "mark-complete": "markComplete",
       upload: "upload",
+      "confirm-fix": "confirmFix",
     }
     for (const status of [...ALL_STATUSES, "HIDDEN"])
-      for (let mask = 0; mask < 32; mask++)
-        for (const isAssignee of [true, false]) {
-          const offered = Object.fromEntries(keys.map((k, i) => [k, (mask & (1 << i)) !== 0]))
-          const result = limeAction({ status, isAssignee, offered })
-          if (result === null) continue
-          expect(offered[fieldOf[result]]).toBe(true)
-          if (status === A4) expect(result).not.toBe("submit")
-          if (result === "upload") expect(isAssignee).toBe(true)
-        }
+      for (let mask = 0; mask < 64; mask++)
+        for (const isAssignee of [true, false])
+          for (const fixUploaded of [true, false, null]) {
+            const offered = Object.fromEntries(keys.map((k, i) => [k, (mask & (1 << i)) !== 0]))
+            const result = limeAction({ status, isAssignee, offered, fixUploaded })
+            if (result === null) continue
+            expect(offered[fieldOf[result]]).toBe(true)
+            if (status === A4) expect(result).not.toBe("submit")
+            if (result === "upload") expect(isAssignee).toBe(true)
+            if (result === "confirm-fix") {
+              expect(isAssignee && fixUploaded === true && (status === A3 || status === A6)).toBe(true)
+            }
+          }
+  })
+})
+
+describe("nextStep — CO-13: the fix is up with T3 off", () => {
+  const CONFIRM_NOW = "Your turn: press Confirm fix done."
+
+  it.each<[string, NextStepInput, NextStep]>([
+    [
+      "Fixing internal feedback · assignee · T3 off · fix up",
+      input(A3, AS.assignee, { fixUploaded: true }),
+      { line: CONFIRM_NOW, help: ["It marks the open notes resolved and moves the task to Internal feedback fixed."] },
+    ],
+    [
+      "Client requested changes · assignee · T3 off · fix up (V7 didn't take it back)",
+      input(A6, AS.assignee, { clientReview: null, fixUploaded: true }),
+      { line: CONFIRM_NOW, help: ["It marks the open notes resolved and moves the task to Client feedback fixed."] },
+    ],
+    [
+      "Fixing internal feedback · assignee · T3 off · fix not known",
+      input(A3, AS.assignee, { fixUploaded: null }),
+      { line: "Your turn: upload a new version, then press Confirm fix done." },
+    ],
+    [
+      "Fixing internal feedback · assignee · T3 off · no newer version",
+      input(A3, AS.assignee, { fixUploaded: false }),
+      { line: "Your turn: upload a new version, then press Confirm fix done." },
+    ],
+    [
+      "Fixing internal feedback · assignee · T3 off · the cut on screen still processing",
+      input(A3, AS.assignee, { fixUploaded: true, ready: false }),
+      { line: PROCESSING, help: [CONFIRM_AFTER_HELP] },
+    ],
+    [
+      "Fixing internal feedback · assignee · T3 on: the cut moves the task itself, never Confirm fix done",
+      input(A3, AS.assignee, { settings: T3_ON, fixUploaded: true }),
+      { line: "Your turn: upload a new version with the fixes.", help: [T3_HELP] },
+    ],
+    [
+      "Fixing internal feedback · assignee · T3 unknown: no claim",
+      input(A3, AS.assignee, { settings: null, fixUploaded: true }),
+      { line: "Your turn: upload a new version with the fixes." },
+    ],
+    [
+      "Client requested changes · assignee · T3 off · processing",
+      input(A6, AS.assignee, { clientReview: "CHANGES", fixUploaded: true, ready: false }),
+      { line: PROCESSING, help: [V7_HELP] },
+    ],
+    // While the client holds a mark, a cut finished since would have moved the task (V7): a "newer" head here is the cut
+    // the client saw (older notes left open), never the fix — upload, and V7 takes it back.
+    [
+      "Client requested changes · assignee · T3 off · client mark CHANGES: no Confirm fix done claim",
+      input(A6, AS.assignee, { clientReview: "CHANGES", fixUploaded: true }),
+      { line: "Your turn: upload a new version with the fixes.", help: [V7_HELP] },
+    ],
+    [
+      "Client requested changes · assignee · T3 off · client mark AWAITING: no Confirm fix done claim",
+      input(A6, AS.assignee, { clientReview: "AWAITING", fixUploaded: true }),
+      { line: "Your turn: upload a new version with the fixes.", help: [V7_HELP] },
+    ],
+    [
+      "Fixing internal feedback · manager: still the editor's turn",
+      input(A3, AS.manager, { fixUploaded: true }),
+      { line: "With Lan for fixes." },
+    ],
+  ])("%s", (_name, given, expected) => {
+    expect(nextStep(given)).toEqual(expected)
+  })
+})
+
+describe("fixUploadedFrom — CO-13, the Confirm fix done dialog's fact", () => {
+  const count = (order: number, open: number | null) => ({ order, open })
+
+  it.each<[string, { order: number; open: number | null }[], number | null | undefined, boolean | null]>([
+    ["V1 holds notes, V2 is finished: up", [count(1, 3), count(2, 0)], 2, true],
+    ["V2 holds notes too: not up", [count(1, 3), count(2, 1)], 2, false],
+    ["only V1, holding notes: not up", [count(1, 2)], 1, false],
+    ["a newer finished head than any count: up", [count(1, 2)], 3, true],
+    ["no open note anywhere: unknown", [count(1, 0), count(2, 0)], 2, null],
+    ["a count that couldn't be read: unknown", [count(1, 3), count(2, null)], 2, null],
+    ["no finished version: unknown", [count(1, 3)], null, null],
+    ["nothing read: unknown", [], 2, null],
+  ])("%s", (_name, counts, newest, expected) => {
+    expect(fixUploadedFrom(counts, newest)).toBe(expected)
+  })
+})
+
+describe("submitNoteShown — B4r, the note of the latest submission", () => {
+  it.each<[string, Parameters<typeof submitNoteShown>[0], boolean]>([
+    ["Submitted for review with a note", { status: A2, submitNote: "Music is a placeholder" }, true],
+    ["Internal feedback fixed with a note", { status: A4, submitNote: "Fixed the logo" }, true],
+    ["Client feedback fixed with a note", { status: A7, submitNote: "Louder voice" }, true],
+    ["a blank note", { status: A2, submitNote: "   " }, false],
+    ["no note (the latest submission had none)", { status: A2, submitNote: null }, false],
+    ["a server before V101 (no field)", { status: A2, submitNote: undefined }, false],
+    ["Fixing internal feedback (not waiting for a decision)", { status: A3, submitNote: "x" }, false],
+    ["Sent to client", { status: A5, submitNote: "x" }, false],
+    ["In progress", { status: IN_PROGRESS, submitNote: "x" }, false],
+    ["Completed", { status: COMPLETED, submitNote: "x" }, false],
+    ["archived", { status: A2, isArchived: true, submitNote: "x" }, false],
+    ["no status", { status: null, submitNote: "x" }, false],
+  ])("%s → %s", (_name, given, expected) => {
+    expect(submitNoteShown(given)).toBe(expected)
   })
 })
 

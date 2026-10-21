@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 
-import { getReviewAssetVersions, getReviewClientComments, getReviewComments } from "@/lib/api"
-import type { ReviewAssetVersionItem, ReviewCommentResponse, ReviewMediaKind } from "@/lib/api"
+import { getReviewAssetVersions, getReviewClientComments, getReviewComments, getTaskClientNotes } from "@/lib/api"
+import type { ReviewAssetVersionItem, ReviewCommentResponse, ReviewMediaKind, TaskClientNoteResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import type { FeedbackSource } from "@/components/dashboard/review/feedback-cue-chips"
 
@@ -20,6 +20,9 @@ import type { FeedbackSource } from "@/components/dashboard/review/feedback-cue-
  * - Loads only while `enabled` is true (the list is on screen), at most {@link OPEN_FEEDBACK_MAX_IN_FLIGHT} requests at
  *   a time, and never asks for the notes of a version that isn't READY (it can't have any: a note needs a ready cut).
  * - A version whose notes fail to load keeps its place with an error; every other version still shows.
+ * - B2: given the task, the client's portal notes too (`getTaskClientNotes`, every Request changes note the portal
+ *   stored, with its version and date). A server before V101 has no such read: any failure leaves them unknown (null),
+ *   and the page keeps showing the task's own portal note as before.
  */
 
 /** The most requests in flight at once, across every output and version of one load. */
@@ -74,6 +77,11 @@ export interface OpenFeedbackCount {
 export interface OpenFeedback {
   /** One entry per asset id, in the order given. Empty until the first load finishes. */
   outputs: OpenFeedbackOutput[]
+  /**
+   * B2 — the client's portal notes on the task, newest first, when the hook was given the task. Null until read, when
+   * no task was given, or when the read failed (a server before V101 answers no such route): not known.
+   */
+  clientNotes: TaskClientNoteResponse[] | null
   /** Every open note, in list order (output, newest version, moment). */
   notes: OpenFeedbackNote[]
   /** Open notes per ready live version. */
@@ -235,6 +243,23 @@ export async function loadOpenFeedback(
   return Promise.all(assetIds.map((assetId) => loadOutput(assetId, run)))
 }
 
+/**
+ * B2 — the client's portal notes on a task, newest first, or null when they can't be read (a server before V101 has no
+ * such route; a network error). Never rejects.
+ */
+export async function loadClientNotes(
+  taskId: string,
+  { signal, limiter }: { signal?: AbortSignal; limiter?: RequestLimiter } = {}
+): Promise<TaskClientNoteResponse[] | null> {
+  const limit = limiter ?? createRequestLimiter(OPEN_FEEDBACK_MAX_IN_FLIGHT)
+  try {
+    const { data } = await limit(() => getTaskClientNotes(taskId), signal)
+    return Array.isArray(data) ? data : null
+  } catch {
+    return null
+  }
+}
+
 /** The notes in list order, and the per-version counts, of loaded outputs. */
 export function summarizeOpenFeedback(outputs: readonly OpenFeedbackOutput[]) {
   const notes = outputs.flatMap((o) => o.versions.flatMap((v) => v.notes))
@@ -247,6 +272,12 @@ export function summarizeOpenFeedback(outputs: readonly OpenFeedbackOutput[]) {
 
 const NO_OUTPUTS: OpenFeedbackOutput[] = []
 
+/** What one load is for: the outputs' ids and, for B2, the task whose portal notes come too. */
+function loadKeyOf(idsKey: string, taskId: string | null | undefined): string {
+  // Ids are UUIDs and a task id never holds a NUL, so the two parts can't run together.
+  return `${taskId ?? ""}\u0000${idsKey}`
+}
+
 /**
  * The open feedback of a task's outputs, read only while `enabled` (pass whether the list is showing). The result is
  * kept when `enabled` turns off again, and read afresh when the ids change, `reload` is called or `refreshKey` changes.
@@ -254,56 +285,69 @@ const NO_OUTPUTS: OpenFeedbackOutput[] = []
  * `refreshKey` (optional): anything that means the notes may have moved on — a new version, a status the server moves
  * with notes resolved (T3), a note resolved on the page. A change marks the result stale; it is read again the next time
  * the list is enabled (at once if it is showing), and the last result stays on screen meanwhile.
+ *
+ * `taskId` (optional, B2): the task whose portal notes are read with the outputs' notes, under the same rules.
  */
 export function useOpenFeedback({
   assetIds,
   enabled,
   refreshKey = "",
+  taskId = null,
 }: {
   assetIds: readonly string[]
   enabled: boolean
   refreshKey?: string | number
+  taskId?: string | null
 }): OpenFeedback {
   // Asset ids are UUIDs, so a newline can't occur in one.
   const idsKey = assetIds.join("\n")
+  const loadKey = loadKeyOf(idsKey, taskId)
+  const nothingToLoad = idsKey === "" && !taskId
   // One limiter for every load of this list: a reload or an id change can't add 3 requests on top of the ones an
   // aborted load still has running.
   const [limiter] = useState(() => createRequestLimiter(OPEN_FEEDBACK_MAX_IN_FLIGHT))
   const [nonce, setNonce] = useState(0)
   const [result, setResult] = useState<{
-    idsKey: string
+    loadKey: string
     nonce: number
     refreshKey: string | number
     outputs: OpenFeedbackOutput[]
+    clientNotes: TaskClientNoteResponse[] | null
   } | null>(null)
 
-  const sameIds = result !== null && result.idsKey === idsKey
-  const fresh = sameIds && result.nonce === nonce && result.refreshKey === refreshKey
-  const wanted = enabled && idsKey !== "" && !fresh
+  const sameKey = result !== null && result.loadKey === loadKey
+  const fresh = sameKey && result.nonce === nonce && result.refreshKey === refreshKey
+  const wanted = enabled && !nothingToLoad && !fresh
 
   useEffect(() => {
     if (!wanted) return
     const controller = new AbortController()
-    loadOpenFeedback(idsKey.split("\n"), { signal: controller.signal, limiter })
-      .then((outputs) => {
-        if (!controller.signal.aborted) setResult({ idsKey, nonce, refreshKey, outputs })
+    const ids = idsKey === "" ? [] : idsKey.split("\n")
+    Promise.all([
+      loadOpenFeedback(ids, { signal: controller.signal, limiter }),
+      taskId ? loadClientNotes(taskId, { signal: controller.signal, limiter }) : Promise.resolve(null),
+    ])
+      .then(([outputs, clientNotes]) => {
+        if (!controller.signal.aborted) setResult({ loadKey, nonce, refreshKey, outputs, clientNotes })
       })
       .catch(() => {
-        // loadOpenFeedback settles every request itself; nothing reaches here.
+        // Both loads settle every request themselves; nothing reaches here.
       })
     return () => controller.abort()
-  }, [wanted, idsKey, nonce, refreshKey, limiter])
+  }, [wanted, loadKey, idsKey, taskId, nonce, refreshKey, limiter])
 
-  const outputs = sameIds ? result.outputs : NO_OUTPUTS
+  const outputs = sameKey ? result.outputs : NO_OUTPUTS
+  const clientNotes = sameKey ? result.clientNotes : null
   const summary = useMemo(() => summarizeOpenFeedback(outputs), [outputs])
   const reload = useCallback(() => setNonce((n) => n + 1), [])
 
   return {
     outputs,
+    clientNotes,
     ...summary,
     loading: wanted,
-    // No output means nothing to load: the list can say there are no open notes instead of staying blank.
-    loaded: sameIds || idsKey === "",
+    // No output and no task means nothing to load: the list can say there are no open notes instead of staying blank.
+    loaded: sameKey || nothingToLoad,
     reload,
   }
 }

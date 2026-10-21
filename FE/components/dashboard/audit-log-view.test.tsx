@@ -59,7 +59,8 @@ describe("AuditLogView — what the log covers is the title's tip", () => {
     expect(screen.getByText(auditScopeText("team"))).not.toBeVisible()
     expect(await screen.findByText("Nothing has been logged for this team yet.")).toBeVisible()
 
-    fireEvent.click(screen.getByRole("button", { name: "This workspace" }))
+    // The scope switch is the shared SegmentedToggle, a radio group (WP3.F, D12).
+    fireEvent.click(screen.getByRole("radio", { name: "This workspace" }))
     expect(screen.getByRole("button", { name: "About Audit log" })).toHaveAccessibleDescription(
       auditScopeText("workspace")
     )

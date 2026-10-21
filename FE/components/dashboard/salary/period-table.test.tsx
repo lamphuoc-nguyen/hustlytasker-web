@@ -6,7 +6,8 @@ import type { PayrollPeriodEditorRow } from "@/lib/api"
 import { okResponse } from "@/lib/test-fixtures/payroll-periods"
 import { testAdjustment, testDetail, testEditor, testPayment } from "@/lib/test-fixtures/payroll-salary"
 import { toast } from "@/components/ui/toast"
-import PeriodTable, { isBulkPayable, type PeriodTableProps } from "./period-table"
+import { OVERDUE_PAY_NOTE } from "@/components/dashboard/pending-pay-format"
+import PeriodTable, { isBulkPayable, PENDING_COLUMN_HELP, type PeriodTableProps } from "./period-table"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -47,6 +48,11 @@ function renderTable(overrides: Partial<PeriodTableProps> = {}) {
 
 function rowOf(name: string): HTMLElement {
   return screen.getByText(name).closest("tr")!
+}
+
+/** Buttons painted with the lime fill (`bg-primary` is the Button default variant's fill). */
+function limeButtons(root: ParentNode = document): HTMLButtonElement[] {
+  return [...root.querySelectorAll("button")].filter((button) => button.className.split(/\s+/).includes("bg-primary"))
 }
 
 describe("isBulkPayable", () => {
@@ -258,5 +264,57 @@ describe("PeriodTable", () => {
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
     expect(click).toHaveBeenCalled()
     click.mockRestore()
+  })
+})
+
+describe("PeriodTable — one lime fill per view (WP3.F, E8)", () => {
+  it("open period: the disabled Record payment buttons are outline, not lime", () => {
+    renderTable({ periodStatus: "OPEN" })
+    const record = screen.getByRole("button", { name: "Record payment for An Nguyen" })
+    expect(record).toBeDisabled()
+    expect(record).toHaveClass("border-border", "bg-background")
+    expect(limeButtons()).toHaveLength(0)
+  })
+
+  it("locked period: every row's Record payment and the bulk button are outline; the page's lime stays the period step", () => {
+    renderTable({
+      rows: [testEditor(), testEditor({ userId: "u-mai", nickname: "Mai Le" })],
+    })
+    expect(screen.getByRole("button", { name: "Record payment for An Nguyen" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Record payment for Mai Le" })).not.toHaveClass("bg-primary")
+    fireEvent.click(within(rowOf("An Nguyen")).getByRole("checkbox"))
+    fireEvent.click(within(rowOf("Mai Le")).getByRole("checkbox"))
+    expect(screen.getByRole("button", { name: "Record 2 payments" })).toHaveClass("border-border")
+    expect(limeButtons()).toHaveLength(0)
+  })
+
+  it("the bulk confirmation, a view of its own, holds exactly one lime button: its confirm", async () => {
+    renderTable({ rows: [testEditor(), testEditor({ userId: "u-mai", nickname: "Mai Le" })] })
+    fireEvent.click(within(rowOf("An Nguyen")).getByRole("checkbox"))
+    fireEvent.click(screen.getByRole("button", { name: "Record 1 payment" }))
+    const dialog = await screen.findByRole("dialog", { name: "Record 1 payment?" })
+    expect(limeButtons(dialog).map((button) => button.textContent)).toEqual(["Record 1 payment"])
+  })
+})
+
+describe("PeriodTable — Pending explains itself behind its header's (?) (CO-10)", () => {
+  it("says what Pending counts, truly, in the header's tip and nowhere as a title", () => {
+    renderTable()
+    const tip = screen.getByRole("button", { name: "About Pending" })
+    expect(tip).toHaveAccessibleDescription(PENDING_COLUMN_HELP.join(" "))
+    // Not yet completed (Waiting to assign and Assigned count too), never "in progress or in review" only.
+    expect(PENDING_COLUMN_HELP[0]).toBe(
+      "Value of this editor's tasks in this period that aren't completed yet. Cancelled tasks aren't counted."
+    )
+    expect(PENDING_COLUMN_HELP).toContain(OVERDUE_PAY_NOTE)
+    expect(document.querySelector('[title*="in progress or in review"]')).toBeNull()
+    // The tip sits beside the header's menu button, not inside it.
+    expect(tip.closest("button")).toBe(tip)
+    expect(tip.parentElement?.closest("button")).toBeNull()
+  })
+
+  it("keeps the Pending figure printed in each row", () => {
+    renderTable({ rows: [testEditor({ pendingRevenue: 1500000 })] })
+    expect(within(rowOf("An Nguyen")).getByText("1.500.000 đ")).toBeVisible()
   })
 })

@@ -32,7 +32,7 @@ describe("DeliverableCalendar — how dates are placed sits behind a (?) (help t
     expect(tip).toHaveAccessibleDescription(`${DUE} ${SENT}`)
     expect(screen.getByText(/^Due date: each piece sits/)).not.toBeVisible()
     // The tip doesn't change with the toggle — it covers both placements.
-    fireEvent.click(screen.getByRole("button", { name: "Sent to you" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Sent to you" }))
     expect(screen.getByRole("button", { name: "About calendar dates" })).toHaveAccessibleDescription(`${DUE} ${SENT}`)
   })
 

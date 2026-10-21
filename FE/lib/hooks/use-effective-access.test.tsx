@@ -153,6 +153,62 @@ describe("useEffectiveAccess", () => {
     expect(result.current.access).toEqual(WIDENED)
   })
 
+  it("CO-11: stays loading, with no access, while the re-read after a 1615 is in flight", async () => {
+    let resolveReread: (v: ApiResponse<MyAccessResponse>) => void = () => {}
+    vi.mocked(getMyAccess)
+      .mockResolvedValueOnce(ok(WIDENED))
+      .mockImplementationOnce(() => new Promise((r) => (resolveReread = r)))
+    const { result } = renderHook(() => useEffectiveAccess("ws-1"))
+    await waitFor(() => expect(result.current.access).toEqual(WIDENED))
+    expect(result.current.loading).toBe(false)
+
+    act(() => {
+      result.current.handleAccessError(new ApiError(403, "denied", 1615))
+    })
+    // Fail closed at once, but as "still checking", not as "couldn't check".
+    expect(result.current.access).toBeNull()
+    expect(result.current.loading).toBe(true)
+
+    await act(async () => resolveReread(ok(EDITOR)))
+    expect(result.current.access).toEqual(EDITOR)
+    expect(result.current.loading).toBe(false)
+  })
+
+  it("CO-11: stops loading with no access when the re-read after a refusal fails (the page's Retry shows)", async () => {
+    let rejectReread: (e: unknown) => void = () => {}
+    vi.mocked(getMyAccess)
+      .mockResolvedValueOnce(ok(WIDENED))
+      .mockImplementationOnce(() => new Promise((_, reject) => (rejectReread = reject)))
+    const { result } = renderHook(() => useEffectiveAccess("ws-1"))
+    await waitFor(() => expect(result.current.access).toEqual(WIDENED))
+
+    await act(async () => window.dispatchEvent(new CustomEvent(ACCESS_DENIED_EVENT, { detail: { workspaceId: "ws-1" } })))
+    expect(result.current.loading).toBe(true)
+    expect(result.current.access).toBeNull()
+
+    await act(async () => rejectReread(new Error("offline")))
+    expect(result.current.loading).toBe(false)
+    expect(result.current.access).toBeNull()
+
+    // A later good read brings the access back.
+    vi.mocked(getMyAccess).mockResolvedValue(ok(EDITOR))
+    await act(async () => result.current.refresh())
+    await waitFor(() => expect(result.current.access).toEqual(EDITOR))
+    expect(result.current.loading).toBe(false)
+  })
+
+  it("CO-11: a re-read answering the same rights as before the refusal still ends the loading", async () => {
+    vi.mocked(getMyAccess).mockImplementation(() => Promise.resolve(ok(access())))
+    const { result } = renderHook(() => useEffectiveAccess("ws-1"))
+    await waitFor(() => expect(result.current.access).toEqual(EDITOR))
+
+    await act(async () => {
+      result.current.handleAccessError(new ApiError(403, "denied", 1615))
+    })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.access).toEqual(EDITOR)
+  })
+
   it("clears stale rights after a financial/export refusal even when the re-read fails", async () => {
     vi.mocked(getMyAccess).mockResolvedValueOnce(ok(WIDENED)).mockRejectedValue(new Error("offline"))
     const { result } = renderHook(() => useEffectiveAccess("ws-1"))

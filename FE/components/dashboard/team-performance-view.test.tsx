@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-import type { AnalyticsEntryResponse, ApiResponse } from "@/lib/api"
+import type { AccessPermissionView, AnalyticsEntryResponse, ApiResponse, MyAccessResponse } from "@/lib/api"
 import { ApiError, BILLING_FEATURE_NOT_IN_PLAN, getTeamAnalytics, listPayrollPeriods } from "@/lib/api"
 import * as analyticsClient from "@/lib/api/analytics"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
@@ -13,12 +13,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, getTeamAnalytics: vi.fn(), listPayrollPeriods: vi.fn() }
 })
 
+/** The caller's resolved access (WP3.E scope line); unknown unless a test sets it. */
+const viewer = { access: null as MyAccessResponse | null }
+
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => ({
     profile: { id: "p-1", name: "Velox Studio" },
     workspaceId: "ws-1",
     workspaceRole: "OWNER",
     workspaces: [],
+    access: viewer.access,
     selectWorkspace: () => {},
     switchToWorkspace: async () => {},
     loading: false,
@@ -27,11 +31,22 @@ vi.mock("@/lib/hooks/use-active-workspace", () => ({
   }),
 }))
 
+function workloadAccess(role: MyAccessResponse["role"], workload: AccessPermissionView): MyAccessResponse {
+  return {
+    role,
+    businessRole: role === "OWNER" ? "OWNER" : role === "ADMIN" ? "SUPERVISOR" : "EDITOR",
+    permissions: { VIEW_WORKLOAD: workload } as MyAccessResponse["permissions"],
+    managedProjectIds: [],
+    delegation: null,
+  }
+}
+
 function ok<T>(data: T): ApiResponse<T> {
   return { code: 200, message: "OK", data }
 }
 
 beforeEach(() => {
+  viewer.access = null
   vi.mocked(getTeamAnalytics).mockReset()
   resetPayrollPeriodsCache()
   vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(testPeriodList()))
@@ -80,6 +95,30 @@ describe("TeamPerformanceView — round A2 (penalty points, error logs and grade
 
     // Round C: the default scope is the newest open period.
     expect(await screen.findByText("No completed tasks in this period yet.")).toBeInTheDocument()
+  })
+
+  it("WP3.E: a Supervisor with no managed project reads why the list is short (one visible scope line)", async () => {
+    viewer.access = workloadAccess("ADMIN", { mode: "OWN", clientIds: [], source: "ROLE_DEFAULT" })
+    vi.mocked(getTeamAnalytics).mockResolvedValue(ok([]))
+    render(<TeamPerformanceView />)
+    expect(screen.getByText("Showing only your own tasks: no managed projects set")).toBeVisible()
+    expect(await screen.findByText("No completed tasks in this period yet.")).toBeInTheDocument()
+  })
+
+  it("WP3.E: the scope line follows the caller's Workload scope, and is absent while it isn't known", async () => {
+    vi.mocked(getTeamAnalytics).mockResolvedValue(ok([]))
+    viewer.access = workloadAccess("OWNER", { mode: "WORKSPACE", clientIds: [], source: "ROLE_DEFAULT" })
+    const { rerender } = render(<TeamPerformanceView />)
+    expect(screen.getByText("Your access covers the whole folder")).toBeInTheDocument()
+
+    viewer.access = workloadAccess("ADMIN", { mode: "PROJECTS", clientIds: [10], source: "ROLE_DEFAULT" })
+    rerender(<TeamPerformanceView />)
+    expect(screen.getByText("Showing only your managed projects")).toBeInTheDocument()
+
+    viewer.access = null
+    rerender(<TeamPerformanceView />)
+    expect(screen.queryByText(/^Showing only|^Your access covers/)).not.toBeInTheDocument()
+    await screen.findByText("No completed tasks in this period yet.")
   })
 
   it("points to the plans when team analytics are not in the plan", async () => {

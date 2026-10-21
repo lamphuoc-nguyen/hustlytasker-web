@@ -59,6 +59,7 @@ import type {
   UngroupReviewFolderResponse,
   UploadStatusResponse,
   ClientDownloadGrantResponse,
+  TaskClientNoteResponse,
   TaskResponse,
 } from "./types";
 
@@ -278,6 +279,15 @@ export async function getReviewComments(versionId: string): Promise<ApiResponse<
  */
 export async function getReviewClientComments(versionId: string): Promise<ApiResponse<ReviewCommentResponse[]>> {
   return apiFetch<ReviewCommentResponse[]>(`/api/v1/review/versions/${encodeURIComponent(versionId)}/client-comments`);
+}
+
+/**
+ * B2 — every note the client saved with the portal's Request changes on this task, newest first, each with the version
+ * the portal showed and its date. Staff only (the task read's guard: whoever may read the task; 1125 otherwise). An API
+ * older than V101 has no such route: callers treat any failure as "not known" and keep the task's `clientFeedback`.
+ */
+export async function getTaskClientNotes(taskId: string): Promise<ApiResponse<TaskClientNoteResponse[]>> {
+  return apiFetch<TaskClientNoteResponse[]>(`/api/v1/tasks/${encodeURIComponent(taskId)}/client-notes`);
 }
 
 /** Post a comment — 409 if the version isn't READY yet. */

@@ -19,6 +19,7 @@ import {
  * WP2.C `pageAccess` (PLAN §5, owner decisions D1/D2/D5): every page entry is open, locked (with a reason), My pay
  * (Salary for a non-reader) or not known yet — read only from the menu rule (`isNavVisible`, unchanged), the board
  * access (`canSeeView`/`canSeeMoney`) and the payroll reader rule. It may lock; it may never open what those keep shut.
+ * Salary is the one exception, approved by the owner (CO-40 B): it follows its route's reader rule alone.
  */
 
 type Modes = Partial<Record<AccessPermission, AccessMode>>
@@ -192,9 +193,11 @@ describe("pageAccess — the viewer matrix", () => {
     ).toBe("open")
   })
 
-  it("an agency Admin with Money who doesn't manage the board: Salary still needs the menu rule, so it locks", () => {
+  it("an agency Admin with Money who doesn't manage the folder is a payroll reader: Salary opens (read-only, CO-40 B)", () => {
     const who = viewer({ isTeamAdmin: true, access: access({ VIEW_MONEY: "WORKSPACE" }), payrollReader: true })
-    expect(lockedReason("Salary", who)).toBe("Locked: open to the Owners and Supervisors of Tháng 9/2026.")
+    // The route opens the full Salary page read-only for this reader (salary-route.tsx), so no menu locks it.
+    expect(pageAccess(item("Salary"), who)).toEqual({ kind: "open" })
+    expect(pageAccess(item("Salary"), { ...who, hasFullAccess: "unknown" }).kind).toBe("open")
     expect(pageAccess(item("Audit log"), who).kind).toBe("open")
     expect(pageAccess(item("Reports & Analytics"), who).kind).toBe("locked")
   })
@@ -248,10 +251,13 @@ describe("pageAccess never opens what the menu rule or the page's own check keep
                 const viewOpens = view !== "OFF"
                 const moneyOpens = money === "WORKSPACE" && (canManageWorkspace || isTeamAdmin)
 
-                if (result.kind === "open") {
+                if (entry.payroll) {
+                  // CO-40 B (the one owner-approved page-gate change): Salary follows its route alone — open for every
+                  // payroll reader (read-only without a folder Supervisor/Owner role), My pay for everyone else.
+                  expect(result.kind).toBe(reader ? "open" : "myPay")
+                } else if (result.kind === "open") {
                   expect(menuOpens).toBe(true)
                   if (entry.gate) expect(viewOpens || (!!entry.gate.money && moneyOpens)).toBe(true)
-                  if (entry.payroll) expect(reader).toBe(true)
                 }
                 // My pay only ever stands in for Salary, for a non-reader.
                 if (result.kind === "myPay") expect(entry.payroll && !reader).toBe(true)

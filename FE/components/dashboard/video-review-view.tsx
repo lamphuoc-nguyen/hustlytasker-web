@@ -8,6 +8,7 @@ import {
   Columns2,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   FolderArchive,
   Globe,
@@ -20,6 +21,7 @@ import {
   Loader2,
   Lock,
   MessageSquare,
+  MessageSquareText,
   Mic,
   MoreHorizontal,
   PanelRightClose,
@@ -76,7 +78,11 @@ import {
   UploadReceipt,
   currentPortalNote,
 } from "@/components/dashboard/review/video-review-panels"
-import { OpenFeedbackList, type OpenFeedbackTarget } from "@/components/dashboard/review/open-feedback-list"
+import {
+  OpenFeedbackList,
+  portalNotesFrom,
+  type OpenFeedbackTarget,
+} from "@/components/dashboard/review/open-feedback-list"
 import ConfirmFixDialog, { type ConfirmFixCount } from "@/components/dashboard/review/confirm-fix-dialog"
 import { useOpenFeedback } from "@/lib/hooks/use-open-feedback"
 import { TASK_STATUS_LABELS } from "@/lib/constants/task"
@@ -131,6 +137,7 @@ import {
   resolveReviewComment,
 } from "@/lib/api"
 import type {
+  ProductLinkSource,
   ReviewAssetVersionItem,
   ReviewCommentResponse,
   TaskReviewAssetResponse,
@@ -178,10 +185,17 @@ import { guidedActionsFor, showsPendingPayNote } from "@/components/dashboard/ta
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 import { ReviewPageBreadcrumb } from "@/components/dashboard/review/review-page-breadcrumb"
 import NextStepStrip from "@/components/dashboard/next-step-strip"
-import DeliveryLink from "@/components/dashboard/task-view/delivery-link"
+import DeliveryLink, { DELIVERY_LINK_TONE, parseDeliveryLink } from "@/components/dashboard/task-view/delivery-link"
 import StatusChip from "@/components/ui/status-chip"
 import PersonChip from "@/components/ui/person-chip"
-import { deliveryLinkShown, limeAction, nextStep } from "@/lib/next-step"
+import {
+  deliveryLinkShown,
+  fixUploadedFrom,
+  limeAction,
+  nextStep,
+  submitNoteShown,
+} from "@/lib/next-step"
+import { formatDateLabel } from "@/lib/format-invitation"
 import { turnLabel, whoseTurn, type TurnInput } from "@/lib/task-turn"
 
 /* ─────────────────────────────────────────────
@@ -291,6 +305,89 @@ export function submitAfterUploadStep(input: {
     line: `Your turn: submit V${input.versionNumber} for review.`,
     help: ["“Move to review when a cut is ready” is off on this board, so a finished cut doesn't move the task."],
   }
+}
+
+/**
+ * B4r — what the link row is called, from `TaskResponse.productLinkSource`: "Submitted link" when the editor's own
+ * submission saved it, else the neutral "Delivery link" — a manager typed it (MANAGER), Approve & send wrote the review
+ * link (REVIEW_LINK), a link from before V69 (null) or a server before V101 (undefined), as D11 had it.
+ */
+export function productLinkLabel(source: ProductLinkSource | null | undefined): "Submitted link" | "Delivery link" {
+  return source === "EDITOR" ? "Submitted link" : "Delivery link"
+}
+
+/** B4r — the note of the latest submission as the card shows it: the text, who wrote it ("You" for the viewer), when. */
+export interface SubmissionNoteView {
+  body: string
+  /** "You", a member's name, or null when the writer isn't on the loaded roster (left out, never guessed). */
+  by: string | null
+  /** The day it was written ("Oct 21, 2026"), or null when the time can't be read. */
+  on: string | null
+}
+
+/**
+ * B4r — what the latest submission handed in, under the next step: the link saved on the task, named by who saved it
+ * ("Submitted link" for the editor's own submission, "Delivery link" otherwise — D11's rule decides when it shows), and
+ * the note sent with the latest submission, with who wrote it and the day. Drawn from DeliveryLink's own parts
+ * (`parseDeliveryLink`, `DELIVERY_LINK_TONE`), so the link reads and opens exactly as the D11 row does.
+ */
+export function SubmissionCard({
+  link,
+  linkLabel,
+  note,
+}: {
+  link: string | null
+  linkLabel: string
+  note: SubmissionNoteView | null
+}) {
+  const parsed = link ? parseDeliveryLink(link) : null
+  if (!parsed && !note) return null
+  const meta = note ? [note.by, note.on].filter((part): part is string => !!part) : []
+  return (
+    <div
+      data-slot="submission"
+      className={cn("flex min-w-0 flex-col gap-2 rounded-lg border px-3 py-2", DELIVERY_LINK_TONE.container)}
+    >
+      {parsed && (
+        <div data-slot="delivery-link" className="flex min-w-0 items-center gap-2.5">
+          <Link2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={cn("text-xs font-medium", DELIVERY_LINK_TONE.label)}>{linkLabel}</span>
+            <a
+              href={parsed.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                "inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+                DELIVERY_LINK_TONE.link
+              )}
+            >
+              <span className="min-w-0 truncate">{parsed.display}</span>{" "}
+              <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          </div>
+        </div>
+      )}
+      {note && (
+        <div data-slot="submit-note" className="flex min-w-0 items-start gap-2.5">
+          <MessageSquareText aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={cn("text-xs font-medium", DELIVERY_LINK_TONE.label)}>
+              Submission note
+              {meta.map((part) => (
+                <Fragment key={part}>
+                  <span aria-hidden="true"> · </span>
+                  {part}
+                </Fragment>
+              ))}
+            </span>
+            <p className="text-sm break-words whitespace-pre-wrap text-foreground">{note.body}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export default function VideoReviewView({
@@ -1599,6 +1696,16 @@ export default function VideoReviewView({
   const portalNote = portalNoteBody && task?.clientReviewedAt ? { body: portalNoteBody, at: task.clientReviewedAt } : null
   const reviewAssetId = reviewAsset?.assetId ?? null
   const openFeedbackOffered = !!reviewAsset || !!portalNote
+  // CO-13: in a fix round with T3 known off the cut doesn't move the task, so the assignee's strip and lime depend on
+  // whether the fix is up — the fact Confirm fix done's dialog reads from the open notes per live version. Only then is
+  // the list read without being shown (one output's versions and their notes).
+  // At Client requested changes only with no client mark (as nextStep reads it): while the client holds one, a cut that
+  // finished since would already have moved the task (V7), so a newer head there is the cut the client saw.
+  const needsFixFact =
+    (status === REVIEW_A3 || (status === REVIEW_A6 && task?.clientReview === null)) &&
+    showConfirmFix &&
+    isAssignee &&
+    reviewRules?.autoSubmitRevisedVersions === false
   const sidebarTab: PanelTab =
     chosenTab === "openFeedback" && !openFeedbackOffered
       ? reviewAsset === null
@@ -1610,9 +1717,18 @@ export default function VideoReviewView({
   // once the notes may have moved on: a note changed on this page, a new version, a status the server moved (T3).
   const openFeedback = useOpenFeedback({
     assetIds: reviewAssetId ? [reviewAssetId] : [],
-    enabled: feedbackShown || confirmFixOpen,
+    enabled: feedbackShown || confirmFixOpen || needsFixFact,
     refreshKey: `${feedbackRevision}|${reviewAsset?.versionId ?? ""}|${reviewAsset?.pipelineStatus ?? ""}|${status ?? ""}`,
+    // B2: the client's portal notes come with it (null on a server before V101: the task's own note shows instead).
+    taskId,
   })
+  // B2: every stored portal note, with the version the portal showed ("V2 · Current" when it's the head on screen).
+  const portalNotes = openFeedback.clientNotes
+    ? portalNotesFrom(
+        openFeedback.clientNotes,
+        reviewAsset ? { assetId: reviewAsset.assetId, versionId: reviewAsset.headVersionId ?? reviewAsset.versionId } : null
+      )
+    : null
   // "Client messages are in Chat" — where this view has a Chat to open and the task belongs to a brand (a client can
   // only write on a brand's task: the portal's ClientCommentServiceImpl.postComment writes to the task's thread, which
   // is the Chat). Its unread count is the Chat's: getCommentUnreadCounts counts every live message of that thread, the
@@ -1680,6 +1796,17 @@ export default function VideoReviewView({
     ...(reviewAsset && reviewAsset.pipelineStatus !== "FAILED" ? [reviewAsset.versionNumber] : []),
   ]
   const newestLiveVersionNumber = liveNumbers.length > 0 ? Math.max(...liveNumbers) : null
+  // CO-13: the fix is up once a FINISHED version is newer than the newest one holding open notes (fixUploadedFrom). A
+  // fix still processing isn't one yet for the strip: it says the version is processing until it's ready.
+  const readyNumbers = [
+    ...versions.filter((v) => v.pipelineStatus === "READY").map((v) => v.versionNumber),
+    ...(reviewAsset?.pipelineStatus === "READY" ? [reviewAsset.versionNumber] : []),
+    ...(typeof reviewAsset?.headVersionNumber === "number" ? [reviewAsset.headVersionNumber] : []),
+  ]
+  const fixUploaded =
+    needsFixFact && openFeedback.loaded && openFeedback.complete
+      ? fixUploadedFrom(confirmFixCounts, readyNumbers.length > 0 ? Math.max(...readyNumbers) : null) === true
+      : false
 
   const { byId: clientsById, foldersByClient } = useClientTree()
   const clientName = task?.clientId != null ? clientsById.get(task.clientId)?.name ?? null : null
@@ -1807,6 +1934,7 @@ export default function VideoReviewView({
           clientLinkGone,
           sendingOlderCut,
           guidedAction,
+          fixUploaded,
         })
       : null
   const turn = turnInput ? turnLabel(whoseTurn(turnInput), { userId: currentUser?.id ?? null }, turnNames) : null
@@ -1815,18 +1943,38 @@ export default function VideoReviewView({
     !!task &&
     reviewAsset !== undefined &&
     deliveryLinkShown({ status, hasVersion: !!reviewAsset, productLink: task.productLink })
+  // B4r: the same row named by who saved the link ("Submitted link" for the editor's own submission), and the note of
+  // the latest submission while the task waits for a decision. A server before V101 sends neither field: D11's row as is.
+  const submitNote: SubmissionNoteView | null =
+    task && submitNoteShown({ status, isArchived: task.isArchived, submitNote: task.submitNote })
+      ? {
+          body: task.submitNote!.trim(),
+          by: (() => {
+            const id = task.submitNoteById
+            if (!id) return null
+            if (currentUser && id === currentUser.id) return "You"
+            const member = members.find((m) => m.userId === id)
+            return member ? memberDisplayName(member) : null
+          })(),
+          on: task.submitNoteAt && !Number.isNaN(new Date(task.submitNoteAt).getTime()) ? formatDateLabel(task.submitNoteAt) : null,
+        }
+      : null
+  const submissionKnown = task?.productLinkSource !== undefined || submitNote !== null
   // The one lime button of the view (PLAN §2.5, lib/next-step.ts limeAction). The header's Start / Submit for review
   // (TaskGuidedActions, the same guidedActionsFor) count too, so a decision here is never lime beside them.
   const headerGuided = guidedActionsFor(task, { userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin })
   const lime = limeAction({
     status,
     isAssignee,
+    // CO-13: once the fix is up and finished (the strip says "press Confirm fix done"), the lime leaves Upload for it.
+    fixUploaded: fixUploaded && stepReady,
     offered: {
       start: headerGuided.start,
       submit: headerGuided.submit,
       approveSend: showApproveAndSend,
       markComplete: showConfirmComplete,
       upload: canUpload,
+      confirmFix: showConfirmFix,
     },
   })
   const composerPlaceholder = replyTarget
@@ -1924,8 +2072,9 @@ export default function VideoReviewView({
     </Button>
   ) : null
   // The decision for the whole cut — separate from resolving single notes, and next to the stage it moves. Default size;
-  // Approve & send (or Mark complete when it isn't offered) is the lime one; Request changes and Confirm fix done never
-  // are. What the decision means is in the next-step strip, never in a title= on this group.
+  // Approve & send (or Mark complete when it isn't offered) is the lime one; Request changes never is, and Confirm fix
+  // done only once the assignee's fix is up (CO-13). What the decision means is in the next-step strip, never in a
+  // title= on this group.
   const decisionButtons = hasDecision ? (
     <div role="group" aria-label="Review decision" className="flex items-center gap-1.5">
       {showRequestChanges && (
@@ -1938,7 +2087,7 @@ export default function VideoReviewView({
         // PLAN-REVIEW #7: asks once, with the open notes it resolves per live version (ConfirmFixDialog), read afresh
         // as it opens — someone may have resolved or added notes since the list was last read.
         <Button
-          variant="outline"
+          variant={lime === "confirm-fix" ? "default" : "outline"}
           disabled={actionLoading !== null}
           onClick={() => {
             openFeedback.reload()
@@ -1985,7 +2134,16 @@ export default function VideoReviewView({
   const nextStepArea = step ? (
     <div className="flex flex-col gap-2">
       <NextStepStrip line={step.line} help={step.help} />
-      {showDeliveryLink && task && <DeliveryLink url={task.productLink} />}
+      {task &&
+        (submissionKnown ? (
+          <SubmissionCard
+            link={showDeliveryLink ? task.productLink : null}
+            linkLabel={productLinkLabel(task.productLinkSource)}
+            note={submitNote}
+          />
+        ) : (
+          showDeliveryLink && <DeliveryLink url={task.productLink} />
+        ))}
     </div>
   ) : null
   // CO-05: offered once a version on screen is processed (there's nothing to download before — the stage says it is
@@ -2381,7 +2539,12 @@ export default function VideoReviewView({
             key: "openFeedback" as const,
             label: "Open feedback",
             icon: ListTodo,
-            count: openFeedback.loaded ? openFeedback.total + (portalNote ? 1 : 0) : undefined,
+            // With no output there are no review notes to wait for: the portal notes alone are the count. The count is
+            // the list's own entries: every stored portal note once B2 sent them, else the task's own note as before.
+            count:
+              openFeedback.loaded || !reviewAssetId
+                ? openFeedback.total + (portalNotes ? portalNotes.length : portalNote ? 1 : 0)
+                : undefined,
           },
         ]
       : []),
@@ -2481,6 +2644,7 @@ export default function VideoReviewView({
             onOpenChat={openChatForClient}
             chatUnread={chatUnread}
             portalNote={portalNote}
+            portalNotes={portalNotes}
           />
         </div>
       ) : sidebarTab === "transcript" ? (
@@ -2959,6 +3123,12 @@ export default function VideoReviewView({
           onRenamed={(next) => setTask(next)}
           onOpenChat={onOpenChat}
           onVersionHistory={reviewAsset ? () => setSidebarTab("history") : undefined}
+          // CO-15 / CO-16: the chip's turn from what this page already read — the server's send answer for this viewer
+          // and the board's switches — so the header neither guesses "in review" nor reads the switches a second time.
+          turnFacts={{
+            callerCanSendToClient: reviewAsset ? reviewAsset.callerCanSendToClient : undefined,
+            settings: reviewRules,
+          }}
           thumbnail={thumbnail}
           version={versionControl}
           leftActions={uploadButton}

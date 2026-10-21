@@ -1,12 +1,18 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { ApiError, getReviewAssetVersions, getReviewClientComments, getReviewComments } from "@/lib/api"
-import type { ReviewAssetVersionItem, ReviewAssetVersionsResponse, ReviewCommentResponse } from "@/lib/api"
+import { ApiError, getReviewAssetVersions, getReviewClientComments, getReviewComments, getTaskClientNotes } from "@/lib/api"
+import type {
+  ReviewAssetVersionItem,
+  ReviewAssetVersionsResponse,
+  ReviewCommentResponse,
+  TaskClientNoteResponse,
+} from "@/lib/api"
 import {
   OPEN_FEEDBACK_MAX_IN_FLIGHT,
   compareNoteMoment,
   createRequestLimiter,
+  loadClientNotes,
   loadOpenFeedback,
   noteSource,
   useOpenFeedback,
@@ -17,6 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   getReviewAssetVersions: vi.fn(),
   getReviewComments: vi.fn(),
   getReviewClientComments: vi.fn(),
+  getTaskClientNotes: vi.fn(),
 }))
 
 const ok = <T,>(data: T) => ({ code: 200, message: "OK", data })
@@ -412,6 +419,78 @@ describe("useOpenFeedback", () => {
   it('has nothing to load without an output, and says so ("loaded", no notes)', () => {
     const { result } = renderHook(() => useOpenFeedback({ assetIds: [], enabled: true }))
     expect(result.current).toMatchObject({ loading: false, loaded: true, outputs: [], total: 0, complete: true })
+    expect(result.current.clientNotes).toBeNull()
     expect(getReviewAssetVersions).not.toHaveBeenCalled()
+    expect(getTaskClientNotes).not.toHaveBeenCalled()
+  })
+})
+
+describe("useOpenFeedback — B2, the client's portal notes", () => {
+  const stored: TaskClientNoteResponse[] = [
+    { id: "n2", source: "PORTAL", body: "Round two: louder voice", authorLabel: "Brand A", assetId: "a1", versionId: "a1-v2", versionNumber: 2, createdAt: "2026-10-21T09:30:00" },
+    { id: "backfill-t1", source: "PORTAL", body: "Old note", authorLabel: null, assetId: null, versionId: null, versionNumber: null, createdAt: "2026-09-30T10:15:00" },
+  ]
+
+  beforeEach(() => {
+    vi.mocked(getReviewAssetVersions).mockImplementation(async (assetId) =>
+      ok(listing(assetId, "Launch cut", [version(`${assetId}-v1`, 1, { current: true })]))
+    )
+    serveComments({ "a1-v1": [[note("a1-v1")], []] })
+  })
+
+  it("reads them with the notes, only while shown, newest first as the API sends them", async () => {
+    vi.mocked(getTaskClientNotes).mockResolvedValue(ok(stored))
+    const { result, rerender } = renderHook(({ enabled }) => useOpenFeedback({ assetIds: ["a1"], enabled, taskId: "t1" }), {
+      initialProps: { enabled: false },
+    })
+    expect(getTaskClientNotes).not.toHaveBeenCalled()
+    expect(result.current.clientNotes).toBeNull()
+
+    rerender({ enabled: true })
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    expect(getTaskClientNotes).toHaveBeenCalledWith("t1")
+    expect(result.current.clientNotes?.map((n) => n.id)).toEqual(["n2", "backfill-t1"])
+    expect(result.current.total).toBe(1)
+
+    // Read again with the rest on reload.
+    act(() => result.current.reload())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(getTaskClientNotes).toHaveBeenCalledTimes(2)
+  })
+
+  it("a server before V101 (no such route): not known — null — and the review notes still load", async () => {
+    vi.mocked(getTaskClientNotes).mockRejectedValue(new ApiError(404, "Not Found"))
+    const { result } = renderHook(() => useOpenFeedback({ assetIds: ["a1"], enabled: true, taskId: "t1" }))
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    expect(result.current.clientNotes).toBeNull()
+    expect(result.current.total).toBe(1)
+    expect(result.current.complete).toBe(true)
+  })
+
+  it("with no output yet, still reads the task's portal notes", async () => {
+    vi.mocked(getTaskClientNotes).mockResolvedValue(ok([]))
+    const { result } = renderHook(() => useOpenFeedback({ assetIds: [], enabled: true, taskId: "t1" }))
+    expect(result.current.loaded).toBe(false)
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    expect(result.current.clientNotes).toEqual([])
+    expect(getReviewAssetVersions).not.toHaveBeenCalled()
+  })
+
+  it("drops another task's portal notes at once", async () => {
+    vi.mocked(getTaskClientNotes).mockImplementation(async (taskId) => ok(taskId === "t1" ? stored : []))
+    const { result, rerender } = renderHook(({ taskId }) => useOpenFeedback({ assetIds: ["a1"], enabled: true, taskId }), {
+      initialProps: { taskId: "t1" },
+    })
+    await waitFor(() => expect(result.current.clientNotes).toHaveLength(2))
+    rerender({ taskId: "t2" })
+    expect(result.current.clientNotes).toBeNull()
+    await waitFor(() => expect(result.current.clientNotes).toEqual([]))
+  })
+
+  it("loadClientNotes never rejects", async () => {
+    vi.mocked(getTaskClientNotes).mockRejectedValue(new Error("offline"))
+    await expect(loadClientNotes("t1")).resolves.toBeNull()
+    vi.mocked(getTaskClientNotes).mockResolvedValue(ok(stored))
+    await expect(loadClientNotes("t1")).resolves.toHaveLength(2)
   })
 })

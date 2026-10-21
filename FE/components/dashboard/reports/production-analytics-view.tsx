@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { DateField } from "@/components/ui/date-field"
 import { ReportPeriodPicker, ReportScopeNote, useReportPeriod } from "@/components/dashboard/payroll/report-period"
+import { ViewScopeLine } from "@/components/dashboard/profile/your-access-card"
 
 const ALL = "all"
 
@@ -171,6 +172,9 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
         <h2 className="font-heading text-lg font-semibold">{scopeTitle}</h2>
         <span className="text-xs text-muted-foreground">{scopeDetail}</span>
       </div>
+      {/* WP3.E: whose tasks the figures cover, from the caller's VIEW_ANALYTICS scope (AUDIT 2.9) — so an empty report
+          says why ("Showing only your own tasks: no managed projects set"). */}
+      <ViewScopeLine access={access} view="ANALYTICS" className="-mt-3" />
       <ReportScopeNote scope={scope} className="-mt-3 text-xs font-medium text-foreground" />
       {/* Which tasks are counted stays in view; how they are counted waits behind the (?). */}
       <div className="-mt-3 flex items-center gap-1.5">

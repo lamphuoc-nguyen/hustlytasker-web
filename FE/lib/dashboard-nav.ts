@@ -112,9 +112,10 @@ export const workspaceNav: NavItem[] = [
     hint: "Invite editors and managers",
     group: "admin",
   },
-  // The route (`components/dashboard/my-pay/salary-route.tsx`) shows the full Salary page only to payroll readers
-  // (agency OWNER/ADMIN with Money on the whole board, `canReadPayroll`), behind this entry's menu rule; everyone else
-  // gets their own pay there (My pay, D2). `pageAccess` turns the entry into "My pay" for them.
+  // The route (`components/dashboard/my-pay/salary-route.tsx`) shows the full Salary page to every payroll reader
+  // (agency OWNER/ADMIN with Money on the whole folder, `canReadPayroll`), read-only for one who isn't a Supervisor or
+  // Owner of the folder (CO-40 B); everyone else gets their own pay there (My pay, D2). `pageAccess` follows that rule
+  // alone for this entry (open or "My pay"); the menu flags below are not read for it.
   {
     label: "Salary",
     href: "/dashboard/salary",
@@ -236,7 +237,7 @@ export function navItemsInGroup(group: NavGroup, items: NavItem[] = allNavItems)
 // refusal. Who may open it is read from what the API already sent — the menu rule (`isNavVisible`, unchanged), the
 // caller's board access (`canSeeView`/`canSeeMoney`) and the payroll reader rule (`canReadPayroll`). This never opens
 // anything `isNavVisible` keeps shut; it only turns "hidden" into "locked" (PLAN §2.3: presentation may lock, never
-// enable). Role words in the reasons are display text for the flags above (API mapping OWNER → Owner, ADMIN →
+// enable). The one exception is Salary, which follows its route's own reader rule (CO-40 B, owner-approved). Role words in the reasons are display text for the flags above (API mapping OWNER → Owner, ADMIN →
 // Supervisor); the page still refuses a direct URL and the server is unchanged.
 
 /** What one viewer gets from one page entry. */
@@ -317,13 +318,14 @@ const UNKNOWN: PageAccess = { kind: "unknown" }
  * Open, My pay, locked or not known yet — for one page entry and one viewer (PLAN §5 WP2.C). Inputs:
  * - `isNavVisible` (unchanged): a page it hides is locked, with the menu rule as the reason;
  * - the page's `gate` (`canSeeView`/`canSeeMoney`, as its route checks): off → locked, with the access key as the reason;
- * - `canReadPayroll` for Salary: a non-reader gets My pay; a reader still needs the menu rule (the route's
- *   `AdminOnlyGate allowWorkspaceManager`).
+ * - `canReadPayroll` for Salary, which follows its route alone: a reader opens it, a non-reader gets My pay. CO-40 B
+ *   (the owner-approved page-gate change) dropped the route's `AdminOnlyGate allowWorkspaceManager`: a reader who isn't
+ *   a Supervisor or Owner of the folder gets the page read-only (`salary-route.tsx`), so the menu rule isn't read here.
  */
 export function pageAccess(item: NavItem, who: PageViewer): PageAccess {
   if (item.payroll) {
     if (who.payrollReader === "unknown") return UNKNOWN
-    if (!who.payrollReader) return { kind: "myPay" }
+    return who.payrollReader ? OPEN : { kind: "myPay" }
   }
   // isNavVisible with full access on is always true, so only the restricted answer can lock.
   const restricted = { hasFullAccess: false, canManageWorkspace: who.canManageWorkspace, isTeamAdmin: who.isTeamAdmin }

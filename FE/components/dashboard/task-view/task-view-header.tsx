@@ -75,8 +75,9 @@ export interface TurnTask {
  *
  * `callerCanSendToClient` is a turn input, never a permission here: a board manager always may send
  * (ReviewSendPolicy.ADMIN, as lib/task-turn.ts documents); a document never goes to the client and only board managers
- * decide it (document-review-view `canApprove`), so another viewer reads its review as the Manager's. For anyone else on
- * a video task it stays unknown and the board's switches decide the words.
+ * decide it (document-review-view `canApprove`), so another viewer reads its review as the Manager's. On a video task
+ * the server's own answer for this viewer wins when the page has it (CO-15, `TaskReviewAssetResponse
+ * .callerCanSendToClient`); without it the turn stays unknown for anyone else and the board's switches decide the words.
  */
 export function taskTurnText(
   task: TurnTask | null | undefined,
@@ -85,10 +86,13 @@ export function taskTurnText(
     isBoardManager: boolean
     members: readonly WorkspaceMemberRow[]
     settings?: TurnSettings | null
+    /** CO-15: the server's Approve & send answer for this viewer on this video task; undefined or null = not known. */
+    callerCanSendToClient?: boolean | null
   }
 ): string | null {
   if (!task || !facts.viewerId) return null
   const isDocument = task.kind === "DOCUMENT"
+  const serverAnswer = typeof facts.callerCanSendToClient === "boolean" ? facts.callerCanSendToClient : undefined
   const turn = whoseTurn({
     status: task.status,
     assigneeId: task.assigneeId,
@@ -96,7 +100,9 @@ export function taskTurnText(
     isArchived: task.isArchived ?? null,
     clientReview: task.clientReview ?? null,
     settings: facts.settings ?? null,
-    callerCanSendToClient: facts.isBoardManager ? true : isDocument ? false : undefined,
+    callerCanSendToClient: isDocument
+      ? facts.isBoardManager
+      : serverAnswer ?? (facts.isBoardManager ? true : undefined),
   })
   const nameOf = (id: string | null | undefined) => {
     const member = id ? facts.members.find((m) => m.userId === id) : undefined
@@ -252,6 +258,7 @@ export default function TaskViewHeader({
   leftActions,
   status,
   rightActions,
+  turnFacts,
 }: {
   task: TaskResponse | null
   projectName: string | null
@@ -269,6 +276,13 @@ export default function TaskViewHeader({
   leftActions?: React.ReactNode
   status?: React.ReactNode
   rightActions?: React.ReactNode
+  /**
+   * CO-15 / CO-16 — turn facts the page already holds, for the status chip's words only (never a permission): the
+   * server's Approve & send answer for this viewer (`callerCanSendToClient`, undefined while unknown) and the board's
+   * review switches (`settings`, null while they load or couldn't be read). Given, the header doesn't read the switches
+   * itself; without it (the document page, other callers) it reads them as before.
+   */
+  turnFacts?: { callerCanSendToClient?: boolean | null; settings?: TurnSettings | null }
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState("")
@@ -293,8 +307,9 @@ export default function TaskViewHeader({
   } = useWorkspaceMembers(profile?.id ?? null, boardId)
   const rosterReady = !!profile?.id && !!boardId && !membersLoading && !membersError
   // The turn's switches matter only on a video task for someone who isn't a board manager (taskTurnText). Any board
-  // member may read them (WorkspaceSettingsServiceImpl); without them the chip shows the status alone.
-  const settingsBoard = task && task.kind !== "DOCUMENT" && !isBoardManager ? task.workspaceId : null
+  // member may read them (WorkspaceSettingsServiceImpl); without them the chip shows the status alone. CO-16: a page
+  // that passes `turnFacts` has read them already, so the header doesn't ask again.
+  const settingsBoard = !turnFacts && task && task.kind !== "DOCUMENT" && !isBoardManager ? task.workspaceId : null
   const [settings, setSettings] = useState<{ board: string; value: TurnSettings } | null>(null)
   useEffect(() => {
     if (!settingsBoard) return
@@ -314,7 +329,8 @@ export default function TaskViewHeader({
     viewerId: currentUser?.id,
     isBoardManager,
     members,
-    settings: settings && settings.board === settingsBoard ? settings.value : null,
+    settings: turnFacts ? (turnFacts.settings ?? null) : settings && settings.board === settingsBoard ? settings.value : null,
+    callerCanSendToClient: turnFacts?.callerCanSendToClient,
   })
   const taskChanged = onTaskChanged ?? onRenamed
   const isCancelled = !!task && CANCELLED.has(task.status)

@@ -225,7 +225,7 @@ describe("Esc, in layers (UX-SPEC §14)", () => {
   it("goes back from Preview to Edit, then closes at once when nothing changed", async () => {
     const { onOpenChange } = open()
     await ready()
-    fireEvent.click(screen.getByRole("button", { name: COPY.modePreview }))
+    fireEvent.click(screen.getByRole("radio", { name: COPY.modePreview }))
     await screen.findByRole("region", { name: COPY.aPaperPreview("Northwind") })
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     expect(await screen.findByRole("region", { name: COPY.aPaperEdit })).toBeInTheDocument()
@@ -356,7 +356,7 @@ describe("Group by project: Headings (API-CONTRACT items[].groupLabel)", () => {
     edit(/^Line 3 rate/, "40")
 
     // Preview prints the headings as the PDF does: bold rows, no fields.
-    fireEvent.click(screen.getByRole("button", { name: COPY.modePreview }))
+    fireEvent.click(screen.getByRole("radio", { name: COPY.modePreview }))
     const sheet = await screen.findByRole("region", { name: COPY.aPaperPreview("Northwind") })
     expect(within(sheet).getByText("Launch campaign").closest("[data-group-row]")).not.toBeNull()
     expect(within(sheet).getByText("Northwind Coffee").closest("[data-group-row]")).not.toBeNull()
@@ -462,6 +462,8 @@ describe("Phone (UX-SPEC §13, §15.4)", () => {
     open()
     await phoneReady()
     expect(screen.getByRole("tab", { name: COPY.tabInvoice })).toHaveAttribute("aria-selected", "true")
+    // Selected is never a lime fill (D12): the shared selected look instead.
+    expect(screen.getByRole("tab", { name: COPY.tabInvoice }).className).not.toMatch(/(^|\s)bg-primary(\s|$)/)
     expect(screen.getByRole("list", { name: COPY.aLinesCaption })).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole("button", { name: COPY.qtyIncrease })[0])
     await waitFor(() => expect(field(/^Line 1 quantity/)).toHaveValue("2"))

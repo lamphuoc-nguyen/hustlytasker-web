@@ -564,7 +564,11 @@ describe("InvoiceEditorDialog — Edit and Preview as client", () => {
   it("previews exactly what prints: no inputs, no placeholders, the number to come", async () => {
     open()
     await ready()
-    fireEvent.click(screen.getByRole("button", { name: COPY.modePreview }))
+    // The shared SegmentedToggle (WP3.F): a named radio group whose selected option is never a lime fill.
+    const modes = screen.getByRole("radiogroup", { name: COPY.modeGroup })
+    expect(within(modes).getByRole("radio", { name: COPY.modeEdit })).toHaveAttribute("aria-checked", "true")
+    expect(within(modes).getByRole("radio", { name: COPY.modeEdit }).className).not.toMatch(/(^|\s)bg-primary(\s|$)/)
+    fireEvent.click(screen.getByRole("radio", { name: COPY.modePreview }))
     const sheet = await screen.findByRole("region", { name: COPY.aPaperPreview("Northwind") })
     expect(within(sheet).queryAllByRole("textbox")).toHaveLength(0)
     expect(within(sheet).queryByText(COPY.notes)).not.toBeInTheDocument()

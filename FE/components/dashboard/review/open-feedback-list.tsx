@@ -4,7 +4,7 @@ import { useId } from "react"
 import { AlertCircle, Loader2, MessageSquare } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import type { ReviewCommentResponse } from "@/lib/api"
+import type { ReviewCommentResponse, TaskClientNoteResponse } from "@/lib/api"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
 import type { OpenFeedback, OpenFeedbackNote, OpenFeedbackOutput } from "@/lib/hooks/use-open-feedback"
 import { Button } from "@/components/ui/button"
@@ -19,11 +19,42 @@ export interface OpenFeedbackTarget {
   page: number | null
 }
 
-/** The client's note from the portal's Request changes — task-level, so it has no version or moment. */
+/**
+ * The client's note from the portal's Request changes — task-level, so it has no moment. B2 notes carry the version the
+ * portal showed the client and the name the portal link had; the task's own note (a server before V101) has neither.
+ */
 export interface OpenFeedbackPortalNote {
+  /** B2: the stored note's id (a key); absent for the task's own note. */
+  id?: string
   body: string
   /** When the client sent it (ISO). */
   at: string
+  /** B2: the version the portal card showed; null or absent when it showed no media or the note predates B2. */
+  versionNumber?: number | null
+  /** That version is the output's current one on this page. */
+  current?: boolean
+  /** B2: the portal link's client name when the note was written. */
+  author?: string | null
+}
+
+/**
+ * B2 — the stored portal notes as the list shows them, newest first as the API sends them. `head` is the output on
+ * screen and its current version: a note on that version reads "V2 · Current". Empty bodies are left out.
+ */
+export function portalNotesFrom(
+  notes: readonly TaskClientNoteResponse[],
+  head: { assetId: string; versionId: string | null | undefined } | null
+): OpenFeedbackPortalNote[] {
+  return notes
+    .filter((note) => note.body.trim().length > 0)
+    .map((note) => ({
+      id: note.id,
+      body: note.body,
+      at: note.createdAt,
+      versionNumber: note.versionNumber,
+      current: !!head && !!note.versionId && note.assetId === head.assetId && note.versionId === head.versionId,
+      author: note.authorLabel,
+    }))
 }
 
 export interface OpenFeedbackListProps {
@@ -49,6 +80,12 @@ export interface OpenFeedbackListProps {
   chatUnread?: number | null
   /** The portal note, first in the list. The page passes it only while the request is open and dated. */
   portalNote?: OpenFeedbackPortalNote | null
+  /**
+   * B2 — every portal note the API stored, newest first (`portalNotesFrom`). Given (even empty), they replace
+   * `portalNote`: the current request is the newest of them. Null or absent: not known (a server before V101), and
+   * `portalNote` shows as before.
+   */
+  portalNotes?: readonly OpenFeedbackPortalNote[] | null
   className?: string
 }
 
@@ -91,6 +128,7 @@ export function OpenFeedbackList({
   onOpenChat,
   chatUnread,
   portalNote,
+  portalNotes,
   className,
 }: OpenFeedbackListProps) {
   const titleId = useId()
@@ -99,7 +137,9 @@ export function OpenFeedbackList({
   const grouped = outputs.length > 1
   const noteCount = outputs.reduce((sum, o) => sum + o.versions.reduce((n, v) => n + v.notes.length, 0), 0)
   const hasErrors = outputs.some((o) => o.error !== null || o.versions.some((v) => v.error !== null))
-  const empty = loaded && noteCount === 0 && !hasErrors && !portalNote
+  // B2: every stored portal note when the API sent them; otherwise the task's own note, as before.
+  const portal: readonly OpenFeedbackPortalNote[] = portalNotes ?? (portalNote ? [portalNote] : [])
+  const empty = loaded && noteCount === 0 && !hasErrors && portal.length === 0
 
   return (
     <section
@@ -114,7 +154,17 @@ export function OpenFeedbackList({
           <h3 id={titleId} tabIndex={-1} className="font-heading text-section outline-none">
             Open feedback
           </h3>
-          <HelpTip topic="Open feedback" content="Versions in the trash aren't listed." />
+          <HelpTip
+            topic="Open feedback"
+            content={
+              portalNotes
+                ? [
+                    "Versions in the trash aren't listed.",
+                    "Requests the client sent from the portal come first, newest first.",
+                  ]
+                : "Versions in the trash aren't listed."
+            }
+          />
         </div>
         <p className="text-meta text-muted-foreground">
           Open notes from your team and client on every version of {outputPhrase(outputs, outputName)}
@@ -146,26 +196,11 @@ export function OpenFeedbackList({
         </p>
       )}
 
-      {(portalNote || noteCount > 0 || hasErrors) && (
+      {(portal.length > 0 || noteCount > 0 || hasErrors) && (
         <ul aria-label="Open notes" className="flex flex-col gap-1.5">
-          {portalNote && (
-            <li data-slot="open-feedback-portal-note" className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2">
-              <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                <SourceChip source="client" />
-                <span>
-                  <span aria-hidden="true">· </span>portal
-                  {shortDate(portalNote.at) && (
-                    <>
-                      {" "}
-                      <span aria-hidden="true">· </span>
-                      {shortDate(portalNote.at)}
-                    </>
-                  )}
-                </span>
-              </span>
-              <span className="text-sm break-words whitespace-pre-wrap text-foreground">{portalNote.body}</span>
-            </li>
-          )}
+          {portal.map((note, i) => (
+            <PortalNoteItem key={note.id ?? `portal-${i}`} note={note} />
+          ))}
           {outputs.map((output) => (
             <OutputGroup
               key={output.assetId}
@@ -186,6 +221,44 @@ export function OpenFeedbackList({
 
       {empty && <p className="text-sm text-muted-foreground">No open notes.</p>}
     </section>
+  )
+}
+
+/**
+ * One portal note: who and where it came from ("Client · portal"), the version the portal showed (B2), its date and the
+ * portal link's client name, then the text. Not a button: a portal note has no moment to jump to.
+ */
+function PortalNoteItem({ note }: { note: OpenFeedbackPortalNote }) {
+  const date = shortDate(note.at)
+  return (
+    <li
+      data-slot="open-feedback-portal-note"
+      data-version={typeof note.versionNumber === "number" ? note.versionNumber : undefined}
+      className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2"
+    >
+      <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        {typeof note.versionNumber === "number" && <VersionChip number={note.versionNumber} current={note.current} />}
+        <SourceChip source="client" />
+        <span>
+          <span aria-hidden="true">· </span>portal
+          {date && (
+            <>
+              {" "}
+              <span aria-hidden="true">· </span>
+              {date}
+            </>
+          )}
+        </span>
+        {note.author && (
+          <span className="min-w-0 truncate font-medium">
+            {" "}
+            <span aria-hidden="true">· </span>
+            {note.author}
+          </span>
+        )}
+      </span>
+      <span className="text-sm break-words whitespace-pre-wrap text-foreground">{note.body}</span>
+    </li>
   )
 }
 

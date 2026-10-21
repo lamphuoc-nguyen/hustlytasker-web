@@ -214,7 +214,8 @@ export default function BonusTiersCard({ profileId, canEdit }: { profileId: stri
                 <Plus aria-hidden="true" />
                 Add tier
               </Button>
-              <Button size="sm" onClick={save} disabled={saving || !touched}>
+              {/* Outline (D12): the Salary page keeps its one lime fill for the period step. */}
+              <Button variant="outline" size="sm" onClick={save} disabled={saving || !touched}>
                 {saving ? "Saving..." : "Save tiers"}
               </Button>
             </div>

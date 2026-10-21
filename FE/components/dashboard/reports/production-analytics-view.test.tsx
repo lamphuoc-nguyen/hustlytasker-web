@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import { ApiError, getProductionAnalytics, listPayrollPeriods } from "@/lib/api"
-import type { ProductionAnalytics, ReportPeriodScope } from "@/lib/api"
+import type { MyAccessResponse, ProductionAnalytics, ReportPeriodScope } from "@/lib/api"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import { emptyPeriodList, okResponse, testPeriodList } from "@/lib/test-fixtures/payroll-periods"
 import ProductionAnalyticsView from "./production-analytics-view"
@@ -12,8 +12,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, getProductionAnalytics: vi.fn(), listPayrollPeriods: vi.fn() }
 })
 
+/** The caller's resolved access (WP3.E scope line); unknown unless a test sets it. */
+const viewer = { access: null as MyAccessResponse | null }
+
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
-  useActiveWorkspace: () => ({ profile: { id: "p-1", name: "Velox Studio" }, workspaceId: "ws-1", workspaceRole: "OWNER" }),
+  useActiveWorkspace: () => ({
+    profile: { id: "p-1", name: "Velox Studio" },
+    workspaceId: "ws-1",
+    workspaceRole: "OWNER",
+    access: viewer.access,
+  }),
 }))
 
 vi.mock("@/lib/hooks/use-workspace-members", async (importOriginal) => {
@@ -55,6 +63,7 @@ const OCT_SCOPE: ReportPeriodScope = {
 }
 
 beforeEach(() => {
+  viewer.access = null
   resetPayrollPeriodsCache()
   vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(testPeriodList()))
   vi.mocked(getProductionAnalytics).mockReset()
@@ -68,6 +77,42 @@ async function pick(name: string | RegExp) {
   fireEvent.pointerDown(option)
   fireEvent.click(option)
 }
+
+describe("ProductionAnalyticsView — scope line (WP3.E, AUDIT 2.9)", () => {
+  function analyticsAccess(role: MyAccessResponse["role"], mode: "OWN" | "PROJECTS" | "WORKSPACE", managed: number[] = []): MyAccessResponse {
+    return {
+      role,
+      businessRole: role === "OWNER" ? "OWNER" : role === "ADMIN" ? "SUPERVISOR" : "EDITOR",
+      permissions: {
+        VIEW_ANALYTICS: { mode, clientIds: mode === "PROJECTS" ? [10] : [], source: "ROLE_DEFAULT" },
+      } as MyAccessResponse["permissions"],
+      managedProjectIds: managed,
+      delegation: null,
+    }
+  }
+
+  it("a Supervisor's empty analytics says why: own tasks, no managed projects set", async () => {
+    viewer.access = analyticsAccess("ADMIN", "OWN")
+    vi.mocked(getProductionAnalytics).mockResolvedValue(
+      okResponse({ ...analytics(OCT_SCOPE), tasks: 0, completed: 0, completedWithDueDate: 0, onTimeCompleted: 0 })
+    )
+    render(<ProductionAnalyticsView />)
+    expect(screen.getByText("Showing only your own tasks: no managed projects set")).toBeVisible()
+    expect(await screen.findByText("No tasks match these filters.")).toBeInTheDocument()
+  })
+
+  it("names managed projects for a Supervisor who has them, and the whole folder for an Owner", async () => {
+    vi.mocked(getProductionAnalytics).mockResolvedValue(okResponse(analytics(OCT_SCOPE)))
+    viewer.access = analyticsAccess("ADMIN", "PROJECTS", [10])
+    const { rerender } = render(<ProductionAnalyticsView />)
+    expect(screen.getByText("Showing only your managed projects")).toBeInTheDocument()
+
+    viewer.access = analyticsAccess("OWNER", "WORKSPACE")
+    rerender(<ProductionAnalyticsView />)
+    expect(screen.getByText("Your access covers the whole folder")).toBeInTheDocument()
+    await screen.findByText("Showing October 2026 · Open (default)")
+  })
+})
 
 describe("ProductionAnalyticsView — by payroll period (round C)", () => {
   it("asks for the server's default period and names the one it answered for", async () => {

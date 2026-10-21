@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { hotkeysCoreFeature, syncDataLoaderFeature } from "@headless-tree/core"
@@ -32,6 +32,7 @@ import {
   createProjectFolder,
   deleteBrandFolder,
   deleteClient,
+  getProfileMembers,
   renameBrandFolder,
   renameClient,
   setBrandFolder,
@@ -80,6 +81,10 @@ import { Label } from "@/components/ui/label"
 import CreateClientDialog from "@/components/dashboard/create-client-dialog"
 import ImportBrandsDialog from "@/components/dashboard/import-brands-dialog"
 import { useStoredString } from "@/lib/hooks/use-stored-preference"
+import { joinWithOr } from "@/lib/dashboard-nav"
+import { LOCK_BADGE_GROUP, LOCKED_ENTRY_TONE, LockBadge } from "@/components/ui/lock-badge"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useExplainTip } from "@/components/dashboard/account-menu"
 
 const EXPANDED_KEY = "velox-project-tree-expanded"
 /** A stored list never grows without bound (ids of deleted clients linger harmlessly until trimmed). */
@@ -542,15 +547,21 @@ export default function ProjectTreePanel({
             </button>
           </div>
         )}
-        {/* Editors read the tree: no +, no row menus — the server refuses their writes anyway. */}
-        {(canManage || canCreateFolder) && (
+        {/* D2 (WP3.B): creating anything here — a folder, a brand group, a brand or a project — is the agency's
+            Owners' and Admins' (folders: `canCreateFolder`; every client-tree write is also team ADMIN+ on the server,
+            the same rule as the project page's `canEditProject`). Anyone else sees the + locked, with the reason, instead
+            of a menu the server refuses. Not known yet (no agency loaded): no + at all. */}
+        {profile && !canCreateFolder && <LockedCreateButton profileId={profile.id} />}
+        {canCreateFolder && (
           /* VX-NAV-ADD-001 — the + says what each thing IS before you pick it, because "brand" and "project" are
              two levels of the same tree and the wrong one is only obvious afterwards.
              A root Folder owns a month or collection; a Brand group organizes brands inside it. */
           <DropdownMenu>
             <DropdownMenuTrigger
               title="New brand or project"
-              className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
+              aria-label="New brand or project"
+              // An outline square, not lime: the page beside the tree holds the view's one lime action (D12).
+              className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               <Plus className="size-4" />
             </DropdownMenuTrigger>
@@ -1139,5 +1150,94 @@ export default function ProjectTreePanel({
         />
       )}
     </div>
+  )
+}
+
+/** At most this many names after "Ask …". */
+const MAX_ASK_NAMES = 3
+
+/**
+ * Who may create here, and the second rule brands and projects add: every client-tree write is team ADMIN+ AND folder
+ * OWNER/ADMIN on the server (`ClientServiceImpl.createClient` / `requireFolderWriter`); creating a folder is team
+ * ADMIN+ (`canCreateFolder`). Role words are the UI's names for those roles.
+ */
+export const CREATE_LOCKED_REASON =
+  "Locked: open to agency Owners and Admins. Brands and projects also need the Owner or Supervisor role in their folder."
+
+/**
+ * The agency's Owners by name — the people who can make someone an agency Admin. Read once, and only after someone asked
+ * why the + is locked (`profileId` stays null until then). The viewer is never among them: an Owner's + isn't locked.
+ */
+function useAgencyOwnerNames(profileId: string | null): string[] {
+  const [state, setState] = useState<{ profileId: string; names: string[] } | null>(null)
+  useEffect(() => {
+    if (!profileId) return
+    let cancelled = false
+    getProfileMembers(profileId)
+      .then(({ data }) => {
+        if (cancelled) return
+        const names = data
+          .filter((member) => member.role === "OWNER")
+          .map((member) => member.displayName || member.username)
+          .filter((name): name is string => !!name)
+        setState({ profileId, names: names.slice(0, MAX_ASK_NAMES) })
+      })
+      .catch(() => {
+        // No names: the reason still reads in full, without "Ask …".
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [profileId])
+  return state && state.profileId === profileId ? state.names : []
+}
+
+/**
+ * The tree's + for someone who isn't an agency Owner or Admin (D2): in its place, not lime (it opens nothing), on the
+ * locked entry's paper with a dashed edge and the glowing corner lock — `aria-disabled`, reachable with Tab and read as
+ * "New brand or project, locked". The reason is its description and a tooltip (hover, focus, a press or a tap).
+ */
+function LockedCreateButton({ profileId }: { profileId: string }) {
+  const descriptionId = useId()
+  const [askWanted, setAskWanted] = useState(false)
+  const tip = useExplainTip(() => setAskWanted(true))
+  const names = useAgencyOwnerNames(askWanted ? profileId : null)
+  const sentence = names.length > 0 ? `${CREATE_LOCKED_REASON} Ask ${joinWithOr(names)}.` : CREATE_LOCKED_REASON
+  return (
+    <>
+      <Tooltip open={tip.open} onOpenChange={tip.onOpenChange}>
+        <TooltipTrigger
+          closeOnClick={false}
+          render={
+            <button
+              type="button"
+              data-access="locked"
+              aria-label="New brand or project, locked"
+              aria-disabled="true"
+              aria-describedby={descriptionId}
+              {...tip.triggerProps}
+              className={cn(
+                "relative flex size-7 shrink-0 items-center justify-center rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                LOCK_BADGE_GROUP,
+                LOCKED_ENTRY_TONE.surface,
+                LOCKED_ENTRY_TONE.edge,
+                LOCKED_ENTRY_TONE.name,
+                LOCKED_ENTRY_TONE.cursor
+              )}
+            />
+          }
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          <LockBadge className="absolute -top-2 -right-2" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="end" className="block max-w-[min(300px,calc(100vw-2rem))] text-pretty">
+          {sentence}
+        </TooltipContent>
+      </Tooltip>
+      {/* The reason for assistive tech, whether or not the tooltip shows. */}
+      <span id={descriptionId} hidden>
+        {sentence}
+      </span>
+    </>
   )
 }

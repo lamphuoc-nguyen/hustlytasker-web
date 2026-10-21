@@ -479,6 +479,9 @@ export type TaskStatusValue = (typeof TASK_STATUSES)[number];
  */
 export type TaskKind = "MEDIA" | "DOCUMENT" | "PARENT";
 
+/** B4r — who wrote a task's `productLink` (`Task.productLinkSource`, V69, exposed in V101). */
+export type ProductLinkSource = "EDITOR" | "MANAGER" | "REVIEW_LINK";
+
 /** Full Task detail — jobPriceUSD/profitVND are masked to `null` for non-admin callers. */
 export interface TaskResponse {
   resourceItems?: import("./task-resources").TaskResourceItem[];
@@ -499,6 +502,23 @@ export interface TaskResponse {
   fileLink: string | null;
   assigneeId: string | null;
   productLink: string | null;
+  /**
+   * B4r (V101) — who wrote `productLink`: `EDITOR` the editor's own submit by link (internal: Approve & send replaces
+   * it with the review link), `MANAGER` typed by an Owner/Supervisor (kept by the send, shown to the client),
+   * `REVIEW_LINK` the send wrote the task's /r/ link. Null = no link, or one saved before V69. Absent (undefined) from
+   * servers before V101: read that as "not known".
+   */
+  productLinkSource?: ProductLinkSource | null;
+  /**
+   * B4r — the note of the task's latest submission; null when that submission had none. An automatic move into review
+   * (C1/V1, V7, T3) and Confirm fix done are submissions without a note, so they clear it; it leaves with its editor
+   * (reassign, unassign, return, claim). Absent from servers before V101.
+   */
+  submitNote?: string | null;
+  /** B4r — when {@link submitNote} was written (server wall time, no offset); null with the note. */
+  submitNoteAt?: string | null;
+  /** B4r — who wrote {@link submitNote} (a user id); null with the note. */
+  submitNoteById?: string | null;
   exchangeRate: number;
   jobPriceUSD: number | null;
   /** Always 0 today — no code path computes this yet (see F14 Finance & Invoice). */
@@ -608,6 +628,12 @@ export interface TaskListItemResponse {
    * Only this flag: the raw client mark never comes with a list item.
    */
   clientChangesOpen?: boolean;
+  /**
+   * B1 — the client's current mark is APPROVED (portal or /r/). Never true together with `clientChangesOpen`. A client's
+   * approval never moves the task, and the flag stays true once the task is Completed, so read it with `status`; a new
+   * send or a new cut while the client holds the link resets it. Absent from servers before B1 (V101): "not known".
+   */
+  clientApproved?: boolean;
   // Status automation v2 — same meaning as on TaskResponse; `overdue` is the server's answer, never the date here.
   statusGroup?: string | null;
   pendingPay?: boolean | null;
@@ -814,6 +840,12 @@ export interface TaskMediaSummaryResponse {
   durationMs: number | null;
   /** Unresolved top-level review comments across the outputs' current versions. */
   openFeedbackCount: number;
+  /**
+   * B6 — open threads on every live version of every live output (unresolved, not deleted, top-level; internal and
+   * client alike); a trashed version or output never counts. Absent from servers before B6: fall back to
+   * `openFeedbackCount`.
+   */
+  openFeedbackAllVersions?: number;
   /** Every live output (asset), oldest first — separate deliverables, not older cuts. */
   outputs: TaskMediaOutput[];
 }
@@ -828,6 +860,8 @@ export interface TaskMediaOutput {
   thumbnailToken: string | null;
   durationMs: number | null;
   openFeedbackCount: number;
+  /** B6 — the same count as the task row's `openFeedbackAllVersions`, for this output. Absent before B6. */
+  openFeedbackAllVersions?: number;
   /**
    * VX-E10 — the output's own saved decisions, read fresh on every load: the team's (`statusId`, "Hoàn tất" = approved)
    * and the client's verdict on the current version (`reviewState`). Null before a first version.
@@ -1620,6 +1654,27 @@ export interface ReviewCommentResponse {
   mine?: boolean;
   /** Only on the response to a client's new comment on /r/: the T2 time this comment restarted. */
   reopensAt?: string | null;
+}
+
+/**
+ * B2 (V101) — one note the client saved with the portal's Request changes (`GET /api/v1/tasks/{taskId}/client-notes`,
+ * newest first). Staff only: the task read's guard, never sent to the portal or to /r/ guests. Back-filled rows
+ * (`backfill-<taskId>`) carry no version or author, and their date is the task's `clientReviewedAt`.
+ */
+export interface TaskClientNoteResponse {
+  id: string;
+  /** "PORTAL", the only value today. */
+  source: "PORTAL" | (string & {});
+  /** The note as saved (sanitized like `clientFeedback`). */
+  body: string;
+  /** The portal link's client name when the note was written (a snapshot); null on back-filled rows. */
+  authorLabel: string | null;
+  /** The output and version the portal card showed; null when it showed no media (link-only), and on back-filled rows. */
+  assetId: string | null;
+  versionId: string | null;
+  versionNumber: number | null;
+  /** When the note was saved (server wall time, no offset). */
+  createdAt: string;
 }
 
 // ─── Guest review link (/api/v1/review/share/{slug}) — the public /r/[slug] page ───

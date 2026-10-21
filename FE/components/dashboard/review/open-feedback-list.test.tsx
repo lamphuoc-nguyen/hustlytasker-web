@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import { getReviewAssetVersions, getReviewClientComments, getReviewComments } from "@/lib/api"
-import type { ReviewCommentResponse } from "@/lib/api"
+import type { ReviewCommentResponse, TaskClientNoteResponse } from "@/lib/api"
 import {
   useOpenFeedback,
   type OpenFeedback,
@@ -10,7 +10,7 @@ import {
   type OpenFeedbackOutput,
   type OpenFeedbackVersion,
 } from "@/lib/hooks/use-open-feedback"
-import { OpenFeedbackList } from "./open-feedback-list"
+import { OpenFeedbackList, portalNotesFrom } from "./open-feedback-list"
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -231,6 +231,67 @@ describe("OpenFeedbackList", () => {
     expect(first).toHaveTextContent(/^Client· portal · Oct 3Please shorten the ending$/)
     expect(within(first).queryByRole("button")).not.toBeInTheDocument()
     expect(second).toHaveTextContent("team note")
+  })
+
+  it("B2: lists every stored portal note first, newest first, each with its version, date and the client's name", () => {
+    const year = new Date().getFullYear()
+    const stored: TaskClientNoteResponse[] = [
+      { id: "n2", source: "PORTAL", body: "Round two: louder voice", authorLabel: "Brand A", assetId: "a1", versionId: "a1-v2", versionNumber: 2, createdAt: `${year}-10-21T09:30:00` },
+      { id: "n1", source: "PORTAL", body: "Round one: new logo", authorLabel: "Brand A", assetId: "a1", versionId: "a1-v1", versionNumber: 1, createdAt: `${year}-10-14T08:00:00` },
+      { id: "backfill-t1", source: "PORTAL", body: "Old note", authorLabel: null, assetId: null, versionId: null, versionNumber: null, createdAt: `${year}-09-30T10:15:00` },
+      { id: "blank", source: "PORTAL", body: "   ", authorLabel: null, assetId: null, versionId: null, versionNumber: null, createdAt: `${year}-09-29T10:15:00` },
+    ]
+    render(
+      <OpenFeedbackList
+        feedback={feedback([output("a1", "Launch cut", [v("a1", 2, true, [[comment({ body: "team note" }), "internal"]])])])}
+        authorName={authorName}
+        onSelect={vi.fn()}
+        // The task's own note is ignored once the stored notes are known: the newest of them is that request.
+        portalNote={{ body: "Round two: louder voice", at: `${year}-10-21T09:30:00` }}
+        portalNotes={portalNotesFrom(stored, { assetId: "a1", versionId: "a1-v2" })}
+      />
+    )
+    const portal = [...document.querySelectorAll<HTMLElement>('[data-slot="open-feedback-portal-note"]')]
+    expect(portal).toHaveLength(3)
+    expect(portal[0]).toHaveTextContent(/^V2 · CurrentClient· portal · Oct 21 · Brand ARound two: louder voice$/)
+    expect(portal[1]).toHaveTextContent(/^V1Client· portal · Oct 14 · Brand ARound one: new logo$/)
+    // A back-filled note has no version and no name: neither is guessed.
+    expect(portal[2]).toHaveTextContent(/^Client· portal · Sep 30Old note$/)
+    expect(portal.map((li) => li.dataset.version)).toEqual(["2", "1", undefined])
+    // Not buttons (no moment to jump to); the review notes follow them.
+    for (const li of portal) expect(within(li).queryByRole("button")).not.toBeInTheDocument()
+    const items = screen.getAllByRole("listitem")
+    expect(items[3]).toHaveTextContent("team note")
+    // The (?) says where they sit.
+    expect(screen.getByRole("button", { name: "About Open feedback" })).toHaveAccessibleDescription(
+      `${TRASH_HELP} Requests the client sent from the portal come first, newest first.`
+    )
+  })
+
+  it("B2: an empty stored list replaces the task's own note (nothing stored, nothing shown)", () => {
+    render(
+      <OpenFeedbackList
+        feedback={feedback([output("a1", "Launch cut", [v("a1", 1, true, [])])])}
+        authorName={authorName}
+        onSelect={vi.fn()}
+        portalNote={{ body: "From clientFeedback", at: "2026-10-03T10:00:00Z" }}
+        portalNotes={[]}
+      />
+    )
+    expect(document.querySelector('[data-slot="open-feedback-portal-note"]')).toBeNull()
+    expect(screen.getByText("No open notes.")).toBeVisible()
+  })
+
+  it("B2: portalNotesFrom marks only the head on screen as current", () => {
+    const note = (over: Partial<TaskClientNoteResponse>): TaskClientNoteResponse => ({
+      id: "n", source: "PORTAL", body: "x", authorLabel: null, assetId: "a1", versionId: "a1-v2", versionNumber: 2, createdAt: "2026-10-21T09:30:00", ...over,
+    })
+    expect(portalNotesFrom([note({})], { assetId: "a1", versionId: "a1-v2" })[0].current).toBe(true)
+    expect(portalNotesFrom([note({ versionId: "a1-v1", versionNumber: 1 })], { assetId: "a1", versionId: "a1-v2" })[0].current).toBe(false)
+    // Another output of the task, or no output on screen.
+    expect(portalNotesFrom([note({ assetId: "a2" })], { assetId: "a1", versionId: "a1-v2" })[0].current).toBe(false)
+    expect(portalNotesFrom([note({})], null)[0].current).toBe(false)
+    expect(portalNotesFrom([note({ versionId: null, assetId: null })], { assetId: "a1", versionId: "a1-v2" })[0].current).toBe(false)
   })
 
   it("groups the notes by output when the task has several", () => {

@@ -21,12 +21,19 @@ import {
 } from "@/components/ui/dialog"
 import { FormAlert } from "@/components/ui/form-alert"
 import { HelpTip } from "@/components/ui/help-tip"
+import { segmentClassName } from "@/components/ui/segmented-toggle"
 import { toast } from "@/components/ui/toast"
 
 /** Who an adjustment is for, and (from "Changes after lock") the snapshot row it makes up for. */
 export interface AdjustmentTarget {
   userId: string
   name: string
+  /**
+   * The person is still a member of this folder (the payroll row's `member`, or the folder's member list). A member
+   * reads their own adjustments with the reason (My pay; Salary for a payroll reader), so the dialog says so (owner O4).
+   * Someone who left can't open either, and when it isn't known the dialog promises nothing.
+   */
+  member?: boolean
   source?: {
     itemId: string
     title: string | null
@@ -50,6 +57,14 @@ export interface AdjustmentTarget {
 
 const TEXTAREA =
   "w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+
+/**
+ * Who reads the reason (owner O4, SALARY-LOCKDOWN §4.3): `payroll/me/items` returns a member's own adjustments with their
+ * reason (My pay prints "Reason: …"), and a payroll reader sees the same row on Salary. "With their pay" is true on both.
+ */
+export function reasonAudienceText(name: string): string {
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} will see this reason with their pay.`
+}
 
 /**
  * Adds an adjustment (an amount with a reason, added to or taken from an editor's base) into an OPEN period — the way to
@@ -131,6 +146,10 @@ function AdjustmentForm({
   const ids = useId()
   const amountId = `${ids}-amount`
   const reasonId = `${ids}-reason`
+  const audienceId = `${reasonId}-audience`
+  const showAudience = target.member === true
+  const reasonDescribedBy =
+    [reasonError ? `${reasonId}-error` : null, showAudience ? audienceId : null].filter(Boolean).join(" ") || undefined
 
   const isOpen = (id: string | null | undefined) => list.findPeriod(id)?.status === "OPEN"
   const period =
@@ -228,6 +247,8 @@ function AdjustmentForm({
 
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1.5 font-medium text-foreground">Amount</legend>
+          {/* The SegmentedToggle look (D12): the picked direction is NavLink-tinted with an inset ring, never lime;
+              the dialog's one lime fill is "Add adjustment". */}
           <div className="inline-flex w-fit items-center gap-1 rounded-full border border-border p-1">
             {(
               [
@@ -238,10 +259,8 @@ function AdjustmentForm({
               <label
                 key={option.value}
                 className={cn(
-                  "cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50",
-                  direction === option.value
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground"
+                  segmentClassName(direction === option.value),
+                  "cursor-pointer py-1 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
                 )}
               >
                 <input
@@ -311,12 +330,18 @@ function AdjustmentForm({
             required
             placeholder="e.g. Value lowered after the period was closed"
             aria-invalid={reasonError ? true : undefined}
-            aria-describedby={reasonError ? `${reasonId}-error` : undefined}
+            aria-describedby={reasonDescribedBy}
             className={TEXTAREA}
           />
           {reasonError && (
             <p id={`${reasonId}-error`} role="alert" className="text-xs text-destructive">
               {reasonError}
+            </p>
+          )}
+          {/* A consequence of what's typed, so it stays printed (help-tips GUIDELINE §3), not behind a (?). */}
+          {showAudience && (
+            <p id={audienceId} className="text-xs text-muted-foreground">
+              {reasonAudienceText(target.name)}
             </p>
           )}
         </div>

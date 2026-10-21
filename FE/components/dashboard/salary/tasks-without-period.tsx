@@ -187,7 +187,8 @@ export default function TasksWithoutPeriod({
                   placeholder="Select an open period"
                   disabled={assigning}
                 />
-                <Button size="sm" onClick={assign} disabled={!target || chosen.length === 0 || assigning}>
+                {/* Outline (D12): the Salary page keeps its one lime fill for the period step. */}
+                <Button variant="outline" size="sm" onClick={assign} disabled={!target || chosen.length === 0 || assigning}>
                   {assigning ? "Assigning..." : "Assign period"}
                 </Button>
               </div>

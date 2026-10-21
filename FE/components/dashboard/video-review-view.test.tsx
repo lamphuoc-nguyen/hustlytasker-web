@@ -5,11 +5,13 @@ import type {
   ReviewAssetVersionItem,
   ReviewAssetVersionsResponse,
   ReviewCommentResponse,
+  TaskClientNoteResponse,
   TaskResponse,
   TaskReviewAssetResponse,
   WorkspaceSettingsResponse,
 } from "@/lib/api"
 import {
+  ApiError,
   approveAndSendToClient,
   confirmReviewFixDone,
   getCommentUnreadCounts,
@@ -18,11 +20,12 @@ import {
   getReviewClientComments,
   getReviewComments,
   getTask,
+  getTaskClientNotes,
   getWorkspaceSettings,
 } from "@/lib/api"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { NO_VERSION_SEND_BACK } from "@/lib/next-step"
-import VideoReviewView, { submitAfterUploadStep } from "@/components/dashboard/video-review-view"
+import VideoReviewView, { productLinkLabel, submitAfterUploadStep } from "@/components/dashboard/video-review-view"
 
 // The video review page with one ready cut waiting for the team's decision (A2), seen by a workspace owner. Media,
 // drawing and the other panels have their own tests — here they only need to exist. Who is looking (user, board role,
@@ -59,12 +62,19 @@ vi.mock("@/components/dashboard/task-view/task-view-header", () => ({
     leftActions,
     status,
     rightActions,
+    turnFacts,
   }: {
     leftActions?: React.ReactNode
     status?: React.ReactNode
     rightActions?: React.ReactNode
+    turnFacts?: { callerCanSendToClient?: boolean | null; settings?: { extendedEditorPermissions?: boolean | null } | null }
   }) => (
-    <header data-testid="task-view-header">
+    <header
+      data-testid="task-view-header"
+      // CO-15 / CO-16: what the page hands the header for its turn words.
+      data-turn-send={turnFacts ? String(turnFacts.callerCanSendToClient) : "(none)"}
+      data-turn-extended={turnFacts ? String(turnFacts.settings?.extendedEditorPermissions) : "(none)"}
+    >
       {leftActions}
       {status}
       {rightActions}
@@ -162,6 +172,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getCommentUnreadCounts: vi.fn(async () => ({ code: 200, message: "OK", data: {} })),
     // At Sent to client the page asks once whether the client's link still works; left pending = the link is live.
     getReviewClientLink: vi.fn(() => new Promise(() => {})),
+    getTaskClientNotes: vi.fn(),
   }
 })
 
@@ -177,6 +188,8 @@ beforeEach(() => {
   vi.mocked(getReviewComments).mockImplementation(async () => ok([]))
   vi.mocked(getReviewClientComments).mockImplementation(async () => ok([]))
   vi.mocked(getCommentUnreadCounts).mockImplementation(async () => ok({}))
+  // B2: by default the API has no client-notes route (a server before V101) — the page keeps the task's own note.
+  vi.mocked(getTaskClientNotes).mockReset().mockRejectedValue(new ApiError(404, "Not Found"))
   vi.mocked(getReviewAssetVersions).mockClear()
   vi.mocked(getReviewComments).mockClear()
   vi.mocked(getCommentUnreadCounts).mockClear()
@@ -1161,5 +1174,243 @@ describe("VideoReviewView — Confirm fix done counts are read as it opens (WP2.
     const dialog = await screen.findByRole("dialog", { name: "Confirm fix done?" })
     await waitFor(() => expect(getReviewAssetVersions).toHaveBeenCalledTimes(3))
     expect(await within(dialog).findByText("V1: 3 open")).toBeVisible()
+  })
+})
+
+/* ---- WP3.H: the new backend fields (B2, B4r) and the carry-over items CO-13, CO-15, CO-16 ---- */
+
+describe("VideoReviewView — B2: every stored portal note in Open feedback", () => {
+  it("lists them first, newest first, each with its version (\"Current\" on the head) and date, without the task's copy", async () => {
+    serveTwoVersions()
+    const year = new Date().getFullYear()
+    const stored: TaskClientNoteResponse[] = [
+      { id: "n2", source: "PORTAL", body: "Please use the new logo.", authorLabel: "Brand A", assetId: "asset-1", versionId: "v-2", versionNumber: 2, createdAt: `${year}-10-18T09:00:00` },
+      { id: "n1", source: "PORTAL", body: "Shorter intro", authorLabel: "Brand A", assetId: "asset-1", versionId: "v-1", versionNumber: 1, createdAt: `${year}-10-10T09:00:00` },
+    ]
+    vi.mocked(getTaskClientNotes).mockResolvedValue(ok(stored))
+    await renderCase({
+      as: EDITOR,
+      task: {
+        status: A6,
+        clientReview: "CHANGES",
+        clientFeedback: "Please use the new logo.",
+        clientReviewedAt: `${year}-10-18T09:00:00`,
+      },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+    })
+    // Not read before the list shows.
+    expect(getTaskClientNotes).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+    await waitFor(() => expect(region.querySelectorAll('[data-slot="open-feedback-portal-note"]')).toHaveLength(2))
+    expect(getTaskClientNotes).toHaveBeenCalledWith("task-1")
+    const portal = [...region.querySelectorAll<HTMLElement>('[data-slot="open-feedback-portal-note"]')]
+    expect(portal[0]).toHaveTextContent(/V2 · Current.*Client.*portal.*Oct 18.*Brand A.*Please use the new logo\./)
+    expect(portal[1]).toHaveTextContent(/V1.*Client.*portal.*Oct 10.*Shorter intro/)
+    // The task's own clientFeedback is the newest stored note: it isn't listed twice.
+    expect(within(region).getAllByText("Please use the new logo.")).toHaveLength(1)
+    const first = within(region).getByRole("list", { name: "Open notes" }).firstElementChild!
+    expect(first).toBe(portal[0])
+    await waitFor(() => expect(feedbackNotes(region)).toHaveLength(4))
+    // The tab counts the list's own entries: 2 portal notes + 4 review notes.
+    expect(screen.getByRole("tab", { name: "Open feedback" })).toHaveTextContent("6")
+  })
+
+  it("a server before V101: the task's own portal note, as before (only while the request is open and dated)", async () => {
+    serveTwoVersions()
+    await renderCase({
+      as: EDITOR,
+      task: {
+        status: A6,
+        clientReview: "CHANGES",
+        clientFeedback: "Please use the new logo.",
+        clientReviewedAt: `${new Date().getFullYear()}-10-18T09:00:00Z`,
+      },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+    })
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+    await waitFor(() => expect(feedbackNotes(region)).toHaveLength(4))
+    const portal = region.querySelectorAll<HTMLElement>('[data-slot="open-feedback-portal-note"]')
+    expect(portal).toHaveLength(1)
+    expect(portal[0]).toHaveTextContent(/^Client· portal · Oct 18Please use the new logo\.$/)
+  })
+})
+
+describe("VideoReviewView — B4r: who saved the link, and the note of the latest submission", () => {
+  it("the editor's own submission by link: \"Submitted link\", with the note, who wrote it and the day", async () => {
+    await renderCase({
+      as: OWNER,
+      task: {
+        productLink: "https://drive.example.com/file/abc",
+        productLinkSource: "EDITOR",
+        submitNote: "Music is a placeholder.",
+        submitNoteAt: "2026-10-21T09:30:00",
+        submitNoteById: "editor",
+      },
+      asset: null,
+    })
+    const card = document.querySelector<HTMLElement>('[data-slot="submission"]')!
+    expect(within(card).getByText("Submitted link")).toBeVisible()
+    expect(within(card).queryByText("Delivery link")).toBeNull()
+    expect(within(card).getByRole("link", { name: /drive\.example\.com\/file\/abc/ })).toHaveAttribute(
+      "href",
+      "https://drive.example.com/file/abc"
+    )
+    const note = card.querySelector<HTMLElement>('[data-slot="submit-note"]')!
+    expect(note).toHaveTextContent(/^Submission note · Eddie · Oct 21, 2026Music is a placeholder\.$/)
+  })
+
+  it("a link a manager typed stays the neutral \"Delivery link\"", async () => {
+    await renderCase({
+      as: OWNER,
+      task: { productLink: "https://drive.example.com/file/abc", productLinkSource: "MANAGER", submitNote: null },
+      asset: null,
+    })
+    expect(screen.getByText("Delivery link")).toBeVisible()
+    expect(screen.queryByText("Submitted link")).toBeNull()
+    expect(document.querySelector('[data-slot="submit-note"]')).toBeNull()
+  })
+
+  it("a cut submitted with a note: the note under the step, \"You\" for its writer; no link row", async () => {
+    await renderCase({
+      as: EDITOR,
+      task: {
+        productLink: null,
+        productLinkSource: null,
+        submitNote: "  Colour pass still to come.  ",
+        submitNoteAt: "2026-10-20T16:00:00",
+        submitNoteById: "editor",
+      },
+      asset: { callerCanSendToClient: false },
+    })
+    await waitFor(() => expect(document.querySelector('[data-slot="submit-note"]')).not.toBeNull())
+    const note = document.querySelector<HTMLElement>('[data-slot="submit-note"]')!
+    expect(note).toHaveTextContent(/^Submission note · You · Oct 20, 2026Colour pass still to come\.$/)
+    expect(document.querySelector('[data-slot="delivery-link"]')).toBeNull()
+  })
+
+  it("a writer who isn't on the roster is left out, never guessed", async () => {
+    await renderCase({
+      as: OWNER,
+      task: { productLinkSource: null, submitNote: "Done.", submitNoteAt: "2026-10-20T16:00:00", submitNoteById: "someone-else" },
+    })
+    await waitFor(() => expect(document.querySelector('[data-slot="submit-note"]')).not.toBeNull())
+    const note = document.querySelector<HTMLElement>('[data-slot="submit-note"]')!
+    expect(note).toHaveTextContent(/^Submission note · Oct 20, 2026Done\.$/)
+  })
+
+  it("only while the task waits for a decision: none at Fixing internal feedback", async () => {
+    await renderCase({
+      as: EDITOR,
+      task: { status: A3, productLinkSource: null, submitNote: "Old round's note", submitNoteAt: "2026-10-20T16:00:00", submitNoteById: "editor" },
+      asset: { callerCanSendToClient: false },
+    })
+    expect(document.querySelector('[data-slot="submit-note"]')).toBeNull()
+    expect(screen.queryByText("Old round's note")).toBeNull()
+  })
+
+  it("names the link by who saved it", () => {
+    expect(productLinkLabel("EDITOR")).toBe("Submitted link")
+    expect(productLinkLabel("MANAGER")).toBe("Delivery link")
+    expect(productLinkLabel("REVIEW_LINK")).toBe("Delivery link")
+    expect(productLinkLabel(null)).toBe("Delivery link")
+    expect(productLinkLabel(undefined)).toBe("Delivery link")
+  })
+})
+
+describe("VideoReviewView — CO-13: the fix is up with T3 off", () => {
+  it("Fixing internal feedback, the editor: V1 holds the notes, V2 is up — press Confirm fix done, the one lime", async () => {
+    serveTwoVersions({ v2Notes: false })
+    await renderCase({
+      as: EDITOR,
+      task: { status: A3 },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+      settings: { autoSubmitRevisedVersions: false },
+    })
+    await waitFor(() => expect(stripLine()).toBe("Your turn: press Confirm fix done."))
+    expect(screen.getByRole("button", { name: "About next step" })).toHaveAccessibleDescription(
+      "It marks the open notes resolved and moves the task to Internal feedback fixed."
+    )
+    const confirm = screen.getByRole("button", { name: "Confirm fix done" })
+    expect(limeButtons()).toEqual([confirm])
+    expect(screen.getByRole("button", { name: "New Version" }).className).not.toContain("text-primary-foreground")
+  })
+
+  it("the newest version still holds notes: upload first, as before (Upload stays the lime)", async () => {
+    serveTwoVersions()
+    await renderCase({
+      as: EDITOR,
+      task: { status: A3 },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+      settings: { autoSubmitRevisedVersions: false },
+    })
+    await waitFor(() => expect(getReviewComments).toHaveBeenCalledWith("v-2"))
+    await waitFor(() => expect(stripLine()).toBe("Your turn: upload a new version, then press Confirm fix done."))
+    expect(limeButtons()).toEqual([screen.getByRole("button", { name: "New Version" })])
+  })
+
+  it("T3 on or unknown, or a manager viewing: the notes aren't read for it and nothing changes", async () => {
+    serveTwoVersions({ v2Notes: false })
+    await renderCase({
+      as: EDITOR,
+      task: { status: A3 },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+      settings: { autoSubmitRevisedVersions: true },
+    })
+    await waitFor(() => expect(stripLine()).toBe("Your turn: upload a new version with the fixes."))
+    expect(getReviewComments).not.toHaveBeenCalledWith("v-1")
+    cleanup()
+
+    await renderCase({ as: SUPERVISOR, task: { status: A3 }, asset: ON_V2, settings: { autoSubmitRevisedVersions: false } })
+    await waitFor(() => expect(stripLine()).toBe("With Eddie for fixes."))
+    expect(getReviewComments).not.toHaveBeenCalledWith("v-1")
+    expect(screen.getByRole("button", { name: "Confirm fix done" }).className).not.toContain("text-primary-foreground")
+  })
+
+  it("Client requested changes, the editor, no client mark: V2 is up — press Confirm fix done", async () => {
+    serveTwoVersions({ v2Notes: false })
+    await renderCase({
+      as: EDITOR,
+      task: { status: A6, clientReview: null },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+      settings: { autoSubmitRevisedVersions: false },
+    })
+    await waitFor(() => expect(stripLine()).toBe("Your turn: press Confirm fix done."))
+    expect(limeButtons()).toEqual([screen.getByRole("button", { name: "Confirm fix done" })])
+  })
+
+  it("Client requested changes with the client's mark: V2 is the cut the client saw (V1's notes left open) — upload, not Confirm", async () => {
+    serveTwoVersions({ v2Notes: false })
+    await renderCase({
+      as: EDITOR,
+      task: { status: A6, clientReview: "CHANGES" },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+      settings: { autoSubmitRevisedVersions: false },
+    })
+    await waitFor(() => expect(stripLine()).toBe("Your turn: upload a new version with the fixes."))
+    // The notes aren't read for it, and Upload stays the one lime.
+    expect(getReviewComments).not.toHaveBeenCalledWith("v-1")
+    expect(limeButtons()).toEqual([screen.getByRole("button", { name: "New Version" })])
+    expect(screen.getByRole("button", { name: "Confirm fix done" }).className).not.toContain("text-primary-foreground")
+  })
+})
+
+describe("VideoReviewView — CO-15 / CO-16: the header's turn from what the page read", () => {
+  it("hands the overlay header the server's send answer and the board's switches", async () => {
+    await renderCase({
+      as: EDITOR,
+      variant: "overlay",
+      asset: { callerCanSendToClient: true },
+      settings: { extendedEditorPermissions: true },
+    })
+    const header = screen.getByTestId("task-view-header")
+    await waitFor(() => expect(header).toHaveAttribute("data-turn-extended", "true"))
+    expect(header).toHaveAttribute("data-turn-send", "true")
+  })
+
+  it("no version yet: the send answer stays unknown (the header falls back to the board role)", async () => {
+    await renderCase({ as: EDITOR, variant: "overlay", task: { status: IN_PROGRESS }, asset: null })
+    expect(screen.getByTestId("task-view-header")).toHaveAttribute("data-turn-send", "undefined")
   })
 })

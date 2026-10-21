@@ -15,6 +15,7 @@ import { Card } from "@/components/ui/card"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { ReportPeriodPicker, ReportScopeNote, useReportPeriod } from "@/components/dashboard/payroll/report-period"
+import { ViewScopeLine } from "@/components/dashboard/profile/your-access-card"
 import {
   NoProfile,
   NoWorkspace,
@@ -103,6 +104,8 @@ export default function TeamPerformanceView({ clientId, projectFolderId }: ViewL
               content="Completed tasks within your access and the selected project or subfolder."
             />
           </div>
+          {/* WP3.E: whose tasks this view covers, from the caller's VIEW_WORKLOAD scope (AUDIT 2.9). */}
+          <ViewScopeLine access={access} view="WORKLOAD" className="mt-1" />
           <ReportScopeNote scope={period.scope} className="mt-1 text-xs text-muted-foreground" />
         </div>
         <ReportPeriodPicker workspaceId={workspaceId} state={period} triggerClassName="h-9" />

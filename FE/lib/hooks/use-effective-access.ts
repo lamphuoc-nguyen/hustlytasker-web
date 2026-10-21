@@ -17,6 +17,7 @@ export const VIEW_NOT_PERMITTED_CODE = 1615
 export interface EffectiveAccessState {
   /** The caller's resolved access in `workspaceId`; null while loading, on error, or without a workspace. */
   access: MyAccessResponse | null
+  /** True until the first answer for `workspaceId`, and again while the re-read after a refusal is in flight. */
   loading: boolean
   /** Re-read now (after a change the caller made, or when a view was refused). */
   refresh: () => void
@@ -31,9 +32,16 @@ export interface EffectiveAccessState {
  * The caller's effective access (`GET /workspaces/{ws}/me/access`), kept fresh: loaded on workspace switch, re-read when the
  * window regains focus, every {@link ACCESS_REFRESH_MS} while visible, and on any 1615. The server stays the gate — this only
  * decides what to show. A failed read keeps the last good value for the same workspace (never another workspace's).
+ *
+ * After a refusal (a 1615, or an {@link ACCESS_DENIED_EVENT}) the cached rights are dropped at once (fail closed) and
+ * `loading` stays true until the re-read answers (CO-11), so a page shows its skeleton instead of a "couldn't check"
+ * error in between. If that re-read fails, `loading` turns false with no access: the page's error and Retry show.
  */
 export function useEffectiveAccess(workspaceId: string | null): EffectiveAccessState {
-  const [result, setResult] = useState<{ workspaceId: string; data: MyAccessResponse | null } | null>(null)
+  // `rereading`: the rights were dropped after a refusal and the re-read hasn't answered yet.
+  const [result, setResult] = useState<{ workspaceId: string; data: MyAccessResponse | null; rereading?: true } | null>(
+    null
+  )
   // Only the newest request may write: a slow answer for an older workspace or an older read never wins.
   const requestSeq = useRef(0)
 
@@ -46,12 +54,17 @@ export function useEffectiveAccess(workspaceId: string | null): EffectiveAccessS
         // An unchanged answer keeps the previous object, so the 60 s / focus re-reads do not re-render every consumer
         // of the workspace context.
         setResult((prev) =>
-          prev && prev.workspaceId === workspaceId && sameAccess(prev.data, res.data) ? prev : { workspaceId, data: res.data }
+          prev && prev.workspaceId === workspaceId && !prev.rereading && sameAccess(prev.data, res.data)
+            ? prev
+            : { workspaceId, data: res.data }
         )
       })
       .catch(() => {
         if (seq !== requestSeq.current) return
-        setResult((prev) => (prev && prev.workspaceId === workspaceId ? prev : { workspaceId, data: null }))
+        // Keep the last good value, except after a refusal: then nothing (still fail closed), and no longer loading.
+        setResult((prev) =>
+          prev && prev.workspaceId === workspaceId && !prev.rereading ? prev : { workspaceId, data: null }
+        )
       })
   }, [workspaceId])
 
@@ -71,7 +84,7 @@ export function useEffectiveAccess(workspaceId: string | null): EffectiveAccessS
   const invalidate = useCallback(() => {
     if (!workspaceId) return
     // A refusal is positive evidence that cached rights are stale. Fail closed even if the re-read fails.
-    setResult({ workspaceId, data: null })
+    setResult({ workspaceId, data: null, rereading: true })
     load()
   }, [workspaceId, load])
 
@@ -96,7 +109,7 @@ export function useEffectiveAccess(workspaceId: string | null): EffectiveAccessS
   const current = result && workspaceId && result.workspaceId === workspaceId ? result : null
   return {
     access: current?.data ?? null,
-    loading: workspaceId !== null && current === null,
+    loading: workspaceId !== null && (current === null || current.rereading === true),
     refresh: load,
     handleAccessError,
   }

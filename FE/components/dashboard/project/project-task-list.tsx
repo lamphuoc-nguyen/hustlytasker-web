@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import type { DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core"
 import Link from "next/link"
 import {
@@ -20,6 +20,7 @@ import {
   FolderOpen,
   Link2,
   Loader2,
+  Lock,
   MessageSquare,
   MessageSquareWarning,
   Pencil,
@@ -78,6 +79,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import { avatarStyle } from "@/components/dashboard/client-tier"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
@@ -208,13 +210,18 @@ export function dueText(deadline: string | null | undefined): string {
 }
 
 /**
- * The Open feedback cell (D10): the open review notes on the current version(s), as words. One output names its
- * version ("V3 · 2 open"); several outputs can't share one version number, so they say where the count comes from
- * ("2 open on current versions", PLAN-REVIEW #23). Null when nothing is open (the cell shows "—").
+ * The Open feedback cell (D10): the open review notes, as words. While every open note sits on the current version(s),
+ * one output names its version ("V3 · 2 open") and several say where the count comes from ("2 open on current versions",
+ * PLAN-REVIEW #23). B6: once notes stay open on an older version too, the cell counts every live version ("5 open across
+ * versions"), so the notes left on V1 don't drop out of the count when V2 lands. A server before B6 sends no
+ * `openFeedbackAllVersions`: the current versions' count, as before. Null when nothing is open (the cell shows "—").
  */
 export function openFeedbackText(summary: TaskMediaSummaryResponse | undefined): string | null {
-  const open = summary?.openFeedbackCount ?? 0
-  if (!summary || open <= 0) return null
+  if (!summary) return null
+  const open = summary.openFeedbackCount ?? 0
+  const allVersions = typeof summary.openFeedbackAllVersions === "number" ? summary.openFeedbackAllVersions : null
+  if (allVersions !== null && allVersions > open) return `${allVersions} open across versions`
+  if (open <= 0) return null
   if ((summary.outputCount ?? 0) > 1) return `${open} open on current versions`
   return summary.latestVersion ? `V${summary.latestVersion} · ${open} open` : `${open} open`
 }
@@ -238,8 +245,8 @@ export interface RowTurnContext {
 /**
  * D9 — who acts next on a list row or board card, as the chip's words ("with you", "with Linh", "with the client",
  * "with a manager", "in review"), from lib/task-turn.ts. Null when there is nothing true to say yet (an unknown turn,
- * a name not loaded, a Sent to client task before the list knows the client's answer): the chip then shows the
- * status alone.
+ * a name not loaded, a Sent to client task on a server that doesn't send B1's `clientApproved`): the chip then shows the
+ * status alone. B1 (CO-17): at Sent to client an approval is a manager's turn (Mark complete), else the client's.
  */
 export function rowTurnLabel(task: TaskListItemResponse, context: RowTurnContext): string | null {
   const turn = whoseTurn({
@@ -247,8 +254,9 @@ export function rowTurnLabel(task: TaskListItemResponse, context: RowTurnContext
     assigneeId: task.assigneeId,
     managerId: task.managerId ?? null,
     isArchived: task.isArchived,
-    // List items carry only the "changes open" flag, never the raw client mark (lib/api/types.ts).
+    // List items carry the "changes open" flag and B1's "approved" flag, never the raw client mark (lib/api/types.ts).
     clientChangesOpen: task.clientChangesOpen,
+    clientApproved: task.clientApproved,
     settings: context.settings,
     callerCanSendToClient: context.viewerManagesBoard ? true : undefined,
   })
@@ -894,6 +902,67 @@ function stopInField(e: React.SyntheticEvent) {
   if ((e.target as HTMLElement).closest("input, textarea, [contenteditable='true']")) e.stopPropagation()
 }
 
+/** Keeps a press on a control from starting a row drag or reaching the row's keyboard handling. */
+function stopRowGesture(e: React.SyntheticEvent) {
+  e.stopPropagation()
+}
+
+/**
+ * CO-14 — why a read-only status cell can't be changed here: a small lock after the chip whose reason opens as a tip
+ * (hover, Tab, Enter; a tap toggles it on touch), inside the cell as GUIDELINE "Tables" has it. A press never starts a
+ * row drag. The reason is also the button's and the chip's accessible description (`descriptionId`, rendered by the
+ * caller). Presentation only: the reason comes from `statusMenuLockedReason`, which no rule here changes.
+ */
+export function StatusLockTip({ reason, descriptionId }: { reason: string; descriptionId: string }) {
+  const [open, setOpen] = useState(false)
+  // The pointer that started the press: a touch or pen tap toggles; a mouse already opened it by hovering.
+  const pointerType = useRef("")
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        type="button"
+        data-slot="status-lock"
+        aria-label="Why the status is locked"
+        aria-describedby={descriptionId}
+        closeOnClick={false}
+        onPointerDown={(event) => {
+          pointerType.current = event.pointerType
+          event.stopPropagation()
+        }}
+        onMouseDown={stopRowGesture}
+        onTouchStart={stopRowGesture}
+        onKeyDown={(event) => {
+          event.stopPropagation()
+          if (event.key === "Escape") setOpen(false)
+        }}
+        onClick={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          const by = pointerType.current
+          pointerType.current = ""
+          if (by === "touch" || by === "pen") setOpen((current) => !current)
+          else setOpen(true)
+        }}
+        className={cn(
+          // A 14 px glyph with a larger invisible hit area for fingers, as HelpTip.
+          "relative inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-full text-muted-foreground transition-colors outline-none",
+          "hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:text-foreground",
+          "after:absolute after:-inset-1.5 after:content-['']"
+        )}
+      >
+        <Lock aria-hidden="true" className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        sideOffset={6}
+        className="block w-max max-w-[min(300px,calc(100vw-2rem))] text-left text-[13px] leading-snug font-normal text-pretty whitespace-normal"
+      >
+        {reason}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** Wraps an inline control so clicking or typing in it doesn't also open the task. */
 function Cell({ children }: { children: React.ReactNode }) {
   return (
@@ -977,6 +1046,9 @@ function TaskRow({
     ? [status, ...statusTargets].map((value) => ({ value, label: TASK_STATUS_LABELS[value] }))
     : []
   const statusLockedReason = statusEditable ? null : statusMenuLockedReason(task, actor)
+  // CO-14: the read-only cell's reason, shown by a lock tip after the chip (never only in a title=).
+  const statusLockReason = statusLockedReason ?? (inReviewPipeline ? "Changes from the Video Review page" : null)
+  const statusLockId = useId()
   // D9: the exact status plus who acts next, on the stage's own hue — the same words wherever this task shows.
   const turn = rowTurnLabel(task, { viewerId: currentUserId, membersById, settings: turnSettings, viewerManagesBoard: canManage })
   const chipStyle = statusChipStyle(task.status)
@@ -1232,12 +1304,23 @@ function TaskRow({
         </Cell>
       )
     }
+    if (!statusLockReason) {
+      return (
+        <span className="flex min-w-0">
+          <StatusChip status={task.status} turn={turn} />
+        </span>
+      )
+    }
     return (
-      <span
-        className="flex min-w-0"
-        title={statusLockedReason ?? (inReviewPipeline ? "Changes from the Video Review page" : undefined)}
-      >
-        <StatusChip status={task.status} turn={turn} />
+      <span data-slot="status-locked" className="flex min-w-0 items-center gap-1">
+        {/* The chip keeps the reason as its description; the lock after it shows it (CO-14). */}
+        <span className="flex min-w-0" aria-describedby={statusLockId}>
+          <StatusChip status={task.status} turn={turn} />
+        </span>
+        <StatusLockTip reason={statusLockReason} descriptionId={statusLockId} />
+        <span id={statusLockId} hidden>
+          {statusLockReason}
+        </span>
       </span>
     )
   }

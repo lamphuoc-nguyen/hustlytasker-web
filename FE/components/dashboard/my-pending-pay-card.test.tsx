@@ -20,11 +20,18 @@ vi.mock("@/lib/hooks/use-entitlements", () => ({
   useEntitlements: () => ({ hasFeature: () => plan.payroll, loading: false, entitlements: null }),
 }))
 
+/** The agency role and folder Money the card reads for its link (CO-12); unknown by default. */
+const who: { profileRole: string | undefined; money: string | null } = { profileRole: undefined, money: null }
+
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => ({
-    profile: { id: "p-1", name: "Velox Studio" },
+    profile: { id: "p-1", name: "Velox Studio", role: who.profileRole },
     workspaceId: "ws-1",
     workspaces: [{ id: "ws-1", name: "Velox Studio" }],
+    access:
+      who.money === null
+        ? null
+        : { role: "MEMBER", permissions: { VIEW_MONEY: { mode: who.money, clientIds: [], source: "OWNER" } } },
   }),
 }))
 
@@ -60,6 +67,8 @@ function pay(overrides: Partial<MyPendingPayResponse> = {}): MyPendingPayRespons
 
 beforeEach(() => {
   plan.payroll = true
+  who.profileRole = undefined
+  who.money = null
   resetPayrollPeriodsCache()
   vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(testPeriodList()))
   vi.mocked(getMyPendingPay).mockReset().mockResolvedValue(okResponse(pay()))
@@ -250,6 +259,40 @@ describe("MyPendingPayCard (My pay)", () => {
     rerender(<MyPendingPayCard periodId="pp-oct" onPeriodChange={onPeriodChange} />)
     await waitFor(() => expect(getMyPendingPay).toHaveBeenLastCalledWith("ws-1", "pp-oct"))
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Period" })).toHaveTextContent("October 2026"))
+  })
+
+  describe("CO-12: a summary that links to the full screen, named after what that route shows", () => {
+    it("links a non-reader (agency USER) to My pay", async () => {
+      who.profileRole = "USER"
+      render(<MyPendingPayCard />)
+      const link = screen.getByRole("link", { name: "Open My pay" })
+      expect(link).toHaveAttribute("href", "/dashboard/salary")
+      // The summary stays: the figures are still on the card.
+      expect(await screen.findByRole("heading", { name: "In progress" })).toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Open Salary" })).not.toBeInTheDocument()
+    })
+
+    it.each(["OFF", "OWN", "PROJECTS"])("links an agency Admin without Money on the whole folder (%s) to My pay", (money) => {
+      who.profileRole = "ADMIN"
+      who.money = money
+      render(<MyPendingPayCard />)
+      expect(screen.getByRole("link", { name: "Open My pay" })).toHaveAttribute("href", "/dashboard/salary")
+    })
+
+    it("links a payroll reader (agency Admin with Money on the whole folder) to Salary", () => {
+      who.profileRole = "ADMIN"
+      who.money = "WORKSPACE"
+      render(<MyPendingPayCard />)
+      expect(screen.getByRole("link", { name: "Open Salary" })).toHaveAttribute("href", "/dashboard/salary")
+      expect(screen.queryByRole("link", { name: "Open My pay" })).not.toBeInTheDocument()
+    })
+
+    it("shows no link while it isn't known which screen the route would show", () => {
+      who.profileRole = "OWNER"
+      who.money = null
+      render(<MyPendingPayCard />)
+      expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    })
   })
 
   it("is not shown on a plan without payroll", () => {

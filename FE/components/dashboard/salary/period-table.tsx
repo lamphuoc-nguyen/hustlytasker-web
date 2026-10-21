@@ -65,6 +65,16 @@ import { toast } from "@/components/ui/toast"
 
 type StatusFilter = "ALL" | "PAID" | "UNPAID"
 
+/**
+ * CO-10 (WP3.F): what the Pending column counts, behind its header's (?) (help-tips GUIDELINE "Tables"). The server sums
+ * the editor's tasks of this period in TaskStatusCatalog.PENDING_PAY (Waiting to assign, Assigned, In progress, Revision
+ * and every review step): not yet completed, cancelled tasks left out. Overdue tasks wait outside it (OVERDUE_PAY_NOTE).
+ */
+export const PENDING_COLUMN_HELP = [
+  "Value of this editor's tasks in this period that aren't completed yet. Cancelled tasks aren't counted.",
+  OVERDUE_PAY_NOTE,
+]
+
 /** A row the bulk "Record payments" may pay with the computed base (no override, so no reason needed). */
 export function isBulkPayable(row: PayrollPeriodEditorRow): boolean {
   return (
@@ -379,15 +389,19 @@ export default function PeriodTable({
         // back into the flow; they're counted under it so the gap is seen, not found.
         accessorFn: (row) => row.pendingRevenue,
         id: "pending",
-        header: ({ column }) => <DataGridColumnHeader title="Pending" visibility column={column} />,
+        // The tip sits beside the header's menu button, never inside it (its "About …" name would join the button's).
+        header: ({ column }) => (
+          <div className="flex h-full items-center gap-0.5">
+            <DataGridColumnHeader title="Pending" visibility column={column} />
+            <HelpTip topic="Pending" content={PENDING_COLUMN_HELP} />
+          </div>
+        ),
         cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollPeriodEditorRow> }) => {
           const r = row.original
           const overdue = overdueNotCountedText(r.overdueExcludedCount, formatMoney(r.overdueExcludedRevenue, "VND"))
           return (
             <div className="flex flex-col items-end">
-              <span className="tabular-nums text-foreground" title="Value of this editor's tasks still in progress or in review">
-                {formatMoney(r.pendingRevenue, "VND")}
-              </span>
+              <span className="tabular-nums text-foreground">{formatMoney(r.pendingRevenue, "VND")}</span>
               {overdue && (
                 <span className="text-right text-[11px] text-destructive tabular-nums" title={OVERDUE_PAY_NOTE}>
                   {overdue}
@@ -459,8 +473,11 @@ export default function PeriodTable({
             )
           }
           const nothing = r.unpaidReasons.includes("NOTHING_TO_PAY") || (r.total === 0 && r.base === 0)
+          // Outline, enabled or not (WP3.F, E8): one button per row would paint the table lime, and the page's one lime
+          // fill is the period's next step (Calculate bonuses, then Close period).
           return (
             <Button
+              variant="outline"
               size="sm"
               className="w-full"
               disabled={!payable || nothing}
@@ -590,8 +607,10 @@ export default function PeriodTable({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {/* Outline beside the period's lime step; the confirmation it opens holds its own one lime button. */}
             <Button
               ref={bulkButtonRef}
+              variant="outline"
               size="sm"
               onClick={() => setConfirmOpen(true)}
               disabled={selectedPayable.length === 0 || bulkPaying}

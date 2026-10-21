@@ -274,6 +274,58 @@ describe("WP1.C — the stage pill says who acts next (D9)", () => {
     expect(getWorkspaceSettings).toHaveBeenCalledWith("october")
   })
 
+  it("CO-15: the page's own send answer for an Editor with extended permissions names the Manager, never \"in review\"", () => {
+    me.user = { id: "editor", displayName: "Linh", username: "linh", avatarUrl: null }
+    ws.workspaceRole = "MEMBER"
+    const current = placed({ status: "Đã nộp video (nội bộ)" })
+    header(current, {
+      status: <TaskStageSelect task={current} canEdit={false} onChanged={vi.fn()} />,
+      turnFacts: { callerCanSendToClient: true, settings: { extendedEditorPermissions: true } },
+    })
+    // The server said this editor may send: the review is the Manager's, and the editor may send too (the strip says so).
+    expect(chip()).toHaveTextContent("Submitted for review · with Mia")
+    expect(chip()).not.toHaveTextContent("in review")
+  })
+
+  it("CO-16: given the page's switches, the header doesn't read them again; without them it reads them as before", async () => {
+    me.user = { id: "editor", displayName: "Linh", username: "linh", avatarUrl: null }
+    ws.workspaceRole = "MEMBER"
+    const current = placed({ status: "Đã nộp video (nội bộ)" })
+    const view = header(current, {
+      status: <TaskStageSelect task={current} canEdit={false} onChanged={vi.fn()} />,
+      turnFacts: { settings: { extendedEditorPermissions: false } },
+    })
+    // At once — no request of its own.
+    expect(chip()).toHaveTextContent("Submitted for review · with Mia")
+    expect(getWorkspaceSettings).not.toHaveBeenCalled()
+
+    // The page's switches still loading (null): the status alone, and still no second read.
+    view.rerender(
+      <TaskViewHeader
+        task={current}
+        projectName={null}
+        canRename={false}
+        onClose={vi.fn()}
+        onRenamed={vi.fn()}
+        status={<TaskStageSelect task={current} canEdit={false} onChanged={vi.fn()} />}
+        turnFacts={{ settings: null }}
+      />
+    )
+    expect(chip()).toHaveTextContent(/^Submitted for review$/)
+    expect(getWorkspaceSettings).not.toHaveBeenCalled()
+  })
+
+  it("taskTurnText: the server's send answer is a turn input only — false keeps the Manager's name, unknown uses the switches", () => {
+    const review = placed({ status: "Đã nộp video (nội bộ)" })
+    const facts = { viewerId: "editor", isBoardManager: false, members: MEMBERS }
+    expect(taskTurnText(review, { ...facts, callerCanSendToClient: false, settings: { extendedEditorPermissions: true } })).toBe("with Mia")
+    expect(taskTurnText(review, { ...facts, settings: { extendedEditorPermissions: true } })).toBe("in review")
+    expect(taskTurnText(review, { ...facts, callerCanSendToClient: null })).toBeNull()
+    // A document never takes it: only board managers decide one.
+    const doc = placed({ kind: "DOCUMENT", status: "Đã nộp video (nội bộ)" })
+    expect(taskTurnText(doc, { ...facts, callerCanSendToClient: true })).toBe("with Mia")
+  })
+
   it("taskTurnText: documents are decided by board managers, so an editor reads the Manager's turn", () => {
     const doc = placed({ kind: "DOCUMENT", status: "Đã nộp video (nội bộ)" })
     expect(taskTurnText(doc, { viewerId: "editor", isBoardManager: false, members: MEMBERS })).toBe("with Mia")
