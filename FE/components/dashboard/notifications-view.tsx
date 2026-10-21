@@ -184,7 +184,7 @@ export default function NotificationsView() {
           <HelpTip
             label="About archiving notifications"
             content={[
-              "Hover any row to archive it. Archived ones move to the Archived tab.",
+              "Hover any row to archive it; on a touch screen every row shows an Archive button. Archived ones move to the Archived tab.",
               "Archived notifications stay here until you clear them. Clearing deletes them for good.",
             ]}
           />
@@ -255,10 +255,10 @@ export default function NotificationsView() {
                           </button>
                         )}
                         {!n.isRead && <span className="size-2 shrink-0 rounded-full bg-primary" />}
-                        <div className="relative h-5 w-20 shrink-0 text-right">
+                        <div className="relative h-5 w-20 shrink-0 text-right [@media(hover:none)]:flex [@media(hover:none)]:h-auto [@media(hover:none)]:w-auto [@media(hover:none)]:items-center [@media(hover:none)]:gap-3">
                           <span
                             className={cn(
-                              "absolute inset-0 text-xs text-muted-foreground transition-opacity",
+                              "absolute inset-0 text-xs text-muted-foreground transition-opacity [@media(hover:none)]:static",
                               tab !== "archived" && "group-hover:opacity-0 group-focus-within:opacity-0"
                             )}
                           >
@@ -269,7 +269,7 @@ export default function NotificationsView() {
                               type="button"
                               disabled={archivingId === n.id}
                               onClick={() => handleArchive(n.id)}
-                              className="absolute inset-0 flex items-center justify-end gap-1 text-xs font-medium text-foreground opacity-0 transition-opacity hover:underline focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-50"
+                              className="absolute inset-0 flex items-center justify-end gap-1 text-xs font-medium text-foreground opacity-0 transition-opacity hover:underline focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-50 [@media(hover:none)]:static [@media(hover:none)]:px-1 [@media(hover:none)]:py-2 [@media(hover:none)]:opacity-100"
                             >
                               <Archive className="size-3.5" />
                               Archive

@@ -35,7 +35,7 @@ const ROW: NotificationResponse = {
   createdAt: new Date().toISOString(),
 } as NotificationResponse
 
-const HOVER = "Hover any row to archive it. Archived ones move to the Archived tab."
+const HOVER = "Hover any row to archive it; on a touch screen every row shows an Archive button. Archived ones move to the Archived tab."
 const ARCHIVED = "Archived notifications stay here until you clear them. Clearing deletes them for good."
 
 beforeEach(() => {
@@ -57,7 +57,7 @@ describe("Notifications — help tips", () => {
     expect(screen.getByRole("button", { name: "About archiving notifications" })).toHaveAccessibleDescription(
       `${HOVER} ${ARCHIVED}`
     )
-    expect(screen.getByText(/^Hover any row to archive it\./)).not.toBeVisible()
+    expect(screen.getByText(/^Hover any row to archive it;/)).not.toBeVisible()
   })
 
   it("keeps the clear-archived confirmation in view", async () => {
@@ -80,5 +80,16 @@ describe("Notifications — help tips", () => {
     const archive = screen.getByRole("button", { name: "Archive" })
     expect(archive).toHaveClass("focus-visible:opacity-100")
     expect(archive.parentElement?.firstElementChild).toHaveClass("group-focus-within:opacity-0")
+  })
+
+  it("keeps Archive visible and tappable on a touch screen, beside the time (BUG-S1-022)", async () => {
+    render(<NotificationsView />)
+    await screen.findByText("You were assigned “Teaser cut”")
+
+    // No hover on a touch screen: the button is shown, not stacked on the time label, and both sit in a row.
+    const archive = screen.getByRole("button", { name: "Archive" })
+    expect(archive).toHaveClass("[@media(hover:none)]:opacity-100", "[@media(hover:none)]:static")
+    expect(archive.parentElement?.firstElementChild).toHaveClass("[@media(hover:none)]:static")
+    expect(archive.parentElement).toHaveClass("[@media(hover:none)]:flex")
   })
 })
