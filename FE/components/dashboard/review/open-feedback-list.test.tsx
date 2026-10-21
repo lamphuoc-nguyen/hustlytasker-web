@@ -171,6 +171,52 @@ describe("OpenFeedbackList", () => {
     expect(onOpenChat).toHaveBeenCalledTimes(1)
   })
 
+  it("WP2.A: the Chat link carries the Chat's unread count (team and client) only when above zero, as a counter", () => {
+    const { rerender } = render(
+      <OpenFeedbackList feedback={feedback([])} authorName={authorName} onSelect={vi.fn()} onOpenChat={vi.fn()} chatUnread={3} />
+    )
+    const link = screen.getByRole("button", { name: /^Client messages are in Chat/ })
+    expect(link).toHaveAccessibleName(/3 unread messages in Chat$/)
+    const badge = link.querySelector<HTMLElement>('[data-slot="chat-unread"]')!
+    expect(badge).toHaveTextContent("3 unread")
+    // 11 px is for counters only (PLAN §2.5); this is one.
+    expect(badge).toHaveClass("text-[11px]", "tabular-nums")
+    // Never "client" alone: the count is the Chat's, whoever wrote.
+    expect(link.textContent).not.toMatch(/unread client/i)
+
+    rerender(
+      <OpenFeedbackList feedback={feedback([])} authorName={authorName} onSelect={vi.fn()} onOpenChat={vi.fn()} chatUnread={1} />
+    )
+    expect(screen.getByRole("button", { name: /^Client messages are in Chat/ })).toHaveAccessibleName(
+      /1 unread message in Chat$/
+    )
+
+    rerender(
+      <OpenFeedbackList feedback={feedback([])} authorName={authorName} onSelect={vi.fn()} onOpenChat={vi.fn()} chatUnread={140} />
+    )
+    expect(document.querySelector('[data-slot="chat-unread"]')).toHaveTextContent("99+ unread")
+
+    for (const none of [0, null, undefined]) {
+      rerender(
+        <OpenFeedbackList feedback={feedback([])} authorName={authorName} onSelect={vi.fn()} onOpenChat={vi.fn()} chatUnread={none} />
+      )
+      expect(document.querySelector('[data-slot="chat-unread"]')).toBeNull()
+      expect(screen.getByRole("button", { name: "Client messages are in Chat" })).toBeVisible()
+    }
+
+    // No Chat to open: no link, so no count either.
+    rerender(<OpenFeedbackList feedback={feedback([])} authorName={authorName} onSelect={vi.fn()} chatUnread={3} />)
+    expect(document.querySelector('[data-slot="chat-unread"]')).toBeNull()
+  })
+
+  it("its title takes focus when the page shows the list from elsewhere (the client banner)", () => {
+    render(<OpenFeedbackList feedback={feedback([])} authorName={authorName} onSelect={vi.fn()} />)
+    const title = screen.getByRole("heading", { name: "Open feedback" })
+    expect(title).toHaveAttribute("tabindex", "-1")
+    title.focus()
+    expect(title).toHaveFocus()
+  })
+
   it('puts the portal note first, labelled "Client · portal · <date>"', () => {
     const at = new Date(new Date().getFullYear(), 9, 3, 12).toISOString()
     render(

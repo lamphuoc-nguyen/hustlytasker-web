@@ -249,19 +249,36 @@ const NO_OUTPUTS: OpenFeedbackOutput[] = []
 
 /**
  * The open feedback of a task's outputs, read only while `enabled` (pass whether the list is showing). The result is
- * kept when `enabled` turns off again, and read afresh when the ids change or `reload` is called.
+ * kept when `enabled` turns off again, and read afresh when the ids change, `reload` is called or `refreshKey` changes.
+ *
+ * `refreshKey` (optional): anything that means the notes may have moved on — a new version, a status the server moves
+ * with notes resolved (T3), a note resolved on the page. A change marks the result stale; it is read again the next time
+ * the list is enabled (at once if it is showing), and the last result stays on screen meanwhile.
  */
-export function useOpenFeedback({ assetIds, enabled }: { assetIds: readonly string[]; enabled: boolean }): OpenFeedback {
+export function useOpenFeedback({
+  assetIds,
+  enabled,
+  refreshKey = "",
+}: {
+  assetIds: readonly string[]
+  enabled: boolean
+  refreshKey?: string | number
+}): OpenFeedback {
   // Asset ids are UUIDs, so a newline can't occur in one.
   const idsKey = assetIds.join("\n")
   // One limiter for every load of this list: a reload or an id change can't add 3 requests on top of the ones an
   // aborted load still has running.
   const [limiter] = useState(() => createRequestLimiter(OPEN_FEEDBACK_MAX_IN_FLIGHT))
   const [nonce, setNonce] = useState(0)
-  const [result, setResult] = useState<{ idsKey: string; nonce: number; outputs: OpenFeedbackOutput[] } | null>(null)
+  const [result, setResult] = useState<{
+    idsKey: string
+    nonce: number
+    refreshKey: string | number
+    outputs: OpenFeedbackOutput[]
+  } | null>(null)
 
   const sameIds = result !== null && result.idsKey === idsKey
-  const fresh = sameIds && result.nonce === nonce
+  const fresh = sameIds && result.nonce === nonce && result.refreshKey === refreshKey
   const wanted = enabled && idsKey !== "" && !fresh
 
   useEffect(() => {
@@ -269,13 +286,13 @@ export function useOpenFeedback({ assetIds, enabled }: { assetIds: readonly stri
     const controller = new AbortController()
     loadOpenFeedback(idsKey.split("\n"), { signal: controller.signal, limiter })
       .then((outputs) => {
-        if (!controller.signal.aborted) setResult({ idsKey, nonce, outputs })
+        if (!controller.signal.aborted) setResult({ idsKey, nonce, refreshKey, outputs })
       })
       .catch(() => {
         // loadOpenFeedback settles every request itself; nothing reaches here.
       })
     return () => controller.abort()
-  }, [wanted, idsKey, nonce, limiter])
+  }, [wanted, idsKey, nonce, refreshKey, limiter])
 
   const outputs = sameIds ? result.outputs : NO_OUTPUTS
   const summary = useMemo(() => summarizeOpenFeedback(outputs), [outputs])

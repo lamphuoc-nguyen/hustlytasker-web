@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -18,7 +18,7 @@ import {
   Link2,
   List,
   MessagesSquare,
-  Plus,
+  Settings2,
   Share2,
   Users,
   UsersRound,
@@ -60,7 +60,11 @@ import type {
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { withFolderScope } from "@/lib/folder-navigation"
 import { useProjectResources } from "@/lib/hooks/use-project-resources"
-import { FolderContentSetupDialog, FolderPendingList } from "@/components/dashboard/project/folder-content-setup-dialog"
+import {
+  FolderContentSetupDialog,
+  FolderPendingList,
+  pendingFolders,
+} from "@/components/dashboard/project/folder-content-setup-dialog"
 import { ProjectFilesDialog } from "@/components/dashboard/project/project-files-dialog"
 import { useScopedTaskList } from "@/lib/hooks/use-scoped-task-list"
 import { projectFolderHref, projectTrail, taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
@@ -76,7 +80,7 @@ import { assigneeErrorMessage } from "@/lib/task-errors"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import type { TaskColumn } from "@/lib/task-status"
 import { NO_SORT, sortTasks, type TaskSort } from "@/lib/task-sort"
-import { getInitials } from "@/lib/utils"
+import { cn, getInitials } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
@@ -88,8 +92,10 @@ import {
   BRIEF_CARD_HELP,
   CLIENT_CONTACTS_CARD_HELP,
   LINKS_CARD_HELP,
+  NewResourceButton,
   RAW_FILES_CARD_HELP,
   ResourceCard,
+  ResourceGroup,
 } from "@/components/dashboard/project/project-resource-card"
 import {
   SortPopover,
@@ -156,7 +162,7 @@ import ProjectTaskList, {
 } from "@/components/dashboard/project/project-task-list"
 import { useTaskListColumns } from "@/components/dashboard/project/use-task-list-columns"
 import { saveTaskPricing, type TaskPricing, type TaskPricingFields } from "@/lib/task-pricing"
-import SampleProjectBanner from "@/components/dashboard/project/sample-project-banner"
+import SampleProjectBanner, { SAMPLE_PROJECT_HELP } from "@/components/dashboard/project/sample-project-banner"
 import ProjectProgress from "@/components/dashboard/project/project-progress"
 import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import TeamPerformanceView from "@/components/dashboard/team-performance-view"
@@ -316,6 +322,10 @@ export default function ProjectView({
   const [discussionUnread, setDiscussionUnread] = useState(0)
   const [advancedShareOpen, setAdvancedShareOpen] = useState(false)
   const [portalPreviewOpen, setPortalPreviewOpen] = useState(false)
+  // WP2.D — the "Setup (n)" disclosure starts closed on every page, so the tasks keep the first screen.
+  const [setupOpen, setSetupOpen] = useState(false)
+  const setupPanelId = useId()
+  const tasksHeadingId = useId()
 
   const router = useRouter()
   const [media, setMedia] = useState<Record<string, TaskMediaSummaryResponse>>({})
@@ -337,6 +347,7 @@ export default function ProjectView({
     setBriefOpen(false)
     setLinksOpen(false)
     setContactsOpen(false)
+    setSetupOpen(false)
   }
   // VX-E10 — the project's progress, from the server (every task, whatever the list's filters show).
   const [progress, setProgress] = useState<ProjectProgressResponse | null>(null)
@@ -433,12 +444,17 @@ export default function ProjectView({
     }
   }, [workspaceId, clientId, columnsReloadKey])
 
-  // Tasks created or claimed elsewhere (board widgets, the dialog below) — see lib/task-events.ts.
+  // Tasks created or claimed elsewhere (board widgets, the dialog below), or a field saved in the task's Details panel —
+  // see lib/task-events.ts. CO-07: the custom-column values are re-read too, so a custom field saved in Details shows in
+  // its visible column at once.
   useEffect(() => {
-    const onChanged = () => void loadTasks()
+    const onChanged = () => {
+      void loadTasks()
+      reloadColumns()
+    }
     window.addEventListener(TASKS_CHANGED_EVENT, onChanged)
     return () => window.removeEventListener(TASKS_CHANGED_EVENT, onChanged)
-  }, [loadTasks])
+  }, [loadTasks, reloadColumns])
 
   const resourceAccessKey = JSON.stringify(access?.permissions)
   const { brief, links, pages, folder: folderResources, loading: resourcesLoading, error: resourcesError,
@@ -448,6 +464,37 @@ export default function ProjectView({
   const pendingFolder = !!shownFolderId && folderResources?.mode === "PENDING"
   const canSetUpFolder = isWorkspaceAdmin && canEditBrief && canEditLinks && canEditContacts
   const canDiscussHere = !shownFolderId || (contentReady && !!folderResources?.pagesVisible)
+
+  // WP2.D — "Setup (n)": everything that sets the project up sits in one disclosure, for whoever can act on it. Each item
+  // keeps the exact condition that gated its panel before (D1: nothing widened, nothing newly enabled), so a viewer with
+  // nothing to set up — an Editor with the default access — gets no disclosure and no setup panel at all.
+  const {
+    pendingFolders: setupPendingFolders,
+    thisFolder: setupThisFolder,
+    copyIntoFolder: copyIntoThisFolder,
+    sample: setupSample,
+    count: setupCount,
+    available: hasSetup,
+  } = projectSetupItems({
+    folders: projectFolders,
+    inFolder: !!shownFolderId,
+    openFolder,
+    folderMode: pendingFolder ? "PENDING" : contentFolderId ? "INDEPENDENT" : null,
+    isSample,
+    canSetUpFolder: !!workspaceId && canSetUpFolder,
+    canCopyIntoFolder: canEditBrief || canEditLinks || canEditContacts || isWorkspaceAdmin,
+    isWorkspaceAdmin,
+    canRemoveSample: canEditProject,
+  })
+  // Where a sub-folder's resources come from — a state line everyone reads, beside the trail.
+  const folderContentState = pendingFolder ? "Shared from project" : contentFolderId ? "Own content" : null
+  // The title's one (?): what the Sample / Internal tags mean (they used to say it only in `title=`).
+  const titleHelp = [
+    ...(isSample
+      ? [canEditProject ? "A ready-made example — explore it, then move it to Trash." : "A ready-made example.", ...SAMPLE_PROJECT_HELP]
+      : []),
+    ...(isInternal ? ["The team's own brand — no client portal or client review."] : []),
+  ]
 
   // The Discussion button's unread count, while the dock is closed (the dock itself clears it when it reads).
   const profileId = profile?.id ?? null
@@ -811,9 +858,10 @@ export default function ProjectView({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       {/* The project at a glance, as on the reference: who it's for, when, how far along, who's on it — and its
-          resources underneath, which fold away (remembered per browser) to give the task list the height. */}
+          resources underneath in one compact row, which folds away (remembered per browser). WP2.D: the task list
+          comes right after this card; everything that sets the project up waits behind "Setup (n)". */}
       <section aria-label="Project" className="rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4">
           <button
@@ -833,51 +881,59 @@ export default function ProjectView({
             </span>
           )}
           <div className="min-w-0">
-            <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold tracking-tight">
-              <span className="truncate">{openFolder ? openFolder.name : project.name}</span>
+            {/* The page title (24 px) names the page alone; its tags and their one (?) sit beside it, not inside it. */}
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate type-page">{openFolder ? openFolder.name : project.name}</h1>
               {isSample && (
-                <span
-                  className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-                  title="A ready-made example — explore it, then move it to Trash"
-                >
+                <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                   Sample
                 </span>
               )}
               {isInternal && (
-                <span
-                  className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-                  title="The team's own brand — no client portal or client review"
-                >
+                <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                   Internal
                 </span>
               )}
-            </h1>
-            <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={trailLabel}>
-              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
-                {openFolder ? "Sub-folder" : isBrandPage ? (isInternal ? "Internal" : "Client") : "Project view"}
-              </span>
-              {brandNode && brandNode.id !== project.id && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <Link
-                    href={withFolderScope(`/dashboard/projects/${brandNode.id}`, workspaceId)}
-                    className="flex min-w-0 items-center gap-1.5 hover:text-foreground hover:underline"
-                  >
-                    <LetterAvatar label={brandNode.name} className="size-4 text-[9px]" />
-                    <span className="truncate">{brandNode.name}</span>
-                  </Link>
-                </>
+              {titleHelp.length > 0 && (
+                <HelpTip topic={isSample ? "the sample project" : "this internal brand"} content={titleHelp} />
               )}
-              {openFolder && (
-                <>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 type-meta">
+              <p className="flex min-w-0 items-center gap-1.5" title={trailLabel}>
+                <span className="shrink-0 rounded bg-muted px-1.5 font-semibold">
+                  {openFolder ? "Sub-folder" : isBrandPage ? (isInternal ? "Internal" : "Client") : "Project view"}
+                </span>
+                {brandNode && brandNode.id !== project.id && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <Link
+                      href={withFolderScope(`/dashboard/projects/${brandNode.id}`, workspaceId)}
+                      className="flex min-w-0 items-center gap-1.5 hover:text-foreground hover:underline"
+                    >
+                      <LetterAvatar label={brandNode.name} className="size-4 text-xs" />
+                      <span className="truncate">{brandNode.name}</span>
+                    </Link>
+                  </>
+                )}
+                {openFolder && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate">{project.name}</span>
+                  </>
+                )}
+              </p>
+              {/* Where this sub-folder's brief, files and links come from: a state, for everyone who opens it. */}
+              {folderContentState && (
+                <span className="flex shrink-0 items-center gap-1.5">
                   <span aria-hidden="true">·</span>
-                  <span className="truncate">{project.name}</span>
-                </>
+                  <span>{folderContentState}</span>
+                  {contentFolderId && <HelpTip topic="this folder's content" content="Empty sections stay empty." />}
+                </span>
               )}
-            </p>
+            </div>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {(openFolder || folderGone) && (
+            {(shownFolderId || folderGone) && (
               <Button variant="outline" size="sm" className="gap-1.5" onClick={leaveFolder}>
                 <ArrowLeft className="size-4" />
                 Back to project
@@ -894,14 +950,14 @@ export default function ProjectView({
               <MessagesSquare className="size-4" />
               Discussion
               {discussionUnread > 0 && !discussionOpen && (
-                <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
+                <span className="rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground">
                   {discussionUnread > 99 ? "99+" : discussionUnread}
                   <span className="sr-only"> unread</span>
                 </span>
               )}
             </Button>
             {isBrandPage && (
-              <span className="flex h-8 items-center gap-1.5 px-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+              <span className="flex h-8 items-center gap-1.5 px-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Projects
                 <span className="text-sm text-foreground tabular-nums normal-case">{project.children.length}</span>
               </span>
@@ -921,13 +977,13 @@ export default function ProjectView({
                 {projectPeople.slice(0, 3).map((m) => (
                   <Avatar key={m.userId} className="size-6 ring-2 ring-card">
                     <AvatarImage src={m.avatarUrl ?? undefined} alt="" />
-                    <AvatarFallback className="bg-secondary text-[9px] font-semibold text-secondary-foreground">
+                    <AvatarFallback className="bg-secondary text-xs font-semibold text-secondary-foreground">
                       {getInitials(memberDisplayName(m))}
                     </AvatarFallback>
                   </Avatar>
                 ))}
                 {projectPeople.length > 3 && (
-                  <span className="flex size-6 items-center justify-center rounded-full bg-muted text-[9px] font-semibold ring-2 ring-card">
+                  <span className="flex size-6 items-center justify-center rounded-full bg-muted text-[11px] font-semibold ring-2 ring-card">
                     +{projectPeople.length - 3}
                   </span>
                 )}
@@ -951,97 +1007,148 @@ export default function ProjectView({
                 Share
               </Button>
             )}
+            {/* WP2.D — one disclosure for everything that sets the project up; nobody without a setup item sees it. */}
+            {hasSetup && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                aria-expanded={setupOpen}
+                aria-controls={setupPanelId}
+                onClick={() => setSetupOpen((open) => !open)}
+              >
+                <Settings2 className="size-4" aria-hidden="true" />
+                {setupCount > 0 ? `Setup (${setupCount})` : "Setup"}
+                <ChevronDown
+                  className={cn("size-3.5 transition-transform motion-reduce:transition-none", setupOpen && "rotate-180")}
+                  aria-hidden="true"
+                />
+              </Button>
+            )}
           </div>
         </div>
 
         {shownFolderId && resourcesLoading && <p className="px-4 py-3 text-sm text-muted-foreground">Loading folder content…</p>}
-        {resourcesError && <p role="alert" className="px-4 py-3 text-sm text-destructive">{resourcesError} <button onClick={reloadResources}>Retry</button></p>}
-        {pendingFolder && <div className="flex flex-wrap items-center gap-3 border-t p-4 text-sm">
-          <p className="flex-1">Shared from project — this folder has no own content yet.</p>
-          {canSetUpFolder && <Button size="sm" onClick={() => setSetupFolder(openFolder)}>Set up folder content</Button>}
-        </div>}
-        {contentFolderId && <div className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-xs text-muted-foreground">
-          <div className="flex flex-1 items-center gap-1.5">
-            <p>This folder has its own content.</p>
-            <HelpTip topic="this folder's content" content="Empty sections stay empty." />
-          </div>
-          {folderResources?.parentReadable && <button className="underline" onClick={leaveFolder}>Open project</button>}
-          {(canEditBrief || canEditLinks || canEditContacts || isWorkspaceAdmin) && <button className="underline" onClick={() => setSetupFolder(openFolder)}>Copy from project</button>}
-        </div>}
+        {resourcesError && <p role="alert" className="px-4 py-3 text-sm text-destructive">{resourcesError} <button type="button" className="underline" onClick={reloadResources}>Retry</button></p>}
         {!resourcesCompact && contentReady && (
-          <div className="flex gap-3 overflow-x-auto border-t border-border px-3 py-3 sm:px-4">
-            <ResourceGroupLabel icon={FolderOpen}>Production</ResourceGroupLabel>
-            {(!shownFolderId || folderResources?.briefVisible) && <ResourceCard
-              icon={FileText}
-              title="Brief"
-              help={BRIEF_CARD_HELP}
-              description={briefText}
-              onClick={() => setBriefOpen(true)}
-            />}
-            {(!shownFolderId || folderResources?.filesVisible) && <ResourceCard
-              icon={FolderOpen}
-              title="Raw files & Assets"
-              help={RAW_FILES_CARD_HELP}
-              description={openingFolder ? "Opening folder..." : null}
-              onClick={!openingFolder ? () => void openProjectFolder() : undefined}
-            />}
-            {pages
-              .filter((p) => p.section === "PRODUCTION")
-              .map((page) => (
+          <div className="flex gap-4 overflow-x-auto border-t border-border px-3 py-3 sm:px-4">
+            <ResourceGroup icon={FolderOpen} label="Production">
+              {(!shownFolderId || folderResources?.briefVisible) && <ResourceCard
+                icon={FileText}
+                title="Brief"
+                help={BRIEF_CARD_HELP}
+                description={briefText}
+                onClick={() => setBriefOpen(true)}
+              />}
+              {(!shownFolderId || folderResources?.filesVisible) && <ResourceCard
+                icon={FolderOpen}
+                title="Raw files & Assets"
+                help={RAW_FILES_CARD_HELP}
+                description={openingFolder ? "Opening folder..." : null}
+                onClick={!openingFolder ? () => void openProjectFolder() : undefined}
+              />}
+              {pages
+                .filter((p) => p.section === "PRODUCTION")
+                .map((page) => (
+                  <ResourceCard
+                    key={page.id}
+                    icon={page.kind === "DOCUMENT" ? FileText : Link2}
+                    title={page.title}
+                    help={pageKindDescription(page.kind)}
+                    description={pagePreview(page, briefPreview)}
+                    onClick={() => setOpenPage(page)}
+                  />
+                ))}
+            </ResourceGroup>
+            <ResourceGroup icon={Link2} label="Management">
+              {(!shownFolderId || folderResources?.linksVisible) && <ResourceCard
+                icon={Link2}
+                title="Links"
+                help={LINKS_CARD_HELP}
+                description={
+                  links.length === 0
+                    ? "No links yet."
+                    : links
+                        .slice(0, 3)
+                        .map((l) => l.label)
+                        .join(" · ") + (links.length > 3 ? ` · +${links.length - 3}` : "")
+                }
+                onClick={() => setLinksOpen(true)}
+              />}
+              {/* Status automation v2 (W5-C) — the client's contact directory; admins only (personal data). */}
+              {canReadContacts && (!shownFolderId || folderResources?.contactsVisible) && !isInternal && (
                 <ResourceCard
-                  key={page.id}
-                  icon={page.kind === "DOCUMENT" ? FileText : Link2}
-                  title={page.title}
-                  help={pageKindDescription(page.kind)}
-                  description={pagePreview(page, briefPreview)}
-                  onClick={() => setOpenPage(page)}
+                  icon={UsersRound}
+                  title="Client contacts"
+                  help={CLIENT_CONTACTS_CARD_HELP}
+                  onClick={() => setContactsOpen(true)}
                 />
-              ))}
-            <ResourceGroupLabel icon={Link2}>Management</ResourceGroupLabel>
-            {(!shownFolderId || folderResources?.linksVisible) && <ResourceCard
-              icon={Link2}
-              title="Links"
-              help={LINKS_CARD_HELP}
-              description={
-                links.length === 0
-                  ? "No links yet."
-                  : links
-                      .slice(0, 3)
-                      .map((l) => l.label)
-                      .join(" · ") + (links.length > 3 ? ` · +${links.length - 3}` : "")
-              }
-              onClick={() => setLinksOpen(true)}
-            />}
-            {/* Status automation v2 (W5-C) — the client's contact directory; admins only (personal data). */}
-            {canReadContacts && (!shownFolderId || folderResources?.contactsVisible) && !isInternal && (
-              <ResourceCard
-                icon={UsersRound}
-                title="Client contacts"
-                help={CLIENT_CONTACTS_CARD_HELP}
-                onClick={() => setContactsOpen(true)}
-              />
-            )}
-            {pages
-              .filter((p) => p.section === "MANAGEMENT")
-              .map((page) => (
-                <ResourceCard
-                  key={page.id}
-                  icon={page.kind === "DOCUMENT" ? FileText : Link2}
-                  title={page.title}
-                  help={pageKindDescription(page.kind)}
-                  description={pagePreview(page, briefPreview)}
-                  onClick={() => setOpenPage(page)}
-                />
-              ))}
-            {canEditProject && (
-              <button
-                type="button"
-                onClick={() => setNewPageOpen(true)}
-                className="flex h-28 w-40 shrink-0 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-ring hover:bg-accent/40 hover:text-foreground"
-              >
-                <Plus className="size-5" aria-hidden="true" />
-                New page
-              </button>
+              )}
+              {pages
+                .filter((p) => p.section === "MANAGEMENT")
+                .map((page) => (
+                  <ResourceCard
+                    key={page.id}
+                    icon={page.kind === "DOCUMENT" ? FileText : Link2}
+                    title={page.title}
+                    help={pageKindDescription(page.kind)}
+                    description={pagePreview(page, briefPreview)}
+                    onClick={() => setOpenPage(page)}
+                  />
+                ))}
+              {canEditProject && <NewResourceButton onClick={() => setNewPageOpen(true)}>New page</NewResourceButton>}
+            </ResourceGroup>
+          </div>
+        )}
+
+        {/* WP2.D — "Setup (n)": starts closed, so the tasks keep the first screen. Each item keeps the gate its own panel
+            had before (D1), and every button in it is outline: the page's one lime button is New Task. */}
+        {hasSetup && (
+          <div
+            id={setupPanelId}
+            role="region"
+            aria-label="Setup"
+            hidden={!setupOpen}
+            className="divide-y divide-border border-t border-border px-3 sm:px-4"
+          >
+            {setupOpen && (
+              <>
+                {setupThisFolder && (
+                  <SetupSection title="Folder content">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <p className="min-w-0 flex-1 text-sm">Shared from project — this folder has no own content yet.</p>
+                      <Button size="sm" variant="outline" onClick={() => setSetupFolder(setupThisFolder)}>
+                        Set up folder content
+                      </Button>
+                    </div>
+                  </SetupSection>
+                )}
+                {copyIntoThisFolder && (
+                  <SetupSection title="Folder content">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <p className="min-w-0 flex-1 text-sm">This folder has its own content.</p>
+                      <Button size="sm" variant="outline" onClick={() => setSetupFolder(copyIntoThisFolder)}>
+                        Copy from project
+                      </Button>
+                    </div>
+                  </SetupSection>
+                )}
+                {workspaceId && setupPendingFolders.length > 0 && (
+                  <FolderPendingList
+                    className="py-4"
+                    workspaceId={workspaceId}
+                    folders={projectFolders}
+                    onSetUp={setSetupFolder}
+                    onChanged={() => {
+                      reloadFolders()
+                      reloadResources()
+                    }}
+                  />
+                )}
+                {setupSample && (
+                  <SampleProjectBanner className="py-4" workspaceId={workspaceId} canRemove={canEditProject} />
+                )}
+              </>
             )}
           </div>
         )}
@@ -1050,8 +1157,6 @@ export default function ProjectView({
       <ProjectFilesDialog folderId={filesDialogId} name={openFolder?.name ?? project.name} onClose={() => setFilesDialogId(null)} />
       {workspaceId && setupFolder && <FolderContentSetupDialog key={setupFolder.id} workspaceId={workspaceId} folder={setupFolder}
         isOwner={workspaceRole === "OWNER"} canActivate={canSetUpFolder} onClose={() => setSetupFolder(null)} onChanged={() => { reloadFolders(); reloadResources() }} />}
-      {workspaceId && !shownFolderId && canSetUpFolder && <FolderPendingList workspaceId={workspaceId} folders={projectFolders}
-        onSetUp={setSetupFolder} onChanged={() => { reloadFolders(); reloadResources() }} />}
 
       <NewPageDialog open={newPageOpen} onOpenChange={setNewPageOpen} onPick={(kind) => void createPage(kind)} />
       {workspaceId && (
@@ -1069,238 +1174,242 @@ export default function ProjectView({
         />
       )}
 
-      {isSample && <SampleProjectBanner workspaceId={workspaceId} canRemove={canEditProject} />}
-
       {/* VX-NAV-BRAND-001 - a brand opened shows its projects first: the task list below still holds every task in
           the brand, but which campaigns exist and how far each one is isn't answerable from a mixed list. */}
       {workspaceId && project.children.length > 0 && (
         <ProjectsOverview workspaceId={workspaceId} brandId={project.id} />
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {isWorkspaceAdmin && (
-          <NewTaskMenu
-            workspaceId={workspaceId}
-            scope={taskScope}
-            members={members}
-            onCreated={() => loadTasks()}
-            canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
-          />
-        )}
-        <ToolbarSearch value={query} onChange={setQuery} />
-        <TaskFilterPopover
-          value={filters}
-          onApply={setFilters}
-          people={members.map((m) => ({ id: m.userId, name: memberDisplayName(m) }))}
-          formats={taskTypes}
-          showPeople={isWorkspaceAdmin}
-          periodWorkspaceId={workspaceId}
-        />
-        <SortPopover value={sort} onChange={setSort} />
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
-            <Columns3 className="size-3.5" />
-            {view === "list" ? "Columns" : "Fields"}
-            <ToolbarCount count={view === "list" ? columns.length + customColumns.length : cardFields.length} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-48">
-            {view === "list"
-              ? columnOptions.map((column) => (
-                <DropdownMenuCheckboxItem
-                  key={column}
-                  checked={columns.includes(column)}
-                  onCheckedChange={(on) => setColumnVisible(column, on)}
-                >
-                  {LIST_COLUMN_LABELS[column]}
-                </DropdownMenuCheckboxItem>
-              ))
-              : null}
-            {view === "list" &&
-              customColumns.map((column) => (
-                <DropdownMenuCheckboxItem key={column.id} checked disabled>
-                  {column.name}
-                </DropdownMenuCheckboxItem>
-              ))}
-            {view === "list" && isWorkspaceAdmin && (
-              <>
-                <DropdownMenuSeparator />
-                {/* VX-TASK-COLUMN-MENU-001 — the six types, in the order the design lists them.
-                    base-ui requires a Label to sit inside a Group; bare, it throws on open. */}
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                    Add custom column
-                  </DropdownMenuLabel>
-                  {TASK_COLUMN_TYPES.map((type) => (
-                    <DropdownMenuItem key={type} onClick={() => setColumnDialog({ type })}>
-                      {TASK_COLUMN_TYPE_LABELS[type]}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </>
-            )}
-            {view !== "list"
-              ? ALL_CARD_FIELDS.map((field) => (
-                  <DropdownMenuCheckboxItem
-                    key={field}
-                    checked={cardFields.includes(field)}
-                    onCheckedChange={(on) =>
-                      setCardFields(ALL_CARD_FIELDS.filter((f) => (f === field ? on : cardFields.includes(f))))
-                    }
-                  >
-                    {CARD_FIELD_LABELS[field]}
-                  </DropdownMenuCheckboxItem>
-                ))
-              : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <div className="ml-auto flex items-center gap-2">
-          {view === "kanban" && (
-            <SegmentedToggle
-              value={density}
-              onChange={setDensity}
-              options={[
-                { value: "comfortable", label: "Comfortable" },
-                { value: "compact", label: "Compact" },
-              ]}
+      {/* WP2.D — the page's main container: its tasks, under a 16 px section title that leads the toolbar. */}
+      <section aria-labelledby={tasksHeadingId} className="flex min-w-0 flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 id={tasksHeadingId} className="mr-1 type-section">
+            Tasks
+          </h2>
+          {isWorkspaceAdmin && (
+            <NewTaskMenu
+              workspaceId={workspaceId}
+              scope={taskScope}
+              members={members}
+              onCreated={() => loadTasks()}
+              canCreatePeriod={canWritePayroll(workspaceRole, profile?.role)}
             />
           )}
-          <ViewIcons>
-            <ViewIconButton label="List" icon={List} active={view === "list"} onClick={() => changeView("list")} />
-            <ViewIconButton
-              label="Kanban"
-              icon={KanbanSquare}
-              active={view === "kanban"}
-              onClick={() => changeView("kanban")}
-            />
-            <ViewIconButton
-              label="Folders"
-              icon={FolderKanban}
-              active={view === "folders"}
-              onClick={() => changeView("folders")}
-            />
-            {canSeeView(access, "WORKLOAD") && <ViewIconButton label="Workload" icon={Users} active={view === "workload"} onClick={() => changeView("workload")} />}
-            {canSeeView(access, "CALENDAR") && <ViewIconButton label="Calendar" icon={CalendarDays} active={view === "calendar"} onClick={() => changeView("calendar")} />}
-            {canSeeView(access, "ANALYTICS") && <ViewIconButton label="Analytics" icon={BarChart3} active={view === "analytics"} onClick={() => changeView("analytics")} />}
-          </ViewIcons>
+          <ToolbarSearch value={query} onChange={setQuery} />
+          <TaskFilterPopover
+            value={filters}
+            onApply={setFilters}
+            people={members.map((m) => ({ id: m.userId, name: memberDisplayName(m) }))}
+            formats={taskTypes}
+            showPeople={isWorkspaceAdmin}
+            periodWorkspaceId={workspaceId}
+          />
+          <SortPopover value={sort} onChange={setSort} />
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="gap-1.5" />}>
+              <Columns3 className="size-3.5" />
+              {view === "list" ? "Columns" : "Fields"}
+              <ToolbarCount count={view === "list" ? columns.length + customColumns.length : cardFields.length} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-48">
+              {view === "list"
+                ? columnOptions.map((column) => (
+                  <DropdownMenuCheckboxItem
+                    key={column}
+                    checked={columns.includes(column)}
+                    onCheckedChange={(on) => setColumnVisible(column, on)}
+                  >
+                    {LIST_COLUMN_LABELS[column]}
+                  </DropdownMenuCheckboxItem>
+                ))
+                : null}
+              {view === "list" &&
+                customColumns.map((column) => (
+                  <DropdownMenuCheckboxItem key={column.id} checked disabled>
+                    {column.name}
+                  </DropdownMenuCheckboxItem>
+                ))}
+              {view === "list" && isWorkspaceAdmin && (
+                <>
+                  <DropdownMenuSeparator />
+                  {/* VX-TASK-COLUMN-MENU-001 — the six types, in the order the design lists them.
+                      base-ui requires a Label to sit inside a Group; bare, it throws on open. */}
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                      Add custom column
+                    </DropdownMenuLabel>
+                    {TASK_COLUMN_TYPES.map((type) => (
+                      <DropdownMenuItem key={type} onClick={() => setColumnDialog({ type })}>
+                        {TASK_COLUMN_TYPE_LABELS[type]}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </>
+              )}
+              {view !== "list"
+                ? ALL_CARD_FIELDS.map((field) => (
+                    <DropdownMenuCheckboxItem
+                      key={field}
+                      checked={cardFields.includes(field)}
+                      onCheckedChange={(on) =>
+                        setCardFields(ALL_CARD_FIELDS.filter((f) => (f === field ? on : cardFields.includes(f))))
+                      }
+                    >
+                      {CARD_FIELD_LABELS[field]}
+                    </DropdownMenuCheckboxItem>
+                  ))
+                : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div className="ml-auto flex items-center gap-2">
+            {view === "kanban" && (
+              <SegmentedToggle
+                value={density}
+                onChange={setDensity}
+                options={[
+                  { value: "comfortable", label: "Comfortable" },
+                  { value: "compact", label: "Compact" },
+                ]}
+              />
+            )}
+            <ViewIcons>
+              <ViewIconButton label="List" icon={List} active={view === "list"} onClick={() => changeView("list")} />
+              <ViewIconButton
+                label="Kanban"
+                icon={KanbanSquare}
+                active={view === "kanban"}
+                onClick={() => changeView("kanban")}
+              />
+              <ViewIconButton
+                label="Folders"
+                icon={FolderKanban}
+                active={view === "folders"}
+                onClick={() => changeView("folders")}
+              />
+              {canSeeView(access, "WORKLOAD") && <ViewIconButton label="Workload" icon={Users} active={view === "workload"} onClick={() => changeView("workload")} />}
+              {canSeeView(access, "CALENDAR") && <ViewIconButton label="Calendar" icon={CalendarDays} active={view === "calendar"} onClick={() => changeView("calendar")} />}
+              {canSeeView(access, "ANALYTICS") && <ViewIconButton label="Analytics" icon={BarChart3} active={view === "analytics"} onClick={() => changeView("analytics")} />}
+            </ViewIcons>
+          </div>
         </div>
-      </div>
 
-      {view === "list" && workspaceId && selectedTasks.length > 0 && (
-        <ProjectBulkBar
-          workspaceId={workspaceId}
-          tasks={selectedTasks}
-          members={members}
-          currentUserId={currentUser?.id}
-          folders={projectFolders}
-          onDone={() => {
-            setSelected(new Set())
-            reloadFolders()
-            void loadTasks()
-          }}
-          onClear={() => setSelected(new Set())}
-        />
-      )}
+        {view === "list" && workspaceId && selectedTasks.length > 0 && (
+          <ProjectBulkBar
+            workspaceId={workspaceId}
+            tasks={selectedTasks}
+            members={members}
+            currentUserId={currentUser?.id}
+            folders={projectFolders}
+            onDone={() => {
+              setSelected(new Set())
+              reloadFolders()
+              void loadTasks()
+            }}
+            onClear={() => setSelected(new Set())}
+          />
+        )}
 
-      {folderGone && view !== "folders" ? (
-        <p className="text-sm text-muted-foreground">
-          This folder no longer exists — its tasks are back at the project&apos;s top level.
-        </p>
-      ) : view === "workload" ? (
-        <ScopedViewGate view="WORKLOAD"><TeamPerformanceView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
-      ) : view === "calendar" ? (
-        <ScopedViewGate view="CALENDAR"><CalendarView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
-      ) : view === "analytics" ? (
-        <ScopedViewGate view="ANALYTICS"><ProductionAnalyticsView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
-      ) : view === "folders" ? (
-        <ProjectFoldersView
-          tasks={visibleTasks}
-          folders={projectFolders}
-          foldersLoaded={foldersLoaded}
-          folderId={folderId}
-          media={media}
-          membersById={membersById}
-          unreadComments={unreadComments}
-          fields={cardFields}
-          canManage={isWorkspaceAdmin}
-          onOpenFolder={(id) => router.push(withFolderScope(projectFolderHref(clientId, id), workspaceId))}
-          onOpenTask={openTask}
-          onCreateFolder={createFolder}
-          onRenameFolder={renameFolder}
-          onDeleteFolder={removeFolder}
-          onMoveTasks={moveToFolder}
-          onCancel={(task) => void setStatus(task, "Đã huỷ")}
-        />
-      ) : view === "list" ? (
-        <ProjectTaskList
-          tasks={visibleTasks}
-          members={members}
-          currentUserId={currentUser?.id}
-          unreadComments={unreadComments}
-          media={media}
-          columns={columns}
-          canManage={isWorkspaceAdmin}
-          selected={selected}
-          onSelectedChange={setSelected}
-          onOpen={openTask}
-          onOpenChat={openTaskChat}
-          onRename={renameTask}
-          onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
-          onSetDeadline={setDeadline}
-          moveActor={statusMove.actor}
-          onSetStatus={setStatus}
-          onStart={(task) => void statusMove.start(task)}
-          onSubmit={(task) => void statusMove.submit(task)}
-          onSetAssignee={setAssignee}
-          onCancel={(task) => void setStatus(task, "Đã huỷ")}
-          onSetRawFootage={setRawFootage}
-          onPickRawFiles={(task, columnId, link) => setRawPicker({ task, columnId, link })}
-          workspaceId={workspaceId}
-          layoutKey={projectListLayoutKey(clientId)}
-          placeOf={(task) => taskPlace(byId, foldersByClient, task.clientId, task.projectFolderId)}
-          onAddColumn={(type) => setColumnDialog({ type })}
-          customColumns={customColumns}
-          customValues={customValues}
-          onSetColumnValue={setColumnValue}
-          onReloadTasks={() => void loadTasks()}
-          onRenameColumn={(column) => setColumnDialog({ type: column.type, column })}
-          onAddToGroup={(column) => void addTaskToColumn(column)}
-          onDropFiles={
-            workspaceId && currentUser
-              ? (column, files) =>
-                  void createTasksFromFiles({
-                    workspaceId,
-                    scope: taskScope,
-                    column,
-                    files,
-                    assigneeId: currentUser.id,
-                    onEach: async () => {
-                      await loadTasks()
-                      setMediaNonce((n) => n + 1)
-                    },
-                  })
-              : undefined
-          }
-          onDeleteColumn={setColumnToDelete}
-        />
-      ) : (
-        <ProjectKanban
-          tasks={visibleTasks}
-          membersById={membersById}
-          projectNameOf={(id) => byId.get(id)?.name ?? null}
-          media={media}
-          unreadComments={unreadComments}
-          density={density}
-          fields={cardFields}
-          canManage={isWorkspaceAdmin}
-          moveActor={statusMove.actor}
-          onOpen={openTask}
-          onSetStatus={setStatus}
-          onCancel={(task) => void setStatus(task, "Đã huỷ")}
-          onStart={(task) => void statusMove.start(task)}
-          onSubmit={(task) => void statusMove.submit(task)}
-          onAddTask={(column) => void addTaskToColumn(column)}
-        />
-      )}
+        {folderGone && view !== "folders" ? (
+          <p className="text-sm text-muted-foreground">
+            This folder no longer exists — its tasks are back at the project&apos;s top level.
+          </p>
+        ) : view === "workload" ? (
+          <ScopedViewGate view="WORKLOAD"><TeamPerformanceView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
+        ) : view === "calendar" ? (
+          <ScopedViewGate view="CALENDAR"><CalendarView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
+        ) : view === "analytics" ? (
+          <ScopedViewGate view="ANALYTICS"><ProductionAnalyticsView clientId={clientId} projectFolderId={shownFolderId ?? undefined} /></ScopedViewGate>
+        ) : view === "folders" ? (
+          <ProjectFoldersView
+            tasks={visibleTasks}
+            folders={projectFolders}
+            foldersLoaded={foldersLoaded}
+            folderId={folderId}
+            media={media}
+            membersById={membersById}
+            unreadComments={unreadComments}
+            fields={cardFields}
+            canManage={isWorkspaceAdmin}
+            onOpenFolder={(id) => router.push(withFolderScope(projectFolderHref(clientId, id), workspaceId))}
+            onOpenTask={openTask}
+            onCreateFolder={createFolder}
+            onRenameFolder={renameFolder}
+            onDeleteFolder={removeFolder}
+            onMoveTasks={moveToFolder}
+            onCancel={(task) => void setStatus(task, "Đã huỷ")}
+          />
+        ) : view === "list" ? (
+          <ProjectTaskList
+            tasks={visibleTasks}
+            members={members}
+            currentUserId={currentUser?.id}
+            unreadComments={unreadComments}
+            media={media}
+            columns={columns}
+            canManage={isWorkspaceAdmin}
+            selected={selected}
+            onSelectedChange={setSelected}
+            onOpen={openTask}
+            onOpenChat={openTaskChat}
+            onRename={renameTask}
+            onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
+            onSetDeadline={setDeadline}
+            moveActor={statusMove.actor}
+            onSetStatus={setStatus}
+            onStart={(task) => void statusMove.start(task)}
+            onSubmit={(task) => void statusMove.submit(task)}
+            onSetAssignee={setAssignee}
+            onCancel={(task) => void setStatus(task, "Đã huỷ")}
+            onSetRawFootage={setRawFootage}
+            onPickRawFiles={(task, columnId, link) => setRawPicker({ task, columnId, link })}
+            workspaceId={workspaceId}
+            layoutKey={projectListLayoutKey(clientId)}
+            placeOf={(task) => taskPlace(byId, foldersByClient, task.clientId, task.projectFolderId)}
+            onAddColumn={(type) => setColumnDialog({ type })}
+            customColumns={customColumns}
+            customValues={customValues}
+            onSetColumnValue={setColumnValue}
+            onReloadTasks={() => void loadTasks()}
+            onRenameColumn={(column) => setColumnDialog({ type: column.type, column })}
+            onAddToGroup={(column) => void addTaskToColumn(column)}
+            onDropFiles={
+              workspaceId && currentUser
+                ? (column, files) =>
+                    void createTasksFromFiles({
+                      workspaceId,
+                      scope: taskScope,
+                      column,
+                      files,
+                      assigneeId: currentUser.id,
+                      onEach: async () => {
+                        await loadTasks()
+                        setMediaNonce((n) => n + 1)
+                      },
+                    })
+                : undefined
+            }
+            onDeleteColumn={setColumnToDelete}
+          />
+        ) : (
+          <ProjectKanban
+            tasks={visibleTasks}
+            membersById={membersById}
+            projectNameOf={(id) => byId.get(id)?.name ?? null}
+            media={media}
+            unreadComments={unreadComments}
+            density={density}
+            fields={cardFields}
+            canManage={isWorkspaceAdmin}
+            moveActor={statusMove.actor}
+            onOpen={openTask}
+            onSetStatus={setStatus}
+            onCancel={(task) => void setStatus(task, "Đã huỷ")}
+            onStart={(task) => void statusMove.start(task)}
+            onSubmit={(task) => void statusMove.submit(task)}
+            onAddTask={(column) => void addTaskToColumn(column)}
+          />
+        )}
+      </section>
 
       {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
       {statusMove.dialog}
@@ -1476,20 +1585,63 @@ export default function ProjectView({
   )
 }
 
-/** "PRODUCTION" / "MANAGEMENT", written up the side of their group of cards. */
-function ResourceGroupLabel({
-  icon: Icon,
-  children,
-}: {
-  icon: React.ComponentType<{ className?: string }>
-  children: React.ReactNode
-}) {
+/** What the project page's "Setup (n)" disclosure holds for this viewer (WP2.D). */
+export interface ProjectSetupInput {
+  /** The project's sub-folders. */
+  folders: readonly ProjectFolderResponse[]
+  /** The page is scoped to a sub-folder (`?folder=`). */
+  inFolder: boolean
+  /** That sub-folder, once the folder list has it. */
+  openFolder: ProjectFolderResponse | null
+  /** The sub-folder's content, once read: still the project's (PENDING) or its own (INDEPENDENT). */
+  folderMode: "PENDING" | "INDEPENDENT" | null
+  isSample: boolean
+  /** Activate / set up folders: a board manager holding all three project edits (the page's `canSetUpFolder`). */
+  canSetUpFolder: boolean
+  /** Copy the project's content into an own-content folder: any project edit, or a board manager. */
+  canCopyIntoFolder: boolean
+  /** A board manager (`canManageWorkspace`). */
+  isWorkspaceAdmin: boolean
+  /** "Remove sample" is offered (the page's `canEditProject`, the gate the banner's button already has). */
+  canRemoveSample: boolean
+}
+
+/**
+ * The items of "Setup (n)". Every item keeps the exact gate its panel had before WP2.D (D1: nothing widened):
+ * - the folders waiting for setup — at the project's top level, for `canSetUpFolder`;
+ * - this pending folder's "Set up folder content" — for `canSetUpFolder`;
+ * - this own-content folder's "Copy from project" — for `canCopyIntoFolder`;
+ * - the sample project's explainer — for board managers (its "Remove sample" still needs the project edit).
+ * `count` is what waits for this viewer: the copy is optional, and the sample counts only for a viewer who can remove
+ * it (for anyone else it is an explainer with nothing to do, so "Setup (1)" would promise a task that isn't there).
+ * `available` is whether there is anything to show, so a viewer with no item gets no disclosure at all.
+ */
+export function projectSetupItems(input: ProjectSetupInput) {
+  const pending = !input.inFolder && input.canSetUpFolder ? pendingFolders(input.folders) : []
+  const thisFolder = input.inFolder && input.folderMode === "PENDING" && input.canSetUpFolder ? input.openFolder : null
+  const copyIntoFolder =
+    input.inFolder && input.folderMode === "INDEPENDENT" && input.canCopyIntoFolder ? input.openFolder : null
+  const sample = input.isSample && input.isWorkspaceAdmin
+  const count = pending.length + (thisFolder ? 1 : 0) + (sample && input.canRemoveSample ? 1 : 0)
+  return {
+    pendingFolders: pending,
+    thisFolder,
+    copyIntoFolder,
+    sample,
+    count,
+    available: count > 0 || copyIntoFolder !== null || sample,
+  }
+}
+
+/** One item of the "Setup (n)" panel: its 16 px title, then its state and what to do. */
+function SetupSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const titleId = `${useId()}-title`
   return (
-    <span className="flex w-5 shrink-0 flex-col items-center gap-1.5 pt-1 text-muted-foreground">
-      <Icon className="size-3.5" aria-hidden="true" />
-      <span className="text-[10px] font-semibold tracking-wider uppercase [writing-mode:vertical-rl] rotate-180">
-        {children}
-      </span>
-    </span>
+    <section aria-labelledby={titleId} className="flex flex-col gap-2 py-4">
+      <h2 id={titleId} className="type-section">
+        {title}
+      </h2>
+      {children}
+    </section>
   )
 }

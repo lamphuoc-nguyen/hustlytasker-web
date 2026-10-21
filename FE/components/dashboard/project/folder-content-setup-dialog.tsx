@@ -1,11 +1,12 @@
 "use client"
-import { useEffect, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { getFolderCopySource, previewFolderCopy, applyFolderCopy, activateFolder, activateEmptyFolders, revertFolderCopy, deactivateFolder } from "@/lib/api"
 import type { CopyCatalog, CopySelection, CopyPreview, CopyResult, ProjectFolderResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { HelpTip } from "@/components/ui/help-tip"
+import { cn } from "@/lib/utils"
 /** How a copy behaves — behind the (?) after the dialog's title, and still part of its description for screen readers. */
 const COPY_HELP = "Copies are independent. Project content, task attachments and existing client links stay in place."
 const CONTACTS_HELP = "Contact details only. All notification channels start off; no invitations or access are copied."
@@ -42,6 +43,7 @@ export function FolderContentSetupDialog({ workspaceId, folder, canActivate, isO
     ...(catalog?.source.files.map(f => [f.id, f.name] as [string, string]) ?? []),
   ])
   const rows = result?.items ?? preview?.items
+  const previewOffered = !!catalog && !rows && total > 0
   function choices(title: string, field: "linkIds" | "pageIds" | "contactIds" | "assetIds", items: { id: string; label: string }[], help?: string) {
     // The fieldset is named by the title alone, so the (?) beside it isn't read as part of the group's name.
     const titleId = `folder-copy-${field}-title`
@@ -58,7 +60,8 @@ export function FolderContentSetupDialog({ workspaceId, folder, canActivate, isO
       <div className="min-h-0 space-y-4 overflow-y-auto py-2">
         {error && <p role="alert" className="rounded border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
         {!catalog && !error && <p className="text-sm">Loading available content…</p>}
-        {!catalog && error && <Button onClick={() => { setError(null); setReload(n => n + 1) }}>Retry loading</Button>}
+        {/* Outline: the footer's Activate folder stays the one lime step while the content list can't be read. */}
+        {!catalog && error && <Button variant="outline" onClick={() => { setError(null); setReload(n => n + 1) }}>Retry loading</Button>}
         {catalog && !rows && <>
           {catalog.briefAllowed && <fieldset className="space-y-3 rounded-lg border p-3"><legend className="px-1 text-sm font-medium">Brief</legend>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selection.brief} onChange={e => setSelection(s => ({ ...s, brief: e.target.checked }))} />Copy the project brief</label>
@@ -78,26 +81,36 @@ export function FolderContentSetupDialog({ workspaceId, folder, canActivate, isO
       </div>
       <DialogFooter className="flex-wrap">
         <Button variant="outline" disabled={busy} onClick={onClose}>{result ? "Done" : "Cancel"}</Button>
-        {catalog && !rows && total > 0 && <Button disabled={busy} onClick={() => void run(async () => { const { data } = await previewFolderCopy(workspaceId, folder.id, selection); setPreview(data); setKey(crypto.randomUUID()) })}>{busy ? "Preparing…" : `Preview ${total} selected`}</Button>}
+        {previewOffered && <Button disabled={busy} onClick={() => void run(async () => { const { data } = await previewFolderCopy(workspaceId, folder.id, selection); setPreview(data); setKey(crypto.randomUUID()) })}>{busy ? "Preparing…" : `Preview ${total} selected`}</Button>}
         {preview && !result && <><Button variant="outline" disabled={busy} onClick={() => { setPreview(null); setKey(null) }}>Back</Button><Button disabled={busy} onClick={() => void run(async () => { if (!key) return; const { data } = await applyFolderCopy(workspaceId, folder.id, selection, preview.sourceHash, key); setResult(data); onChanged() })}>{busy ? "Copying…" : "Copy selected content"}</Button></>}
         {result?.status === "APPLIED" && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { const { data } = await revertFolderCopy(workspaceId, folder.id, result.operationId); setResult(data); onChanged() })}>Undo this copy</Button>}
-        {!active && canActivate && (!preview || result) && <Button disabled={busy} onClick={() => void run(async () => { await activateFolder(workspaceId, folder.id); setActive(true); onChanged(); if (!result) onClose() })}>Activate folder</Button>}
+        {/* One lime per view: while "Preview n selected" is the lime step, Activate folder is outline. */}
+        {!active && canActivate && (!preview || result) && <Button variant={previewOffered ? "outline" : "default"} disabled={busy} onClick={() => void run(async () => { await activateFolder(workspaceId, folder.id); setActive(true); onChanged(); if (!result) onClose() })}>Activate folder</Button>}
         {active && isOwner && !preview && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await deactivateFolder(workspaceId, folder.id); setActive(false); onChanged(); onClose() })}>Return to pending</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>
 }
-export function FolderPendingList({ workspaceId, folders, onSetUp, onChanged }: { workspaceId: string; folders: ProjectFolderResponse[]; onSetUp: (folder: ProjectFolderResponse) => void; onChanged: () => void }) {
-  const pending = folders.filter(f => f.resourceMode === "PENDING")
+/** The project's subfolders still showing the project's shared content — what "Folders waiting for setup" lists. */
+export function pendingFolders(folders: readonly ProjectFolderResponse[]): ProjectFolderResponse[] {
+  return folders.filter(f => f.resourceMode === "PENDING")
+}
+/**
+ * WP2.D — one item of the project page's "Setup (n)" panel: a section with its 16 px title and no frame of its own (the
+ * panel is the container). Its bulk action is outline: the page's one lime button is New Task.
+ */
+export function FolderPendingList({ workspaceId, folders, onSetUp, onChanged, className }: { workspaceId: string; folders: ProjectFolderResponse[]; onSetUp: (folder: ProjectFolderResponse) => void; onChanged: () => void; className?: string }) {
+  const pending = pendingFolders(folders)
   const [selected, setSelected] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const titleId = `${useId()}-title`
   if (!pending.length) return null
   const ids = selected.filter(id => pending.some(f => f.id === id))
-  return <section className="space-y-3 rounded-xl border p-4" aria-label="Folders waiting for setup">
-    <div className="flex items-center gap-1.5"><h2 className="text-sm font-semibold">Folders waiting for setup</h2><HelpTip topic="Folders waiting for setup" content={PENDING_HELP} /></div>
-    {pending.map(folder => <div key={folder.id} className="flex items-center justify-between gap-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(folder.id)} onChange={e => setSelected(s => e.target.checked ? [...s, folder.id] : s.filter(id => id !== folder.id))} />{folder.name}</label><Button size="sm" variant="outline" onClick={() => onSetUp(folder)}>Set up</Button></div>)}
+  return <section className={cn("space-y-3", className)} aria-labelledby={titleId}>
+    <div className="flex items-center gap-1.5"><h2 id={titleId} className="type-section">Folders waiting for setup</h2><HelpTip topic="Folders waiting for setup" content={PENDING_HELP} /></div>
+    {pending.map(folder => <div key={folder.id} className="flex items-center justify-between gap-3"><label className="flex min-w-0 items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(folder.id)} onChange={e => setSelected(s => e.target.checked ? [...s, folder.id] : s.filter(id => id !== folder.id))} /><span className="truncate">{folder.name}</span></label><Button size="sm" variant="outline" onClick={() => onSetUp(folder)} aria-label={`Set up ${folder.name}`}>Set up</Button></div>)}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <Button size="sm" disabled={!ids.length || busy} onClick={() => { setBusy(true); setError(null); void activateEmptyFolders(workspaceId, ids).then(() => { setSelected([]); onChanged() }).catch(e => setError(apiErrorMessage(e, "Some folders already contain prepared content. Open Set up to review them."))).finally(() => setBusy(false)) }}>{busy ? "Activating…" : `Activate selected empty (${ids.length})`}</Button>
+    <Button size="sm" variant="outline" disabled={!ids.length || busy} onClick={() => { setBusy(true); setError(null); void activateEmptyFolders(workspaceId, ids).then(() => { setSelected([]); onChanged() }).catch(e => setError(apiErrorMessage(e, "Some folders already contain prepared content. Open Set up to review them."))).finally(() => setBusy(false)) }}>{busy ? "Activating…" : `Activate selected empty (${ids.length})`}</Button>
   </section>
 }

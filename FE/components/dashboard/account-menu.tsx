@@ -1,12 +1,29 @@
 "use client"
 
+import { useId } from "react"
 import Link from "next/link"
-import { BarChart3, Bell, Check, Eye, LogOut, Settings, User, Users, Wallet } from "lucide-react"
+import {
+  BarChart3,
+  Bell,
+  Check,
+  Eye,
+  LogOut,
+  Monitor,
+  Moon,
+  Settings,
+  Sun,
+  User,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import type { PresenceStatus } from "@/lib/api"
+import { useTheme, type Theme } from "@/lib/hooks/use-theme"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { ThemeToggleTabs } from "@/components/shell/app-navbar"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TopBarRoleTagView, useTopBarRole } from "@/components/dashboard/top-bar-role"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,6 +78,7 @@ export default function AccountMenu({
   onImpersonate,
 }: AccountMenuProps) {
   const initials = getInitials(user.name)
+  const themeLabelId = useId()
   const activeStatus = statuses.find((s) => s.value === presenceStatus) ?? statuses[0]
 
   return (
@@ -68,14 +86,15 @@ export default function AccountMenu({
       <DropdownMenuTrigger
         aria-label="Account"
         className={cn(
-          "flex w-12 flex-col items-center gap-1 rounded-lg py-1.5 text-[10px] leading-none font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground",
+          // The rail's label style (11 px semibold, components/shell/shell-rail.tsx), so "Account" reads like its neighbours.
+          "flex w-12 flex-col items-center gap-1 rounded-lg py-1.5 text-[11px] leading-[1.15] font-semibold text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground",
           "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         )}
       >
         <span className="relative">
           <Avatar className="size-7">
             <AvatarImage src={user.avatarUrl} alt={user.name} />
-            <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground">
+            <AvatarFallback className="bg-secondary text-xs font-semibold text-secondary-foreground">
               {initials}
             </AvatarFallback>
           </Avatar>
@@ -99,9 +118,14 @@ export default function AccountMenu({
             <span className="truncate text-xs text-muted-foreground">{user.email}</span>
           </div>
         </div>
+        <AccountMenuRole />
 
-        <div className="py-2.5">
-          <ThemeToggleTabs />
+        {/* The one theme control on staff pages outside the task view (the top bar's flip went, WP2.B). */}
+        <div role="group" aria-labelledby={themeLabelId} className="flex items-center gap-3 px-1.5 py-2.5">
+          <span id={themeLabelId} className="shrink-0 type-meta text-muted-foreground">
+            Theme
+          </span>
+          <ThemeChoice className="min-w-0 flex-1" />
         </div>
 
         <DropdownMenuSub>
@@ -174,5 +198,46 @@ export default function AccountMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * WP2.B · Below lg (phones and tablets) the top bar has no room for the role, so it sits here, under the name: the same
+ * tag and (?) as the top bar's for the page underneath. Mounted only while the menu is open (the popup unmounts when
+ * closed), so it reads nothing until then.
+ */
+function AccountMenuRole() {
+  const { tag } = useTopBarRole()
+  if (!tag) return null
+  return (
+    <div data-slot="account-menu-role" className="px-1.5 pt-2 lg:hidden">
+      <TopBarRoleTagView tag={tag} />
+    </div>
+  )
+}
+
+const THEME_CHOICES: { value: Theme; label: string; icon: LucideIcon }[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+]
+
+/**
+ * Light / dark / system, as the shared ThemeToggleTabs (components/shell/app-navbar.tsx) draws it, with each option named:
+ * since the top bar's labelled flip went (WP2.B), this is the theme control staff reach, and an icon-only tab is
+ * announced without a name.
+ */
+function ThemeChoice({ className }: { className?: string }) {
+  const { theme, setTheme } = useTheme()
+  return (
+    <Tabs value={theme} onValueChange={(value) => setTheme(value as Theme)} className={className}>
+      <TabsList className="w-full">
+        {THEME_CHOICES.map(({ value, label, icon: Icon }) => (
+          <TabsTrigger key={value} value={value} aria-label={label} title={label} className="h-6 flex-1">
+            <Icon className="size-4" aria-hidden="true" />
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   )
 }

@@ -36,6 +36,15 @@ export function versionStatusText(version: Pick<ReviewAssetVersionItem, "pipelin
   return READY_STATE_LABELS[version.reviewState] ?? "Ready"
 }
 
+/**
+ * The trigger's colours: lime for the newest version, amber when an older one is on screen. The older tone's light text
+ * is amber-800: amber-700 on this tint read about 4.0–4.5:1 (CO-03), under the 4.5:1 a 12 px label needs.
+ */
+export const VERSION_TRIGGER_TONES = {
+  newest: "bg-primary/15 text-primary-ink hover:bg-primary/25",
+  older: "bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-300",
+} as const
+
 function uploadedAt(iso: string) {
   return new Date(iso).toLocaleString("en-US", {
     month: "short",
@@ -77,7 +86,7 @@ export default function ReviewVersionsPopover({
             aria-label={`Version ${number} — versions`}
             className={cn(
               "inline-flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs font-bold transition-colors",
-              number === newest ? "bg-primary/15 text-primary-ink hover:bg-primary/25" : "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+              number === newest ? VERSION_TRIGGER_TONES.newest : VERSION_TRIGGER_TONES.older
             )}
           />
         }

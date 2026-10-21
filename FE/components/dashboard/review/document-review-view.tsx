@@ -45,7 +45,7 @@ import type {
 } from "@/lib/api"
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
 import { cn, getInitials } from "@/lib/utils"
-import { REVIEW_PIPELINE_STATUSES } from "@/lib/constants/task"
+import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS } from "@/lib/constants/task"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { guidedReviewAction } from "@/lib/review-send"
 import { limeAction, nextStep, type GuidedAction } from "@/lib/next-step"
@@ -74,6 +74,7 @@ import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-acti
 import { TaskStatusHistorySection } from "@/components/dashboard/task-view/task-status-history"
 import { guidedActionsFor, showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
+import ConfirmFixDialog, { type ConfirmFixCount } from "@/components/dashboard/review/confirm-fix-dialog"
 
 const REVIEW_A2 = "Đã nộp video (nội bộ)" // submitted for internal review
 const REVIEW_A3 = "Đang sửa feedback (nội bộ)" // reviewer asked for changes
@@ -168,6 +169,10 @@ export default function DocumentReviewView({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  // PLAN WP2.A (PLAN-REVIEW #7): "Changes made — review again" asks once, with the open comments it resolves.
+  const [confirmFixOpen, setConfirmFixOpen] = useState(false)
+  // The comments answered at least once — until then the confirmation's counts aren't known.
+  const [commentsKnown, setCommentsKnown] = useState(false)
 
   const surfaceRef = useRef<HTMLDivElement | null>(null)
   const snapshotRef = useRef<HTMLDivElement | null>(null)
@@ -193,6 +198,7 @@ export default function DocumentReviewView({
       const { data } = await getDocumentComments(taskId)
       setComments(data)
       setCommentsError(null)
+      setCommentsKnown(true)
     } catch (err) {
       setCommentsError(errorMessage(err, "Couldn't load comments."))
     }
@@ -541,6 +547,8 @@ export default function DocumentReviewView({
   const canSubmit = guidedReviewAction({ status, isAssignee: false, canManage: canEdit, ready: true }) === "submit"
   const canRequestChanges = isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4)
   const canMarkFixed = canEdit && status === REVIEW_A3
+  // The confirmation lives only while its button does: the task moved on under it → it closes, and never pops back up.
+  if (confirmFixOpen && !canMarkFixed) setConfirmFixOpen(false)
   const canApprove = isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4)
   const hasDecision = canSubmit || canRequestChanges || canMarkFixed || canApprove
   const isAssignee = viewer.userId !== null && task.assigneeId === viewer.userId
@@ -591,6 +599,20 @@ export default function DocumentReviewView({
   const openCount = ofKind.filter((c) => c.status === "OPEN").length
   const resolvedCount = ofKind.length - openCount
   const allOpenCount = topLevel.filter((c) => c.status === "OPEN").length
+  // The confirmation's counts: open root comments (never suggested edits) per version they were left on — 0 is the
+  // live draft, listed last as the newest text.
+  const openByRevision = new Map<number, number>()
+  for (const c of topLevel) {
+    if (c.kind === "SUGGESTION" || c.status !== "OPEN") continue
+    openByRevision.set(c.revision, (openByRevision.get(c.revision) ?? 0) + 1)
+  }
+  const fixCounts: ConfirmFixCount[] = [...openByRevision].map(([revision, open]) => ({
+    key: String(revision),
+    label: revision === 0 ? "Draft" : `V${revision}`,
+    order: revision === 0 ? Number.MAX_SAFE_INTEGER : revision,
+    open,
+  }))
+  const openSuggestions = topLevel.some((c) => c.kind === "SUGGESTION" && c.status === "OPEN")
   const query = search.trim().toLowerCase()
   const shown = ofKind
     .filter((c) => (filter === "all" ? true : filter === "open" ? c.status === "OPEN" : c.status !== "OPEN"))
@@ -642,7 +664,7 @@ export default function DocumentReviewView({
           </Button>
         )}
         {canMarkFixed && (
-          <Button variant="outline" disabled={actionLoading !== null} onClick={() => moveTo("fixed", true, (version) => confirmDocumentFixDone(taskId, version))}>
+          <Button variant="outline" disabled={actionLoading !== null} onClick={() => setConfirmFixOpen(true)}>
             {actionLoading === "fixed" && <Loader2 className="animate-spin" />}
             Changes made — review again
           </Button>
@@ -1198,6 +1220,34 @@ export default function DocumentReviewView({
         {documentColumn}
         {panel}
       </div>
+
+      {/* PLAN WP2.A — the document's Confirm fix done (TaskServiceImpl.confirmDocumentFix): it resolves every open root
+          comment of the task, whatever version it was left on, and leaves suggested edits open
+          (resolveOpenDocumentNotes); the move freezes the draft first (moveTo → freeze). Documents have no trash and the
+          fix is the draft itself, so there is no "upload first" check here. */}
+      <ConfirmFixDialog
+        open={confirmFixOpen && canMarkFixed}
+        onOpenChange={setConfirmFixOpen}
+        actionLabel="Changes made — review again"
+        taskTitle={task.title}
+        targetStatus={TASK_STATUS_LABELS[REVIEW_A4]}
+        countsLabel="Open comments"
+        itemNoun="comments"
+        counts={fixCounts}
+        counting={!commentsKnown && !commentsError}
+        incomplete={!!commentsError}
+        notes={[
+          "If the draft changed, it's saved as the next version first.",
+          ...(openSuggestions ? ["Suggested edits stay open."] : []),
+        ]}
+        onConfirm={() =>
+          moveTo("fixed", true, async (version) => {
+            await confirmDocumentFixDone(taskId, version)
+            // The server resolved them: show it now rather than at the next refresh.
+            await loadComments()
+          })
+        }
+      />
     </div>
   )
 }

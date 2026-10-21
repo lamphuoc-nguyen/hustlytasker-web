@@ -117,7 +117,24 @@ export const CREATE_COLUMN_TO_STATUS: Partial<Record<TaskColumn, TaskStatusValue
 /** Columns a drag can't drop into — see DROP_COLUMN_TO_STATUS. */
 export const READONLY_COLUMNS = new Set<string>(["supervisor", "client", "posted"])
 
+/**
+ * Legacy spellings the API still returns for old rows (`TaskStatusCatalog.ASSIGNED_LEGACY`): read here, never written.
+ * "Đã nhận task" is the old "Nhận task" (Assigned), which the API and lib/task-transition-rules.ts already treat as not
+ * started, so it waits in To Do like Assigned. Not a `TaskStatusValue`, and no drop, create or move ever targets it.
+ * The old "Đã hủy" needs no entry: Cancelled has no bucket in either spelling.
+ */
+export const LEGACY_READ_STATUS_TO_COLUMN: Readonly<Record<string, TaskColumn>> = {
+  "Đã nhận task": "todo",
+}
+
 /** The list/board bucket for a status string from the API, or null for cancelled/unknown. */
 export function taskColumnOf(status: string): TaskColumn | null {
-  return (READ_STATUS_TO_COLUMN as Record<string, TaskColumn | undefined>)[status] ?? null
+  // Own keys only: a status string like "constructor" must not read Object.prototype.
+  if (hasOwn(READ_STATUS_TO_COLUMN, status)) return (READ_STATUS_TO_COLUMN as Record<string, TaskColumn>)[status]
+  if (hasOwn(LEGACY_READ_STATUS_TO_COLUMN, status)) return LEGACY_READ_STATUS_TO_COLUMN[status]
+  return null
+}
+
+function hasOwn(map: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(map, key)
 }

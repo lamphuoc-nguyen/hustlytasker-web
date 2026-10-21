@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { getFolderCopySource, previewFolderCopy, applyFolderCopy, activateFolder } from "@/lib/api"
 import type { ProjectFolderResponse, CopyCatalog, CopyPreview, CopyResult } from "@/lib/api"
-import { FolderContentSetupDialog, FolderPendingList } from "./folder-content-setup-dialog"
+import { FolderContentSetupDialog, FolderPendingList, pendingFolders } from "./folder-content-setup-dialog"
 
 vi.mock("@/lib/api", () => ({ getFolderCopySource: vi.fn(), previewFolderCopy: vi.fn(), applyFolderCopy: vi.fn(), activateFolder: vi.fn(), activateEmptyFolders: vi.fn(), revertFolderCopy: vi.fn(), deactivateFolder: vi.fn() }))
 const folder = { id: "folder-a", name: "October videos", resourceMode: "PENDING" } as ProjectFolderResponse
@@ -84,5 +84,58 @@ describe("folder setup — help tips", () => {
     expect(screen.getByRole("button", { name: "About Folders waiting for setup" })).toHaveAccessibleDescription(text)
     expect(screen.getByText(text)).not.toBeVisible()
     expect(screen.getByLabelText("October videos")).toBeInTheDocument()
+  })
+})
+
+// WP2.D — the list now sits inside the project page's "Setup (n)" panel: a 16 px section with no frame of its own, and
+// no lime button (the page's one lime button is New Task). The setup dialog keeps one lime step at a time.
+describe("folder setup — inside the project page's Setup panel (WP2.D)", () => {
+  const limeButtons = () => [...document.querySelectorAll("button")].filter(button => button.className.split(/\s+/).includes("bg-primary"))
+  const pending = [{ ...folder }, { id: "folder-b", name: "November videos", resourceMode: "INDEPENDENT" } as ProjectFolderResponse, { id: "folder-c", name: "Client revisions", resourceMode: "PENDING" } as ProjectFolderResponse]
+
+  it("pendingFolders lists only the folders still showing the project's content", () => {
+    expect(pendingFolders(pending).map(f => f.id)).toEqual(["folder-a", "folder-c"])
+    expect(pendingFolders([])).toEqual([])
+  })
+
+  it("is a 16 px section without its own frame, and its bulk action is outline, not lime", () => {
+    render(<FolderPendingList className="py-4" workspaceId="ws" folders={pending} onSetUp={vi.fn()} onChanged={vi.fn()} />)
+    const section = screen.getByRole("region", { name: "Folders waiting for setup" })
+    expect(section).toHaveClass("py-4")
+    expect(section).not.toHaveClass("rounded-xl", "border")
+    expect(screen.getByRole("heading", { name: "Folders waiting for setup" })).toHaveClass("type-section")
+    expect(screen.getByRole("button", { name: "Activate selected empty (0)" })).toBeDisabled()
+    expect(limeButtons()).toHaveLength(0)
+  })
+
+  it("names each Set up button by its folder", () => {
+    const onSetUp = vi.fn()
+    render(<FolderPendingList workspaceId="ws" folders={pending} onSetUp={onSetUp} onChanged={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Set up Client revisions" }))
+    expect(onSetUp).toHaveBeenCalledWith(expect.objectContaining({ id: "folder-c" }))
+    expect(screen.getByRole("button", { name: "Set up October videos" })).toBeInTheDocument()
+  })
+
+  it("the dialog shows one lime button at a time: Preview while content is picked, else Activate folder", async () => {
+    render(<FolderContentSetupDialog workspaceId="ws" folder={folder} canActivate isOwner onClose={vi.fn()} onChanged={vi.fn()} />)
+    await screen.findByLabelText("Copy the project brief")
+    // Nothing picked: Activate folder is the step.
+    expect(limeButtons().map(b => b.textContent)).toEqual(["Activate folder"])
+    fireEvent.click(screen.getByLabelText("Copy the project brief"))
+    // Something picked: Preview is the step, Activate folder steps back to outline.
+    expect(limeButtons().map(b => b.textContent)).toEqual(["Preview 1 selected"])
+    expect(screen.getByRole("button", { name: "Activate folder" })).not.toHaveClass("bg-primary")
+  })
+
+  it("keeps one lime button when the project content can't be read: Retry loading is outline, Activate folder is the step", async () => {
+    vi.mocked(getFolderCopySource).mockRejectedValueOnce(new Error("offline"))
+    render(<FolderContentSetupDialog workspaceId="ws" folder={folder} canActivate isOwner onClose={vi.fn()} onChanged={vi.fn()} />)
+    const retry = await screen.findByRole("button", { name: "Retry loading" })
+    expect(retry).not.toHaveClass("bg-primary")
+    expect(limeButtons().map(b => b.textContent)).toEqual(["Activate folder"])
+    // Retry still reads the content again.
+    fireEvent.click(retry)
+    await screen.findByLabelText("Copy the project brief")
+    expect(getFolderCopySource).toHaveBeenCalledTimes(2)
   })
 })

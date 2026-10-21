@@ -17,10 +17,30 @@ import {
 } from "lucide-react"
 
 import type { ShellNavItem } from "@/components/shell/app-sidebar"
+import { canSeeMoney, canSeeView, type AccessView } from "@/lib/access"
+import type { MyAccessResponse } from "@/lib/api"
+import type { PayrollReadAccess } from "@/lib/payroll-access"
 
 /**
- * The workspace's back-office pages — once the HQ panel's list, now the "Back office" tiles on the HQ page (Timeliner's
- * HQ has no side panel). One list, one visibility rule, for every place that links to them.
+ * HQ's two page groups (owner decision D5): Production (Task Board, Task Requests, Brands, Files, Calendar) is always
+ * open; Admin holds the rest and starts collapsed for everyone but the agency's Owner.
+ */
+export type NavGroup = "production" | "admin"
+
+/**
+ * A page's own check beyond the menu rule, copied from its route (PLAN §5 WP2.C: `canSeeView`/`canSeeMoney` for view
+ * pages). It opens when any listed view is on for the caller (`ScopedViewGate`), or — with `money` — when the caller
+ * sees Money on the whole board and manages the board or the agency (Reports' Finance and Monthly rank tabs,
+ * `components/dashboard/reports/reports-view.tsx`).
+ */
+export interface PageGate {
+  views: AccessView[]
+  money?: boolean
+}
+
+/**
+ * The workspace's back-office pages — once the HQ panel's list, now the tiles on the HQ page (Timeliner's HQ has no
+ * side panel). One list, one visibility rule, for every place that links to them.
  */
 export interface NavItem extends ShellNavItem {
   /** Hidden from restricted accounts (everything except UserRole.ADMIN). */
@@ -34,13 +54,27 @@ export interface NavItem extends ShellNavItem {
   teamAdminAllowed?: boolean
   /** One line on the HQ page's tile. */
   hint?: string
+  /** HQ group (D5). Unset reads as "admin". */
+  group?: NavGroup
+  /** The page's own access check (see {@link PageGate}); only {@link pageAccess} reads it. */
+  gate?: PageGate
+  /** The Salary route: a non-reader gets My pay there (D2), so the entry becomes "My pay" instead of a lock. */
+  payroll?: boolean
+  /** One more true sentence for the locked tip, when the page is also reached some other way. */
+  lockedNote?: string
 }
 
 export const TASK_REQUESTS_HREF = "/dashboard/task-requests"
 export const FILES_HREF = "/dashboard/files"
 
 export const workspaceNav: NavItem[] = [
-  { label: "Task Board", href: "/dashboard/tasks", icon: KanbanSquare, hint: "Every task, stage by stage" },
+  {
+    label: "Task Board",
+    href: "/dashboard/tasks",
+    icon: KanbanSquare,
+    hint: "Every task, stage by stage",
+    group: "production",
+  },
   // Every client-request endpoint is guarded WorkspaceRole ADMIN+ server-side.
   {
     label: "Task Requests",
@@ -49,8 +83,16 @@ export const workspaceNav: NavItem[] = [
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
     hint: "What clients asked for",
+    group: "production",
   },
-  { label: "Team Members", href: "/dashboard/members", icon: Users, hint: "Who's on the team and their roles" },
+  {
+    label: "Team Members",
+    href: "/dashboard/members",
+    icon: Users,
+    hint: "Who's on the team and their roles",
+    group: "admin",
+  },
+  // The page itself is `ScopedViewGate view="WORKLOAD"`.
   {
     label: "Team Performance",
     href: "/dashboard/team-performance",
@@ -58,6 +100,8 @@ export const workspaceNav: NavItem[] = [
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
     hint: "Output, on-time rate, revisions",
+    group: "admin",
+    gate: { views: ["WORKLOAD"] },
   },
   {
     label: "Invitations",
@@ -66,9 +110,11 @@ export const workspaceNav: NavItem[] = [
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
     hint: "Invite editors and managers",
+    group: "admin",
   },
-  // Payroll's own data read is guarded Profile-ADMIN+ server-side (a separate hierarchy from WorkspaceRole) — a
-  // workspace OWNER/ADMIN who isn't also a Profile admin still hits a permission error opening it.
+  // The route (`components/dashboard/my-pay/salary-route.tsx`) shows the full Salary page only to payroll readers
+  // (agency OWNER/ADMIN with Money on the whole board, `canReadPayroll`), behind this entry's menu rule; everyone else
+  // gets their own pay there (My pay, D2). `pageAccess` turns the entry into "My pay" for them.
   {
     label: "Salary",
     href: "/dashboard/salary",
@@ -76,6 +122,8 @@ export const workspaceNav: NavItem[] = [
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
     hint: "Payroll by period",
+    group: "admin",
+    payroll: true,
   },
   {
     label: "Brands",
@@ -84,7 +132,10 @@ export const workspaceNav: NavItem[] = [
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
     hint: "Clients, approvers and portal access",
+    group: "production",
   },
+  // The route opens for every member (an editor reads the files of their own tasks, from "Storage" in the rail); this
+  // entry is the manager's Storage Management and keeps its manager rule (it also decides who sees Trash).
   {
     label: "Files",
     href: FILES_HREF,
@@ -92,6 +143,8 @@ export const workspaceNav: NavItem[] = [
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
     hint: "Storage Management",
+    group: "production",
+    lockedNote: "Your own files are under Storage.",
   },
   {
     label: "Reports & Analytics",
@@ -100,16 +153,44 @@ export const workspaceNav: NavItem[] = [
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
     hint: "Production, finance and the monthly rank",
+    group: "admin",
+    gate: { views: ["ANALYTICS"], money: true },
   },
 ]
 
 export const supportNav: NavItem[] = [
-  { label: "Calendar", href: "/dashboard/calendar", icon: CalendarClock, hint: "Deadlines on a calendar" },
+  // The page itself is `ScopedViewGate view="CALENDAR"`.
+  {
+    label: "Calendar",
+    href: "/dashboard/calendar",
+    icon: CalendarClock,
+    hint: "Deadlines on a calendar",
+    group: "production",
+    gate: { views: ["CALENDAR"] },
+  },
   // Everyone sets their own; workspace admins also see the team's week.
-  { label: "Availability", href: "/dashboard/availability", icon: CalendarCheck, hint: "Who's free this week" },
-  { label: "Workspace", href: "/dashboard/settings/workspace", icon: Settings2, hint: "Workspace settings" },
+  {
+    label: "Availability",
+    href: "/dashboard/availability",
+    icon: CalendarCheck,
+    hint: "Who's free this week",
+    group: "admin",
+  },
+  {
+    label: "Workspace",
+    href: "/dashboard/settings/workspace",
+    icon: Settings2,
+    hint: "Workspace settings",
+    group: "admin",
+  },
   // Any member can view the team's settings; only its owner can change them.
-  { label: "Team", href: "/dashboard/settings/team", icon: UsersRound, hint: "Agency settings and policies" },
+  {
+    label: "Team",
+    href: "/dashboard/settings/team",
+    icon: UsersRound,
+    hint: "Agency settings and policies",
+    group: "admin",
+  },
   // Team OWNER/ADMIN read the team's log; workspace OWNER/ADMIN read their workspace's (both guarded server-side).
   {
     label: "Audit log",
@@ -119,8 +200,15 @@ export const supportNav: NavItem[] = [
     teamAdminAllowed: true,
     workspaceManagerAllowed: true,
     hint: "Who changed what",
+    group: "admin",
   },
-  { label: "Billing", href: "/dashboard/settings/billing", icon: CreditCard, hint: "Plan, invoices and storage" },
+  {
+    label: "Billing",
+    href: "/dashboard/settings/billing",
+    icon: CreditCard,
+    hint: "Plan, invoices and storage",
+    group: "admin",
+  },
 ]
 
 export function isNavVisible(
@@ -133,4 +221,127 @@ export function isNavVisible(
     (!!item.workspaceManagerAllowed && who.canManageWorkspace) ||
     (!!item.teamAdminAllowed && who.isTeamAdmin)
   )
+}
+
+/** Every page entry of the menus, in menu order. */
+export const allNavItems: NavItem[] = [...workspaceNav, ...supportNav]
+
+/** The entries of one HQ group (D5), in menu order: Production reads Task Board, Task Requests, Brands, Files, Calendar. */
+export function navItemsInGroup(group: NavGroup, items: NavItem[] = allNavItems): NavItem[] {
+  return items.filter((item) => (item.group ?? "admin") === group)
+}
+
+// ---- Locked pages (owner decision D2) ----
+// A page someone may not open stays in its menu as a locked entry instead of disappearing, or of opening onto a
+// refusal. Who may open it is read from what the API already sent — the menu rule (`isNavVisible`, unchanged), the
+// caller's board access (`canSeeView`/`canSeeMoney`) and the payroll reader rule (`canReadPayroll`). This never opens
+// anything `isNavVisible` keeps shut; it only turns "hidden" into "locked" (PLAN §2.3: presentation may lock, never
+// enable). Role words in the reasons are display text for the flags above (API mapping OWNER → Owner, ADMIN →
+// Supervisor); the page still refuses a direct URL and the server is unchanged.
+
+/** What one viewer gets from one page entry. */
+export type PageAccess =
+  | { kind: "open" }
+  /** The Salary entry for a non-reader: the same route shows their own pay (D2), never a lock. */
+  | { kind: "myPay" }
+  /** `reason` is one sentence ("Locked: open to …"); `askNames` are display names, possibly none. */
+  | { kind: "locked"; reason: string; askNames: string[] }
+  /** Not known yet (account or board access still loading, or unreadable): show no lock, no reason, no link. */
+  | { kind: "unknown" }
+
+export interface PageViewer {
+  /** UserRole.ADMIN; "unknown" while the account is still loading. */
+  hasFullAccess: boolean | "unknown"
+  /** OWNER/ADMIN of the active board (`canManageWorkspace(workspaceRole)`). */
+  canManageWorkspace: boolean
+  /** OWNER/ADMIN of the agency (`profile.role`). */
+  isTeamAdmin: boolean
+  /** The caller's access on the active board (`GET …/me/access`); null or undefined while not known. */
+  access: MyAccessResponse | null | undefined
+  /** `canReadPayroll(...)` (WP0.7). */
+  payrollReader: PayrollReadAccess
+  /** The active board's name, for the reason ("… of Tháng 9/2026"); "this board" when not known. */
+  boardName?: string | null
+  /** Who to ask: the board's Owners by display name (the viewer left out). Display only; may be empty. */
+  askNames?: string[]
+}
+
+export const MY_PAY_LABEL = "My pay"
+export const MY_PAY_HINT = "Your own pay by period, the tasks behind it and your payments"
+
+/** The access keys by the names Board settings gives them (`components/dashboard/settings/member-permissions-panel.tsx`). */
+const VIEW_WORDS: Record<AccessView, string> = { WORKLOAD: "Workload", CALENDAR: "Calendar", ANALYTICS: "Analytics" }
+
+/** "A", "A or B", "A, B or C". */
+export function joinWithOr(words: string[]): string {
+  if (words.length <= 1) return words[0] ?? ""
+  return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`
+}
+
+function boardOf(who: PageViewer): string {
+  return who.boardName?.trim() || "this board"
+}
+
+/** The menu rule in words — the same flags `isNavVisible` reads (WorkspaceRole OWNER/ADMIN = Owner/Supervisor). */
+function roleReason(item: NavItem, who: PageViewer): string {
+  const board = item.workspaceManagerAllowed ? `the Owners and Supervisors of ${boardOf(who)}` : null
+  const agency = item.teamAdminAllowed ? "agency Owners and Admins" : null
+  if (board && agency) return `Locked: open to ${board}, and to ${agency}.`
+  if (board || agency) return `Locked: open to ${board ?? agency}.`
+  return "Locked: not open on your account."
+}
+
+/**
+ * The page's own check in words. With `money`, the second way in is Money access on the whole board for someone who
+ * manages the board (Owner, Supervisor) or the agency (Owner, Admin) — what Reports' Finance and Monthly rank check.
+ * "On the whole board" matters: Money on selected projects or own tasks doesn't open it (`canSeeMoney` without a
+ * project = WORKSPACE only), so a Supervisor with project-level Money must not read the reason as already met.
+ */
+function gateReason(gate: PageGate, who: PageViewer): string {
+  const views = `Locked: open to people with ${joinWithOr(gate.views.map((view) => VIEW_WORDS[view]))} access on ${boardOf(who)}`
+  return gate.money
+    ? `${views}, and to its Owners and Supervisors or agency Owners and Admins with Money access on the whole board.`
+    : `${views}.`
+}
+
+function gateOpens(gate: PageGate, who: PageViewer): boolean | "unknown" {
+  if (!who.access) return "unknown"
+  if (gate.views.some((view) => canSeeView(who.access, view))) return true
+  return !!gate.money && canSeeMoney(who.access) && (who.canManageWorkspace || who.isTeamAdmin)
+}
+
+const OPEN: PageAccess = { kind: "open" }
+const UNKNOWN: PageAccess = { kind: "unknown" }
+
+/**
+ * Open, My pay, locked or not known yet — for one page entry and one viewer (PLAN §5 WP2.C). Inputs:
+ * - `isNavVisible` (unchanged): a page it hides is locked, with the menu rule as the reason;
+ * - the page's `gate` (`canSeeView`/`canSeeMoney`, as its route checks): off → locked, with the access key as the reason;
+ * - `canReadPayroll` for Salary: a non-reader gets My pay; a reader still needs the menu rule (the route's
+ *   `AdminOnlyGate allowWorkspaceManager`).
+ */
+export function pageAccess(item: NavItem, who: PageViewer): PageAccess {
+  if (item.payroll) {
+    if (who.payrollReader === "unknown") return UNKNOWN
+    if (!who.payrollReader) return { kind: "myPay" }
+  }
+  // isNavVisible with full access on is always true, so only the restricted answer can lock.
+  const restricted = { hasFullAccess: false, canManageWorkspace: who.canManageWorkspace, isTeamAdmin: who.isTeamAdmin }
+  if (!isNavVisible(item, restricted)) {
+    if (who.hasFullAccess === "unknown") return UNKNOWN
+    if (!who.hasFullAccess) return { kind: "locked", reason: roleReason(item, who), askNames: who.askNames ?? [] }
+  }
+  if (item.gate) {
+    const opens = gateOpens(item.gate, who)
+    if (opens === "unknown") return UNKNOWN
+    if (!opens) return { kind: "locked", reason: gateReason(item.gate, who), askNames: who.askNames ?? [] }
+  }
+  return OPEN
+}
+
+/** The locked entry's tip line: "Locked: open to <who>. <note> Ask <names>." */
+export function lockedSentence(item: NavItem, access: Extract<PageAccess, { kind: "locked" }>): string {
+  return [access.reason, item.lockedNote, access.askNames.length > 0 ? `Ask ${joinWithOr(access.askNames)}.` : null]
+    .filter((part): part is string => !!part)
+    .join(" ")
 }

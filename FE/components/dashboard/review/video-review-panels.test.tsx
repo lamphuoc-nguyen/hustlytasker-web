@@ -8,8 +8,8 @@ import {
   ClientLinkDialog,
   ClientReviewBanner,
   currentPortalNote,
+  EARLY_UPLOAD_HELP,
   EmptyState,
-  NextReviewPrompt,
   ProcessingPanel,
 } from "@/components/dashboard/review/video-review-panels"
 
@@ -46,32 +46,50 @@ describe("EmptyState — the review page with nothing uploaded", () => {
   })
 })
 
-describe("NextReviewPrompt — Submit for review after an upload", () => {
-  it("prints the state and keeps what happens next behind the (?); Submit and Not now still work", () => {
-    const onSubmit = vi.fn()
-    const onNotNow = vi.fn()
-    render(<NextReviewPrompt versionNumber={3} busy={false} onSubmit={onSubmit} onNotNow={onNotNow} />)
+describe("EmptyState — Start still due (PLAN WP2.A, PLAN-REVIEW #4)", () => {
+  it("says Press Start first and still takes a file; C1 off or unknown: the (?) makes no Overdue claim", () => {
+    const onPick = vi.fn()
+    render(<EmptyState canUpload hasAssignee assigneeName="Mia" onPick={onPick} startDue />)
 
-    expect(screen.getByText("Ready for the next review?")).toBeVisible()
-    expect(screen.getByText("Version 3 is ready to watch.")).toBeVisible()
-    const text = "The task stays In progress until you submit it — check it first if you like."
-    expect(screen.getByRole("button", { name: "About the next review" })).toHaveAccessibleDescription(text)
-    expectOnlyInTip(text)
-
-    fireEvent.click(screen.getByRole("button", { name: "About the next review" }))
-    expect(onSubmit).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }))
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }))
-    expect(onNotNow).toHaveBeenCalledTimes(1)
+    expect(screen.getByText("Press Start first")).toBeVisible()
+    expect(screen.getByText("Then drop your file here, or click to browse.")).toBeVisible()
+    expect(screen.queryByText("Drop your file here, or click to browse")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
+      "Upload a video or PDF for review."
+    )
+    // Stated, not enforced: the server takes a file before Start.
+    fireEvent.click(screen.getByRole("button", { name: "Browse files" }))
+    expect(onPick).toHaveBeenCalledTimes(1)
   })
 
-  it("says Revisions for a revision", () => {
-    render(<NextReviewPrompt versionNumber={4} revision busy={false} onSubmit={vi.fn()} onNotNow={vi.fn()} />)
-    expect(screen.getByText("Version 4 is ready to watch.")).toBeVisible()
-    expect(screen.getByRole("button", { name: "About the next review" })).toHaveAccessibleDescription(
-      "The task stays in Revisions until you submit it — the notes on the previous version stay with that version."
+  it("C1 on: the E1 warning (TaskSyncServiceImpl Table A) joins the (?), never the visible line", () => {
+    render(<EmptyState canUpload hasAssignee assigneeName="Mia" onPick={vi.fn()} startDue earlyUploadMovesToOverdue />)
+    expect(screen.getByText("Press Start first")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
+      `Upload a video or PDF for review. ${EARLY_UPLOAD_HELP}`
     )
+    expectOnlyInTip(EARLY_UPLOAD_HELP)
+  })
+
+  it("C1 on but Start already pressed: the usual prompt, and no Overdue claim", () => {
+    render(<EmptyState canUpload hasAssignee assigneeName="Mia" onPick={vi.fn()} earlyUploadMovesToOverdue />)
+    expect(screen.getByText("Drop your file here, or click to browse")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
+      "Upload a video or PDF for review."
+    )
+  })
+
+  it("someone who can't upload never reads Press Start first", () => {
+    render(<EmptyState canUpload={false} hasAssignee assigneeName="Mia" onPick={vi.fn()} startDue earlyUploadMovesToOverdue />)
+    expect(screen.queryByText("Press Start first")).not.toBeInTheDocument()
+    expect(screen.getByText("Nothing submitted yet")).toBeVisible()
+  })
+})
+
+describe("No NextReviewPrompt (PLAN-REVIEW #17)", () => {
+  it("the panels no longer export the after-upload prompt: the strip names the step, the header's Submit is the button", async () => {
+    const panels = await import("@/components/dashboard/review/video-review-panels")
+    expect("NextReviewPrompt" in panels).toBe(false)
   })
 })
 
@@ -91,11 +109,12 @@ describe("ProcessingPanel — the upload finished, the preview is being made", (
     expect(screen.getByText("Version 2 · cut-v2.mp4")).toBeVisible()
     expect(screen.getByText("Creating the preview")).toBeVisible()
     const leave = "You can leave this page. We will update the status."
-    const notSubmitted =
-      "The task stays In progress — a finished upload isn't a submission. Commenting on and submitting this version open once it's ready."
+    // True for every switch combination: what the cut does to the task (C1, T3, V7) is the next-step strip's (?).
+    const notSubmitted = "Commenting on this version opens once it's ready."
     expect(screen.getByRole("button", { name: "About processing" })).toHaveAccessibleDescription(`${leave} ${notSubmitted}`)
     expectOnlyInTip(leave)
     expectOnlyInTip(notSubmitted)
+    expect(screen.queryByText(/stays In progress/)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Watch Version 1 meanwhile" }))
     expect(onWatchPrevious).toHaveBeenCalledWith("v-1")
@@ -234,6 +253,36 @@ describe("ClientReviewBanner — the client asked for changes", () => {
     rerender(<ClientReviewBanner task={changesTask({ clientReviewedAt: "2026-10-18T09:00:00Z", clientFeedback: "  " })} canUpload />)
     expect(screen.queryByText(noSuchTab)).not.toBeInTheDocument()
     expect(screen.getByText(NOTES_IN_COMMENTS)).toBeVisible()
+  })
+
+  it("PLAN WP2.A: given the page's Open feedback, the banner links there instead of naming the comment filter", () => {
+    const onShow = vi.fn()
+    render(<ClientReviewBanner task={changesTask()} canUpload={false} onShowOpenFeedback={onShow} />)
+    expect(screen.getByText("Their notes are in the comments.")).toBeVisible()
+    expect(screen.queryByText(NOTES_IN_COMMENTS)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "See open feedback" }))
+    expect(onShow).toHaveBeenCalledTimes(1)
+  })
+
+  it("the Open feedback link sits beside a fresh portal note too (the note is the list's first item)", () => {
+    render(
+      <ClientReviewBanner
+        task={changesTask({ clientFeedback: "Trim the intro.", clientReviewedAt: "2026-10-18T09:00:00Z" })}
+        canUpload={false}
+        onShowOpenFeedback={vi.fn()}
+      />
+    )
+    expect(screen.getByText("Trim the intro.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "See open feedback" })).toBeVisible()
+  })
+
+  it("no link without the page's Open feedback, and none on an approved or awaiting banner", () => {
+    const { rerender } = render(<ClientReviewBanner task={changesTask()} canUpload={false} />)
+    expect(screen.queryByRole("button", { name: "See open feedback" })).not.toBeInTheDocument()
+    rerender(<ClientReviewBanner task={changesTask({ clientReview: "APPROVED" })} canUpload={false} onShowOpenFeedback={vi.fn()} />)
+    expect(screen.queryByRole("button", { name: "See open feedback" })).not.toBeInTheDocument()
+    rerender(<ClientReviewBanner task={changesTask({ clientReview: "AWAITING" })} canUpload={false} onShowOpenFeedback={vi.fn()} />)
+    expect(screen.queryByRole("button", { name: "See open feedback" })).not.toBeInTheDocument()
   })
 
   it("the uploader gets one Next line; what happens after the upload waits behind its (?)", () => {

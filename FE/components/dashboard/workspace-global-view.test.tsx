@@ -12,13 +12,28 @@ interface FilterProps { value: TaskFilters; onApply: (next: TaskFilters) => void
 const mocks = vi.hoisted(() => ({
   data: {} as Record<string, unknown>, reload: vi.fn(), open: vi.fn(),
   profileRole: "OWNER" as string, user: { id: "me" } as { id: string } | null, userLoading: false,
-  filter: null as null | FilterProps,
+  filter: null as null | FilterProps, activeId: "sep" as string | null,
+  marketplace: vi.fn(),
+  // The agency's onboarding answer (agency-wide, from the server); null until it is known.
+  onboarding: { brand: false } as { brand: boolean } | null, onboardingFor: vi.fn(),
 }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), getMarketplaceTasks: mocks.marketplace }))
+vi.mock("@/lib/hooks/use-onboarding", () => ({
+  useOnboarding: (profileId: string | null) => { mocks.onboardingFor(profileId); return { progress: profileId ? mocks.onboarding : null } },
+}))
 vi.mock("@/lib/hooks/use-current-user", () => ({ useCurrentUser: () => ({ user: mocks.user, loading: mocks.userLoading }) }))
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
-  useActiveWorkspace: () => ({ profile: { id: "team", name: "Hustly Team", role: mocks.profileRole }, workspaceId: "sep", loading: false, error: null }),
+  useActiveWorkspace: () => ({ profile: { id: "team", name: "Hustly Team", role: mocks.profileRole }, workspaceId: mocks.activeId, loading: false, error: null }),
   ActiveFolderProvider: ({ children }: { children: ReactNode }) => children,
+}))
+// The two setup cards are probes naming the board they were given; the board rule itself is the real one.
+vi.mock("@/components/dashboard/getting-started-card", async original => ({
+  ...await original<typeof import("./getting-started-card")>(),
+  default: ({ workspaceId }: { workspaceId: string }) => <section aria-label="Getting started">Guide on {workspaceId}</section>,
+}))
+vi.mock("@/components/dashboard/first-brand-card", () => ({
+  default: ({ workspaceId }: { workspaceId: string }) => <section aria-label="Create your first brand">First brand on {workspaceId}</section>,
 }))
 vi.mock("@/lib/hooks/use-client-tree", async original => ({ ...await original<typeof import("@/lib/hooks/use-client-tree")>(), ClientTreeProvider: ({ children }: { children: ReactNode }) => children }))
 vi.mock("@/lib/hooks/use-workspace-global-data", async original => ({ ...await original<typeof import("@/lib/hooks/use-workspace-global-data")>(), useWorkspaceGlobalData: () => mocks.data }))
@@ -30,7 +45,8 @@ vi.mock("@/components/dashboard/project/project-task-list", async original => ({
   default: (props: ProjectTaskListProps) => <section aria-label="Task table"><p>{props.columns.join(",")}</p>{props.tasks.map(task => <button key={task.id} data-manage={props.taskContextOf?.(task).canManage} data-money={props.taskContextOf?.(task).canViewMoney} onClick={() => props.onOpen(task.id)}>{task.title} · {props.folderNameOf?.(task)}</button>)}</section>,
 }))
 vi.mock("@/components/dashboard/create-task/new-task-menu", () => ({ moveTasksToStage: vi.fn(), NewTaskMenu: ({ workspaceId }: { workspaceId: string }) => <button>Create in {workspaceId}</button> }))
-vi.mock("@/components/dashboard/task-toolbar", () => ({ SortPopover: () => null, ToolbarSearch: () => null, ViewIcons: ({ children }: { children: ReactNode }) => children, ViewIconButton: ({ label, onClick }: { label: string; onClick: () => void }) => <button onClick={onClick}>{label}</button> }))
+// The view group is the toolbar's own `ViewIcons` (role "group", "View"); the search and sort are not under test.
+vi.mock("@/components/dashboard/task-toolbar", async original => ({ ...await original<typeof import("./task-toolbar")>(), SortPopover: () => null, ToolbarSearch: () => null }))
 // The popover is replaced by a probe: the props it got (is the Editor column offered?) and its Apply.
 vi.mock("@/components/dashboard/project/task-filter-popover", async original => ({
   ...await original<typeof import("./project/task-filter-popover")>(),
@@ -41,11 +57,11 @@ vi.mock("@/components/dashboard/project-level-board", () => ({ default: () => <p
 
 const task = (id: string, workspaceId: string, assigneeId: string | null = null, kind: TaskKind = "MEDIA") =>
   ({ id, title: id, workspaceId, assigneeId, kind, payrollPeriodId: null, clientId: null, status: "Đang đợi giao", type: "Short form", createdAt: "2026-10-16T00:00:00Z" } as TaskListItemResponse)
-const context = (id: string, role: WorkspaceRole): GlobalFolderContext => ({
+const context = (id: string, role: WorkspaceRole, folder: Partial<GlobalFolderContext["folder"]> = {}): GlobalFolderContext => ({
   folder: {
     id, name: id === "oct" ? "October/2026" : "September/2026", myRole: role,
     description: null, profileId: "team", marketplaceOpen: false, status: "ACTIVE",
-    cycleMonth: id === "oct" ? 10 : 9, cycleYear: 2026, createdAt: "2026-10-16T00:00:00Z",
+    cycleMonth: id === "oct" ? 10 : 9, cycleYear: 2026, createdAt: "2026-10-16T00:00:00Z", ...folder,
   },
   access: {
     role, businessRole: role === "OWNER" ? "OWNER" : "EDITOR",
@@ -73,6 +89,20 @@ const context = (id: string, role: WorkspaceRole): GlobalFolderContext => ({
 })
 const data = (contexts: GlobalFolderContext[], tasks: TaskListItemResponse[], extra: Record<string, unknown> = {}) =>
   ({ contexts, tasks, media: {}, unread: {}, loading: false, error: null, reload: mocks.reload, ...extra })
+/** A board whose brands (root clients) are given; `sample` marks the ready-made example. */
+const withBrands = (board: GlobalFolderContext, ...brands: { sample?: boolean }[]): GlobalFolderContext =>
+  ({ ...board, clients: brands.map((brand, index) => ({ id: index + 1, name: `Brand ${index + 1}`, ...brand })) as GlobalFolderContext["clients"] })
+/** Grants one gated view on a board. */
+const withView = (board: GlobalFolderContext, key: "VIEW_CALENDAR" | "VIEW_ANALYTICS" | "VIEW_WORKLOAD", mode: "OFF" | "OWN" | "WORKSPACE"): GlobalFolderContext =>
+  ({ ...board, access: { ...board.access, permissions: { ...board.access.permissions, [key]: { mode, clientIds: [], source: "ROLE_DEFAULT" } } } })
+/** Opens "More views" (or the menu's button while one of its views shows) and picks a view. */
+async function chooseMoreView(name: string) {
+  const group = screen.getByRole("group", { name: "View" })
+  fireEvent.click(within(group).getAllByRole("button").at(-1)!)
+  fireEvent.click(await screen.findByRole("menuitemradio", { name }))
+}
+/** A marketplace page as the API sends it (`Page<TaskListItemResponse>`). */
+const marketplacePage = (count: number) => Promise.resolve({ data: { content: [], totalElements: count, totalPages: 1, number: 0, size: 24, first: true, last: true, empty: count === 0 } })
 /** What the probe popover's "Apply filters" would hand the page. */
 const apply = (changes: Partial<TaskFilters>) => act(() => mocks.filter!.onApply({ ...EMPTY_TASK_FILTERS, ...changes }))
 const rows = () => within(screen.getByLabelText("Task table")).queryAllByRole("button").map(row => row.textContent)
@@ -82,6 +112,11 @@ beforeEach(() => {
   mocks.user = { id: "me" }
   mocks.userLoading = false
   mocks.filter = null
+  mocks.activeId = "sep"
+  mocks.marketplace.mockReset()
+  mocks.marketplace.mockImplementation(() => marketplacePage(0))
+  mocks.onboarding = { brand: false }
+  mocks.onboardingFor.mockReset()
   // A mixed-role viewer: Owner of October, Editor on September.
   mocks.data = data([context("oct", "OWNER"), context("sep", "MEMBER")], [
     task("October cut", "oct", "me"), task("September cut", "sep", "ed", "DOCUMENT"), task("Open cut", "oct", null),
@@ -121,7 +156,7 @@ it("requires an explicit target folder before creating from Global, never defaul
 it("allows the workload view from Project Level without rendering project boards in its place", async () => {
   render(<WorkspaceGlobalView projectLevel />)
   expect(screen.getAllByText("Folder project board")).toHaveLength(2)
-  fireEvent.click(screen.getByRole("button", { name: "Workload" }))
+  await chooseMoreView("Workload")
   expect(await screen.findAllByText("Folder workload")).toHaveLength(2)
   expect(screen.queryByText("Folder project board")).not.toBeInTheDocument()
 })
@@ -196,9 +231,9 @@ describe("header (D4: no toggle, one header per viewer)", () => {
     expect(screen.getByText("Hustly Team · 1 board · 1 task")).toBeInTheDocument()
   })
 
-  it("counts each board's brands and tasks with plurals in the Folders view", () => {
+  it("counts each board's brands and tasks with plurals in the Folders view", async () => {
     render(<WorkspaceGlobalView />)
-    fireEvent.click(screen.getByRole("button", { name: "Folders" }))
+    await chooseMoreView("Folders")
     expect(screen.getByText("0 brands · 2 tasks")).toBeInTheDocument()
     expect(screen.getByText("0 brands · 1 task")).toBeInTheDocument()
   })
@@ -249,5 +284,216 @@ describe("no board yet", () => {
     expect(screen.getByRole("heading", { level: 2, name: "You're not on a board yet." })).toBeInTheDocument()
     expect(screen.getByText("Ask your agency's Owner to add you.")).toBeInTheDocument()
     expect(screen.queryByText(/Use the \+/)).not.toBeInTheDocument()
+  })
+})
+
+describe("views: List and Board labelled, the rest under More views (WP2.E)", () => {
+  it("shows List and Board as labelled toggles and keeps Folders and the permitted views in the menu", async () => {
+    render(<WorkspaceGlobalView />)
+    const group = screen.getByRole("group", { name: "View" })
+    expect(within(group).getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true")
+    expect(within(group).getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "false")
+    // Workload is open on a board (OWN); Calendar and Analytics are off on every board, so they're not offered.
+    fireEvent.click(within(group).getByRole("button", { name: "More views" }))
+    const items = await screen.findAllByRole("menuitemradio")
+    expect(items.map(item => item.textContent)).toEqual(["Folders", "Workload"])
+  })
+
+  it("offers a gated view once any board opens it (canSeeView), and none that every board keeps off", async () => {
+    mocks.data = data([withView(context("oct", "OWNER"), "VIEW_CALENDAR", "WORKSPACE"), withView(context("sep", "MEMBER"), "VIEW_WORKLOAD", "OFF")], [])
+    render(<WorkspaceGlobalView />)
+    fireEvent.click(screen.getByRole("button", { name: "More views" }))
+    const items = await screen.findAllByRole("menuitemradio")
+    expect(items.map(item => item.textContent)).toEqual(["Folders", "Workload", "Calendar"])
+  })
+
+  it("names the view it shows on the menu's button, takes List's pressed state, and returns with List", async () => {
+    render(<WorkspaceGlobalView />)
+    await chooseMoreView("Workload")
+    const group = screen.getByRole("group", { name: "View" })
+    expect(await screen.findAllByText("Folder workload")).toHaveLength(2)
+    expect(within(group).getByRole("button", { name: "Workload" })).toHaveClass("bg-primary/10", "text-primary-ink", "font-semibold")
+    // Neither toggle is pressed now, so the menu's button is the one that says "current" to a screen reader.
+    expect(within(group).getByRole("button", { name: "Workload" })).toHaveAttribute("aria-current", "true")
+    expect(within(group).queryByRole("button", { name: "More views" })).not.toBeInTheDocument()
+    expect(within(group).getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(within(group).getByRole("button", { name: "List" }))
+    expect(screen.getByLabelText("Task table")).toBeInTheDocument()
+    expect(within(group).getByRole("button", { name: "More views" })).not.toHaveAttribute("aria-current")
+  })
+
+  it("shows the kanban for Board", () => {
+    render(<WorkspaceGlobalView />)
+    fireEvent.click(screen.getByRole("button", { name: "Board" }))
+    expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.queryByLabelText("Task table")).not.toBeInTheDocument()
+  })
+
+  it("marks the selected view without a lime fill (NavLink look plus weight and an inset ring)", () => {
+    render(<WorkspaceGlobalView />)
+    const list = screen.getByRole("button", { name: "List" })
+    expect(list).toHaveClass("bg-primary/10", "text-primary-ink", "font-semibold", "ring-1", "ring-inset", "ring-primary-ink")
+    expect(list).not.toHaveClass("bg-primary")
+    expect(screen.getByRole("button", { name: "Board" })).not.toHaveClass("bg-primary/10")
+  })
+})
+
+describe("Getting started on Global View (WP2.E, PLAN-REVIEW #19)", () => {
+  const realBrand = {}
+  const sampleBrand = { sample: true }
+
+  it("is mounted for an agency Owner on the active board when they manage it", () => {
+    mocks.activeId = "sep"
+    mocks.data = data([withBrands(context("oct", "OWNER"), realBrand), withBrands(context("sep", "ADMIN"), realBrand)], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.getByRole("region", { name: "Getting started" })).toHaveTextContent("Guide on sep")
+  })
+
+  it("falls back to the most recently created board they manage when the active one isn't theirs to manage", () => {
+    mocks.activeId = "sep"
+    mocks.data = data([
+      withBrands(context("oct", "OWNER", { createdAt: "2026-10-01T00:00:00" }), realBrand),
+      withBrands(context("sep", "MEMBER", { createdAt: "2026-10-20T00:00:00" }), realBrand),
+      withBrands(context("aug", "ADMIN", { name: "August/2026", createdAt: "2026-08-01T00:00:00" }), realBrand),
+    ], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.getByRole("region", { name: "Getting started" })).toHaveTextContent("Guide on oct")
+  })
+
+  it("is mounted for an agency Supervisor (team ADMIN) who manages a board", () => {
+    mocks.profileRole = "ADMIN"
+    mocks.data = data([withBrands(context("oct", "ADMIN"), realBrand)], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.getByRole("region", { name: "Getting started" })).toHaveTextContent("Guide on oct")
+  })
+
+  it("is never shown to an editor (team USER), even one who manages a board", () => {
+    mocks.profileRole = "USER"
+    mocks.data = data([withBrands(context("oct", "ADMIN"), realBrand), withBrands(context("sep", "MEMBER"), realBrand)], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Create your first brand" })).not.toBeInTheDocument()
+  })
+
+  it("is not shown to an agency Owner who manages no board", () => {
+    mocks.data = data([withBrands(context("oct", "MEMBER"), realBrand)], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Create your first brand" })).not.toBeInTheDocument()
+  })
+
+  it("shows nothing while the boards load or after they failed", () => {
+    mocks.data = data([], [], { loading: true })
+    const { unmount } = render(<WorkspaceGlobalView />)
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument()
+    unmount()
+    mocks.data = data([withBrands(context("oct", "OWNER"), realBrand)], [], { error: "Could not load all folders." })
+    render(<WorkspaceGlobalView />)
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument()
+  })
+
+  it("starts with 'Create your first brand' while the board has no brand but the sample, as the board page does", () => {
+    mocks.data = data([withBrands(context("oct", "OWNER"), sampleBrand)], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.getByRole("region", { name: "Create your first brand" })).toHaveTextContent("First brand on oct")
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument()
+  })
+
+  it("keeps one lime button: New Task is outline while the first-brand card holds Continue, lime otherwise", () => {
+    mocks.data = data([withBrands(context("oct", "OWNER"))], [])
+    const { unmount } = render(<WorkspaceGlobalView />)
+    expect(screen.getByRole("button", { name: "New Task" })).not.toHaveClass("bg-primary")
+    unmount()
+    mocks.data = data([withBrands(context("oct", "OWNER"), realBrand)], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.getByRole("button", { name: "New Task" })).toHaveClass("bg-primary")
+  })
+})
+
+describe("'Create your first brand' only before the agency's first brand (review fix)", () => {
+  it("gives an agency past its first brand Getting started on a new board without brands, and keeps New Task lime", () => {
+    mocks.onboarding = { brand: true }
+    mocks.data = data([withBrands(context("oct", "OWNER"))], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.getByRole("region", { name: "Getting started" })).toHaveTextContent("Guide on oct")
+    expect(screen.queryByRole("region", { name: "Create your first brand" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "New Task" })).toHaveClass("bg-primary")
+  })
+
+  it("waits for the agency's onboarding answer before choosing 'Create your first brand'", () => {
+    mocks.onboarding = null
+    mocks.data = data([withBrands(context("oct", "OWNER"), { sample: true })], [])
+    render(<WorkspaceGlobalView />)
+    expect(screen.queryByRole("region", { name: "Create your first brand" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "New Task" })).toHaveClass("bg-primary")
+  })
+
+  it("asks for the onboarding answer only for a viewer who gets the guide", () => {
+    mocks.data = data([withBrands(context("oct", "OWNER"), {})], [])
+    const { unmount } = render(<WorkspaceGlobalView />)
+    expect(mocks.onboardingFor).toHaveBeenCalledWith("team")
+    unmount()
+    mocks.onboardingFor.mockReset()
+    mocks.profileRole = "USER"
+    render(<WorkspaceGlobalView />)
+    expect(mocks.onboardingFor).toHaveBeenCalled()
+    expect(mocks.onboardingFor).not.toHaveBeenCalledWith("team")
+  })
+})
+
+describe("the claimable line (WP2.E, AUDIT 2.10)", () => {
+  it("names the count and the board, links to the board, and reads the board page's marketplace call", async () => {
+    mocks.profileRole = "USER"
+    mocks.data = data([context("oct", "MEMBER"), context("sep", "MEMBER", { marketplaceOpen: true })], [])
+    mocks.marketplace.mockImplementation(() => marketplacePage(3))
+    render(<WorkspaceGlobalView />)
+    const line = await screen.findByRole("link", { name: "3 tasks open to claim in September/2026" })
+    expect(line).toHaveAttribute("href", "/dashboard/folders/sep")
+    // Its focus ring is the full-strength ring (6.25:1 on paper); the 50 % halo alone is 2.22:1 (DESIGN-SYSTEM.md).
+    expect(line).toHaveClass("focus-visible:ring-ring")
+    expect(line).not.toHaveClass("focus-visible:ring-ring/50")
+    // Only the board whose marketplace is open, with the pool's own page size (tasks-view.tsx MarketplacePool).
+    expect(mocks.marketplace).toHaveBeenCalledTimes(1)
+    expect(mocks.marketplace).toHaveBeenCalledWith("sep", { size: 24 })
+  })
+
+  it("uses the singular for one task", async () => {
+    mocks.data = data([context("sep", "MEMBER", { marketplaceOpen: true })], [])
+    mocks.marketplace.mockImplementation(() => marketplacePage(1))
+    render(<WorkspaceGlobalView />)
+    expect(await screen.findByRole("link", { name: "1 task open to claim in September/2026" })).toBeInTheDocument()
+  })
+
+  it("shows no line when nothing is open to claim", async () => {
+    mocks.data = data([context("sep", "MEMBER", { marketplaceOpen: true })], [])
+    render(<WorkspaceGlobalView />)
+    await waitFor(() => expect(mocks.marketplace).toHaveBeenCalled())
+    expect(screen.queryByText(/open to claim/)).not.toBeInTheDocument()
+  })
+
+  it("shows no line when the read fails (unknown shows nothing)", async () => {
+    mocks.data = data([context("sep", "MEMBER", { marketplaceOpen: true })], [])
+    mocks.marketplace.mockImplementation(() => Promise.reject(new Error("offline")))
+    render(<WorkspaceGlobalView />)
+    await waitFor(() => expect(mocks.marketplace).toHaveBeenCalled())
+    expect(screen.queryByText(/open to claim/)).not.toBeInTheDocument()
+  })
+
+  it("asks nothing of a board the viewer manages or whose marketplace is closed (the board page shows them no pool)", async () => {
+    mocks.data = data([context("oct", "OWNER", { marketplaceOpen: true }), context("sep", "MEMBER", { marketplaceOpen: false })], [])
+    render(<WorkspaceGlobalView />)
+    await screen.findByLabelText("Task table")
+    expect(mocks.marketplace).not.toHaveBeenCalled()
+    expect(screen.queryByText(/open to claim/)).not.toBeInTheDocument()
+  })
+
+  it("gives a mixed-role viewer the line for the board where they're an editor only", async () => {
+    mocks.data = data([context("oct", "OWNER", { marketplaceOpen: true }), context("sep", "MEMBER", { marketplaceOpen: true })], [])
+    mocks.marketplace.mockImplementation(() => marketplacePage(2))
+    render(<WorkspaceGlobalView />)
+    expect(await screen.findByRole("link", { name: "2 tasks open to claim in September/2026" })).toBeInTheDocument()
+    expect(screen.queryByText(/open to claim in October/)).not.toBeInTheDocument()
+    expect(mocks.marketplace).toHaveBeenCalledWith("sep", { size: 24 })
+    expect(mocks.marketplace).not.toHaveBeenCalledWith("oct", expect.anything())
   })
 })

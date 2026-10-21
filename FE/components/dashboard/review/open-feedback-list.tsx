@@ -35,8 +35,18 @@ export interface OpenFeedbackListProps {
   onSelect: (versionId: string, timecodeMs: number | null, target: OpenFeedbackTarget) => void
   /** The output's name for the meta line, before (or instead of) the name the versions list returns. */
   outputName?: string | null
-  /** Shown only when the task has a client thread in Chat: opens it. */
+  /**
+   * Opens the task's Chat, where the client's portal messages are (API `ClientCommentServiceImpl.postComment` writes
+   * them to the task's comment thread). The page passes it where the task view has a Chat to open and the task belongs
+   * to a brand (only a brand's client can write there).
+   */
   onOpenChat?: () => void
+  /**
+   * Unread messages in the task's Chat, team and client together — the count the lists' Chat badge reads
+   * (`getCommentUnreadCounts`, which counts every live comment of the task's thread, the portal's included). Shown next
+   * to the Chat link when above zero; null or undefined shows none.
+   */
+  chatUnread?: number | null
   /** The portal note, first in the list. The page passes it only while the request is open and dated. */
   portalNote?: OpenFeedbackPortalNote | null
   className?: string
@@ -71,7 +81,7 @@ function outputPhrase(outputs: readonly OpenFeedbackOutput[], outputName: string
  * and moment to the page. Grouped by output when the task has several.
  *
  * The wording stays true: it lists open notes left in HustlyTasker's review (team + client review link), never says
- * it holds the client's chat messages — those sit in Chat, one visible link away when that thread exists.
+ * it holds the client's chat messages — those sit in Chat, one visible link away where the task view has a Chat.
  */
 export function OpenFeedbackList({
   feedback,
@@ -79,10 +89,12 @@ export function OpenFeedbackList({
   onSelect,
   outputName,
   onOpenChat,
+  chatUnread,
   portalNote,
   className,
 }: OpenFeedbackListProps) {
   const titleId = useId()
+  const unread = typeof chatUnread === "number" && chatUnread > 0 ? chatUnread : 0
   const { outputs, loading, loaded } = feedback
   const grouped = outputs.length > 1
   const noteCount = outputs.reduce((sum, o) => sum + o.versions.reduce((n, v) => n + v.notes.length, 0), 0)
@@ -98,7 +110,8 @@ export function OpenFeedbackList({
     >
       <header className="flex flex-col gap-1">
         <div className="flex items-center gap-1.5">
-          <h3 id={titleId} className="font-heading text-section">
+          {/* tabIndex -1: the page moves focus here when a link elsewhere (the client banner) shows this list. */}
+          <h3 id={titleId} tabIndex={-1} className="font-heading text-section outline-none">
             Open feedback
           </h3>
           <HelpTip topic="Open feedback" content="Versions in the trash aren't listed." />
@@ -110,6 +123,18 @@ export function OpenFeedbackList({
           <Button variant="link" size="xs" className="h-auto self-start px-0 py-0.5" onClick={onOpenChat}>
             <MessageSquare aria-hidden="true" />
             Client messages are in Chat
+            {/* A counter (11 px is for counters): the Chat's unread messages, team and client — never "client" alone. */}
+            {unread > 0 && (
+              <span
+                data-slot="chat-unread"
+                className="ml-0.5 rounded-md bg-muted px-1.5 text-[11px] font-semibold text-foreground tabular-nums"
+              >
+                <span aria-hidden="true">{unread > 99 ? "99+" : unread} unread</span>
+                <span className="sr-only">
+                  , {unread} unread {unread === 1 ? "message" : "messages"} in Chat
+                </span>
+              </span>
+            )}
           </Button>
         )}
       </header>

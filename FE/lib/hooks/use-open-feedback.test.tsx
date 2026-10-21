@@ -376,6 +376,39 @@ describe("useOpenFeedback", () => {
     expect(result.current.total).toBe(4)
   })
 
+  it("WP2.A refreshKey: a change marks the result stale — read again when shown, at once if showing, the last result kept", async () => {
+    const { result, rerender } = renderHook(
+      ({ enabled, refreshKey }) => useOpenFeedback({ assetIds: ["a1"], enabled, refreshKey }),
+      { initialProps: { enabled: true, refreshKey: "0" } }
+    )
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    expect(getReviewAssetVersions).toHaveBeenCalledTimes(1)
+
+    // Hidden: a change (a note resolved on the page) loads nothing yet.
+    rerender({ enabled: false, refreshKey: "1" })
+    await act(async () => {})
+    expect(getReviewAssetVersions).toHaveBeenCalledTimes(1)
+    expect(result.current).toMatchObject({ loading: false, loaded: true, total: 4 })
+
+    // Shown again: read afresh, with the last result on screen meanwhile.
+    rerender({ enabled: true, refreshKey: "1" })
+    expect(result.current).toMatchObject({ loading: true, loaded: true, total: 4 })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(getReviewAssetVersions).toHaveBeenCalledTimes(2)
+
+    // Showing: a change (Confirm fix done resolved the notes on the server) reads again at once.
+    serveComments({ "a1-v1": [[], []], "a1-v2": [[], []] })
+    rerender({ enabled: true, refreshKey: "2" })
+    await waitFor(() => expect(result.current.total).toBe(0))
+    expect(getReviewAssetVersions).toHaveBeenCalledTimes(3)
+    expect(result.current.counts.map((c) => c.open)).toEqual([0, 0])
+
+    // The same key again is no change.
+    rerender({ enabled: true, refreshKey: "2" })
+    await act(async () => {})
+    expect(getReviewAssetVersions).toHaveBeenCalledTimes(3)
+  })
+
   it('has nothing to load without an output, and says so ("loaded", no notes)', () => {
     const { result } = renderHook(() => useOpenFeedback({ assetIds: [], enabled: true }))
     expect(result.current).toMatchObject({ loading: false, loaded: true, outputs: [], total: 0, complete: true })

@@ -65,28 +65,53 @@ export function ShellBottomBar({ items, footer }: { items: RailItem[]; footer?: 
       {items
         .filter((item) => item.href || item.onClick)
         .map((item) => (
-          <RailButton key={item.key} item={item} />
+          <RailButton key={item.key} item={item} placement="bar" />
         ))}
       {footer}
     </nav>
   )
 }
 
-function RailButton({ item }: { item: RailItem }) {
+/**
+ * The active entry: the side panel's NavLink selection (`bg-primary/10 text-primary-ink`, `components/shell/
+ * app-sidebar.tsx`) plus a 3 px PrimaryDeep bar — a cue that isn't colour alone, since the 10% fill is barely darker
+ * than the rail. The bar is >= 3:1 on the rail and the text >= 4.5:1 on the fill, in light and dark (lock-badge.test.tsx
+ * holds the contrast map for WP2.C's colours).
+ */
+export const RAIL_ACTIVE_TONE = { fill: "bg-primary/10", text: "text-primary-ink", bar: "before:bg-primary-ink" } as const
+
+/** The bar sits on the rail's outer edge (desktop) or above the icon (phone bar). */
+const ACTIVE_BAR = {
+  rail: "before:absolute before:inset-y-2 before:-left-px before:w-[3px] before:rounded-r-full",
+  bar: "before:absolute before:inset-x-3 before:top-0 before:h-[3px] before:rounded-b-full",
+} as const
+
+function RailButton({ item, placement = "rail" }: { item: RailItem; placement?: "rail" | "bar" }) {
   const Icon = item.icon
   const hasBadge = !!item.badge && item.badge > 0
   const className = cn(
-    "relative flex w-12 flex-col items-center gap-1 rounded-lg py-1.5 text-[10px] leading-none font-medium transition-colors",
+    // 11 px semibold labels (PLAN WP2.C): 58 px holds "Discussion" on one line in the 60 px rail; a longer label
+    // wraps to a second line (hyphenated, the page is lang="en") instead of being cut off.
+    "relative flex flex-col items-center gap-1 rounded-lg py-1.5 text-[11px] leading-[1.15] font-semibold transition-colors",
+    placement === "rail" ? "w-[58px]" : "max-w-[64px] min-w-0 flex-1",
     item.active
-      ? "bg-sidebar-accent text-sidebar-accent-foreground"
+      ? cn(RAIL_ACTIVE_TONE.fill, RAIL_ACTIVE_TONE.text, RAIL_ACTIVE_TONE.bar, ACTIVE_BAR[placement])
       : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
     !item.href && !item.onClick && "pointer-events-none opacity-50"
   )
   const content = (
     <>
-      <Icon className="size-[18px]" />
-      <span className="max-w-full truncate">{item.label}</span>
-      {hasBadge && <span className="absolute top-1 right-2 size-2 rounded-full bg-primary" />}
+      <Icon className="size-[18px] shrink-0" />
+      <span data-slot="rail-label" className="line-clamp-2 max-w-full text-center break-words hyphens-auto">
+        {item.label}
+      </span>
+      {hasBadge && (
+        <>
+          {/* Lime dot with a PrimaryDeep edge: the lime alone is 1.2:1 on the light rail. */}
+          <span aria-hidden="true" className="absolute top-1 right-2.5 size-2 rounded-full bg-primary ring-1 ring-primary-ink" />
+          <span className="sr-only"> ({item.badge})</span>
+        </>
+      )}
     </>
   )
 

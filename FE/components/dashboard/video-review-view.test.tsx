@@ -1,11 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-import type { ReviewAssetVersionItem, TaskResponse, TaskReviewAssetResponse, WorkspaceSettingsResponse } from "@/lib/api"
-import { approveAndSendToClient, getReviewAssetForTask, getTask, getWorkspaceSettings } from "@/lib/api"
+import type {
+  ReviewAssetVersionItem,
+  ReviewAssetVersionsResponse,
+  ReviewCommentResponse,
+  TaskResponse,
+  TaskReviewAssetResponse,
+  WorkspaceSettingsResponse,
+} from "@/lib/api"
+import {
+  approveAndSendToClient,
+  confirmReviewFixDone,
+  getCommentUnreadCounts,
+  getReviewAssetForTask,
+  getReviewAssetVersions,
+  getReviewClientComments,
+  getReviewComments,
+  getTask,
+  getWorkspaceSettings,
+} from "@/lib/api"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { NO_VERSION_SEND_BACK } from "@/lib/next-step"
-import VideoReviewView from "@/components/dashboard/video-review-view"
+import VideoReviewView, { submitAfterUploadStep } from "@/components/dashboard/video-review-view"
 
 // The video review page with one ready cut waiting for the team's decision (A2), seen by a workspace owner. Media,
 // drawing and the other panels have their own tests — here they only need to exist. Who is looking (user, board role,
@@ -60,10 +77,19 @@ vi.mock("@/lib/hooks/use-signed-hls", () => ({
   setQualityLevel: vi.fn(),
 }))
 vi.mock("@/components/dashboard/review/review-player-bar", () => ({ default: () => null, PlayerTool: () => null }))
-vi.mock("@/components/dashboard/review/review-versions-popover", () => ({ default: () => null }))
+// The versions popover has its own tests; here it lays out the per-cut tools this page passes in (Compare, CO-05).
+vi.mock("@/components/dashboard/review/review-versions-popover", () => ({
+  default: ({ footer }: { footer?: React.ReactNode }) => <div data-testid="versions-popover">{footer}</div>,
+}))
 vi.mock("@/components/dashboard/review-asset-status", () => ({ default: () => null }))
 vi.mock("@/components/dashboard/task-view/task-stage-select", () => ({
-  default: ({ canEdit }: { canEdit: boolean }) => <span data-testid="stage-select" data-can-edit={String(canEdit)} />,
+  default: ({ canEdit, turn }: { canEdit: boolean; turn?: string | null }) => (
+    <span
+      data-testid="stage-select"
+      data-can-edit={String(canEdit)}
+      data-turn={turn === undefined ? "(from header)" : String(turn)}
+    />
+  ),
 }))
 vi.mock("@/components/dashboard/task-view/task-guided-actions", () => ({ default: () => null }))
 vi.mock("@/components/dashboard/task-view/task-status-history", () => ({
@@ -132,6 +158,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       data: { clientDownloadPolicy: "ALWAYS" } as WorkspaceSettingsResponse,
     })),
     approveAndSendToClient: vi.fn(() => new Promise(() => {})),
+    confirmReviewFixDone: vi.fn(async () => ({ code: 200, message: "OK", data: {} })),
+    getCommentUnreadCounts: vi.fn(async () => ({ code: 200, message: "OK", data: {} })),
     // At Sent to client the page asks once whether the client's link still works; left pending = the link is live.
     getReviewClientLink: vi.fn(() => new Promise(() => {})),
   }
@@ -144,6 +172,15 @@ beforeEach(() => {
   viewer.role = "OWNER"
   viewer.members = []
   vi.mocked(getWorkspaceSettings).mockResolvedValue(ok(DEFAULT_SETTINGS))
+  // The reads a test may serve differently, back to one ready cut with no notes.
+  vi.mocked(getReviewAssetVersions).mockImplementation(async () => ok({ versions: [VERSION] } as ReviewAssetVersionsResponse))
+  vi.mocked(getReviewComments).mockImplementation(async () => ok([]))
+  vi.mocked(getReviewClientComments).mockImplementation(async () => ok([]))
+  vi.mocked(getCommentUnreadCounts).mockImplementation(async () => ok({}))
+  vi.mocked(getReviewAssetVersions).mockClear()
+  vi.mocked(getReviewComments).mockClear()
+  vi.mocked(getCommentUnreadCounts).mockClear()
+  vi.mocked(confirmReviewFixDone).mockClear()
 })
 
 afterEach(() => {
@@ -269,6 +306,7 @@ describe("VideoReviewView — descriptions behind a (?)", () => {
 /* ---- WP1.D: the next-step strip, the decision area and its one lime button ---- */
 
 const A3 = "Đang sửa feedback (nội bộ)" // Fixing internal feedback
+const A4 = "Đã sửa feedback (nội bộ)" // Internal feedback fixed
 const A5 = "Đã gửi video (khách)" // Sent to client
 const A6 = "Đã nhận feedback (khách)" // Client requested changes
 const A7 = "Đã sửa feedback (khách)" // Client feedback fixed
@@ -290,9 +328,10 @@ interface Case {
   asset?: Partial<TaskReviewAssetResponse> | null
   settings?: Partial<WorkspaceSettingsResponse>
   variant?: "page" | "overlay"
+  onOpenChat?: () => void
 }
 
-async function renderCase({ as, task = {}, asset = {}, settings = {}, variant = "page" }: Case) {
+async function renderCase({ as, task = {}, asset = {}, settings = {}, variant = "page", onOpenChat }: Case) {
   viewer.userId = as.userId
   viewer.role = as.role
   viewer.members = [MIA, EDDIE]
@@ -303,7 +342,7 @@ async function renderCase({ as, task = {}, asset = {}, settings = {}, variant = 
       : ok({ ...ASSET, ...asset } as TaskReviewAssetResponse)
   )
   vi.mocked(getWorkspaceSettings).mockResolvedValue(ok({ ...DEFAULT_SETTINGS, ...settings } as WorkspaceSettingsResponse))
-  const view = render(<VideoReviewView taskId="task-1" variant={variant} />)
+  const view = render(<VideoReviewView taskId="task-1" variant={variant} onOpenChat={onOpenChat} />)
   // The strip waits for the task, its version answer and the viewer.
   await waitFor(() => expect(strip()).not.toBeNull())
   return view
@@ -646,5 +685,481 @@ describe("VideoReviewView — next step and decisions (WP1.D)", () => {
     await screen.findByText("Launch cut")
     expect(strip()).toBeNull()
     expect(screen.queryByText("Delivery link")).toBeNull()
+  })
+})
+
+/* ---- WP2.A: Open feedback wired in, Confirm fix done asks once, CO-04 / CO-05 ---- */
+
+const V1 = { ...VERSION, id: "v-1", versionNumber: 1, current: false, commentCount: 3 } as ReviewAssetVersionItem
+const V2 = { ...VERSION, id: "v-2", versionNumber: 2, current: true, fileName: "launch-v2.mp4" } as ReviewAssetVersionItem
+
+function reviewNote(id: string, versionId: string, overrides: Partial<ReviewCommentResponse> = {}): ReviewCommentResponse {
+  return {
+    id,
+    versionId,
+    parentId: null,
+    body: `note ${id}`,
+    timecodeMs: null,
+    durationMs: null,
+    pageNumber: null,
+    annotation: null,
+    internal: true,
+    authorId: "mgr",
+    guestName: null,
+    resolvedAt: null,
+    resolvedById: null,
+    editedAt: null,
+    createdAt: "2026-10-16T08:00:00Z",
+    attachments: [],
+    reactions: [],
+    ...overrides,
+  }
+}
+
+/** Two ready cuts, V2 the head: Mia's two notes and the client's one on V1, one note of Mia's on V2. */
+function serveTwoVersions({ v2Notes = true }: { v2Notes?: boolean } = {}) {
+  vi.mocked(getReviewAssetVersions).mockImplementation(async () => ok({ versions: [V2, V1] } as ReviewAssetVersionsResponse))
+  const team: Record<string, ReviewCommentResponse[]> = {
+    "v-1": [
+      reviewNote("n-intro", "v-1", { timecodeMs: 12_000, body: "Trim the intro" }),
+      reviewNote("n-logo", "v-1", { timecodeMs: 41_000, body: "Logo too small" }),
+    ],
+    "v-2": v2Notes ? [reviewNote("n-music", "v-2", { timecodeMs: 5_000, body: "Music too loud" })] : [],
+  }
+  const client: Record<string, ReviewCommentResponse[]> = {
+    "v-1": [
+      reviewNote("n-client", "v-1", {
+        timecodeMs: 3_000,
+        body: "Swap the end card",
+        guestName: "Mai",
+        authorId: null,
+        internal: false,
+      }),
+    ],
+  }
+  vi.mocked(getReviewComments).mockImplementation(async (id) => ok(team[id] ?? []))
+  vi.mocked(getReviewClientComments).mockImplementation(async (id) => ok(client[id] ?? []))
+}
+
+const ON_V2 = { versionId: "v-2", versionNumber: 2, headVersionId: "v-2", headVersionNumber: 2 }
+
+function openFeedbackRegion(): HTMLElement {
+  return screen.getByRole("region", { name: "Open feedback" })
+}
+
+function feedbackNotes(region: HTMLElement): HTMLElement[] {
+  return [...region.querySelectorAll<HTMLElement>('[data-slot="open-feedback-note"]')]
+}
+
+describe("VideoReviewView — Open feedback in the review panel (WP2.A)", () => {
+  it("is a panel tab that loads only when shown; the editor reads V1's notes labelled V1 on A3", async () => {
+    serveTwoVersions()
+    await renderCase({ as: EDITOR, task: { status: A3 }, asset: { ...ON_V2, callerCanSendToClient: false } })
+    const tab = await screen.findByRole("tab", { name: "Open feedback" })
+    // Not shown: the page read its own version list once, and Open feedback asked for nothing.
+    await waitFor(() => expect(getReviewAssetVersions).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole("region", { name: "Open feedback" })).toBeNull()
+    expect(getReviewComments).not.toHaveBeenCalledWith("v-1")
+
+    fireEvent.click(tab)
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+    await waitFor(() => expect(feedbackNotes(region)).toHaveLength(4))
+    expect(getReviewAssetVersions).toHaveBeenCalledTimes(2)
+    // Newest version first, then by moment.
+    expect(feedbackNotes(region).map((n) => n.dataset.version)).toEqual(["2", "1", "1", "1"])
+    const intro = feedbackNotes(region).find((n) => n.textContent?.includes("Trim the intro"))!
+    expect(intro).toHaveTextContent("V1")
+    expect(intro).toHaveAttribute("data-version", "1")
+    expect(feedbackNotes(region).find((n) => n.textContent?.includes("Swap the end card"))).toHaveAttribute(
+      "data-source",
+      "client"
+    )
+    // The tab names its count once read (4 notes, no portal note).
+    expect(screen.getByRole("tab", { name: "Open feedback" })).toHaveTextContent("4")
+  })
+
+  it("a click on a V1 note switches to V1 at its moment, and the list stays open", async () => {
+    serveTwoVersions()
+    await renderCase({ as: EDITOR, task: { status: A3 }, asset: { ...ON_V2, callerCanSendToClient: false } })
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+    fireEvent.click(await within(region).findByRole("button", { name: /Trim the intro/ }))
+
+    // V1 is on screen: its threads are read and the player says which version it shows.
+    await waitFor(() => expect(getReviewComments).toHaveBeenCalledWith("v-1"))
+    expect(await screen.findByText("Viewing Version 1 and its feedback")).toBeVisible()
+    expect(openFeedbackRegion()).toBeVisible()
+    // Once V1's stream is attached, the player goes to the note's moment (12 s).
+    const video = document.querySelector("video")!
+    fireEvent(video, new Event("loadedmetadata"))
+    expect(video.currentTime).toBe(12)
+  })
+
+  it("while CHANGES and clientReviewedAt are set, the portal note comes first: Client · portal · <date>", async () => {
+    serveTwoVersions()
+    await renderCase({
+      as: EDITOR,
+      task: {
+        status: A6,
+        clientReview: "CHANGES",
+        clientFeedback: "Please use the new logo.",
+        clientReviewedAt: `${new Date().getFullYear()}-10-18T09:00:00Z`,
+      },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+    })
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+    await waitFor(() => expect(feedbackNotes(region)).toHaveLength(4))
+    const first = within(region).getByRole("list", { name: "Open notes" }).firstElementChild!
+    expect(first).toHaveAttribute("data-slot", "open-feedback-portal-note")
+    expect(first).toHaveTextContent(/Client.*portal.*Oct 18/)
+    expect(first).toHaveTextContent("Please use the new logo.")
+  })
+
+  it("no portal note without a review time (a stale note from an earlier round, PLAN-REVIEW #3)", async () => {
+    serveTwoVersions()
+    await renderCase({
+      as: EDITOR,
+      task: { status: A6, clientReview: "CHANGES", clientFeedback: "Old round's note", clientReviewedAt: null },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+    })
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+    await waitFor(() => expect(feedbackNotes(region)).toHaveLength(4))
+    expect(region.querySelector('[data-slot="open-feedback-portal-note"]')).toBeNull()
+    expect(region).not.toHaveTextContent("Old round's note")
+  })
+
+  it("the client banner links to Open feedback: the tab opens and its title takes focus", async () => {
+    serveTwoVersions()
+    await renderCase({
+      as: EDITOR,
+      task: { status: A6, clientReview: "CHANGES" },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+    })
+    fireEvent.click(await screen.findByRole("button", { name: "See open feedback" }))
+    expect(screen.getByRole("tab", { name: "Open feedback" })).toHaveAttribute("aria-selected", "true")
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Open feedback" })).toHaveFocus())
+  })
+
+  it("Client messages are in Chat opens the task chat, with the Chat's unread count (getCommentUnreadCounts)", async () => {
+    const onOpenChat = vi.fn()
+    vi.mocked(getCommentUnreadCounts).mockResolvedValue(ok({ "task-1": 2 }))
+    await renderCase({
+      as: EDITOR,
+      variant: "overlay",
+      onOpenChat,
+      task: { clientId: 7 },
+      asset: { callerCanSendToClient: false },
+    })
+    expect(getCommentUnreadCounts).not.toHaveBeenCalled()
+
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    await waitFor(() => expect(getCommentUnreadCounts).toHaveBeenCalledWith("ws-1", ["task-1"]))
+    const link = await screen.findByRole("button", { name: /^Client messages are in Chat/ })
+    await waitFor(() => expect(link).toHaveAccessibleName(/2 unread messages in Chat$/))
+    fireEvent.click(link)
+    expect(onOpenChat).toHaveBeenCalledTimes(1)
+  })
+
+  it("a task under no brand has no client to write: no Chat link, no unread read", async () => {
+    await renderCase({ as: EDITOR, variant: "overlay", onOpenChat: vi.fn(), asset: { callerCanSendToClient: false } })
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    await screen.findByRole("region", { name: "Open feedback" })
+    expect(screen.queryByRole("button", { name: /Client messages are in Chat/ })).toBeNull()
+    expect(getCommentUnreadCounts).not.toHaveBeenCalled()
+  })
+
+  it("the page variant has no Chat to open: no Chat link and no unread read", async () => {
+    await renderCase({ as: EDITOR, task: { clientId: 7 }, asset: { callerCanSendToClient: false } })
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    await screen.findByRole("region", { name: "Open feedback" })
+    expect(screen.queryByRole("button", { name: /Client messages are in Chat/ })).toBeNull()
+    expect(getCommentUnreadCounts).not.toHaveBeenCalled()
+  })
+
+  it("Supervisor: the same list; the decisions are unchanged", async () => {
+    serveTwoVersions()
+    await renderCase({ as: SUPERVISOR, asset: ON_V2 })
+    const decisions = () =>
+      within(screen.getByRole("group", { name: "Review decision" }))
+        .getAllByRole("button")
+        .map((b) => b.textContent)
+    await waitFor(() => expect(decisions()).toEqual(["Request changes", "Approve & send"]))
+    fireEvent.click(screen.getByRole("tab", { name: "Open feedback" }))
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+    await waitFor(() => expect(feedbackNotes(region)).toHaveLength(4))
+    expect(decisions()).toEqual(["Request changes", "Approve & send"])
+  })
+
+  it("no tab when there's nothing to list (no version, no portal note)", async () => {
+    await renderCase({ as: EDITOR, task: { status: IN_PROGRESS }, asset: null })
+    expect(screen.queryByRole("tab", { name: "Open feedback" })).toBeNull()
+  })
+})
+
+describe("VideoReviewView — Confirm fix done asks once (WP2.A, PLAN-REVIEW #7)", () => {
+  it("lists the open notes per live version, says trashed versions' notes are resolved too, then confirms", async () => {
+    serveTwoVersions({ v2Notes: false })
+    const V3 = { ...V2, id: "v-3", versionNumber: 3 } as ReviewAssetVersionItem
+    vi.mocked(getReviewAssetVersions).mockImplementation(async () =>
+      ok({ versions: [V3, { ...V2, current: false }, V1] } as ReviewAssetVersionsResponse)
+    )
+    await renderCase({
+      as: EDITOR,
+      task: { status: A3 },
+      asset: { versionId: "v-3", versionNumber: 3, headVersionId: "v-3", headVersionNumber: 3, callerCanSendToClient: false },
+      settings: { autoSubmitRevisedVersions: false },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Confirm fix done" }))
+    const dialog = await screen.findByRole("dialog", { name: "Confirm fix done?" })
+    expect(within(dialog).getByText("Open notes on live versions")).toBeVisible()
+    expect(await within(dialog).findByText("V1: 3 open")).toBeVisible()
+    expect(within(dialog).getByText("Notes on versions in the trash are resolved too.")).toBeVisible()
+    expect(
+      within(dialog).getByText("Confirming marks the open notes resolved and moves the task to Internal feedback fixed.")
+    ).toBeVisible()
+    // V3 is newer than V1, the newest version with open notes: the fix is uploaded.
+    expect(within(dialog).queryByText("Upload your fix first?")).toBeNull()
+    expect(confirmReviewFixDone).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm fix done" }))
+    await waitFor(() => expect(confirmReviewFixDone).toHaveBeenCalledWith("asset-1"))
+  })
+
+  it("the editor, with no version newer than the notes: Upload your fix first? and an outline upload", async () => {
+    serveTwoVersions()
+    await renderCase({
+      as: EDITOR,
+      task: { status: A6, clientReview: "CHANGES" },
+      asset: { ...ON_V2, callerCanSendToClient: false },
+      settings: { autoSubmitRevisedVersions: false },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Confirm fix done" }))
+    const dialog = await screen.findByRole("dialog", { name: "Confirm fix done?" })
+    expect(await within(dialog).findByText("V1: 3 open · V2: 1 open")).toBeVisible()
+    expect(within(dialog).getByText(/moves the task to Client feedback fixed\./)).toBeVisible()
+    expect(within(dialog).getByText("Upload your fix first?")).toBeVisible()
+    const upload = within(dialog).getByRole("button", { name: "Upload a new version" })
+    expect(upload.className).not.toContain("text-primary-foreground")
+
+    // The upload is mocked: the client holds a live link (CHANGES), so the page's own "Upload a new version?" asks first.
+    fireEvent.click(upload)
+    expect(await screen.findByRole("dialog", { name: "Upload a new version?" })).toBeVisible()
+    expect(confirmReviewFixDone).not.toHaveBeenCalled()
+  })
+
+  it("a board manager confirming for the editor: the same counts, no upload offered", async () => {
+    serveTwoVersions()
+    await renderCase({ as: SUPERVISOR, task: { status: A3 }, asset: ON_V2 })
+    fireEvent.click(screen.getByRole("button", { name: "Confirm fix done" }))
+    const dialog = await screen.findByRole("dialog", { name: "Confirm fix done?" })
+    expect(await within(dialog).findByText("V1: 3 open · V2: 1 open")).toBeVisible()
+    expect(within(dialog).getByText("No newer version yet")).toBeVisible()
+    expect(within(dialog).queryByRole("button", { name: "Upload a new version" })).toBeNull()
+  })
+
+  it("the versions list can't be read: it says it couldn't count, never \"No open notes.\"", async () => {
+    serveTwoVersions()
+    vi.mocked(getReviewAssetVersions).mockImplementation(async () => {
+      throw new Error("versions down")
+    })
+    await renderCase({ as: SUPERVISOR, task: { status: A3 }, asset: ON_V2 })
+    fireEvent.click(screen.getByRole("button", { name: "Confirm fix done" }))
+    const dialog = await screen.findByRole("dialog", { name: "Confirm fix done?" })
+    expect(await within(dialog).findByText("Couldn't count the open notes.")).toBeVisible()
+    expect(within(dialog).queryByText("No open notes.")).toBeNull()
+    // What the server does holds either way (resolveAllOpenRootCommentsOfAsset): the notes, then the move.
+    expect(
+      within(dialog).getByText("Confirming marks the open notes resolved and moves the task to Internal feedback fixed.")
+    ).toBeVisible()
+    expect(within(dialog).getByRole("button", { name: "Confirm fix done" })).toBeEnabled()
+  })
+
+  it("closes when the task moves on under it (T3 confirmed the fix as it finished): no stale confirmation", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      serveTwoVersions()
+      const V3 = { ...V2, id: "v-3", versionNumber: 3, pipelineStatus: "PROCESSING" } as ReviewAssetVersionItem
+      vi.mocked(getReviewAssetVersions).mockImplementation(async () =>
+        ok({ versions: [V3, { ...V2, current: false }, V1] } as ReviewAssetVersionsResponse)
+      )
+      const processing = {
+        versionId: "v-3",
+        versionNumber: 3,
+        pipelineStatus: "PROCESSING",
+        headVersionId: "v-2",
+        headVersionNumber: 2,
+        callerCanSendToClient: false,
+      } as const
+      await renderCase({ as: EDITOR, task: { status: A3 }, asset: processing, settings: { autoSubmitRevisedVersions: true } })
+      fireEvent.click(screen.getByRole("button", { name: "Confirm fix done" }))
+      const dialog = await screen.findByRole("dialog", { name: "Confirm fix done?" })
+      expect(await within(dialog).findByText("V1: 3 open · V2: 1 open")).toBeVisible()
+
+      // V3 finishes; T3 moves the task to Internal feedback fixed and resolves the notes (Table A) — the step is gone.
+      vi.mocked(getReviewAssetForTask).mockResolvedValue(
+        ok({ ...ASSET, ...processing, pipelineStatus: "READY", headVersionId: "v-3", headVersionNumber: 3 } as TaskReviewAssetResponse)
+      )
+      vi.mocked(getTask).mockResolvedValue(ok({ ...TASK, managerId: "mgr", status: A4 } as TaskResponse))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Confirm fix done?" })).toBeNull())
+      expect(screen.queryByRole("button", { name: "Confirm fix done" })).toBeNull()
+      expect(confirmReviewFixDone).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("VideoReviewView — the strip after an upload, the drop zone (WP2.A, #4 / #17)", () => {
+  it("C1 off, the editor, a finished cut In progress: Your turn: submit V<n> for review.", async () => {
+    await renderCase({
+      as: EDITOR,
+      task: { status: IN_PROGRESS },
+      asset: { callerCanSendToClient: false },
+      settings: { moveToReviewWhenReady: false },
+    })
+    await waitFor(() => expect(stripLine()).toBe("Your turn: submit V1 for review."))
+    // No second Submit on the page: the header's guided button is the one (no NextReviewPrompt).
+    expect(screen.queryByText("Ready for the next review?")).toBeNull()
+    expect(limeButtons()).toHaveLength(0)
+  })
+
+  it("C1 on or unknown: the general line stands (a finished cut moves the task by itself, or nobody knows)", async () => {
+    await renderCase({
+      as: EDITOR,
+      task: { status: IN_PROGRESS },
+      asset: { callerCanSendToClient: false },
+      settings: { moveToReviewWhenReady: true },
+    })
+    await waitFor(() => expect(stripLine()).toBe("Submit for review when this cut is ready for a reviewer."))
+    cleanup()
+    await renderCase({ as: EDITOR, task: { status: IN_PROGRESS }, asset: { callerCanSendToClient: false } })
+    await waitFor(() => expect(stripLine()).toBe("Submit for review when this cut is ready for a reviewer."))
+  })
+
+  it("C1 off but the client's request is open: never Submit (the fix is a new upload first)", async () => {
+    await renderCase({
+      as: EDITOR,
+      task: { status: "Revision", clientReview: "CHANGES" },
+      asset: { callerCanSendToClient: false },
+      settings: { moveToReviewWhenReady: false },
+    })
+    await waitFor(() => expect(stripLine()).not.toBe(""))
+    expect(stripLine()).not.toMatch(/submit V1/i)
+  })
+
+  it("Assigned with nothing uploaded: the drop zone says Press Start first; C1 on puts E1 in its (?)", async () => {
+    await renderCase({ as: EDITOR, task: { status: ASSIGNED }, asset: null, settings: { moveToReviewWhenReady: true } })
+    expect(await screen.findByText("Press Start first")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
+      "Upload a video or PDF for review. Uploading before Start moves the task to Overdue and tells your manager."
+    )
+    cleanup()
+    await renderCase({ as: EDITOR, task: { status: ASSIGNED }, asset: null, settings: { moveToReviewWhenReady: false } })
+    expect(await screen.findByText("Press Start first")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
+      "Upload a video or PDF for review."
+    )
+  })
+
+  it("In progress with nothing uploaded: the usual drop prompt", async () => {
+    await renderCase({ as: EDITOR, task: { status: IN_PROGRESS }, asset: null })
+    expect(await screen.findByText("Drop your file here, or click to browse")).toBeVisible()
+    expect(screen.queryByText("Press Start first")).toBeNull()
+  })
+})
+
+describe("VideoReviewView — one status per view and visible reasons (CO-04, CO-05)", () => {
+  it("CO-04 page variant, a board manager: the stage menu replaces the chip and carries the turn", async () => {
+    await renderCase({ as: SUPERVISOR })
+    await waitFor(() => expect(screen.getByTestId("stage-select")).toHaveAttribute("data-turn", "with you"))
+    expect(screen.getByTestId("stage-select")).toHaveAttribute("data-can-edit", "true")
+    expect(document.querySelector('[data-slot="status-chip"]')).toBeNull()
+    expect(screen.getAllByTestId("stage-select")).toHaveLength(1)
+  })
+
+  it("CO-04 overlay: the header gives the stage menu its turn (unchanged)", async () => {
+    await renderCase({ as: SUPERVISOR, variant: "overlay" })
+    expect(screen.getByTestId("stage-select")).toHaveAttribute("data-turn", "(from header)")
+  })
+
+  it("CO-05: why Compare versions is off is visible text, never a title=", async () => {
+    await renderCase({ as: SUPERVISOR })
+    const compare = within(screen.getByTestId("versions-popover")).getByRole("button", { name: "Compare versions" })
+    expect(compare).toBeDisabled()
+    expect(compare).not.toHaveAttribute("title")
+    // The plan has no version compare in this test (useEntitlements → false).
+    expect(screen.getByText("Version compare isn't on this plan.")).toBeVisible()
+    expect(compare).toHaveAccessibleDescription("Version compare isn't on this plan.")
+  })
+
+  it("CO-05: Download is offered once a version is processed, never disabled with a hidden reason", async () => {
+    await renderCase({ as: SUPERVISOR })
+    expect(screen.getByRole("button", { name: "Download this version" })).toBeEnabled()
+    cleanup()
+
+    await renderCase({
+      as: SUPERVISOR,
+      asset: { pipelineStatus: "PROCESSING", headVersionId: null, headVersionNumber: null },
+    })
+    expect(screen.queryByRole("button", { name: "Download this version" })).toBeNull()
+    expect(document.querySelector("[title^='Ready to download']")).toBeNull()
+  })
+})
+
+describe("submitAfterUploadStep — the strip after an upload, true for every C1 value (Table A)", () => {
+  const base = {
+    status: IN_PROGRESS,
+    isAssignee: true,
+    guidedAction: "submit" as const,
+    moveToReviewWhenReady: false,
+    versionNumber: 3,
+    ready: true,
+  }
+
+  it("C1 off, In progress or Revision, the assignee with a finished cut: Your turn: submit V<n> for review.", () => {
+    expect(submitAfterUploadStep(base)).toEqual({
+      line: "Your turn: submit V3 for review.",
+      help: ["“Move to review when a cut is ready” is off on this board, so a finished cut doesn't move the task."],
+    })
+    expect(submitAfterUploadStep({ ...base, status: "Revision" })?.line).toBe("Your turn: submit V3 for review.")
+  })
+
+  it.each([
+    ["C1 on (the cut moves the task itself)", { moveToReviewWhenReady: true }],
+    ["C1 unknown", { moveToReviewWhenReady: undefined }],
+    ["C1 not read", { moveToReviewWhenReady: null }],
+    ["not the assignee", { isAssignee: false }],
+    ["no submit for this viewer (e.g. the client's request is open)", { guidedAction: null }],
+    ["the cut is still processing", { ready: false }],
+    ["no version number", { versionNumber: null }],
+    ["Submitted for review", { status: "Đã nộp video (nội bộ)" }],
+    ["Internal feedback fixed", { status: "Đã sửa feedback (nội bộ)" }],
+    ["Assigned", { status: ASSIGNED, guidedAction: "start" as const }],
+    ["no status", { status: null }],
+  ])("%s: null, the general step stands", (_, change) => {
+    expect(submitAfterUploadStep({ ...base, ...change })).toBeNull()
+  })
+})
+
+describe("VideoReviewView — Confirm fix done counts are read as it opens (WP2.A)", () => {
+  it("re-reads the open notes even when Open feedback was read before (someone may have resolved some since)", async () => {
+    serveTwoVersions()
+    await renderCase({ as: EDITOR, task: { status: A3 }, asset: { ...ON_V2, callerCanSendToClient: false } })
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+    await waitFor(() => expect(feedbackNotes(region)).toHaveLength(4))
+    expect(getReviewAssetVersions).toHaveBeenCalledTimes(2)
+
+    // Mia resolved V2's note meanwhile.
+    serveTwoVersions({ v2Notes: false })
+    fireEvent.click(screen.getByRole("button", { name: "Confirm fix done" }))
+    const dialog = await screen.findByRole("dialog", { name: "Confirm fix done?" })
+    await waitFor(() => expect(getReviewAssetVersions).toHaveBeenCalledTimes(3))
+    expect(await within(dialog).findByText("V1: 3 open")).toBeVisible()
   })
 })

@@ -16,6 +16,7 @@ import {
   Info,
   Link2,
   ListFilter,
+  ListTodo,
   Loader2,
   Lock,
   MessageSquare,
@@ -73,7 +74,12 @@ import {
   ProcessingPanel,
   ProcessingState,
   UploadReceipt,
+  currentPortalNote,
 } from "@/components/dashboard/review/video-review-panels"
+import { OpenFeedbackList, type OpenFeedbackTarget } from "@/components/dashboard/review/open-feedback-list"
+import ConfirmFixDialog, { type ConfirmFixCount } from "@/components/dashboard/review/confirm-fix-dialog"
+import { useOpenFeedback } from "@/lib/hooks/use-open-feedback"
+import { TASK_STATUS_LABELS } from "@/lib/constants/task"
 import { describeTaskUploadError, uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
 import { startBrowserDownload } from "@/lib/review-folder-download"
 import { muxThumbnailUrl } from "@/lib/video-preview"
@@ -108,6 +114,7 @@ import {
   createReviewComment,
   deleteReviewComment,
   editReviewComment,
+  getCommentUnreadCounts,
   getReviewAssetForTask,
   getReviewAssetVersions,
   getReviewClientComments,
@@ -248,7 +255,43 @@ function rememberPanelCollapsed(collapsed: boolean) {
   }
 }
 
-type PanelTab = "comments" | "instructions" | "history" | "transcript" | "projectFile"
+type PanelTab = "comments" | "openFeedback" | "instructions" | "history" | "transcript" | "projectFile"
+
+const IN_PROGRESS = "Đang thực hiện"
+const REVISION = "Revision"
+
+/** Confirm fix done's target (API TaskTransitionGuard.FIX_TARGET), as the dialog names it. */
+const FIX_TARGET_LABEL: Record<string, string> = {
+  [REVIEW_A3]: TASK_STATUS_LABELS[REVIEW_A4],
+  [REVIEW_A6]: TASK_STATUS_LABELS[REVIEW_A7],
+}
+
+/**
+ * PLAN WP2.A / PLAN-REVIEW #17 — no "Ready for the next review?" prompt after an upload. With "Move to review when a cut
+ * is ready" (C1) known to be off, a finished cut leaves In progress / Revision where it is (Table A, API
+ * TaskSyncServiceImpl.applyReadyTable), so the editor's strip names the submit; the header's Submit for review is the
+ * button. Null when the general step (lib/next-step.ts) stands: C1 on or unknown, someone else, or no finished cut.
+ */
+export function submitAfterUploadStep(input: {
+  status: string | null
+  isAssignee: boolean
+  /** guidedReviewAction(...) for this viewer: "submit" once a cut is ready and no client request is open. */
+  guidedAction: "start" | "submit" | null
+  /** C1 `moveToReviewWhenReady`; undefined/null while the switches aren't known. */
+  moveToReviewWhenReady: boolean | null | undefined
+  /** The finished cut the submit would put up for review (the head). */
+  versionNumber: number | null
+  ready: boolean
+}): { line: string; help: string[] } | null {
+  const { status } = input
+  if (status !== IN_PROGRESS && status !== REVISION) return null
+  if (!input.isAssignee || input.guidedAction !== "submit" || !input.ready) return null
+  if (input.moveToReviewWhenReady !== false || typeof input.versionNumber !== "number") return null
+  return {
+    line: `Your turn: submit V${input.versionNumber} for review.`,
+    help: ["“Move to review when a cut is ready” is off on this board, so a finished cut doesn't move the task."],
+  }
+}
 
 export default function VideoReviewView({
   taskId,
@@ -287,6 +330,8 @@ export default function VideoReviewView({
   const approveCancelRef = useRef<HTMLButtonElement>(null)
   // The Share cards' actions keep their (?) text as their description, like the Invite client card beside them.
   const shareHelpId = useId()
+  // CO-05: why Compare versions is off, as visible text under it (a disabled button gets no hover, so no title=).
+  const compareReasonId = useId()
 
   // `null` = not loaded yet (still loading, unless `taskError` is set).
   const [task, setTask] = useState<TaskResponse | null>(null)
@@ -311,6 +356,16 @@ export default function VideoReviewView({
   const [staleHead, setStaleHead] = useState<string | null>(null)
   // Status automation v2 (W5-C) — Share -> Invite client: personal links for the client's contacts.
   const [inviteClientOpen, setInviteClientOpen] = useState(false)
+  // PLAN WP2.A (PLAN-REVIEW #7) — Confirm fix done asks once, with the open notes it resolves on the live versions.
+  const [confirmFixOpen, setConfirmFixOpen] = useState(false)
+  // Bumped when this page changes notes (a note written, resolved, reopened or deleted; Confirm fix done): Open feedback
+  // reads again. `threadsRevision` re-reads the version's threads after Confirm fix done resolved them on the server.
+  const [feedbackRevision, setFeedbackRevision] = useState(0)
+  const [threadsRevision, setThreadsRevision] = useState(0)
+  // The task Chat's unread count, next to Open feedback's "Client messages are in Chat" (null = not read).
+  const [chatUnread, setChatUnread] = useState<number | null>(null)
+  // A note picked in Open feedback on another version: the moment to go to once that version's player is attached.
+  const noteJumpRef = useRef<{ versionId: string; seconds: number } | null>(null)
 
   const [comments, setComments] = useState<ReviewCommentResponse[]>([])
   const [commentError, setCommentError] = useState<string | null>(null)
@@ -603,7 +658,8 @@ export default function VideoReviewView({
     return () => {
       cancelled = true
     }
-  }, [activeVersionId])
+    // threadsRevision: read again after Confirm fix done resolved the notes on the server.
+  }, [activeVersionId, threadsRevision])
 
   /* ---- client comments: fetched on their own so a failure can't take the player down ---- */
 
@@ -624,7 +680,7 @@ export default function VideoReviewView({
     return () => {
       cancelled = true
     }
-  }, [activeVersionId])
+  }, [activeVersionId, threadsRevision])
 
   /* ---- attach the Mux HLS stream once we have a ticket ---- */
 
@@ -662,6 +718,12 @@ export default function VideoReviewView({
           .filter((v) => v.id !== compareRightId)
           .sort((a, b) => b.versionNumber - a.versionNumber)[0]?.id ?? null)
   const compareAvailable = canCompare && compareVersions.length >= 2 && readyVersions.length >= 1 && !!compareLeftId
+  // CO-05: why Compare is off, said under it (the button's old title= lines, in the same order).
+  const compareOffReason = compareAvailable
+    ? null
+    : !canCompare
+      ? "Version compare isn't on this plan."
+      : "Needs a second version."
 
   useEffect(() => {
     const video = videoRef.current
@@ -673,6 +735,12 @@ export default function VideoReviewView({
       if (resumeAtRef.current !== null) {
         const at = Math.min(resumeAtRef.current, video.duration || resumeAtRef.current)
         resumeAtRef.current = null
+        video.currentTime = at
+        setCurrentTime(at)
+      } else if (noteJumpRef.current && noteJumpRef.current.versionId === playerKey) {
+        // WP2.A: a note picked in Open feedback on another version — its moment, once that version is attached.
+        const at = Math.min(noteJumpRef.current.seconds, video.duration || noteJumpRef.current.seconds)
+        noteJumpRef.current = null
         video.currentTime = at
         setCurrentTime(at)
       }
@@ -802,6 +870,10 @@ export default function VideoReviewView({
   const decisionWaitsForCut = decisionStatus && !!reviewAsset && sendVersionId === null
   const showRequestChanges = canRequestChanges && !!reviewAsset && !decisionWaitsForCut
   const showConfirmFix = canConfirmFix && !!reviewAsset
+  // The Confirm fix done dialog lives only while the button does: when the task moves on under it (another manager
+  // confirmed, T3, a stage-menu move), it closes — never a confirmation of a step that's gone, nor one that pops back
+  // up when the task returns to a fix round later. (Adjusted during render, as the version switch above.)
+  if (confirmFixOpen && task && !showConfirmFix) setConfirmFixOpen(false)
   const showApproveAndSend = canApproveAndSend && !decisionWaitsForCut
   const showConfirmComplete = canConfirmComplete && !decisionWaitsForCut
 
@@ -907,7 +979,13 @@ export default function VideoReviewView({
     if (!reviewAsset) return
     runAction(
       "confirm-fix",
-      () => confirmReviewFixDone(reviewAsset.assetId),
+      async () => {
+        await confirmReviewFixDone(reviewAsset.assetId)
+        // The server resolved the output's open notes on every version (TaskSyncServiceImpl.onReviewFixConfirmed, after
+        // its commit, before it answered): read the threads and Open feedback again.
+        setThreadsRevision((n) => n + 1)
+        setFeedbackRevision((n) => n + 1)
+      },
       "Failed to confirm the fix."
     )
   }
@@ -1142,6 +1220,12 @@ export default function VideoReviewView({
     setViewVersionId(next)
   }
 
+  /** The draft stays: no switch, and no moment from Open feedback waits for a version that isn't coming. */
+  function keepDraftVersion() {
+    setPendingVersionSwitch(null)
+    noteJumpRef.current = null
+  }
+
   function discardDraftAndSwitch() {
     if (!pendingVersionSwitch) return
     setDraft("")
@@ -1362,6 +1446,7 @@ export default function VideoReviewView({
       setSection(null)
       setDrawing(null)
       setActiveCommentId(res.data.parentId ?? res.data.id)
+      setFeedbackRevision((n) => n + 1)
     } catch (err) {
       setComposerError(reviewCommentErrorMessage(err, "Failed to post comment."))
     } finally {
@@ -1451,6 +1536,7 @@ export default function VideoReviewView({
             const { data } = await editReviewComment(comment.id, body)
             updateComment(comment.id, () => data)
             setEditingId(null)
+            setFeedbackRevision((n) => n + 1)
           },
           "Couldn't save your edit"
         )
@@ -1472,6 +1558,7 @@ export default function VideoReviewView({
             setClientComments(drop)
             setConfirmDeleteId(null)
             if (replyTo === comment.id) setReplyTo(null)
+            setFeedbackRevision((n) => n + 1)
           },
           "Couldn't delete the comment"
         ),
@@ -1483,6 +1570,8 @@ export default function VideoReviewView({
               ? await reopenReviewComment(comment.id)
               : await resolveReviewComment(comment.id)
             updateComment(comment.id, () => data)
+            // Open feedback lists open notes only: read it again the next time it shows.
+            setFeedbackRevision((n) => n + 1)
           },
           comment.resolvedAt ? "Couldn't reopen the comment" : "Couldn't resolve the comment"
         ),
@@ -1501,7 +1590,97 @@ export default function VideoReviewView({
   }
 
   const replyTarget = replyTo ? [...comments, ...clientComments].find((c) => c.id === replyTo) : null
-  const sidebarTab: PanelTab = chosenTab ?? (reviewAsset === null ? "instructions" : "comments")
+
+  /* ---- Open feedback (PLAN WP2.A): every open note on every live version of this output, in the review panel ----
+   * The portal note comes first, only while the client's request is open and dated (currentPortalNote, PLAN-REVIEW #3).
+   * The list covers the output on screen: Confirm fix done resolves that output's notes (resolveAllOpenRootCommentsOfAsset
+   * takes its asset), and a click can switch to any of its versions here. */
+  const portalNoteBody = task ? currentPortalNote(task) : null
+  const portalNote = portalNoteBody && task?.clientReviewedAt ? { body: portalNoteBody, at: task.clientReviewedAt } : null
+  const reviewAssetId = reviewAsset?.assetId ?? null
+  const openFeedbackOffered = !!reviewAsset || !!portalNote
+  const sidebarTab: PanelTab =
+    chosenTab === "openFeedback" && !openFeedbackOffered
+      ? reviewAsset === null
+        ? "instructions"
+        : "comments"
+      : (chosenTab ?? (reviewAsset === null ? "instructions" : "comments"))
+  const feedbackShown = sidebarTab === "openFeedback"
+  // Loads only while the list shows, or while Confirm fix done counts what it resolves (PLAN-REVIEW #23). Read again
+  // once the notes may have moved on: a note changed on this page, a new version, a status the server moved (T3).
+  const openFeedback = useOpenFeedback({
+    assetIds: reviewAssetId ? [reviewAssetId] : [],
+    enabled: feedbackShown || confirmFixOpen,
+    refreshKey: `${feedbackRevision}|${reviewAsset?.versionId ?? ""}|${reviewAsset?.pipelineStatus ?? ""}|${status ?? ""}`,
+  })
+  // "Client messages are in Chat" — where this view has a Chat to open and the task belongs to a brand (a client can
+  // only write on a brand's task: the portal's ClientCommentServiceImpl.postComment writes to the task's thread, which
+  // is the Chat). Its unread count is the Chat's: getCommentUnreadCounts counts every live message of that thread, the
+  // portal client's included, so the list labels it as Chat's, team and client together.
+  const openChatForClient = onOpenChat && task?.clientId != null ? onOpenChat : undefined
+  const hasChat = !!openChatForClient
+  const chatWorkspaceId = task?.workspaceId ?? workspaceId
+  useEffect(() => {
+    if (!feedbackShown || !hasChat || !chatWorkspaceId) return
+    let cancelled = false
+    getCommentUnreadCounts(chatWorkspaceId, [taskId])
+      .then(({ data }) => {
+        if (!cancelled) setChatUnread(typeof data?.[taskId] === "number" ? data[taskId] : null)
+      })
+      .catch(() => {
+        // No count is shown rather than a wrong one; the link still opens Chat.
+        if (!cancelled) setChatUnread(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [feedbackShown, hasChat, chatWorkspaceId, taskId])
+
+  /** The client banner's "See open feedback": the list in the panel (shown if hidden), its title focused. */
+  function showOpenFeedback() {
+    setSidebarTab("openFeedback")
+    if (panelCollapsed) {
+      setPanelCollapsed(false)
+      rememberPanelCollapsed(false)
+    }
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-slot="open-feedback"] h3')?.focus())
+  }
+
+  /** A note picked in Open feedback: its version, at its moment (or page), paused there — the list stays open. */
+  function selectOpenNote(versionId: string, timecodeMs: number | null, target: OpenFeedbackTarget) {
+    if (videoRef.current && !videoRef.current.paused) pause()
+    const wasComparing = compareOn
+    if (wasComparing) {
+      setCompareOn(false)
+      setCompareSides(null)
+      setCompareEntry(null)
+    }
+    setActiveCommentId(target.commentId)
+    if (target.page != null) setPdfPage(target.page)
+    if (versionId === activeVersionId && !wasComparing) {
+      if (timecodeMs !== null) seekTo(timecodeMs / 1000)
+      const note = openFeedback.notes.find((n) => n.comment.id === target.commentId)
+      const shapes = note ? parseDrawing(note.comment.annotation)?.items : undefined
+      setShownDrawing(shapes && note ? { commentId: note.comment.id, shapes } : null)
+      return
+    }
+    // Another version (or the player coming back from Compare): its moment once that version's stream is attached.
+    noteJumpRef.current = timecodeMs !== null ? { versionId, seconds: timecodeMs / 1000 } : null
+    requestVersion(versionId === readyVersionId ? null : versionId)
+  }
+
+  // Confirm fix done's counts: the open notes per ready live version of this output (the hook skips versions that
+  // aren't READY — a note needs a ready cut — and trashed versions aren't returned at all).
+  const confirmFixCounts: ConfirmFixCount[] = openFeedback.counts
+    .filter((c) => c.assetId === reviewAssetId)
+    .map((c) => ({ key: c.versionId, label: `V${c.versionNumber}`, order: c.versionNumber, open: c.open }))
+  // The newest live version that didn't fail, a processing one included: a fix still processing is a fix uploaded.
+  const liveNumbers = [
+    ...versions.filter((v) => v.pipelineStatus !== "FAILED").map((v) => v.versionNumber),
+    ...(reviewAsset && reviewAsset.pipelineStatus !== "FAILED" ? [reviewAsset.versionNumber] : []),
+  ]
+  const newestLiveVersionNumber = liveNumbers.length > 0 ? Math.max(...liveNumbers) : null
+
   const { byId: clientsById, foldersByClient } = useClientTree()
   const clientName = task?.clientId != null ? clientsById.get(task.clientId)?.name ?? null : null
   // The page's "Brand › Project" (a campaign under its brand), else the brand alone, else the name the task carries.
@@ -1600,9 +1779,23 @@ export default function VideoReviewView({
   const stepReady = decisionStatus ? !decisionWaitsForCut : onScreenReady
   // A failed upload isn't "still processing": with no finished cut to speak of, the stage's failure notice speaks alone.
   const cutFailed = reviewAsset?.pipelineStatus === "FAILED" && !stepReady
+  // PLAN WP2.A / #17: with C1 known to be off, a finished cut leaves In progress / Revision where it is, so the
+  // assignee's line names the submit (the header's Submit for review is the button). Null: the general step stands.
+  const afterUploadStep =
+    task && currentUser && !cutFailed
+      ? submitAfterUploadStep({
+          status,
+          isAssignee,
+          guidedAction,
+          moveToReviewWhenReady: reviewRules?.moveToReviewWhenReady,
+          versionNumber: sendVersionNumber,
+          ready: isReady,
+        })
+      : null
   // Unknown means nothing extra (PLAN §2.3): no line until the task, its version answer and the viewer are known.
-  const step =
-    task && turnInput && reviewAsset !== undefined && currentUser && !cutFailed
+  const step = afterUploadStep
+    ? afterUploadStep
+    : task && turnInput && reviewAsset !== undefined && currentUser && !cutFailed
       ? nextStep({
           ...turnInput,
           kind: task.kind,
@@ -1687,23 +1880,25 @@ export default function VideoReviewView({
               </div>
             )}
             {!isPdf && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                disabled={!compareAvailable}
-                title={
-                  !canCompare
-                    ? "Version compare isn't on this plan"
-                    : readyVersions.length < 2
-                      ? "Needs a second version"
-                      : "Play two versions side by side"
-                }
-                onClick={openCompare}
-              >
-                <Columns2 className="size-3.5" />
-                Compare versions
-              </Button>
+              <div className="flex flex-col gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 self-start"
+                  disabled={!compareAvailable}
+                  aria-describedby={compareOffReason ? compareReasonId : undefined}
+                  onClick={openCompare}
+                >
+                  <Columns2 className="size-3.5" />
+                  Compare versions
+                </Button>
+                {/* CO-05: why it's off, as text — a disabled button never shows a title=. */}
+                {compareOffReason && (
+                  <p id={compareReasonId} className="text-xs text-muted-foreground">
+                    {compareOffReason}
+                  </p>
+                )}
+              </div>
             )}
           </>
         ) : null
@@ -1740,7 +1935,16 @@ export default function VideoReviewView({
         </Button>
       )}
       {showConfirmFix && (
-        <Button variant="outline" disabled={actionLoading !== null} onClick={confirmFix}>
+        // PLAN-REVIEW #7: asks once, with the open notes it resolves per live version (ConfirmFixDialog), read afresh
+        // as it opens — someone may have resolved or added notes since the list was last read.
+        <Button
+          variant="outline"
+          disabled={actionLoading !== null}
+          onClick={() => {
+            openFeedback.reload()
+            setConfirmFixOpen(true)
+          }}
+        >
           {actionLoading === "confirm-fix" && <Loader2 className="animate-spin" aria-hidden="true" />}
           Confirm fix done
         </Button>
@@ -1767,8 +1971,15 @@ export default function VideoReviewView({
       )}
     </div>
   ) : null
+  // CO-04: on the page the stage menu takes the status chip's place for a board manager, so it carries the same turn
+  // (the overlay's header gives it the turn through TaskTurnContext). canEdit is unchanged.
   const stageSelect = task ? (
-    <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />
+    <TaskStageSelect
+      task={task}
+      canEdit={isWorkspaceAdmin}
+      onChanged={() => void loadTask()}
+      {...(overlay ? {} : { turn })}
+    />
   ) : null
   // Under the header (overlay) or the title (page): the state line, and D11's link while there's no version.
   const nextStepArea = step ? (
@@ -1777,18 +1988,20 @@ export default function VideoReviewView({
       {showDeliveryLink && task && <DeliveryLink url={task.productLink} />}
     </div>
   ) : null
-  const downloadButton = (
+  // CO-05: offered once a version on screen is processed (there's nothing to download before — the stage says it is
+  // processing), so it never sits disabled with its reason in a title= nobody sees.
+  const downloadButton = activeVersionId ? (
     <Button
       variant="ghost"
       size="icon-sm"
       aria-label="Download this version"
-      title={isReady ? "Download this version" : "Ready to download once it's processed"}
-      disabled={!activeVersionId || downloading}
+      title="Download this version"
+      disabled={downloading}
       onClick={() => void downloadVersion()}
     >
       {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
     </Button>
-  )
+  ) : null
   const shareButton = (
     <Popover>
       <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Share" title="Share" />}>
@@ -2051,7 +2264,14 @@ export default function VideoReviewView({
           </button>
         </FormAlert>
       )}
-      {task && <ClientReviewBanner task={task} canUpload={isAssignee} compact />}
+      {task && (
+        <ClientReviewBanner
+          task={task}
+          canUpload={isAssignee}
+          compact
+          onShowOpenFeedback={openFeedbackOffered ? showOpenFeedback : undefined}
+        />
+      )}
       {showPendingReopen && <PendingReopenNotice reopensAt={reopensAt} />}
       {receipt && !uploadingFileName && (
         <UploadReceipt
@@ -2100,6 +2320,10 @@ export default function VideoReviewView({
       <EmptyState
         fill
         canUpload={isAssignee}
+        // PLAN WP2.A [#4]: "Press Start first" while the assignee's Start is due; the E1 warning in its (?) only when
+        // C1 is known to be on (Table A: a cut finished before Start → Overdue, the managers told).
+        startDue={headerGuided.start}
+        earlyUploadMovesToOverdue={reviewRules?.moveToReviewWhenReady === true}
         hasAssignee={task?.assigneeId != null}
         assigneeName={assigneeMember ? memberDisplayName(assigneeMember) : task?.assigneeId ? "the assignee" : null}
         onPick={() => fileInputRef.current?.click()}
@@ -2150,6 +2374,17 @@ export default function VideoReviewView({
 
   const panelTabs: { key: PanelTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { key: "comments", label: "Review", icon: MessageSquare, count: allOpenCount },
+    // PLAN WP2.A: every version's open notes; its count once read (the list loads only while it shows).
+    ...(openFeedbackOffered
+      ? [
+          {
+            key: "openFeedback" as const,
+            label: "Open feedback",
+            icon: ListTodo,
+            count: openFeedback.loaded ? openFeedback.total + (portalNote ? 1 : 0) : undefined,
+          },
+        ]
+      : []),
     { key: "instructions", label: "Instructions", icon: FileText },
     // VX-R12 — the workflow, apart from the conversation.
     { key: "history", label: "History", icon: History },
@@ -2237,6 +2472,17 @@ export default function VideoReviewView({
         </div>
       ) : sidebarTab === "projectFile" ? (
         <ProjectFilePanel taskId={taskId} taskTitle={task?.title ?? "task"} members={members} />
+      ) : sidebarTab === "openFeedback" ? (
+        <div className="flex-1 overflow-y-auto p-3">
+          <OpenFeedbackList
+            feedback={openFeedback}
+            authorName={(c) => commentAuthor(c).name}
+            onSelect={selectOpenNote}
+            onOpenChat={openChatForClient}
+            chatUnread={chatUnread}
+            portalNote={portalNote}
+          />
+        </div>
       ) : sidebarTab === "transcript" ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
           <Captions className="size-8 text-muted-foreground" strokeWidth={1.5} />
@@ -2725,7 +2971,7 @@ export default function VideoReviewView({
           rightActions={
             <>
               {needsHeaderPanelToggle && panelToggleButton}
-              {reviewAsset && downloadButton}
+              {downloadButton}
               {shareButton}
             </>
           }
@@ -2752,7 +2998,11 @@ export default function VideoReviewView({
                 {/* The exact status and whose move it is (D9), then where the task sits and who holds it — people as
                     chips, the viewer as "You". A person whose name hasn't loaded yet is left out, not guessed. */}
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
-                  {status && <StatusChip status={status} turn={turn} className="shrink-0" />}
+                  {/* CO-04: one status with its turn — a board manager's is the stage menu itself (the control the strip
+                      points them to), everyone else's the chip. */}
+                  {isWorkspaceAdmin
+                    ? stageSelect
+                    : status && <StatusChip status={status} turn={turn} className="shrink-0" />}
                   {task && <TaskOverdueBadge overdue={task.overdue} status={task.status} focusable />}
                   {[
                     placeText ? <span>{placeText}</span> : null,
@@ -2800,12 +3050,9 @@ export default function VideoReviewView({
                 onChanged={setTask}
               />
               {decisionButtons}
-              {/* The stage menu the strip points managers to (send a link-only task back, decide on Overdue, reopen a
-                  completed one) — the same control as the overlay's; for everyone else the status chip says it all. */}
-              {isWorkspaceAdmin && stageSelect}
               {uploadButton}
               {needsHeaderPanelToggle && panelToggleButton}
-              {reviewAsset && downloadButton}
+              {downloadButton}
               {shareButton}
             </div>
           </div>
@@ -3010,8 +3257,27 @@ export default function VideoReviewView({
         </DialogContent>
       </Dialog>
 
+      {/* PLAN WP2.A (PLAN-REVIEW #7) — Confirm fix done asks once: what it resolves, per live version, and that the task
+          moves on. Its counts come from Open feedback (read while it is open). */}
+      {task && (
+        <ConfirmFixDialog
+          open={confirmFixOpen && showConfirmFix}
+          onOpenChange={setConfirmFixOpen}
+          actionLabel="Confirm fix done"
+          taskTitle={task.title}
+          targetStatus={status ? (FIX_TARGET_LABEL[status] ?? null) : null}
+          counts={confirmFixCounts}
+          counting={openFeedback.loading || !openFeedback.loaded}
+          incomplete={!openFeedback.complete}
+          trashedResolvedToo
+          newestVersionNumber={newestLiveVersionNumber}
+          onUpload={canUpload ? pickUploadFile : undefined}
+          onConfirm={confirmFix}
+        />
+      )}
+
       {/* R6 (spec §5.1): a note being written belongs to its version — switching asks, never re-targets it silently. */}
-      <Dialog open={pendingVersionSwitch !== null} onOpenChange={(open) => !open && setPendingVersionSwitch(null)}>
+      <Dialog open={pendingVersionSwitch !== null} onOpenChange={(open) => !open && keepDraftVersion()}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Switch version?</DialogTitle>
@@ -3021,7 +3287,7 @@ export default function VideoReviewView({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setPendingVersionSwitch(null)}>
+            <Button variant="ghost" onClick={keepDraftVersion}>
               Keep draft on {activeVersion ? `v${activeVersion.versionNumber}` : "this version"}
             </Button>
             <Button variant="destructive" onClick={discardDraftAndSwitch}>

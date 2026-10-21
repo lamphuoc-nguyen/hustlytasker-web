@@ -1,9 +1,16 @@
 import { useEffect } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-import type { TaskDocumentResponse, TaskResponse } from "@/lib/api"
-import { getDocumentComments, getDocumentVersion, getDocumentVersions } from "@/lib/api"
+import type { DocumentCommentResponse, TaskDocumentResponse, TaskResponse } from "@/lib/api"
+import {
+  confirmDocumentFixDone,
+  createDocumentVersion,
+  getDocumentComments,
+  getDocumentVersion,
+  getDocumentVersions,
+  getTask,
+} from "@/lib/api"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { nextStep } from "@/lib/next-step"
 import DocumentReviewView from "@/components/dashboard/review/document-review-view"
@@ -46,6 +53,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   })),
   getDocumentVersion: vi.fn(async () => ({ code: 200, message: "OK", data: { number: 1, html: "<p>Frozen words</p>" } })),
   getTask: vi.fn(),
+  createDocumentVersion: vi.fn(),
+  confirmDocumentFixDone: vi.fn(),
 }))
 // The editor and the page's other parts have their own tests; here they only need to exist.
 vi.mock("@/components/dashboard/task-document-editor", () => ({
@@ -296,5 +305,106 @@ describe("DocumentReviewView — next step, status and decisions (WP1.C)", () =>
     expect(accept).not.toHaveAttribute("title")
     expect(accept).not.toHaveClass("bg-primary")
     expect(screen.getByText("Open the current draft to apply it.")).toBeVisible()
+  })
+})
+
+describe("DocumentReviewView — Changes made asks once (WP2.A, PLAN-REVIEW #7)", () => {
+  const A3 = "Đang sửa feedback (nội bộ)"
+  const ok = <T,>(data: T) => ({ code: 200, message: "OK", data })
+
+  function docComment(overrides: Partial<DocumentCommentResponse>): DocumentCommentResponse {
+    return {
+      id: "c",
+      parentId: null,
+      kind: "COMMENT",
+      revision: 1,
+      quote: null,
+      quotePrefix: null,
+      quoteSuffix: null,
+      quoteStart: null,
+      suggestion: null,
+      body: "Tighten this",
+      status: "OPEN",
+      author: { userId: "mgr", name: "Mia", avatarUrl: null },
+      resolvedBy: null,
+      resolvedAt: null,
+      createdAt: "2026-10-02T03:00:00Z",
+      canResolve: true,
+      canDecide: true,
+      canDelete: false,
+      ...overrides,
+    } as DocumentCommentResponse
+  }
+
+  afterEach(() => {
+    vi.mocked(getDocumentComments).mockImplementation(async () => ok([]))
+  })
+
+  it("lists the open comments per version (suggestions and replies apart), says suggestions stay open, then confirms", async () => {
+    viewer.userId = "editor"
+    viewer.role = "MEMBER"
+    // TaskServiceImpl.resolveOpenDocumentNotes: open root COMMENTs of the task, any version; suggestions stay.
+    vi.mocked(getDocumentComments).mockImplementation(async () =>
+      ok([
+        docComment({ id: "c1", revision: 1 }),
+        docComment({ id: "c2", revision: 1 }),
+        docComment({ id: "c3", revision: 0 }),
+        docComment({ id: "r1", parentId: "c1", revision: 1 }),
+        docComment({ id: "done", status: "RESOLVED", revision: 1 }),
+        docComment({ id: "s1", kind: "SUGGESTION", suggestion: "Fresh", revision: 1 }),
+      ])
+    )
+    const task = { ...TASK, status: A3, assigneeId: "editor", managerId: "mgr" } as TaskResponse
+    vi.mocked(getTask).mockResolvedValue(ok({ ...task, version: 7 }))
+    vi.mocked(createDocumentVersion).mockResolvedValue(ok({ number: 1, html: null, createdAt: "", createdBy: null }))
+    vi.mocked(confirmDocumentFixDone).mockResolvedValue(ok({ ...task, status: "Đã sửa feedback (nội bộ)" }))
+    await renderView(task)
+
+    const button = await screen.findByRole("button", { name: "Changes made — review again" })
+    expect(button).not.toHaveClass("bg-primary")
+    fireEvent.click(button)
+    const dialog = await screen.findByRole("dialog", { name: "Changes made — review again?" })
+    expect(within(dialog).getByText("Open comments")).toBeVisible()
+    expect(await within(dialog).findByText("V1: 2 open · Draft: 1 open")).toBeVisible()
+    expect(
+      within(dialog).getByText("Confirming marks the open comments resolved and moves the task to Internal feedback fixed.")
+    ).toBeVisible()
+    expect(within(dialog).getByText("If the draft changed, it's saved as the next version first.")).toBeVisible()
+    expect(within(dialog).getByText("Suggested edits stay open.")).toBeVisible()
+    // Documents have no trash, and the fix is the draft itself: no trash line, no upload check.
+    expect(within(dialog).queryByText(/in the trash/)).toBeNull()
+    expect(within(dialog).queryByText(/Upload/)).toBeNull()
+    expect(confirmDocumentFixDone).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Changes made — review again" }))
+    await waitFor(() => expect(confirmDocumentFixDone).toHaveBeenCalledWith("task-1", 7))
+    expect(createDocumentVersion).toHaveBeenCalledWith("task-1")
+  })
+
+  it("the comments couldn't be read: it says it couldn't count them, never \"No open comments.\"", async () => {
+    viewer.userId = "editor"
+    viewer.role = "MEMBER"
+    vi.mocked(getDocumentComments).mockImplementation(async () => {
+      throw new Error("comments down")
+    })
+    await renderView({ ...TASK, status: A3, assigneeId: "editor" } as TaskResponse)
+    fireEvent.click(await screen.findByRole("button", { name: "Changes made — review again" }))
+    const dialog = await screen.findByRole("dialog", { name: "Changes made — review again?" })
+    expect(await within(dialog).findByText("Couldn't count the open comments.")).toBeVisible()
+    expect(within(dialog).queryByText("No open comments.")).toBeNull()
+  })
+
+  it("Cancel moves nothing", async () => {
+    viewer.userId = "editor"
+    viewer.role = "MEMBER"
+    vi.mocked(confirmDocumentFixDone).mockClear()
+    await renderView({ ...TASK, status: A3, assigneeId: "editor" } as TaskResponse)
+    fireEvent.click(await screen.findByRole("button", { name: "Changes made — review again" }))
+    const dialog = await screen.findByRole("dialog", { name: "Changes made — review again?" })
+    expect(await within(dialog).findByText("No open comments.")).toBeVisible()
+    expect(within(dialog).queryByText("Suggested edits stay open.")).toBeNull()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(confirmDocumentFixDone).not.toHaveBeenCalled()
   })
 })

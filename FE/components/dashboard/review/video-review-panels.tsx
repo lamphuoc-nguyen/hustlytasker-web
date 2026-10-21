@@ -10,6 +10,7 @@ import {
   Clock,
   Copy,
   Download,
+  ListTodo,
   Loader2,
   MessageSquareWarning,
   Plus,
@@ -49,6 +50,10 @@ import { HelpTip } from "@/components/ui/help-tip"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 
+/** Table A, E1 (API `TaskSyncServiceImpl.applyReadyTable`): with C1 on, a cut finished before Start → Overdue, managers told. */
+export const EARLY_UPLOAD_HELP = "Uploading before Start moves the task to Overdue and tells your manager."
+const UPLOAD_KIND_HELP = "Upload a video or PDF for review."
+
 export function EmptyState({
   canUpload,
   hasAssignee,
@@ -56,6 +61,8 @@ export function EmptyState({
   onPick,
   onDropFile,
   fill = false,
+  startDue = false,
+  earlyUploadMovesToOverdue = false,
 }: {
   canUpload: boolean
   hasAssignee: boolean
@@ -65,8 +72,20 @@ export function EmptyState({
   onDropFile?: (file: File) => void
   /** Fill the space it's given (the full-screen task view) instead of a fixed-height block. */
   fill?: boolean
+  /**
+   * The uploader's Start is still due (the task is Assigned): the zone says "Press Start first". It still takes a file —
+   * the server accepts one before Start — so the step is stated, not enforced.
+   */
+  startDue?: boolean
+  /**
+   * C1 "Move to review when a cut is ready" is on (known): an upload before Start moves the task to Overdue, which the
+   * zone's (?) says while Start is due (PLAN-REVIEW #4). Off or unknown: no such claim.
+   */
+  earlyUploadMovesToOverdue?: boolean
 }) {
   const [over, setOver] = useState(false)
+  const startFirst = canUpload && startDue
+  const uploadHelp = startFirst && earlyUploadMovesToOverdue ? [UPLOAD_KIND_HELP, EARLY_UPLOAD_HELP] : UPLOAD_KIND_HELP
   return (
     <div className={cn("flex items-center justify-center", fill ? "min-h-80 flex-1" : "h-64")}>
       <div
@@ -94,10 +113,13 @@ export function EmptyState({
         <div>
           <div className="flex items-center justify-center gap-1.5">
             <p className="text-sm font-semibold text-foreground">
-              {canUpload ? "Drop your file here, or click to browse" : "Nothing submitted yet"}
+              {startFirst ? "Press Start first" : canUpload ? "Drop your file here, or click to browse" : "Nothing submitted yet"}
             </p>
-            {canUpload && <HelpTip topic="uploading for review" content="Upload a video or PDF for review." />}
+            {canUpload && <HelpTip topic="uploading for review" content={uploadHelp} />}
           </div>
+          {startFirst && (
+            <p className="mt-1 text-xs text-muted-foreground">Then drop your file here, or click to browse.</p>
+          )}
           {!canUpload && (
             <p className="mt-1 text-xs text-muted-foreground">
               {hasAssignee
@@ -125,56 +147,11 @@ export function EmptyState({
   )
 }
 
-/**
- * VX-E08 — a new version finished processing and the task is still being worked on: offer the next step without
- * taking it. The upload didn't submit anything; the editor decides when the cut is ready for review.
+/*
+ * VX-E08's "Ready for the next review?" prompt (NextReviewPrompt) is gone (PLAN-REVIEW #17): after an upload the
+ * next-step strip names the step ("Your turn: submit V<n> for review." with C1 off), and the header's Submit for review
+ * is the only Submit on the page.
  */
-export function NextReviewPrompt({
-  versionNumber,
-  revision = false,
-  busy,
-  onSubmit,
-  onNotNow,
-}: {
-  versionNumber: number
-  /** VX-E14 — a revision after requested changes (the wording; the caller picks submit or "Confirm fix done"). */
-  revision?: boolean
-  busy: boolean
-  onSubmit: () => void
-  onNotNow: () => void
-}) {
-  return (
-    <section
-      aria-label="Next step"
-      className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5"
-    >
-      {/* A real basis, so on a phone the buttons wrap under the text instead of squeezing it to a narrow column. */}
-      <div className="min-w-0 flex-1 basis-64">
-        <div className="flex items-center gap-1.5">
-          <p className="text-sm font-medium">Ready for the next review?</p>
-          <HelpTip
-            topic="the next review"
-            content={
-              revision
-                ? "The task stays in Revisions until you submit it — the notes on the previous version stay with that version."
-                : "The task stays In progress until you submit it — check it first if you like."
-            }
-          />
-        </div>
-        <p className="text-xs text-muted-foreground">Version {versionNumber} is ready to watch.</p>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" disabled={busy} onClick={onNotNow}>
-          Not now
-        </Button>
-        <Button size="sm" disabled={busy} onClick={onSubmit}>
-          {busy && <Loader2 className="size-3.5 animate-spin" />}
-          Submit for review
-        </Button>
-      </div>
-    </section>
-  )
-}
 
 /**
  * VX-E08 — the upload reached 100% but the preview is still being made. Says which wait this is (not the upload any
@@ -209,12 +186,11 @@ export function ProcessingPanel({
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-center gap-1.5">
           <p className="text-base font-medium text-foreground">Processing video…</p>
+          {/* What the finished cut does to the task depends on the board's switches (C1, T3, V7 — TaskSyncServiceImpl
+              Table A): the next-step strip's (?) says it. This tip only says what holds for every combination. */}
           <HelpTip
             topic="processing"
-            content={[
-              "You can leave this page. We will update the status.",
-              "The task stays In progress — a finished upload isn't a submission. Commenting on and submitting this version open once it's ready.",
-            ]}
+            content={["You can leave this page. We will update the status.", "Commenting on this version opens once it's ready."]}
           />
         </div>
         <p className="max-w-md truncate text-xs text-muted-foreground" title={fileName}>
@@ -497,11 +473,17 @@ export function ClientReviewBanner({
   task,
   canUpload,
   compact = false,
+  onShowOpenFeedback,
 }: {
   task: TaskResponse
   canUpload: boolean
   /** A slim strip above the player (the full-screen task view) instead of a card. */
   compact?: boolean
+  /**
+   * Shows the review panel's Open feedback list (PLAN WP2.A): the client's notes on every version, with the portal
+   * note first. Given, the request links there instead of pointing at the comment filter.
+   */
+  onShowOpenFeedback?: () => void
 }) {
   const when = task.clientReviewedAt ? formatDateLabel(task.clientReviewedAt) : null
   const box = compact ? "rounded-lg px-3 py-2" : "rounded-xl px-4 py-3"
@@ -516,8 +498,17 @@ export function ClientReviewBanner({
             Client requested changes{when && <span className="font-normal text-muted-foreground"> · {when}</span>}
           </p>
           <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
-            {note ?? "Their notes are in the comments. Filter by Client to see them."}
+            {note ??
+              (onShowOpenFeedback
+                ? "Their notes are in the comments."
+                : "Their notes are in the comments. Filter by Client to see them.")}
           </p>
+          {onShowOpenFeedback && (
+            <Button variant="link" size="xs" className="h-auto self-start px-0 py-0.5" onClick={onShowOpenFeedback}>
+              <ListTodo aria-hidden="true" />
+              See open feedback
+            </Button>
+          )}
           {canUpload && !isClosedTask(task) && !NOT_STARTED.has(task.status) && (
             <div className="flex items-center gap-1.5">
               <p className="text-xs text-muted-foreground">Next: upload a new version with the fixes.</p>

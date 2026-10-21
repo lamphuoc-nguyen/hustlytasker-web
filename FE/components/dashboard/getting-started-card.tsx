@@ -5,7 +5,10 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Check, Sparkles, X } from "lucide-react"
 
-import type { OnboardingProgress } from "@/lib/api"
+import type { OnboardingProgress, ProfileRole, WorkspaceRole } from "@/lib/api"
+import type { FolderResponse } from "@/lib/api/profile-folders"
+import { canManageWorkspace } from "@/lib/access"
+import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useOnboarding } from "@/lib/hooks/use-onboarding"
 import { useSampleProject } from "@/lib/hooks/use-sample-project"
 import { cn } from "@/lib/utils"
@@ -58,14 +61,63 @@ const STEPS: Step[] = [
   },
 ]
 
+/** A board as the Getting started rule reads it: its id, the viewer's role on it (from the API) and when it was made. */
+export interface GuideBoard {
+  id: string
+  role: WorkspaceRole | null
+  createdAt?: string | null
+}
+
+function createdTime(board: GuideBoard): number {
+  const time = board.createdAt ? Date.parse(board.createdAt) : Number.NaN
+  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time
+}
+
 /**
- * VX-E02 — the getting-started checklist on Global View: four steps from an empty account to the first review round,
- * each ticked by the real work (never by clicking it). It can be closed — progress isn't lost, and the top bar's
- * "Getting started" chip brings it back. It sits in the page, so it never covers a form.
+ * WP2.E (PLAN-REVIEW #19) — the one rule for where Getting started lives, read by Global View (which mounts the card)
+ * and by the top bar's chip (which leads there), so the chip never opens a page without the card.
+ *
+ * - The viewer is the agency's Owner or Supervisor (`profile.role` OWNER/ADMIN, the check the top bar already makes
+ *   for the chip, `dashboard-navbar.tsx` `canSetUp`) **and** manages at least one board (`canManageWorkspace` on the
+ *   board role the API sends; the board page shows the card on the same check, `tasks-view.tsx` `isWorkspaceAdmin`).
+ * - The board is the active one if the viewer manages it, else the most recently created board they manage.
+ *
+ * Null means no card and no chip. Board roles only decide where the guide shows; they enable nothing.
+ */
+export function gettingStartedBoardId(
+  profileRole: ProfileRole | null | undefined,
+  boards: readonly GuideBoard[],
+  activeBoardId: string | null | undefined
+): string | null {
+  if (profileRole !== "OWNER" && profileRole !== "ADMIN") return null
+  const managed = boards.filter((board) => canManageWorkspace(board.role))
+  if (managed.length === 0) return null
+  if (activeBoardId && managed.some((board) => board.id === activeBoardId)) return activeBoardId
+  return managed.reduce((latest, board) => (createdTime(board) > createdTime(latest) ? board : latest)).id
+}
+
+/** The boards as the rule reads them, from the folders the API lists for the viewer (`useActiveWorkspace`). */
+function guideBoards(folders: readonly FolderResponse[] | null | undefined): GuideBoard[] {
+  return (folders ?? []).map((folder) => ({ id: folder.id, role: folder.myRole, createdAt: folder.createdAt }))
+}
+
+/**
+ * VX-E02 — the getting-started checklist: four steps from an empty account to the first review round, each ticked by
+ * the real work (never by clicking it). Global View mounts it for the board `gettingStartedBoardId` picks (WP2.E), and a
+ * board's own page for that board's managers (`tasks-view.tsx`). It can be closed — progress isn't lost, and the top
+ * bar's "Getting started" chip brings it back on Global View (from md up, while steps are left, for the viewers
+ * `gettingStartedBoardId` picks). It sits in the page, so it never covers a form. Its step action is an outline button:
+ * the page's one lime button stays the page's own (New Task).
  */
 export default function GettingStartedCard({ profileId, workspaceId }: { profileId: string; workspaceId: string }) {
   const { progress, done, total, complete, open, setOpen, refresh } = useOnboarding(profileId)
   const sample = useSampleProject(workspaceId)
+  const { profile, profileFolders } = useActiveWorkspace()
+  // The close button names the way back only where there is one: the chip's own rule, and steps still left (the chip
+  // hides at 4/4). Its md breakpoint is handled where the words are drawn.
+  const reopenable =
+    !complete &&
+    gettingStartedBoardId(profile?.id === profileId ? profile.role : null, guideBoards(profileFolders), null) !== null
   // Coming back to Global View right after doing a step shows it ticked, not a 30-second-old answer.
   useEffect(() => {
     void refresh()
@@ -80,7 +132,7 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
       <header className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-base font-semibold">
+            <h2 className="font-heading text-section">
               {complete ? "You're set up — first review round done" : "Getting started"}
             </h2>
             <HelpTip
@@ -108,8 +160,12 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
             </Button>
           </div>
         )}
-        <Button variant="ghost" size="icon-sm" aria-label="Close — reopen it from Getting started" onClick={() => setOpen(false)}>
-          <X className="size-4" />
+        <Button variant="ghost" size="icon-sm" onClick={() => setOpen(false)}>
+          <X className="size-4" aria-hidden="true" />
+          {/* The chip is drawn from md up only (`GettingStartedChip`), so the name that points at it is too; below md the
+              name is "Close". Two whole names, one shown at a time, so neither is pieced together across elements. */}
+          <span className={cn("sr-only", reopenable && "md:hidden")}>Close</span>
+          {reopenable && <span className="sr-only hidden md:inline">Close — reopen it from Getting started</span>}
         </Button>
       </header>
 
@@ -125,9 +181,12 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
           return (
             <li
               key={step.key}
+              aria-current={isNext ? "step" : undefined}
+              // The next step: a PrimaryDeep edge (>= 3:1 on card in light and dark; a lime edge on paper is ~1.3:1)
+              // drawn twice as thick, so it doesn't rest on colour alone — not every step has an action to point at it.
               className={cn(
                 "flex flex-col gap-1.5 rounded-lg border p-3",
-                isNext ? "border-primary bg-primary/5" : "border-border"
+                isNext ? "border-primary-ink bg-primary/5 ring-1 ring-primary-ink ring-inset" : "border-border"
               )}
             >
               <span className="flex items-center gap-2 text-sm font-medium">
@@ -145,7 +204,13 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
                 </span>
               </span>
               {action && (
-                <Button size="xs" className="mt-auto self-start" nativeButton={false} render={<Link href={action.href} />}>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="mt-auto self-start"
+                  nativeButton={false}
+                  render={<Link href={action.href} />}
+                >
                   {action.label}
                 </Button>
               )}
@@ -159,12 +224,15 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
 
 /**
  * The top bar's way back to a closed checklist: "Getting started · 2/4", shown to people who can do the steps while
- * there are steps left.
+ * there are steps left. It hides itself unless `gettingStartedBoardId` finds a board for the card (WP2.E), so it never
+ * opens Global View without the card; until the agency's boards are known it shows nothing.
  */
 export function GettingStartedChip({ profileId }: { profileId: string }) {
   const router = useRouter()
+  const { profile, profileFolders, workspaceId } = useActiveWorkspace()
   const { progress, done, total, complete, open, setOpen } = useOnboarding(profileId)
-  if (!progress || complete || open) return null
+  const boardId = gettingStartedBoardId(profile?.id === profileId ? profile.role : null, guideBoards(profileFolders), workspaceId)
+  if (!boardId || !progress || complete || open) return null
   return (
     <Button
       variant="outline"
@@ -175,7 +243,8 @@ export function GettingStartedChip({ profileId }: { profileId: string }) {
         router.push("/dashboard/tasks")
       }}
     >
-      Getting started
+      {/* The space keeps the name "Getting started 2/4" for screen readers; the flex gap draws the visual one. */}
+      Getting started{" "}
       <span className="rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground">
         {done}/{total}
       </span>
