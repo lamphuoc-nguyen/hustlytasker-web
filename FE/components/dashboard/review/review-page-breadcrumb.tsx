@@ -11,7 +11,7 @@ import { withFolderScope } from "@/lib/folder-navigation"
 
 /**
  * The standalone review page's "where this is" (video review R1, V11). Opened from Storage (`?from=files&folder=`) it
- * reads Storage › {folder} › Review and leads back there; otherwise Task Board › {project} › Review, as before.
+ * reads Files › {folder} › Review and leads back there; otherwise Global View › {project} › Review, as before.
  */
 interface ReviewProjectLocation {
   clientId: number | null
@@ -58,7 +58,7 @@ function StorageCrumbs({ origin }: { origin: StorageOrigin }) {
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <Link href="/dashboard/files" className="hover:text-foreground">
-        Storage
+        Files
       </Link>
       {origin.folderId && (
         <>
@@ -78,7 +78,7 @@ function ProjectCrumbs({ clientId, clientName, workspaceId }: ReviewProjectLocat
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <Link href="/dashboard/tasks" className="hover:text-foreground">
-        Task Board
+        Global View
       </Link>
       {clientId != null && clientName && (
         <>

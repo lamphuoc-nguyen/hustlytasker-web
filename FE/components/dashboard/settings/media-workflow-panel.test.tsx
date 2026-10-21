@@ -90,7 +90,7 @@ describe("Media & workflow — AC49: someone who is not an admin", () => {
   it("sees every switch and its saved value but can change nothing, and has no Save or Cancel", async () => {
     await renderPanel(settings({ moveToReviewWhenReady: true, remindWhenIdle: true }), false)
 
-    expect(screen.getByText(/Only workspace admins can change these\./)).toBeInTheDocument()
+    expect(screen.getByText(/Only the folder's Owners and Supervisors can change these\./)).toBeInTheDocument()
     for (const title of SWITCHES) {
       expect(switchInput(title)).toBeDisabled()
     }
@@ -195,7 +195,7 @@ describe("Media & workflow — explanations wait behind a (?)", () => {
     expect(intro).toHaveAccessibleDescription(/Review steps that run by themselves\..*Changes apply from when you save/)
     expect(screen.getByText(/Each switch starts off/)).not.toBeVisible()
     expect(screen.getByRole("button", { name: "About Core moves" })).toHaveAccessibleDescription(
-      /^What the board does by itself as work comes in\. Always on, no switch: a new cut/
+      /^What the folder does by itself as work comes in\. Always on, no switch: a new cut/
     )
     expect(screen.getByRole("button", { name: "About Optional automations" })).toHaveAccessibleDescription(
       "Extra steps for agencies that want less clicking."

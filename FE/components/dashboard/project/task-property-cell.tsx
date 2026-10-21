@@ -8,6 +8,7 @@ import { appendTaskResource, editTaskSelection, patchTaskSelection, sameResource
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { canManageWorkspace } from "@/lib/access"
 import { type WorkspaceMemberRow, memberDisplayName } from "@/lib/hooks/use-workspace-members"
+import { REMOVED_MARKER, removedPerson } from "@/lib/removed-member"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
 import { taskKindOption } from "@/components/dashboard/create-task/task-kinds"
@@ -42,7 +43,9 @@ export default function TaskPropertyCell({ column, label, task, targets, members
   const slot: ResourceSlot | undefined = RESOURCE_COLUMNS[column as keyof typeof RESOURCE_COLUMNS]
   const items = (task.resourceItems ?? []).filter(item => item.slot === slot)
   const value = column === "notes" ? sanitizeNotesHtml(task.notesEn || task.notesVi || "") : column === "delivery" ? task.fileLink ?? "" : column === "type" ? task.type ?? "" : ""
-  const summary = slot ? items.map(item => item.available === false ? "Unavailable" : item.label || item.file?.fileName || item.url || "Storage item").join(" · ") : column === "manager" ? members.filter(m => m.userId === task.managerId).map(memberDisplayName).join("") : column === "period" ? task.payrollPeriodName || "No period" : column === "tags" ? task.tags?.map(t => t.name).join(", ") : column === "notes" ? value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : value
+  // D13: a removed Manager keeps the name the server sent, with the marker; the roster no longer lists them.
+  const removedManager = column === "manager" ? removedPerson(task, "manager") : null
+  const summary = slot ? items.map(item => item.available === false ? "Unavailable" : item.label || item.file?.fileName || item.url || "Storage item").join(" · ") : removedManager ? `${removedManager.name} · ${REMOVED_MARKER[removedManager.from]}` : column === "manager" ? members.filter(m => m.userId === task.managerId).map(memberDisplayName).join("") : column === "period" ? task.payrollPeriodName || "No period" : column === "tags" ? task.tags?.map(t => t.name).join(", ") : column === "notes" ? value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : value
 
   function changeOpen(next: boolean) {
     if (busy) return
@@ -73,18 +76,21 @@ export default function TaskPropertyCell({ column, label, task, targets, members
   }
   return <Popover open={open} onOpenChange={changeOpen}>
     <PopoverTrigger render={<button type="button" aria-label={`${canEdit ? "Edit" : "View"} ${label}`} title={summary || label} className="w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted" />}>
-      {summary || <span className="text-muted-foreground">—</span>}
+      {removedManager
+        // The cell is one short line, so the marker gets its own line under the name (as the Assignee column does).
+        ? <><span className="block truncate">{removedManager.name}</span><span className="block truncate text-muted-foreground">{REMOVED_MARKER[removedManager.from]}</span></>
+        : summary || <span className="text-muted-foreground">—</span>}
     </PopoverTrigger>
     <PopoverContent align="start" className={column === "notes" ? "w-[min(36rem,90vw)]" : "w-[min(25rem,90vw)]"}>
       <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto">
         <p className="text-sm font-semibold">{label}</p>
         {selection.length > 1 && canEdit && <p className="text-xs text-muted-foreground">Editing {selection.length} selected tasks. {slot ? "New text, links and files are added; existing content stays." : "Only this field will change."}</p>}
         {crossFolderSelection && workspaceBound && <p className="text-xs text-muted-foreground">Select tasks from one folder to change their {column === "period" ? "period" : "tags"}.</p>}
-        {crossFolderSelection && slot && <p className="text-xs text-muted-foreground">Text and links can be added across folders. Select one folder to share files or Storage items.</p>}
+        {crossFolderSelection && slot && <p className="text-xs text-muted-foreground">Text and links can be added across folders. Select one folder to share files or items from Files.</p>}
         {slot ? <ResourceSlotEditor slot={slot} label={label} items={items} workspaceId={task.workspaceId} taskId={task.id}
           sharedUpload={selection.length > 1} canEdit={canEdit} allowFiles={!crossFolderSelection} project={project} brand={brand} onBusyChange={setBusy}
           onAdd={item => {
-            if (crossFolderSelection && item.kind !== "URL") return Promise.reject(new Error("Select tasks from one folder to share files or Storage items."))
+            if (crossFolderSelection && item.kind !== "URL") return Promise.reject(new Error("Select tasks from one folder to share files or items from Files."))
             return resourceWrite(() => appendTaskResource(selection, item, onReload))
           }}
           onRemove={index => resourceWrite(() => editTaskSelection(selection, async target => {
@@ -92,7 +98,7 @@ export default function TaskPropertyCell({ column, label, task, targets, members
             const matching = current.filter(item => sameResource(item, items[index]))
             for (const item of matching) await removeTaskResource(target.id, item.id)
           }, onReload))} />
-          : column === "manager" ? <fieldset disabled={busy || !canEdit}><AssigneePicker members={(eligibleMembers ?? members).filter(m => canManageWorkspace(m.role))} displayMember={members.find(member => member.userId === task.managerId)} value={task.managerId ?? null}
+          : column === "manager" ? <fieldset disabled={busy || !canEdit}><AssigneePicker members={(eligibleMembers ?? members).filter(m => canManageWorkspace(m.role))} displayMember={members.find(member => member.userId === task.managerId)} removedPerson={removedManager} value={task.managerId ?? null}
             placeholder="No manager" onValueChange={managerId => void save(() => patchTaskSelection(selection, { managerId: managerId ?? "" }, onReload))} /></fieldset>
           : column === "period" ? <PeriodSelect workspaceId={crossFolderSelection ? null : task.workspaceId} value={task.payrollPeriodId} canCreate={false} disabled={busy || !canEditField}
             include={period => period.status === "OPEN" || period.id === task.payrollPeriodId} ariaLabel="Payroll period"

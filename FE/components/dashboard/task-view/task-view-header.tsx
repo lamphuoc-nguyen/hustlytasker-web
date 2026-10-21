@@ -32,6 +32,14 @@ import { reviewPageHref } from "@/lib/review-origin"
 import { withFolderScope } from "@/lib/folder-navigation"
 import { notifyTasksChanged } from "@/lib/task-events"
 import { turnLabel, whoseTurn, type TurnSettings } from "@/lib/task-turn"
+import {
+  removedPeopleHelp,
+  removedPerson,
+  REMOVED_MARKER,
+  type RemovedHelpTask,
+  type RemovedMarkerFields,
+  type RemovedPerson,
+} from "@/lib/removed-member"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { HelpTip } from "@/components/ui/help-tip"
@@ -66,6 +74,9 @@ export interface TurnTask {
   managerId?: string | null
   isArchived?: boolean | null
   clientReview?: string | null
+  /** D13 — the server marks the assignee / the Manager removed: never named as the one to act. */
+  assigneeRemoved?: boolean
+  managerRemoved?: boolean
 }
 
 /**
@@ -104,20 +115,26 @@ export function taskTurnText(
       ? facts.isBoardManager
       : serverAnswer ?? (facts.isBoardManager ? true : undefined),
   })
-  const nameOf = (id: string | null | undefined) => {
-    const member = id ? facts.members.find((m) => m.userId === id) : undefined
+  // D13: a removed person can't act, so the chip never says "with <them>", even from a roster read before the removal.
+  const nameOf = (id: string | null | undefined, removed: boolean) => {
+    const member = id && !removed ? facts.members.find((m) => m.userId === id) : undefined
     return member ? memberDisplayName(member) : null
   }
-  return turnLabel(turn, { userId: facts.viewerId }, { assignee: nameOf(task.assigneeId), manager: nameOf(task.managerId) })
+  return turnLabel(turn, { userId: facts.viewerId }, {
+    assignee: nameOf(task.assigneeId, task.assigneeRemoved === true),
+    manager: nameOf(task.managerId, task.managerRemoved === true),
+  })
 }
 
 type Viewer = Pick<UserResponse, "id" | "displayName" | "username" | "avatarUrl">
 
 export interface TaskResponsibilityProps {
-  task: Pick<TaskResponse, "clientId" | "workspaceId" | "assigneeId" | "deadline"> & {
-    managerId?: string | null
-    projectFolderId?: string | null
-  }
+  task: Pick<TaskResponse, "clientId" | "workspaceId" | "assigneeId" | "deadline"> &
+    Omit<RemovedMarkerFields, "assigneeId"> &
+    RemovedHelpTask & {
+      managerId?: string | null
+      projectFolderId?: string | null
+    }
   /** The project's name as the view already knows it; used while the project tree has no node for it. */
   projectName?: string | null
   members: readonly WorkspaceMemberRow[]
@@ -137,6 +154,9 @@ export interface TaskResponsibilityProps {
  * WP1.C — the task's place and responsibility without hovering: "Brand › Project · Assigned to [you] · Managed by
  * [Mia] · Due 9 Oct 2026". "Unassigned", "No manager" and "No deadline" are stated. The place links to the project
  * page, which holds the brief (PLAN §1.3.7). Reads the brand from the task's project tree (`useClientTree`).
+ *
+ * D13: a person the server marks removed keeps their name, with the marker word ("Removed from the agency") in the
+ * chip, and one (?) after the last of them says what that means. Without the server's fields it behaves as before.
  */
 export function TaskResponsibility({
   task,
@@ -155,10 +175,35 @@ export function TaskResponsibility({
       : place.brand.name
     : projectName || null
 
-  function person(label: string, userId: string | null | undefined, none: string) {
+  const removedAssignee = removedPerson(task, "assignee")
+  const removedManager = removedPerson(task, "manager")
+  // One (?) for the line, after the last removed person shown.
+  const helpOn = removedManager ? "manager" : removedAssignee ? "assignee" : null
+
+  function person(
+    key: "assignee" | "manager",
+    label: string,
+    userId: string | null | undefined,
+    none: string,
+    removed: RemovedPerson | null
+  ) {
     if (!userId) return <span>{none}</span>
-    const member = members.find((m) => m.userId === userId)
     const isYou = !!currentUser && currentUser.id === userId
+    if (removed) {
+      return (
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span>{label}</span>
+          <PersonChip name={removed.name} removedFrom={removed.from} isYou={isYou} />
+          {helpOn === key && (
+            <HelpTip
+              topic={REMOVED_MARKER[removed.from]}
+              content={removedPeopleHelp({ assignee: removedAssignee, manager: removedManager }, task)}
+            />
+          )}
+        </div>
+      )
+    }
+    const member = members.find((m) => m.userId === userId)
     // The viewer is "You" whatever the roster says; their own name only feeds the avatar's initials.
     const name = member ? memberDisplayName(member) : isYou ? currentUser.displayName || currentUser.username || "You" : null
     if (name) {
@@ -183,8 +228,8 @@ export function TaskResponsibility({
       )
     }
     if (!membersReady) return null
-    // Loaded, and not on this board's roster any more.
-    return <span>{label} someone not on this board</span>
+    // Loaded, and not on this folder's roster any more.
+    return <span>{label} someone not in this folder</span>
   }
 
   const parts: { key: string; node: React.ReactNode }[] = [
@@ -200,8 +245,8 @@ export function TaskResponsibility({
           </Link>
         ) : null,
     },
-    { key: "assignee", node: person("Assigned to", task.assigneeId, "Unassigned") },
-    { key: "manager", node: person("Managed by", task.managerId, "No manager") },
+    { key: "assignee", node: person("assignee", "Assigned to", task.assigneeId, "Unassigned", removedAssignee) },
+    { key: "manager", node: person("manager", "Managed by", task.managerId, "No manager", removedManager) },
     {
       key: "due",
       node: task.deadline ? (

@@ -61,7 +61,7 @@ describe("Share project — help tips", () => {
     const dialog = await screen.findByRole("dialog")
     // UX WP0.5: who sees which project, as the server scopes it (API crm/service/impl/EditorClientScope).
     const members =
-      "Owners and Supervisors see every project in this board. Editors see the projects that hold their tasks, plus any project shared with them."
+      "Owners and Supervisors see every project in this folder. Editors see the projects that hold their tasks, plus any project shared with them."
     const guests = "Each guest gets their own link by email — naming the project, the role and its 30-day expiry."
 
     expect(tip(dialog, "About Project members")).toHaveAccessibleDescription(members)
@@ -79,7 +79,7 @@ describe("Share project — help tips", () => {
     expect(within(dialog).getByText(/A link here covers/)).toHaveTextContent("A link here covers Northstar and its 1 campaign (Launch).")
     const scope = tip(dialog, "About what a link covers")
     expect(scope).toHaveAccessibleDescription(
-      "Campaigns added later are covered too. You're in the October folder. Folders sort your team's tasks and never appear on a client link, so a folder can't be shared by itself."
+      "Campaigns added later are covered too. You're in the October sub project. Sub projects sort your team's tasks and never appear on a client link, so a sub project can't be shared by itself."
     )
   })
 

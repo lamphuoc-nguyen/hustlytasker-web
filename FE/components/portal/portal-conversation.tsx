@@ -150,7 +150,7 @@ export default function PortalConversation() {
                   >
                     {m.body}
                   </div>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     {m.fromClient ? m.authorName || "You" : `${m.authorName} · the team`}
                     {sentAt && ` · ${sentAt}`}
                   </span>

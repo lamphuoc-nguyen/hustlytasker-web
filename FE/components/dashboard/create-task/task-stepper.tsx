@@ -44,7 +44,7 @@ export default function TaskStepper({ step, onStepClick, steps = DEFAULT_STEPS }
             >
               <StepperTrigger className="flex flex-col gap-1.5">
                 <StepperIndicator>{stepNumber}</StepperIndicator>
-                <StepperTitle className="text-[11px] font-medium whitespace-nowrap">
+                <StepperTitle className="text-xs font-medium whitespace-nowrap">
                   {label}
                 </StepperTitle>
               </StepperTrigger>

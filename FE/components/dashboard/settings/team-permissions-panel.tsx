@@ -56,7 +56,7 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
   }, [workspaceId])
 
   if (loadError) return <FormAlert variant="error">{loadError}</FormAlert>
-  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const dirty = POLICY_KEYS.some((k) => draft[k] !== saved[k])
 
@@ -88,14 +88,14 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
       <div>
         <div className="flex items-center gap-1.5">
           <h2 className="font-heading text-lg font-semibold">Team permissions</h2>
-          <HelpTip topic="Team permissions" content="Applies to everyone in this workspace." />
+          <HelpTip topic="Team permissions" content="Applies to everyone in this folder." />
         </div>
-        {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change these.</p>}
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the folder&apos;s Owners and Supervisors can change these.</p>}
       </div>
 
       <PolicyRow
         title="Extended editor permissions"
-        description="Editors stop at internal review when this is off — only workspace admins send work to the client. On: the editor assigned to a task can Approve & send their own cut, and copy its client link."
+        description="Editors stop at internal review when this is off — only the folder's Owners and Supervisors send work to the client. On: the editor assigned to a task can Approve & send their own cut, and copy its client link."
         checked={draft.extendedEditorPermissions}
         disabled={!canEdit || saving}
         onChange={(on) => setDraft({ ...draft, extendedEditorPermissions: on })}
@@ -104,8 +104,8 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
         title="Direct to client after first review"
         description={
           draft.extendedEditorPermissions
-            ? "Let later rounds skip internal approval: once a cut has been with the client, the editor sends revisions themselves. Off: only the first round is theirs — every round after it goes back through an admin."
-            : "Let later rounds skip internal approval. Nothing changes while editors stop at internal review — every send already goes through an admin."
+            ? "Let later rounds skip internal approval: once a cut has been with the client, the editor sends revisions themselves. Off: only the first round is theirs — every round after it goes back through an Owner or Supervisor."
+            : "Let later rounds skip internal approval. Nothing changes while editors stop at internal review — every send already goes through an Owner or Supervisor."
         }
         checked={!draft.supervisorReviewEveryRound}
         disabled={!canEdit || saving}
@@ -120,7 +120,7 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
       />
       <PolicyRow
         title="Require two-factor authentication"
-        description="Agency enforcement is separate from personal security — this would require it of everyone in the workspace."
+        description="Agency enforcement is separate from personal security — this would require it of everyone in the folder."
         checked={false}
         disabled
         locked
@@ -132,7 +132,7 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
         <p className="text-sm font-semibold">This feature is not available for this agency</p>
         <HelpTip
           topic="two-factor availability"
-          content="Workspace-wide two-factor isn't part of any plan yet, and accounts can't set up two-factor sign-in on their own either. Contact your agency administrator to review availability."
+          content="Folder-wide two-factor isn't part of any plan yet, and accounts can't set up two-factor sign-in on their own either. Contact your agency's Owner to review availability."
         />
       </div>
 

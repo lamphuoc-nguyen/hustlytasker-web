@@ -44,7 +44,7 @@ export default function PayrollSettingsPanel({ workspaceId, canEdit }: { workspa
   }, [workspaceId])
 
   if (loadError) return <FormAlert variant="error">{loadError}</FormAlert>
-  if (saved === null || draft === null) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (saved === null || draft === null) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const dirty = draft !== saved
 
@@ -74,9 +74,9 @@ export default function PayrollSettingsPanel({ workspaceId, canEdit }: { workspa
           <h2 id="payroll-settings-heading" className="font-heading text-lg font-semibold">
             Payroll
           </h2>
-          <HelpTip topic="Payroll" content="How pay is ranked in Reports & Analytics." />
+          <HelpTip topic="Payroll" content="How pay is ranked in Reports & analytics." />
         </div>
-        {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change this.</p>}
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the folder&apos;s Owners and Supervisors can change this.</p>}
       </div>
 
       <PolicyRow

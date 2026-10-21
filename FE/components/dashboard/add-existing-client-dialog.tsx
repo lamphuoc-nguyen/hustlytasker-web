@@ -50,11 +50,11 @@ export default function AddExistingClientDialog({ workspaceId, open, onOpenChang
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="sm:max-w-lg">
       <DialogHeader><DialogTitle>Add existing brand or project</DialogTitle>
-        <DialogDescription>Choose a brand or project from this workspace. It will appear in this folder even before it has tasks.</DialogDescription>
+        <DialogDescription>Choose a brand or project from this agency. It will appear in this folder even before it has tasks.</DialogDescription>
       </DialogHeader>
       <input aria-label="Search existing brands and projects" placeholder="Search brands and projects…" value={query} onChange={event => setQuery(event.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
       {(error || current?.error) && <p role="alert" className="text-sm text-destructive">{error || current?.error}</p>}
-      {!current ? <p className="text-sm text-muted-foreground">Loading projects…</p> : <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+      {!current ? <p className="text-sm text-muted-foreground">Loading…</p> : <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
         {rows.filter(row => row.label.toLowerCase().includes(query.toLowerCase())).map(({ client, label }) => <div key={client.id} className="flex items-center justify-between gap-3 rounded-lg border p-2">
           <span className="min-w-0 truncate text-sm" title={label}>{label}</span>
           <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void add(client.id)}>{busy === client.id ? "Adding…" : "Add"}</Button>

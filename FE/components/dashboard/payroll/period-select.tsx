@@ -36,14 +36,14 @@ export function PeriodStatusBadge({
   className?: string
 }) {
   const variant = STATUS_VARIANT[status as PayrollPeriodStatus] ?? "outline"
+  // CO-31: the default size (12 px). A period's status is a state the picker shows, so it keeps the 12 px floor.
   return (
     <Badge
       variant={variant}
-      size="sm"
       radius="full"
       className={cn("gap-0.5 px-1.5", status === "CLOSED" && "text-muted-foreground", className)}
     >
-      {status === "LOCKED" && <Lock aria-hidden="true" className="size-2.5" />}
+      {status === "LOCKED" && <Lock aria-hidden="true" className="size-3" />}
       {periodStatusLabel(status)}
     </Badge>
   )
@@ -185,7 +185,7 @@ export default function PeriodSelect({
   const interactive = !waiting && !failed && !empty
 
   function renderValue(current: string | null) {
-    if (waiting) return <span className="text-muted-foreground">{list.loading ? "Loading periods..." : placeholder}</span>
+    if (waiting) return <span className="text-muted-foreground">{list.loading ? "Loading…" : placeholder}</span>
     if (failed) return <span className="text-muted-foreground">Periods unavailable</span>
     if (empty) return <span className="text-muted-foreground">{emptyText}</span>
     if (current === null || current === undefined || current === "") {

@@ -80,7 +80,7 @@ describe("usePeriodDetail", () => {
     })
     await reloaded
     await waitFor(() => expect(result.current.errorCode).toBe(1603))
-    expect(result.current.error).toBe("This payroll period wasn't found in this workspace. Reload and pick another one.")
+    expect(result.current.error).toBe("This payroll period wasn't found in this folder. Reload and pick another one.")
     expect(result.current.errorCode).toBe(1603)
     expect(result.current.detail?.period.id).toBe("pp-sep")
   })

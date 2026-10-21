@@ -9,6 +9,7 @@ import {
 } from "./project-task-list"
 import {
   DEFAULT_VISIBLE_COLUMNS,
+  GLOBAL_VIEW_DEFAULT_COLUMNS,
   LIST_LAYOUT_VISIBILITY_VERSION,
   defaultHiddenColumns,
   inDefaultOrder,
@@ -47,6 +48,24 @@ describe("D10 default columns", () => {
   })
 })
 
+describe("Global View's defaults (CO-41)", () => {
+  it("are D10 plus the source Folder column, right before Project", () => {
+    expect(GLOBAL_VIEW_DEFAULT_COLUMNS.map((column) => LIST_COLUMN_LABELS[column])).toEqual([
+      "Status", "Deadline", "Folder", "Project", "Open feedback", "Chat", "Assignee", "Manager", "Pricing", "Period",
+    ])
+    expect(GLOBAL_VIEW_DEFAULT_COLUMNS.filter((column) => column !== "sourceFolder")).toEqual([...DEFAULT_VISIBLE_COLUMNS])
+  })
+
+  it("start Folder visible only where a page passes them; every other page keeps D10", () => {
+    expect(isDefaultVisibleColumn("sourceFolder", GLOBAL_VIEW_DEFAULT_COLUMNS)).toBe(true)
+    expect(isDefaultVisibleColumn("sourceFolder")).toBe(false)
+    expect(defaultHiddenColumns(["sourceFolder", "brand", "status"], GLOBAL_VIEW_DEFAULT_COLUMNS)).toEqual(["brand"])
+    expect(inDefaultOrder(["brand", "project", "status", "sourceFolder"], GLOBAL_VIEW_DEFAULT_COLUMNS)).toEqual([
+      "status", "sourceFolder", "project", "brand",
+    ])
+  })
+})
+
 describe("the list catalogues", () => {
   it("hold each column once", () => {
     expect(new Set(ALL_LIST_COLUMNS).size).toBe(ALL_LIST_COLUMNS.length)
@@ -58,7 +77,7 @@ describe("the list catalogues", () => {
     expect(ALL_LIST_COLUMNS).not.toContain("project")
   })
 
-  it("list a board's catalogue in D10 order, then the fields that start in Details", () => {
+  it("list a folder's catalogue in D10 order, then the fields that start in Details", () => {
     expect(GLOBAL_LIST_COLUMNS.slice(0, DEFAULT_VISIBLE_COLUMNS.length)).toEqual([...DEFAULT_VISIBLE_COLUMNS])
     const every = Object.keys(LIST_COLUMN_LABELS) as ListColumn[]
     // Global View adds its own Folder column in front (workspace-global-view.tsx).

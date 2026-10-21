@@ -113,7 +113,7 @@ export default function ImportCloudFolderDialog({
                 href="/dashboard/settings/workspace?tab=integrations"
                 className="font-medium text-foreground underline underline-offset-2"
               >
-                Workspace settings → Integrations
+                Folder settings → Storage connections
               </Link>
               .
             </p>

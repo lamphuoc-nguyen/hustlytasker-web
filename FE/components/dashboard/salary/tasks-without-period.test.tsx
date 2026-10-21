@@ -139,7 +139,7 @@ describe("TasksWithoutPeriod", () => {
         expect.objectContaining({
           type: "error",
           title: "Couldn't assign the period",
-          description: "You don't have access to this workspace.",
+          description: "You don't have access to this folder.",
         })
       )
     )

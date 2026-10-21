@@ -281,7 +281,7 @@ export default function VersionCompare({
         {/* "v2 · cut.mp4" — the version names never swap places; the speaker says which side you hear. */}
         <span
           className={cn(
-            "absolute top-2 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white",
+            "absolute top-2 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-xs text-white",
             shownMode === "overlay" && side === "right" ? "right-2" : "left-2"
           )}
         >

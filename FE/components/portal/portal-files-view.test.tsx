@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 
 import { ApiError, getPortalDocuments, getPortalRequests } from "@/lib/api"
 import type { PortalRequestSummary } from "@/lib/api"
@@ -50,6 +50,10 @@ describe("PortalFilesView — empty states: headline and action printed, the why
 
     expect(await screen.findByText("No requested tasks yet")).toBeVisible()
     expect(screen.getByRole("link", { name: "Go to Requests" })).toBeVisible()
+    // WP3.D: built on the design system's Empty, its one action inside it.
+    const empty = screen.getByText("No requested tasks yet").closest('[data-slot="empty"]') as HTMLElement
+    expect(empty).not.toBeNull()
+    expect(within(empty).getByRole("link", { name: "Go to Requests" })).toBeVisible()
     const help = "Files for the work you request show up here once the team accepts the request."
     expect(screen.getByRole("button", { name: "About requested tasks" })).toHaveAccessibleDescription(help)
     expect(screen.getByText(help)).not.toBeVisible()

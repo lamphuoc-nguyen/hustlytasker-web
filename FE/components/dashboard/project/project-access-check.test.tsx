@@ -56,7 +56,7 @@ describe("Access check — help tip", () => {
     const tip = screen.getByRole("button", { name: "About the access check" })
     expect(tip).toHaveAccessibleDescription(expect.stringContaining(ABOUT))
     expect(tip).toHaveAccessibleDescription(expect.stringContaining(SAME_CHECK))
-    expect(tip).toHaveAccessibleDescription(expect.stringContaining("Sending follows Agency settings → Team permissions"))
+    expect(tip).toHaveAccessibleDescription(expect.stringContaining("Sending follows Folder settings → Team permissions"))
     expect(screen.getByText(ABOUT, { exact: false })).not.toBeVisible()
   })
 
@@ -65,7 +65,7 @@ describe("Access check — help tip", () => {
     fireEvent.click(screen.getByRole("button", { name: "What can the team do here?" }))
 
     expect(await screen.findByText("Open this project")).toBeVisible()
-    const values = screen.getByText(/In the agency: user\./)
+    const values = screen.getByText(/In the agency: User\./)
     expect(values).toBeVisible()
     expect(values).toHaveTextContent("Extended editor permissions: on · Supervisor review every round: off")
     expect(screen.getByText(SAME_CHECK, { exact: false })).not.toBeVisible()

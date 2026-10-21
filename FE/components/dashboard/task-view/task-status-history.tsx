@@ -8,6 +8,7 @@ import type { TaskStatusHistoryResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatStatusHistoryRow, type StatusHistoryRowView } from "@/components/dashboard/task-view/status-history-format"
@@ -169,16 +170,20 @@ export function StatusHistoryList({
 
   if (views.length === 0) {
     return (
-      <div className={cn("flex flex-col items-center gap-2 py-6 text-center", className)}>
-        <History className="size-6 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-        <div className="flex items-center gap-1.5">
-          <p className="text-sm font-medium">No status changes yet</p>
-          <HelpTip
-            topic="status changes"
-            content="Every move of this task — by a person or an automation, and every automation that was skipped — shows up here."
-          />
-        </div>
-      </div>
+      <Empty className={cn("gap-3 p-4 py-6", className)}>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <History aria-hidden="true" />
+          </EmptyMedia>
+          <div className="flex items-center gap-1.5">
+            <EmptyTitle>No status changes yet</EmptyTitle>
+            <HelpTip
+              topic="status changes"
+              content="Every move of this task — by a person or an automation, and every automation that was skipped — shows up here."
+            />
+          </div>
+        </EmptyHeader>
+      </Empty>
     )
   }
 

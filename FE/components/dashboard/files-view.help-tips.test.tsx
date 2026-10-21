@@ -43,12 +43,12 @@ beforeEach(() => {
   state.search = new URLSearchParams()
 })
 
-describe("Storage — the title's (?)", () => {
+describe("Files — the title's (?)", () => {
   it("admins: where cleaned files go is the tip, not a printed line", () => {
     render(<FilesView />)
     const help = "Everything you clean goes to Trash first — restore it from there before it's deleted for good."
-    expect(screen.getByRole("heading", { name: "Storage Management" })).toBeVisible()
-    expect(screen.getByRole("button", { name: "About Storage Management" })).toHaveAccessibleDescription(help)
+    expect(screen.getByRole("heading", { name: "Files" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Files" })).toHaveAccessibleDescription(help)
     expect(screen.getByText(help)).not.toBeVisible()
   })
 
@@ -56,7 +56,7 @@ describe("Storage — the title's (?)", () => {
     state.role = "MEMBER"
     render(<FilesView />)
     const help = "Files of your projects and tasks. Open one of your folders to upload into it."
-    expect(screen.getByRole("button", { name: "About Storage Management" })).toHaveAccessibleDescription(help)
+    expect(screen.getByRole("button", { name: "About Files" })).toHaveAccessibleDescription(help)
     expect(screen.getByText(help)).not.toBeVisible()
   })
 

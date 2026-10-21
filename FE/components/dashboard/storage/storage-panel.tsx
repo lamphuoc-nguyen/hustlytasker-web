@@ -146,7 +146,7 @@ export function StorageUsage({ workspaceId, profileId }: { workspaceId: string; 
                 return (
                   <li key={brand.clientId ?? "none"} className="flex items-center gap-3">
                     {brand.clientId ? (
-                      <LetterAvatar label={name} className="size-6 shrink-0 text-[10px]" />
+                      <LetterAvatar label={name} className="size-6 shrink-0" />
                     ) : (
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                         <Folder className="size-3" />
@@ -179,7 +179,7 @@ export function StorageUsage({ workspaceId, profileId }: { workspaceId: string; 
             </ul>
           )}
           {otherAgencies > 0 && (
-            <p className="text-[11px] text-muted-foreground">Other agencies on your plan use {formatBytes(otherAgencies)} more.</p>
+            <p className="text-xs text-muted-foreground">Other agencies on your plan use {formatBytes(otherAgencies)} more.</p>
           )}
         </div>
 
@@ -234,7 +234,7 @@ function CategoryRing({ data, total }: { data: StorageBreakdown; total: number }
       </svg>
       <span className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="text-sm font-semibold tabular-nums">{formatBytes(total)}</span>
-        <span className="text-[10px] text-muted-foreground">Total</span>
+        <span className="text-xs text-muted-foreground">Total</span>
       </span>
     </div>
   )
@@ -243,9 +243,9 @@ function CategoryRing({ data, total }: { data: StorageBreakdown; total: number }
 function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="flex flex-col gap-1 rounded-xl border border-border bg-card px-4 py-3">
-      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{label}</span>
+      <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{label}</span>
       <span className="truncate font-heading text-2xl font-semibold tabular-nums">{value}</span>
-      <span className="truncate text-[11px] text-muted-foreground" title={detail}>
+      <span className="truncate text-xs text-muted-foreground" title={detail}>
         {detail}
       </span>
     </div>
@@ -418,7 +418,7 @@ export function StorageFinder({
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           {current
-            ? `${current.files.length}${current.truncated ? "+" : ""} ${current.files.length === 1 ? "file" : "files"} in this workspace${current.truncated ? " — narrow the filters to see the rest" : ""}`
+            ? `${current.files.length}${current.truncated ? "+" : ""} ${current.files.length === 1 ? "file" : "files"} in this folder${current.truncated ? " — narrow the filters to see the rest" : ""}`
             : "Searching…"}
         </p>
         <Select
@@ -473,13 +473,13 @@ function FileTile({ file, onOpenFolder }: { file: StorageFile; onOpenFolder: (fo
       <div className="flex items-start justify-between gap-2">
         <Icon className="size-5 text-muted-foreground" strokeWidth={1.75} />
         {file.versionNumber !== null && (
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">V{file.versionNumber}</span>
+          <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-semibold tabular-nums">V{file.versionNumber}</span>
         )}
       </div>
       <p className="line-clamp-2 text-sm font-semibold break-all text-foreground" title={file.name}>
         {file.name}
       </p>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {origin} · {formatBytes(file.sizeBytes)}
         {file.versionCount > 1 && (
           <span title="Every version together — what deleting this file would free">
@@ -493,13 +493,13 @@ function FileTile({ file, onOpenFolder }: { file: StorageFile; onOpenFolder: (fo
         <button
           type="button"
           onClick={() => openTask(taskId, { assetId: file.assetId })}
-          className="truncate text-left text-[11px] text-primary-ink hover:underline"
+          className="truncate text-left text-xs text-primary-ink hover:underline"
           title={file.taskTitle}
         >
           Task: {file.taskTitle}
         </button>
       )}
-      <div className="mt-auto flex items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
+      <div className="mt-auto flex items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
         <span>Updated {formatRelativeTime(file.updatedAt)}</span>
         <button
           type="button"

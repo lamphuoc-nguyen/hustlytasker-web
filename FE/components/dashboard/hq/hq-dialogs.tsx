@@ -23,13 +23,13 @@ import { Spinner } from "@/components/ui/spinner"
 const NO_FOLDER = "none"
 
 /** Who sees a board — said in the board dialog's help tip (and kept as the dialog's description). */
-const BOARD_SCOPE_NOTE = "Only your team sees HQ boards — clients never do."
+const BOARD_SCOPE_NOTE = "Only your agency sees HQ boards — clients never do."
 
 export function hqErrorMessage(err: unknown, fallback: string) {
-  if (err instanceof ApiError && err.code === HQ_NOT_EDITOR) return "Only its creator or an agency admin can change this."
+  if (err instanceof ApiError && err.code === HQ_NOT_EDITOR) return "Only its creator or an agency Owner or Admin can change this."
   // VX-R14 — a members-only board: say that, rather than leaving someone to wonder what broke.
   if (err instanceof ApiError && err.code === HQ_BOARD_NO_ACCESS) {
-    return "This board is open to specific members — ask one of them, or an agency admin, to add you."
+    return "This board is open to specific members — ask one of them, or an agency Owner or Admin, to add you."
   }
   if (err instanceof Error && !(err instanceof ApiError)) return err.message
   return err instanceof ApiError ? err.message : fallback

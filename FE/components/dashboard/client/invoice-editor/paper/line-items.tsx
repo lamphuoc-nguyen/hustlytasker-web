@@ -979,7 +979,7 @@ function SortableLineCard({ line, index, showDisc }: { line: SheetLine; index: n
         <RowMenu line={line} index={index} isLast={index === doc.lines.length - 1} />
       </div>
       <div className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 pl-8 text-[15px]">
-        <span className="text-[11px] font-bold text-[rgb(110,110,110)] uppercase">{SHEET_LABELS.qty}</span>
+        <span className="text-xs font-bold text-[rgb(110,110,110)] uppercase">{SHEET_LABELS.qty}</span>
         <div className="flex items-center gap-1">
           <Button
             variant="outline"
@@ -1023,7 +1023,7 @@ function SortableLineCard({ line, index, showDisc }: { line: SheetLine; index: n
             <Plus aria-hidden />
           </Button>
         </div>
-        <span className="text-[11px] font-bold text-[rgb(110,110,110)] uppercase">{SHEET_LABELS.rate}</span>
+        <span className="text-xs font-bold text-[rgb(110,110,110)] uppercase">{SHEET_LABELS.rate}</span>
         <EditableNumber
           field={lineField(line.key, "unitPrice")}
           value={line.unitPrice}
@@ -1038,7 +1038,7 @@ function SortableLineCard({ line, index, showDisc }: { line: SheetLine; index: n
         />
         {showDisc && line.discountPercent !== null && (
           <>
-            <span className="text-[11px] font-bold text-[rgb(110,110,110)] uppercase">{SHEET_LABELS.disc}</span>
+            <span className="text-xs font-bold text-[rgb(110,110,110)] uppercase">{SHEET_LABELS.disc}</span>
             <EditableNumber
               field={lineField(line.key, "discountPercent")}
               value={line.discountPercent}
@@ -1058,7 +1058,7 @@ function SortableLineCard({ line, index, showDisc }: { line: SheetLine; index: n
             />
           </>
         )}
-        <span className="text-[11px] font-bold text-[rgb(110,110,110)] uppercase">{SHEET_LABELS.amount}</span>
+        <span className="text-xs font-bold text-[rgb(110,110,110)] uppercase">{SHEET_LABELS.amount}</span>
         <span className="font-semibold tabular-nums">
           {amountText}
           {mismatch && <MismatchDot server={amountText} />}

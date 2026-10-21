@@ -18,7 +18,7 @@ describe("report period scope (round C)", () => {
       "All periods"
     )
     expect(reportScopeLabel({ periodId: null, periodName: null, periodStatus: null, periodDefaulted: true })).toBe(
-      "Whole workspace (no payroll period yet)"
+      "Whole folder (no payroll period yet)"
     )
   })
 

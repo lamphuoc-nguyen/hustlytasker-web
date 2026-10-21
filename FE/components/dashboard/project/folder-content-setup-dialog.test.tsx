@@ -24,21 +24,21 @@ describe("folder setup", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Copy selected content" }))
     await screen.findByRole("alert")
     fireEvent.click(screen.getByRole("button", { name: "Copy selected content" }))
-    await screen.findByText("Prepared content stays hidden until you activate this folder.")
+    await screen.findByText("Prepared content stays hidden until you activate this sub project.")
     const calls = vi.mocked(applyFolderCopy).mock.calls
     expect(calls).toHaveLength(2)
     expect(calls[0]).toEqual(calls[1])
     expect(calls[0][2]).toMatchObject({ brief: true, assetIds: ["file-1"], versionMode: "ALL", linkIds: [], contactIds: [], pageIds: [] })
     expect(calls[0][3]).toBe("source-hash")
     expect(activateFolder).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "Activate folder" }))
+    fireEvent.click(screen.getByRole("button", { name: "Activate sub project" }))
     await waitFor(() => expect(activateFolder).toHaveBeenCalledWith("ws", "folder-a"))
-    await screen.findByText("This folder now uses its own content.")
+    await screen.findByText("This sub project now uses its own content.")
   })
   it("does not offer activation or owner deactivation to a person with only a content edit grant", async () => {
     render(<FolderContentSetupDialog workspaceId="ws" folder={folder} canActivate={false} isOwner={false} onClose={vi.fn()} onChanged={vi.fn()} />)
     await screen.findByLabelText("Copy the project brief")
-    expect(screen.queryByRole("button", { name: "Activate folder" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Activate sub project" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Return to pending" })).not.toBeInTheDocument()
   })
 })
@@ -54,7 +54,7 @@ describe("folder setup — help tips", () => {
     await screen.findByLabelText("Copy the project brief")
 
     expect(screen.getByText("Choose what to copy from the project.")).toBeVisible()
-    expect(screen.getByRole("button", { name: "About folder content" })).toHaveAccessibleDescription(COPY)
+    expect(screen.getByRole("button", { name: "About sub project content" })).toHaveAccessibleDescription(COPY)
     // The dialog is still described by both sentences — the second only for screen readers.
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(`Choose what to copy from the project. ${COPY}`)
     expect(screen.getByText(COPY, { selector: "span[hidden]" })).not.toBeVisible()
@@ -78,10 +78,10 @@ describe("folder setup — help tips", () => {
   it("the list of folders waiting for setup explains itself behind its (?)", () => {
     const pending = [{ ...folder }, { id: "folder-b", name: "November videos", resourceMode: "INDEPENDENT" } as ProjectFolderResponse]
     render(<FolderPendingList workspaceId="ws" folders={pending} onSetUp={vi.fn()} onChanged={vi.fn()} />)
-    const text = "These folders still show the project's shared content. Activate empty, or select content to copy first."
+    const text = "These sub projects still show the project's shared content. Activate empty, or select content to copy first."
 
-    expect(screen.getByRole("heading", { name: "Folders waiting for setup" })).toBeVisible()
-    expect(screen.getByRole("button", { name: "About Folders waiting for setup" })).toHaveAccessibleDescription(text)
+    expect(screen.getByRole("heading", { name: "Sub projects waiting for setup" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Sub projects waiting for setup" })).toHaveAccessibleDescription(text)
     expect(screen.getByText(text)).not.toBeVisible()
     expect(screen.getByLabelText("October videos")).toBeInTheDocument()
   })
@@ -100,10 +100,10 @@ describe("folder setup — inside the project page's Setup panel (WP2.D)", () =>
 
   it("is a 16 px section without its own frame, and its bulk action is outline, not lime", () => {
     render(<FolderPendingList className="py-4" workspaceId="ws" folders={pending} onSetUp={vi.fn()} onChanged={vi.fn()} />)
-    const section = screen.getByRole("region", { name: "Folders waiting for setup" })
+    const section = screen.getByRole("region", { name: "Sub projects waiting for setup" })
     expect(section).toHaveClass("py-4")
     expect(section).not.toHaveClass("rounded-xl", "border")
-    expect(screen.getByRole("heading", { name: "Folders waiting for setup" })).toHaveClass("type-section")
+    expect(screen.getByRole("heading", { name: "Sub projects waiting for setup" })).toHaveClass("type-section")
     expect(screen.getByRole("button", { name: "Activate selected empty (0)" })).toBeDisabled()
     expect(limeButtons()).toHaveLength(0)
   })
@@ -116,23 +116,23 @@ describe("folder setup — inside the project page's Setup panel (WP2.D)", () =>
     expect(screen.getByRole("button", { name: "Set up October videos" })).toBeInTheDocument()
   })
 
-  it("the dialog shows one lime button at a time: Preview while content is picked, else Activate folder", async () => {
+  it("the dialog shows one lime button at a time: Preview while content is picked, else Activate sub project", async () => {
     render(<FolderContentSetupDialog workspaceId="ws" folder={folder} canActivate isOwner onClose={vi.fn()} onChanged={vi.fn()} />)
     await screen.findByLabelText("Copy the project brief")
-    // Nothing picked: Activate folder is the step.
-    expect(limeButtons().map(b => b.textContent)).toEqual(["Activate folder"])
+    // Nothing picked: Activate sub project is the step.
+    expect(limeButtons().map(b => b.textContent)).toEqual(["Activate sub project"])
     fireEvent.click(screen.getByLabelText("Copy the project brief"))
-    // Something picked: Preview is the step, Activate folder steps back to outline.
+    // Something picked: Preview is the step, Activate sub project steps back to outline.
     expect(limeButtons().map(b => b.textContent)).toEqual(["Preview 1 selected"])
-    expect(screen.getByRole("button", { name: "Activate folder" })).not.toHaveClass("bg-primary")
+    expect(screen.getByRole("button", { name: "Activate sub project" })).not.toHaveClass("bg-primary")
   })
 
-  it("keeps one lime button when the project content can't be read: Retry loading is outline, Activate folder is the step", async () => {
+  it("keeps one lime button when the project content can't be read: Retry loading is outline, Activate sub project is the step", async () => {
     vi.mocked(getFolderCopySource).mockRejectedValueOnce(new Error("offline"))
     render(<FolderContentSetupDialog workspaceId="ws" folder={folder} canActivate isOwner onClose={vi.fn()} onChanged={vi.fn()} />)
     const retry = await screen.findByRole("button", { name: "Retry loading" })
     expect(retry).not.toHaveClass("bg-primary")
-    expect(limeButtons().map(b => b.textContent)).toEqual(["Activate folder"])
+    expect(limeButtons().map(b => b.textContent)).toEqual(["Activate sub project"])
     // Retry still reads the content again.
     fireEvent.click(retry)
     await screen.findByLabelText("Copy the project brief")

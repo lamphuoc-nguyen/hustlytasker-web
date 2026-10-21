@@ -54,7 +54,7 @@ const REVIEW_COMMENT_ERRORS: Record<number, string> = {
   1144: "You no longer have access to this review.",
   1152: "This version is still processing.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
   1293: "Only a top-level comment can be resolved.",
   1294: "Write something or attach an image.",
   1295: "That moment is outside the video.",
@@ -64,7 +64,7 @@ const REVIEW_COMMENT_ERRORS: Record<number, string> = {
   1299: "Only JPEG, PNG, WebP and GIF images can be attached.",
   1300: "That image is already on another comment.",
   1301: "Only the person who wrote a comment can edit it.",
-  1302: "Only the author or a workspace admin can delete this comment.",
+  1302: "Only the author or an Owner or Supervisor of this folder can delete this comment.",
   1303: "That reaction isn't a valid emoji.",
 }
 
@@ -230,7 +230,7 @@ export function CommentBubble({
               className={cn(
                 "ml-0.5 inline-flex size-7 items-center justify-center rounded-md border transition-colors disabled:opacity-50",
                 resolved
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-400"
                   : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground"
               )}
             >

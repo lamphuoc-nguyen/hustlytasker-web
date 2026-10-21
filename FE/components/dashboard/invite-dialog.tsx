@@ -84,9 +84,9 @@ export default function InviteDialog({ workspaceId, onInvited }: InviteDialogPro
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Invite to workspace</DialogTitle>
+          <DialogTitle>Invite to folder</DialogTitle>
           <DialogDescription>
-            Enter a username or email. If they&apos;re already part of your team
+            Enter a username or email. If they&apos;re already part of your agency
             they&apos;re added immediately, otherwise they&apos;ll get a pending invite.
           </DialogDescription>
         </DialogHeader>

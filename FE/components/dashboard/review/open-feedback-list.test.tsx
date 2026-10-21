@@ -280,6 +280,8 @@ describe("OpenFeedbackList", () => {
     )
     expect(document.querySelector('[data-slot="open-feedback-portal-note"]')).toBeNull()
     expect(screen.getByText("No open notes.")).toBeVisible()
+    // WP3.D: the list's empty state is the design system's Empty.
+    expect(screen.getByText("No open notes.").closest('[data-slot="empty"]')).not.toBeNull()
   })
 
   it("B2: portalNotesFrom marks only the head on screen as current", () => {

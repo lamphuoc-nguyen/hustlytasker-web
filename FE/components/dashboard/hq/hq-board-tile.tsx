@@ -109,8 +109,8 @@ export function BoardTile({
             {board.visibility === "MEMBERS" && (
               // Above the stretch so its title still shows on hover; a click on it still opens the board.
               <span
-                className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-                title={`Open to ${board.memberCount} ${board.memberCount === 1 ? "person" : "people"}, plus agency admins`}
+                className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+                title={`Open to ${board.memberCount} ${board.memberCount === 1 ? "person" : "people"}, plus agency Owners and Admins`}
               >
                 <Lock className="size-3" />
                 Members only
@@ -121,7 +121,7 @@ export function BoardTile({
         {board.description && <HelpTip topic={board.name} content={board.description} className="z-10" />}
       </div>
       {/* VX-R13: enough to choose a board without opening it — how much is on it, and when it last moved. */}
-      <div className="mt-auto flex items-center gap-2 text-[11px] text-muted-foreground">
+      <div className="mt-auto flex items-center gap-2 text-xs text-muted-foreground">
         {author && <HqPersonAvatar person={author} title={`Created by ${author.name}`} />}
         <span>
           {board.itemCount} {board.itemCount === 1 ? "item" : "items"} · Updated{" "}

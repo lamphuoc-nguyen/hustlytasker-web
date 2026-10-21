@@ -152,7 +152,7 @@ export function ShortcutsPopover({
           {shortcutRows(mod).map((row) => (
             <li key={row.action} className="flex items-center justify-between gap-3 text-xs">
               <span className="text-muted-foreground">{row.action}</span>
-              <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] whitespace-nowrap text-foreground">
+              <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] whitespace-nowrap text-foreground">
                 {row.keys}
               </kbd>
             </li>

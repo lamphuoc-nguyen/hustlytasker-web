@@ -240,7 +240,7 @@ export default function PeriodTable({
                 <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform", !open && "-rotate-90")} />
               </button>
               <Avatar size="sm">
-                <AvatarFallback className="text-[10px]">{getInitials(name)}</AvatarFallback>
+                <AvatarFallback>{getInitials(name)}</AvatarFallback>
               </Avatar>
               <div className="flex min-w-0 flex-col">
                 <span className="truncate font-medium text-foreground">{name}</span>
@@ -321,12 +321,12 @@ export default function PeriodTable({
                 {formatMoney(shown, "VND")}
               </span>
               {overridden && computed !== null && (
-                <span className="text-[11px] text-muted-foreground tabular-nums">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   recorded · computed {formatMoney(computed, "VND")}
                 </span>
               )}
               {r.adjustmentTotal !== 0 && (
-                <span className="text-[11px] text-muted-foreground tabular-nums">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   incl. {formatMoney(r.adjustmentTotal, "VND")} adjusted
                 </span>
               )}
@@ -346,7 +346,7 @@ export default function PeriodTable({
           return (
             <div className="flex flex-col items-end">
               <span className="font-medium tabular-nums text-foreground">{formatMoney(bonus.amount, "VND")}</span>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 Rank {bonus.rank} · {bonus.percent}%
               </span>
             </div>
@@ -369,11 +369,11 @@ export default function PeriodTable({
                 {formatMoney(paid && r.payment ? r.payment.totalAmount : r.total, "VND")}
               </span>
               {paid && r.payment && r.payment.payoutCurrency && r.payment.payoutCurrency !== "VND" ? (
-                <span className="text-[11px] text-muted-foreground tabular-nums">Paid {paidOutText(r.payment)}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">Paid {paidOutText(r.payment)}</span>
               ) : (
                 !paid &&
                 estimate && (
-                  <span className="text-[11px] text-muted-foreground tabular-nums" title="At today's rate">
+                  <span className="text-xs text-muted-foreground tabular-nums" title="At today's rate">
                     {estimate} today
                   </span>
                 )
@@ -403,7 +403,7 @@ export default function PeriodTable({
             <div className="flex flex-col items-end">
               <span className="tabular-nums text-foreground">{formatMoney(r.pendingRevenue, "VND")}</span>
               {overdue && (
-                <span className="text-right text-[11px] text-destructive tabular-nums" title={OVERDUE_PAY_NOTE}>
+                <span className="text-right text-xs text-destructive tabular-nums" title={OVERDUE_PAY_NOTE}>
                   {overdue}
                 </span>
               )}
@@ -431,7 +431,7 @@ export default function PeriodTable({
                 <Badge variant="warning-outline">Unpaid</Badge>
               )}
               {r.paymentStatus !== "PAID" && reasons.length > 0 && (
-                <span className="text-[11px] text-muted-foreground">{reasons.join(" · ")}</span>
+                <span className="text-xs text-muted-foreground">{reasons.join(" · ")}</span>
               )}
             </div>
           )

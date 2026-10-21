@@ -7,7 +7,7 @@ import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import WorkspaceSettingsView from "./workspace-settings-view"
 
 /**
- * The help-tips pilot (QA-OUTPUT/help-tips/GUIDELINE.md): Agency settings prints titles, values and states; the sentence
+ * The help-tips pilot (QA-OUTPUT/help-tips/GUIDELINE.md): Folder settings prints titles, values and states; the sentence
  * that explained each section, row or field sits behind a (?) next to its title. These tests pin that split.
  */
 
@@ -105,34 +105,35 @@ beforeEach(() => {
   vi.mocked(getProfileSettings).mockReturnValue(new Promise(() => {}))
 })
 
-describe("Agency settings › General", () => {
+describe("Folder settings › General", () => {
   it("shows titles, values and states; every explanation is a (?) next to its title", async () => {
     render(<WorkspaceSettingsView />)
     await screen.findByRole("heading", { name: "Payroll" })
 
-    // Page header: the workspace's name stays, the scope sentence moved into the title's tip.
+    // Page header: the folder's name stays, the scope sentence moved into the title's tip.
     expect(screen.getByText("Main", { selector: "p" })).toBeVisible()
-    expect(tip("Agency settings")).toHaveAccessibleDescription(
-      "Settings apply to this workspace. Personal preferences are labelled where they appear."
+    expect(screen.getByRole("heading", { name: "Folder settings" })).toBeVisible()
+    expect(tip("Folder settings")).toHaveAccessibleDescription(
+      "Settings apply to this folder. The portal's look, the notification defaults and access from other agencies apply to the whole agency. Personal preferences are labelled where they appear."
     )
-    expect(screen.queryByText(/Settings apply to this workspace/)).not.toBeVisible()
+    expect(screen.queryByText(/Settings apply to this folder/)).not.toBeVisible()
 
-    // Workspace card: values stay; "managed from the Tasks page" is now the Marketplace row's tip.
+    // Folder card: values stay; where the marketplace is managed is now the Marketplace row's tip.
     // UX WP0.5: a state, not a referral to a team the customer can't reach.
-    expect(tip("Workspace")).toHaveAccessibleDescription("Read-only for now.")
+    expect(tip("Folder")).toHaveAccessibleDescription("Read-only for now.")
     expect(screen.queryByText(/Ask engineering/)).not.toBeInTheDocument()
     expect(screen.getByText("Open")).toBeVisible()
-    expect(tip("Marketplace")).toHaveAccessibleDescription("Managed from the Tasks page.")
+    expect(tip("Marketplace")).toHaveAccessibleDescription("Managed on the folder's own page.")
 
     // Panels on the tab follow the same rule.
-    expect(tip("Payroll")).toHaveAccessibleDescription("How pay is ranked in Reports & Analytics.")
+    expect(tip("Payroll")).toHaveAccessibleDescription("How pay is ranked in Reports & analytics.")
     expect(tip("Workload capacity")).toHaveAccessibleDescription(/^What a team's capacity would be built from\./)
 
     // Danger zone: what Leave and Delete do is in their tips; the confirmation dialogs still say it before acting.
-    expect(tip("leaving this workspace")).toHaveAccessibleDescription(
-      "You'll lose access immediately. Another admin can re-invite you later."
+    expect(tip("leaving this folder")).toHaveAccessibleDescription(
+      "You'll lose access immediately. An Owner or Supervisor of the folder can invite you again later."
     )
-    expect(tip("deleting this workspace")).toHaveAccessibleDescription(/^Moves it to trash for 30 days\./)
+    expect(tip("deleting this folder")).toHaveAccessibleDescription(/^Moves it to trash for 30 days\./)
     expect(screen.getByText(/^Moves it to trash for 30 days\./)).not.toBeVisible()
   })
 
@@ -142,20 +143,20 @@ describe("Agency settings › General", () => {
     await screen.findByRole("heading", { name: "Payroll" })
 
     expect(
-      screen.getByText("You're the only owner — promote another member or delete the workspace instead.")
+      screen.getByText("You're the only Owner — make another member Owner or delete the folder instead.")
     ).toBeVisible()
     expect(screen.getByRole("button", { name: "Leave" })).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "About leaving this workspace" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "About leaving this folder" })).not.toBeInTheDocument()
   })
 })
 
-describe("Agency settings › Client portal", () => {
+describe("Folder settings › Client portal", () => {
   it("lists each plan feature with its title and plan state; what it does is in its tip", async () => {
     render(<WorkspaceSettingsView initialTab="portal" />)
     await screen.findByRole("heading", { name: "Download policy" })
 
     expect(tip("Portal features")).toHaveAccessibleDescription(
-      "What clients can see and do. Portal access itself is switched on per client, on the Clients page."
+      "What clients can see and do. Portal access itself is switched on per client, on the Brands page."
     )
     expect(screen.getByText("White label")).toBeVisible()
     expect(tip("White label")).toHaveAccessibleDescription(

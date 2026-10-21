@@ -186,7 +186,7 @@ describe("CreatePeriodDialog", () => {
     await waitFor(() => expect(within(dialog).getByLabelText("Name")).toHaveValue("November 2026"))
     fireEvent.click(within(dialog).getByRole("button", { name: "Create period" }))
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Only the team's owner or admins can do this.")
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Only the agency's Owner or Admins can do this.")
   })
 
   it("can't be sent without a name", async () => {

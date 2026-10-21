@@ -228,9 +228,9 @@ export default function NewRequestDialog({
               {(workspaces.length > 1 || requestableBrands.length > 1) && (
                 <div className="grid grid-cols-2 gap-3">
                   {workspaces.length > 1 && (
-                    <Field label="Workspace">
+                    <Field label="Folder">
                       <Select value={workspaceId} onValueChange={(v) => v && patch({ workspaceId: v })}>
-                        <SelectTrigger aria-label="Workspace" className={SELECT_TRIGGER_CLASS}>
+                        <SelectTrigger aria-label="Folder" className={SELECT_TRIGGER_CLASS}>
                           <SelectValue>{(value: string) => workspaceName(value)}</SelectValue>
                         </SelectTrigger>
                         <SelectContent align="start">
@@ -369,7 +369,7 @@ export default function NewRequestDialog({
               <div className="grid grid-cols-2 gap-3">
                 <Section title="General information" defaultOpen>
                   <PreviewRow label="Title" value={form.title.trim()} />
-                  {workspaces.length > 1 && <PreviewRow label="Workspace" value={workspaceName(workspaceId)} />}
+                  {workspaces.length > 1 && <PreviewRow label="Folder" value={workspaceName(workspaceId)} />}
                   {requestableBrands.length > 1 && <PreviewRow label="Brand" value={brandName(form.brandId)} />}
                   <PreviewRow label="Task type" value={form.taskType} />
                   <PreviewRow label="Deadline" value={deadlineLabel} />

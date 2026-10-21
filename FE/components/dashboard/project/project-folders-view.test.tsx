@@ -15,7 +15,7 @@ vi.mock("next/link", () => ({
   ),
 }))
 
-const HELP = "Groups this project's deliverables — by wave or by content. Raw files live in Storage, not here."
+const HELP = "A sub project groups this project's deliverables — by wave or by content. Raw files live in Files, not here."
 
 function renderView(overrides: Partial<ProjectFoldersViewProps> = {}) {
   const props: ProjectFoldersViewProps = {
@@ -40,17 +40,17 @@ function renderView(overrides: Partial<ProjectFoldersViewProps> = {}) {
   return render(<ProjectFoldersView {...props} />)
 }
 
-describe("Project folders — help tip", () => {
-  it("New folder: what a project folder is waits behind the (?) after the title", async () => {
+describe("Sub projects — help tip", () => {
+  it("New sub project: what a sub project is waits behind the (?) after the title", async () => {
     renderView()
     expect(screen.getByText("No standalone deliverables.")).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "New folder" }))
-    const dialog = await screen.findByRole("dialog", { name: "New folder" })
+    fireEvent.click(screen.getByRole("button", { name: "New sub project" }))
+    const dialog = await screen.findByRole("dialog", { name: "New sub project" })
 
-    expect(within(dialog).getByRole("button", { name: "About New folder" })).toHaveAccessibleDescription(HELP)
+    expect(within(dialog).getByRole("button", { name: "About New sub project" })).toHaveAccessibleDescription(HELP)
     expect(dialog).toHaveAccessibleDescription(HELP)
     for (const node of within(dialog).getAllByText(HELP)) expect(node.hidden || node.classList.contains("sr-only")).toBe(true)
     // The name field still takes the focus as the dialog opens.
-    await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Folder name" })).toHaveFocus())
+    await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Sub project name" })).toHaveFocus())
   })
 })

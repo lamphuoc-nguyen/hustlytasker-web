@@ -42,6 +42,7 @@ import type {
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatFileSize, formatPortalDate } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -716,20 +717,21 @@ function EmptyState({
   description?: string
   action?: React.ReactNode
 }) {
+  // WP3.D: built on the design system's Empty (title, one line, one action); the props stay as they were.
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-      <span className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Icon className="size-6" strokeWidth={1.75} />
-      </span>
-      <div className="flex flex-col items-center gap-1">
+    <Empty className="gap-3 px-6 py-12">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icon />
+        </EmptyMedia>
         <div className="flex items-center gap-1.5">
-          <p className="text-sm font-medium text-foreground">{title}</p>
+          <EmptyTitle>{title}</EmptyTitle>
           {tip && <HelpTip label={tip.label} content={tip.content} />}
         </div>
-        {description && <p className="max-w-sm text-sm text-muted-foreground">{description}</p>}
-      </div>
-      {action}
-    </div>
+        {description && <EmptyDescription>{description}</EmptyDescription>}
+      </EmptyHeader>
+      {action && <EmptyContent>{action}</EmptyContent>}
+    </Empty>
   )
 }
 
@@ -775,7 +777,7 @@ function TaskFolderCard({
           <Folder className="size-9 text-muted-foreground" strokeWidth={1.5} />
         )}
         {folder.status && (
-          <span className="absolute bottom-1.5 left-1.5 rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+          <span className="absolute bottom-1.5 left-1.5 rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
             {TASK_STATUS_LABEL[folder.status]}
           </span>
         )}
@@ -913,13 +915,13 @@ function PortalFileCard({
         {(head.versionNumber > 1 || busy) && (
           <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
             {busy && (
-              <span className="flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+              <span className="flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
                 <Spinner className="size-3" />
                 Preparing
               </span>
             )}
             {head.versionNumber > 1 && (
-              <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+              <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
                 v{head.versionNumber}
               </span>
             )}

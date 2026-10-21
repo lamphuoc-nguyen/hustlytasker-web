@@ -7,6 +7,7 @@ import { formatUsd } from "@/lib/format-money"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, isKnownTaskStatus } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { REMOVED_MARKER, removedPerson } from "@/lib/removed-member"
 import { getCancelledTasks, restoreCancelledTask } from "@/lib/api"
 import type { TaskListItemResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
@@ -165,7 +166,7 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
         </div>
 
         {loading ? (
-          <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading cancelled tasks...</p>
+          <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading…</p>
         ) : tasks.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
             <Ban className="size-6 text-muted-foreground" />
@@ -175,7 +176,9 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
           <>
             <div className="flex flex-col divide-y divide-border">
               {tasks.map((task) => {
-                const assignee = members.find((m) => m.userId === task.assigneeId)
+                // D13: a removed assignee keeps the name the server sent, with the marker (never "Unassigned").
+                const removed = removedPerson(task, "assignee")
+                const assignee = removed ? undefined : members.find((m) => m.userId === task.assigneeId)
                 const restoring = restoringId === task.id
                 return (
                   <div key={task.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
@@ -188,7 +191,12 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
                         {task.title}
                       </button>
                       <p className="truncate text-xs text-muted-foreground">
-                        {assignee ? memberDisplayName(assignee) : "Unassigned"} · {task.type} · Cancelled{" "}
+                        {removed
+                          ? `${removed.name} (${REMOVED_MARKER[removed.from]})`
+                          : assignee
+                            ? memberDisplayName(assignee)
+                            : "Unassigned"}{" "}
+                        · {task.type} · Cancelled{" "}
                         {formatDateLabel(task.updatedAt)}
                       </p>
                     </div>

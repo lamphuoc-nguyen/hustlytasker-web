@@ -65,7 +65,7 @@ function ShareLinkList({
       ) : links === null ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner className="size-4" />
-          Loading links...
+          Loading…
         </div>
       ) : links.length === 0 ? (
         <p className="text-sm text-muted-foreground">No links yet.</p>

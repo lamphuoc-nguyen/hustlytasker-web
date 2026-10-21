@@ -187,16 +187,19 @@ const UNKNOWN_VIEWER: PageViewer = {
   payrollReader: "unknown",
 }
 
-/** The agency's pages in this menu, in menu order; each one's state is `pageAccess` of its entry in the page list. */
+/**
+ * The agency's pages in this menu, in menu order; each one's state is `pageAccess` of its entry in the page list. One
+ * name per page (D3): each label is the page's name in that list (lib/dashboard-nav.ts).
+ */
 const AGENCY_PAGES: { href: string; label: string; icon: LucideIcon }[] = [
-  { href: "/dashboard/settings/workspace", label: "Agency settings", icon: Settings },
-  { href: "/dashboard/members", label: "Team members", icon: Users },
-  { href: "/dashboard/salary", label: "Salary & payroll periods", icon: Wallet },
+  { href: "/dashboard/settings/workspace", label: "Folder settings", icon: Settings },
+  { href: "/dashboard/members", label: "Members", icon: Users },
+  { href: "/dashboard/salary", label: "Salary", icon: Wallet },
   { href: "/dashboard/reports", label: "Reports & analytics", icon: BarChart3 },
 ]
 
 /**
- * Account, presence, settings and logout. Teams switch in the header; root folders live in Projects.
+ * Account, presence, settings and logout. Agencies switch in the header; folders live in Projects.
  */
 export default function AccountMenu({
   user,

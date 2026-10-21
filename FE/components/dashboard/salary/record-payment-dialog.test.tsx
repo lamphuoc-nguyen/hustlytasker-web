@@ -176,7 +176,7 @@ describe("RecordPaymentDialog (VX-PAYROLL-CONFIRM)", () => {
 
   it("says when the editor left the workspace but is still paid", () => {
     const { dialog } = renderRecord(testEditor({ member: false }))
-    expect(within(dialog).getByText(/no longer a member of this workspace, but is still paid/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/no longer a member of this folder, but is still paid/)).toBeInTheDocument()
   })
 })
 

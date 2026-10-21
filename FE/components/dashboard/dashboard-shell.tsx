@@ -36,7 +36,7 @@ export default function DashboardShell({
   children: React.ReactNode
 }) {
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading workspace…</div>}>
+    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading…</div>}>
     <ActiveWorkspaceProvider>
       <MyInvitationsProvider>
         <NotificationsProvider>
@@ -112,7 +112,7 @@ function DashboardShellContent({
   }
 
   const currentUser = {
-    name: user?.displayName || user?.username || "Loading...",
+    name: user?.displayName || user?.username || "Loading…",
     email: user?.email ?? "",
     avatarUrl: user?.avatarUrl || undefined,
   }

@@ -166,7 +166,7 @@ describe("ProductionAnalyticsView — by payroll period (round C)", () => {
       okResponse(analytics({ periodId: null, periodName: null, periodStatus: null, periodDefaulted: true }))
     )
     render(<ProductionAnalyticsView />)
-    expect(await screen.findByText("Showing Whole workspace (no payroll period yet)")).toBeInTheDocument()
+    expect(await screen.findByText("Showing Whole folder (no payroll period yet)")).toBeInTheDocument()
   })
 
   it("keeps how things are counted behind (?) tips: the scope line, each stat card and each section", async () => {
@@ -217,7 +217,7 @@ describe("ProductionAnalyticsView — by payroll period (round C)", () => {
     vi.mocked(getProductionAnalytics).mockRejectedValue(new ApiError(404, "QA-backend-text", 1603))
     render(<ProductionAnalyticsView />)
     expect(
-      await screen.findByText("This payroll period wasn't found in this workspace. Reload and pick another one.")
+      await screen.findByText("This payroll period wasn't found in this folder. Reload and pick another one.")
     ).toBeInTheDocument()
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
   })

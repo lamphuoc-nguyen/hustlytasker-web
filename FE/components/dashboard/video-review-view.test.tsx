@@ -297,7 +297,7 @@ describe("VideoReviewView — descriptions behind a (?)", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Transcript" }))
     expect(screen.getByText("No transcript yet")).toBeVisible()
     expect(screen.getByRole("button", { name: "About transcripts" })).toHaveAccessibleDescription(
-      "Timecoded transcripts need a speech-to-text service, which isn't connected to this workspace."
+      "Timecoded transcripts need a speech-to-text service, which isn't connected to this folder."
     )
 
     fireEvent.click(screen.getByRole("tab", { name: "History" }))
@@ -313,6 +313,19 @@ describe("VideoReviewView — descriptions behind a (?)", () => {
     expect(screen.getByRole("button", { name: "About client comments" })).toHaveAccessibleDescription(
       "Client comments show up here once the client reviews the link you sent."
     )
+  })
+
+  it("WP3.D: the empty states are the design system's Empty — a title and one line", async () => {
+    await renderPage()
+
+    // No comment on the version yet: a title, then the one line that says what to do.
+    const title = await screen.findByText(/^No comments( on V\d+)? yet$/)
+    const empty = title.closest('[data-slot="empty"]')
+    expect(empty).not.toBeNull()
+    expect(within(empty as HTMLElement).getByText(/^(Play the video and press Comment to leave the first note\.|Press Comment to leave the first note on this page\.|It starts clean\.)$/)).toBeVisible()
+
+    fireEvent.click(screen.getByRole("tab", { name: "Transcript" }))
+    expect(screen.getByText("No transcript yet").closest('[data-slot="empty"]')).not.toBeNull()
   })
 })
 
@@ -406,7 +419,7 @@ describe("VideoReviewView — next step and decisions (WP1.D)", () => {
     expect(screen.queryByRole("button", { name: "Request changes" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Approve & send" })).toBeNull()
     expect(screen.getByRole("button", { name: "About next step" })).toHaveAccessibleDescription(
-      "Approve & send isn't yours here — the board keeps sending to the client with a manager."
+      "Approve & send isn't yours here — this folder keeps sending to the client with a manager."
     )
     expect(limeButtons()).toHaveLength(0)
   })
@@ -578,7 +591,7 @@ describe("VideoReviewView — next step and decisions (WP1.D)", () => {
     await waitFor(() => expect(stripLine()).toBe("Your turn: press Start, then upload your cut."))
     // TaskSyncServiceImpl Table A, E1: a cut finished before Start moves the task to Overdue, the managers are told.
     expect(screen.getByRole("button", { name: "About next step" })).toHaveAccessibleDescription(
-      "Uploading before Start moves the task to Overdue and tells your manager."
+      "A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
     )
     const upload = screen.getByRole("button", { name: "Upload file" })
     expect(upload.className).toContain("h-8")
@@ -1069,7 +1082,7 @@ describe("VideoReviewView — the strip after an upload, the drop zone (WP2.A, #
     await renderCase({ as: EDITOR, task: { status: ASSIGNED }, asset: null, settings: { moveToReviewWhenReady: true } })
     expect(await screen.findByText("Press Start first")).toBeVisible()
     expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
-      "Upload a video or PDF for review. Uploading before Start moves the task to Overdue and tells your manager."
+      "Upload a video or PDF for review. A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
     )
     cleanup()
     await renderCase({ as: EDITOR, task: { status: ASSIGNED }, asset: null, settings: { moveToReviewWhenReady: false } })
@@ -1137,7 +1150,7 @@ describe("submitAfterUploadStep — the strip after an upload, true for every C1
   it("C1 off, In progress or Revision, the assignee with a finished cut: Your turn: submit V<n> for review.", () => {
     expect(submitAfterUploadStep(base)).toEqual({
       line: "Your turn: submit V3 for review.",
-      help: ["“Move to review when a cut is ready” is off on this board, so a finished cut doesn't move the task."],
+      help: ["“Move to review when a cut is ready” is off in this folder, so a finished cut doesn't move the task."],
     })
     expect(submitAfterUploadStep({ ...base, status: "Revision" })?.line).toBe("Your turn: submit V3 for review.")
   })
@@ -1412,5 +1425,66 @@ describe("VideoReviewView — CO-15 / CO-16: the header's turn from what the pag
   it("no version yet: the send answer stays unknown (the header falls back to the board role)", async () => {
     await renderCase({ as: EDITOR, variant: "overlay", task: { status: IN_PROGRESS }, asset: null })
     expect(screen.getByTestId("task-view-header")).toHaveAttribute("data-turn-send", "undefined")
+  })
+})
+
+describe("VideoReviewView — D13: a removed person keeps their name, with the marker", () => {
+  const REMOVED_EDITOR = { assigneeRemoved: true, assigneeRemovedFrom: "AGENCY", assigneeRemovedName: "Eddie Lee" } as const
+
+  it("page variant: the removed editor's chip says \"Removed from the agency\", one (?) explains, and it is never their turn", async () => {
+    // The roster was read before the removal and still lists Eddie: the task's own fields win.
+    await renderCase({ as: SUPERVISOR, task: { status: IN_PROGRESS, ...REMOVED_EDITOR } })
+    const assigned = screen.getByText("Assigned to")
+    const chip = assigned.querySelector<HTMLElement>('[data-slot="person-chip"]')!
+    expect(chip).toHaveAttribute("data-removed", "AGENCY")
+    expect(chip).toHaveTextContent("Eddie Lee · Removed from the agency")
+    const tip = within(assigned).getByRole("button", { name: "About Removed from the agency" })
+    expect(tip).toHaveAccessibleDescription(/assign the task to someone else\.$/)
+    expect(screen.getAllByRole("button", { name: /^About (Removed from|No longer in)/ })).toHaveLength(1)
+    // The stage menu's turn (a board manager's): nobody named, never "with Eddie".
+    expect(screen.getByTestId("stage-select")).toHaveAttribute("data-turn", "null")
+    expect(screen.getByText("Managed by")).toHaveTextContent("Managed byMIYou")
+  })
+
+  it("a Manager who left the folder: the folder wording, and the one (?) moves after them", async () => {
+    await renderCase({
+      as: OWNER,
+      task: { ...REMOVED_EDITOR, managerRemoved: true, managerRemovedFrom: "FOLDER", managerRemovedName: "Mia" },
+    })
+    const managed = screen.getByText("Managed by")
+    expect(managed.querySelector('[data-slot="person-chip"]')).toHaveTextContent("Mia · No longer in the folder")
+    const tips = screen.getAllByRole("button", { name: /^About (Removed from|No longer in)/ })
+    expect(tips).toHaveLength(1)
+    expect(managed).toContainElement(tips[0])
+    expect(tips[0]).toHaveAccessibleDescription(/assign the task to someone else and pick another Manager\.$/)
+  })
+
+  it("a Completed task: the (?) never offers reassigning (the server refuses it until reopened), only another Manager", async () => {
+    await renderCase({
+      as: OWNER,
+      task: { status: "Hoàn tất", ...REMOVED_EDITOR, managerRemoved: true, managerRemovedFrom: "FOLDER", managerRemovedName: "Mia" },
+    })
+    const tip = screen.getByRole("button", { name: /^About (Removed from|No longer in)/ })
+    expect(tip).toHaveAccessibleDescription(/They no longer get notifications about this task\. A folder Owner or Supervisor can pick another Manager\.$/)
+    expect(tip).not.toHaveAccessibleDescription(/assign the task/)
+  })
+
+  it("nothing submitted yet: only a new assignee can submit, so the drop zone says to assign the task", async () => {
+    viewer.userId = "mgr"
+    viewer.role = "ADMIN"
+    viewer.members = [MIA, EDDIE]
+    vi.mocked(getTask).mockResolvedValue(ok({ ...TASK, managerId: "mgr", status: IN_PROGRESS, ...REMOVED_EDITOR } as TaskResponse))
+    vi.mocked(getReviewAssetForTask).mockResolvedValue({ code: 200, message: "OK" } as Awaited<ReturnType<typeof getReviewAssetForTask>>)
+    render(<VideoReviewView taskId="task-1" />)
+    expect(await screen.findByText("Assign this task to someone before a video or PDF can be submitted.")).toBeVisible()
+    expect(screen.queryByText(/^Only .* can submit/)).toBeNull()
+  })
+
+  it("a server before D13 (no fields): the roster names the people, as before", async () => {
+    await renderCase({ as: SUPERVISOR, task: { status: IN_PROGRESS } })
+    expect(screen.getByText("Assigned to")).toHaveTextContent("Eddie")
+    expect(document.querySelector("[data-removed]")).toBeNull()
+    expect(screen.queryByText(/Removed from|No longer in/)).toBeNull()
+    expect(screen.getByTestId("stage-select")).toHaveAttribute("data-turn", "with Eddie")
   })
 })

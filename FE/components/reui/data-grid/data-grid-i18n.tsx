@@ -78,7 +78,7 @@ const DEFAULT_DATA_GRID_LABELS: DataGridI18nLabels = {
   dragToReorder: "Drag to reorder",
   dragToReorderRow: "Drag to reorder row",
   reorderingUnavailable: "Reordering unavailable",
-  loading: "Loading...",
+  loading: "Loading…",
   empty: "No data available",
   allRowsLoaded: "All records loaded",
   rowsPerPage: "Rows per page",

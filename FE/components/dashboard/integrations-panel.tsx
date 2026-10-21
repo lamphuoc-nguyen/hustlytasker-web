@@ -17,7 +17,7 @@ export const INTEGRATION_PROVIDERS: { id: IntegrationProvider; name: string; des
   {
     id: "google",
     name: "Google Drive",
-    description: "Lets “Import from folder” on the Tasks page read your private Drive folders.",
+    description: "Lets “Import from folder” on the folder's own page read your private Drive folders.",
   },
   {
     id: "dropbox",
@@ -28,7 +28,7 @@ export const INTEGRATION_PROVIDERS: { id: IntegrationProvider; name: string; des
 
 /** Who a connection belongs to — shown in the help tip of the section this panel sits in. */
 export const INTEGRATIONS_SCOPE_NOTE =
-  "Connections are yours alone — other members connect their own accounts, and they only apply to this workspace."
+  "Connections are yours alone — other members connect their own accounts, and they only apply to this folder."
 
 export function integrationName(provider: string): string {
   return INTEGRATION_PROVIDERS.find((p) => p.id === provider)?.name ?? provider
@@ -42,9 +42,9 @@ const INTEGRATION_ERROR_MESSAGES: Record<number, string> = {
   1260: "Couldn't finish connecting. Try again.",
   1261: "Couldn't find a folder or file in that link. Copy the link again from the sharing menu.",
   1262: "That folder has more than 200 files. Pick a smaller subfolder.",
-  1263: "Your connection has expired. Reconnect it in Workspace settings → Integrations.",
+  1263: "Your connection has expired. Reconnect it in Folder settings → Storage connections.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
 }
 
 export function integrationErrorMessage(err: unknown, fallback: string): string {

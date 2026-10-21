@@ -102,7 +102,7 @@ export default function WorkloadCapacityPanel({
 
       <Row
         title="Editors included in capacity"
-        description="Members count toward capacity. Owners and admins — supervision and QC — aren't counted by default: their time goes to managing, not editing."
+        description="Editors count toward capacity. Owners and Supervisors — supervision and QC — aren't counted by default: their time goes to managing, not editing."
         value={`${editors.length} ${editors.length === 1 ? "editor" : "editors"} counted · ${supervisors} ${supervisors === 1 ? "supervisor" : "supervisors"} not counted`}
         checked
       />
@@ -111,7 +111,7 @@ export default function WorkloadCapacityPanel({
         description="Taken from each editor's working hours in Availability."
         value={
           !canReadTeam
-            ? "Visible to workspace admins"
+            ? "Visible to the folder's Owners and Supervisors"
             : rules === null
               ? error ?? "Loading…"
               : !commonDays
@@ -125,7 +125,7 @@ export default function WorkloadCapacityPanel({
         description="The hours editors have set per week. Tasks carry no hour estimates yet, so this can't be compared with assigned work — only the number of tasks could be."
         value={
           !canReadTeam
-            ? "Visible to workspace admins"
+            ? "Visible to the folder's Owners and Supervisors"
             : rules === null
               ? error ?? "Loading…"
               : withHours === 0
@@ -141,7 +141,7 @@ export default function WorkloadCapacityPanel({
           <p className="text-sm font-semibold">This feature is not available for this agency</p>
           <HelpTip
             topic="workload availability"
-            content="Workload capacity isn't part of any plan yet, and nothing calculates capacity from these settings — the figures above are your team's own working hours, not a capacity result. Contact your agency administrator to review availability."
+            content="Workload capacity isn't part of any plan yet, and nothing calculates capacity from these settings — the figures above are your team's own working hours, not a capacity result. Contact your agency's Owner to review availability."
           />
         </div>
       )}

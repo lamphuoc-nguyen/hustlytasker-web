@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react"
 import PlanSharingCard from "./plan-sharing-card"
 
 /**
- * Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): the card prints its figure ("covers up to N teams"); the sharing rules
+ * Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): the card prints its figure ("covers up to N agencies"); the sharing rules
  * sit behind a (?) after its title.
  */
 
@@ -13,16 +13,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, getEntitlements: vi.fn(), addPlanPoolMember: vi.fn(), removePlanPoolMember: vi.fn() }
 })
 
-const RULES = "Only teams you own can be added, and everyone's seats count toward the plan."
+const RULES = "Only agencies you own can be added, and everyone's seats count toward the plan."
 
 describe("PlanSharingCard — help tip", () => {
   it("keeps the figure on the card and the rules in the title's tip", () => {
     render(<PlanSharingCard ownerProfileId="p-1" planLabel="Studio" profilesIncluded={3} otherProfiles={[]} />)
-    expect(screen.getByText("Studio covers up to 3 teams, including this one.")).toBeVisible()
+    expect(screen.getByText("Studio covers up to 3 agencies, including this one.")).toBeVisible()
     expect(
-      screen.getByRole("button", { name: "About Share this plan with your other teams" })
+      screen.getByRole("button", { name: "About Share this plan with your other agencies" })
     ).toHaveAccessibleDescription(RULES)
     expect(screen.getByText(RULES)).not.toBeVisible()
-    expect(screen.getByText("You don't own any other teams yet.")).toBeVisible()
+    expect(screen.getByText("You don't own any other agencies yet.")).toBeVisible()
   })
 })

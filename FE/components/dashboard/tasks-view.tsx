@@ -449,7 +449,7 @@ export default function TasksView({
           <Building2 className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">{folderName ? `${profile.name} · Folder` : "Global"}</p>
+          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{folderName ? `${profile.name} · Folder` : "Global"}</p>
           <h1 className="truncate font-heading text-xl font-semibold text-foreground">{folderName ?? profile.name}</h1>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -476,7 +476,7 @@ export default function TasksView({
               onClick={() => setOverdueOnly((on) => !on)}
               title={overdueOnly ? "Show every task" : "Show only overdue tasks"}
               className={cn(
-                "flex h-8 items-center gap-2 rounded-lg px-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase transition-colors hover:bg-muted",
+                "flex h-8 items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase transition-colors hover:bg-muted",
                 overdueOnly && "bg-destructive/10 text-destructive"
               )}
             >
@@ -489,7 +489,7 @@ export default function TasksView({
           {usage && (
             <Link
               href="/dashboard/files"
-              className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted"
+              className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted"
             >
               Storage
               <span className="text-xs font-semibold text-foreground normal-case tabular-nums">
@@ -508,7 +508,7 @@ export default function TasksView({
             <label
               className={cn(
                 "flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium",
-                marketplaceOpen ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400" : "border-border text-muted-foreground"
+                marketplaceOpen ? "border-emerald-500/30 text-emerald-800 dark:text-emerald-400" : "border-border text-muted-foreground"
               )}
               title={marketplaceOpen ? "Open — team members can claim tasks" : "Closed — team members can't claim tasks"}
             >
@@ -521,7 +521,7 @@ export default function TasksView({
               className={cn(
                 "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium",
                 marketplaceOpen
-                  ? "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-600 dark:text-emerald-400"
+                  ? "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-800 dark:text-emerald-400"
                   : "border-border bg-muted/30 text-muted-foreground"
               )}
             >
@@ -643,14 +643,14 @@ export default function TasksView({
               onClick={() => pickView("list")}
             />
             <ViewIconButton
-              label="Kanban"
+              label="Board"
               icon={KanbanSquare}
               active={!showCancelled && view === "kanban"}
               onClick={() => pickView("kanban")}
             />
             {clientTree.enabled && (
               <ViewIconButton
-                label="Folders"
+                label="Projects"
                 icon={FolderKanban}
                 active={!showCancelled && view === "folders"}
                 onClick={() => pickView("folders")}
@@ -701,7 +701,7 @@ export default function TasksView({
       ) : view === "folders" && clientTree.enabled ? (
         <ProjectsOverview workspaceId={workspaceId} />
       ) : tasksLoading ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">Loading tasks...</p>
+        <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p>
       ) : view === "kanban" ? (
         <ProjectKanban
           tasks={visibleTasks}
@@ -840,7 +840,7 @@ function MarketplacePool({
     <div className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between">
         <h2 className="text-sm font-semibold text-foreground">Open for claim</h2>
-        <span className="text-xs text-muted-foreground">{loading ? "Loading..." : `${tasks.length} open`}</span>
+        <span className="text-xs text-muted-foreground">{loading ? "Loading…" : `${tasks.length} open`}</span>
       </div>
       {!loading && tasks.length === 0 ? (
         <Card className="border-dashed p-6 text-center text-sm text-muted-foreground">

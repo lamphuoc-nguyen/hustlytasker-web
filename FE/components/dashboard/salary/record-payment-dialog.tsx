@@ -200,7 +200,7 @@ function RecordPaymentForm({
             className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
           >
             <UserX className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-            {name} is no longer a member of this workspace, but is still paid for this period.
+            {name} is no longer a member of this folder, but is still paid for this period.
           </p>
         )}
 

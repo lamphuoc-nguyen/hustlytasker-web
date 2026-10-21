@@ -219,11 +219,11 @@ describe("MyPayView (D2)", () => {
     server.items = () => items(null, { periodName: null, periodStatus: null, items: [] })
     render(<MyPayView />)
 
-    expect(await screen.findByText("This workspace has no payroll period yet.")).toBeVisible()
+    expect(await screen.findByText("This folder has no payroll period yet.")).toBeVisible()
     await waitFor(() => expect(screen.queryByRole("combobox", { name: "Period" })).not.toBeInTheDocument())
     expect(screen.queryByRole("region", { name: "Tasks in this period" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "About My pay" })).toHaveAccessibleDescription(
-      "Your own pay in October board, by payroll period. Other people's pay isn't shown here. Your pay shows here once an admin creates a payroll period."
+      "Your own pay in October board, by payroll period. Other people's pay isn't shown here. Your pay shows here once a payroll period is created."
     )
     expectOnlyOwnScope()
   })

@@ -102,7 +102,7 @@ function tooltip() {
 
 /** The agency group's entries, in menu order, by accessible name. */
 function agencyEntries(menu: HTMLElement) {
-  const group = within(menu).getByRole("menuitem", { name: "Team members" }).closest('[role="group"]') as HTMLElement
+  const group = within(menu).getByRole("menuitem", { name: "Members" }).closest('[role="group"]') as HTMLElement
   return within(group)
     .getAllByRole("menuitem")
     .map((item) => item.textContent)
@@ -114,8 +114,8 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
     const menu = await openMenu()
 
     expect(agencyEntries(menu)).toEqual([
-      "Agency settings",
-      "Team members",
+      "Folder settings",
+      "Members",
       "My pay",
       "Reports & analytics, locked",
       "Notifications",
@@ -125,7 +125,7 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
     expect(myPay).toHaveAttribute("href", "/dashboard/salary")
     expect(myPay).not.toHaveAttribute("aria-disabled")
     expect(myPay.querySelector('[data-slot="lock-badge"]')).toBeNull()
-    expect(within(menu).queryByText("Salary & payroll periods")).not.toBeInTheDocument()
+    expect(within(menu).queryByText("Salary")).not.toBeInTheDocument()
 
     const reports = within(menu).getByRole("menuitem", { name: "Reports & analytics, locked" })
     expect(reports).toHaveAttribute("aria-disabled", "true")
@@ -143,16 +143,16 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
     expect(badge).toHaveAttribute("aria-hidden", "true")
 
     // Pages without a rule stay plain links.
-    expect(within(menu).getByRole("menuitem", { name: "Agency settings" })).toHaveAttribute("href", "/dashboard/settings/workspace")
-    expect(within(menu).getByRole("menuitem", { name: "Team members" })).toHaveAttribute("href", "/dashboard/members")
+    expect(within(menu).getByRole("menuitem", { name: "Folder settings" })).toHaveAttribute("href", "/dashboard/settings/workspace")
+    expect(within(menu).getByRole("menuitem", { name: "Members" })).toHaveAttribute("href", "/dashboard/members")
   })
 
   it("decides each entry exactly as HQ's tile for the same page and viewer", async () => {
     renderMenu(pagesFor(EDITOR))
     const menu = await openMenu()
     const byHref: Record<string, string> = {
-      "/dashboard/settings/workspace": "Agency settings",
-      "/dashboard/members": "Team members",
+      "/dashboard/settings/workspace": "Folder settings",
+      "/dashboard/members": "Members",
       "/dashboard/salary": "My pay",
       "/dashboard/reports": "Reports & analytics",
     }
@@ -200,7 +200,7 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
   it("a payroll reader who manages the board: Salary and Reports are links, and nothing is locked", async () => {
     renderMenu(pagesFor(OWNER))
     const menu = await openMenu()
-    expect(within(menu).getByRole("menuitem", { name: "Salary & payroll periods" })).toHaveAttribute("href", "/dashboard/salary")
+    expect(within(menu).getByRole("menuitem", { name: "Salary" })).toHaveAttribute("href", "/dashboard/salary")
     expect(within(menu).getByRole("menuitem", { name: "Reports & analytics" })).toHaveAttribute("href", "/dashboard/reports")
     expect(within(menu).queryByRole("menuitem", { name: "My pay" })).not.toBeInTheDocument()
     expect(menu.querySelector('[data-slot="lock-badge"]')).toBeNull()
@@ -211,7 +211,7 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
     // The route opens the Salary page read-only for this reader, so the menu must not call it locked.
     renderMenu(pagesFor({ ...EDITOR, isTeamAdmin: true, access: access({ VIEW_MONEY: "WORKSPACE" }), payrollReader: true }))
     const menu = await openMenu()
-    const salary = within(menu).getByRole("menuitem", { name: "Salary & payroll periods" })
+    const salary = within(menu).getByRole("menuitem", { name: "Salary" })
     expect(salary).toHaveAttribute("href", "/dashboard/salary")
     expect(salary).toHaveAttribute("data-access", "open")
     expect(within(menu).queryByRole("menuitem", { name: "My pay" })).not.toBeInTheDocument()
@@ -226,7 +226,7 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
   it("not known yet: a page with a rule shows neither a link nor a lock; once the read failed, it says so", async () => {
     const { unmount } = renderMenu()
     let menu = await openMenu()
-    for (const name of ["Salary & payroll periods", "Reports & analytics"]) {
+    for (const name of ["Salary", "Reports & analytics"]) {
       const entry = within(menu).getByRole("menuitem", { name })
       expect(entry).toHaveAttribute("data-access", "unknown")
       expect(entry).toHaveAttribute("aria-disabled", "true")
@@ -235,13 +235,13 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
       expect(entry).not.toHaveAccessibleDescription(/./)
     }
     // A page without a rule opens right away.
-    expect(within(menu).getByRole("menuitem", { name: "Team members" })).toHaveAttribute("href", "/dashboard/members")
+    expect(within(menu).getByRole("menuitem", { name: "Members" })).toHaveAttribute("href", "/dashboard/members")
     unmount()
 
     const unknown: PageViewer = { ...EDITOR, hasFullAccess: "unknown", access: null, payrollReader: "unknown" }
     renderMenu(pagesFor(unknown, { checkFailed: true }))
     menu = await openMenu()
-    expect(within(menu).getByRole("menuitem", { name: "Salary & payroll periods" })).toHaveAccessibleDescription(
+    expect(within(menu).getByRole("menuitem", { name: "Salary" })).toHaveAccessibleDescription(
       ACCESS_CHECK_FAILED
     )
   })

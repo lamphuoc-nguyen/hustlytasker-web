@@ -25,21 +25,21 @@ const TAG_NAME_MAX = 30
 
 /** How tags work — behind the (?) next to the editor's title. */
 const TAGS_HELP = [
-  "Tick the tags for this task. Each admin has their own tags, up to 15 across all their workspaces.",
+  "Tick the tags for this task. Each Owner and Supervisor has their own tags, up to 15 across all their folders.",
   "You can only add your own tags.",
 ]
 
 // Backend messages are Vietnamese (or terse English); map the codes these endpoints return.
 const TAG_ERROR_MESSAGES: Record<number, string> = {
-  1203: "This workspace isn't part of a team yet, so it can't have tags.",
-  1236: "You already have 15 tags, the most allowed across all your workspaces. Delete one to add another.",
+  1203: "This folder isn't part of an agency yet, so it can't have tags.",
+  1236: "You already have 15 tags, the most allowed across all your folders. Delete one to add another.",
   1237: "You already have a tag with that name.",
   1238: "Enter a tag name.",
   1239: `Tag names can be at most ${TAG_NAME_MAX} characters.`,
   1240: "That tag no longer exists.",
   1241: "Only your own tags can be changed or added to a task.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
 }
 
 function tagErrorMessage(err: unknown, fallback: string): string {
@@ -102,7 +102,7 @@ export default function TaskTagsSection({
       {loadError ? (
         <p className="text-xs text-destructive">{loadError}</p>
       ) : !tags ? (
-        <p className="text-xs text-muted-foreground">Loading...</p>
+        <p className="text-xs text-muted-foreground">Loading…</p>
       ) : tags.length === 0 ? (
         <p className="text-xs text-muted-foreground">No tags</p>
       ) : (
@@ -403,7 +403,7 @@ function TagEditor({
             // What saving will do stays printed; why (only your own tags) is in the (?) next to "Tags".
             <p className="text-xs text-muted-foreground">
               {othersTags.map((t) => `“${t.name}”`).join(", ")} {othersTags.length === 1 ? "was" : "were"} added
-              by another admin and will come off this task when you save.
+              by another Owner or Supervisor and will come off this task when you save.
             </p>
           )}
         </div>

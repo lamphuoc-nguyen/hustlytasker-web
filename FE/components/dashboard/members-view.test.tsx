@@ -29,16 +29,16 @@ beforeEach(() => {
   vi.mocked(getInvitationHistory).mockReset().mockResolvedValue(okResponse([]))
 })
 
-describe("MembersView — empty workspace", () => {
+describe("MembersView — empty folder", () => {
   it("keeps the card's subtitle behind its (?) and the empty state with its action", async () => {
     render(<MembersView />)
 
-    expect(await screen.findByText("No team members")).toBeVisible()
-    expect(screen.getByRole("button", { name: "About Team Members" })).toHaveAccessibleDescription(
-      "Manage your team and their permissions."
+    expect(await screen.findByText("No members yet")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Members" })).toHaveAccessibleDescription(
+      "Who is in this folder, and their roles."
     )
-    expect(screen.getByText("Manage your team and their permissions.")).not.toBeVisible()
+    expect(screen.getByText("Who is in this folder, and their roles.")).not.toBeVisible()
     // The empty state's line and its action stay.
-    expect(screen.getByText("Invite people to collaborate on this project.")).toBeVisible()
+    expect(screen.getByText("Invite people to work in this folder.")).toBeVisible()
   })
 })

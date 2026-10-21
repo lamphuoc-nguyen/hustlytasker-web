@@ -8,7 +8,7 @@ import { BoardDialog } from "./hq-dialogs"
  * (?)s; the dialog is still described by its subtitle, and typing the name starts at once.
  */
 
-const SCOPE = "Only your team sees HQ boards — clients never do."
+const SCOPE = "Only your agency sees HQ boards — clients never do."
 const COLUMNS = "Column names only — the board starts empty, and every column can be renamed or removed later."
 
 describe("BoardDialog — help tips", () => {

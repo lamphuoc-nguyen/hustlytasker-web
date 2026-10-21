@@ -174,7 +174,7 @@ export default function ProjectsOverview({
           <span>Timeline</span>
         </div>
         {loading && rows.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">Loading projects...</p>
+          <p className="px-4 py-6 text-sm text-muted-foreground">Loading…</p>
         ) : rows.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">
             {emptyMessage}
@@ -197,7 +197,7 @@ export default function ProjectsOverview({
                         <span className="truncate text-xs text-muted-foreground">
                           Active
                           {row.subfolders > 0 &&
-                            ` · ${row.subfolders} sub-folder${row.subfolders === 1 ? "" : "s"}`}
+                            ` · ${row.subfolders} sub project${row.subfolders === 1 ? "" : "s"}`}
                         </span>
                       </span>
                     </span>

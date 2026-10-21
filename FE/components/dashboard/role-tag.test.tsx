@@ -61,7 +61,7 @@ describe("RoleTag", () => {
   })
 
   it("names a single role's (?) after the role", () => {
-    renderTag(<RoleTag role="Supervisor" help="Whole board, money off." />)
+    renderTag(<RoleTag role="Supervisor" help="Whole folder, money off." />)
     expect(screen.getByRole("button")).toHaveAccessibleName("About the Supervisor role")
   })
 })

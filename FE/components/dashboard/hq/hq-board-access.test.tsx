@@ -38,7 +38,7 @@ function member(userId: string): ProfileMemberResponse {
 }
 
 const EVERYONE = "Current and future agency members can open this board."
-const SPECIFIC = "Agency admins retain access to administer this board, and so does whoever created it."
+const SPECIFIC = "Agency Owners and Admins keep access to manage this board, and so does whoever created it."
 
 function renderDialog() {
   return render(
@@ -98,7 +98,7 @@ describe("HQ board access — help tips", () => {
     expect(screen.getByText("Ana Admin")).toBeVisible()
     // Nobody left to pick: the Members list says why instead of showing nothing.
     expect(
-      screen.getByText("Everyone else on the team is an agency admin, so they can open it either way.")
+      screen.getByText("Everyone else in the agency is an agency Owner or Admin, so they can open it either way.")
     ).toBeVisible()
     expect(screen.queryByRole("button", { name: "About Who can open it" })).not.toBeInTheDocument()
   })
@@ -108,7 +108,7 @@ describe("HQ board access — help tips", () => {
     renderDialog()
     await screen.findByRole("radio", { name: "Everyone on the team" })
 
-    expect(screen.getByText("Only the board's creator and the agency's admins change this.")).toBeVisible()
+    expect(screen.getByText("Only the board's creator and the agency's Owners and Admins change this.")).toBeVisible()
     expect(screen.getByRole("radio", { name: "Specific members" })).toBeDisabled()
   })
 })

@@ -331,7 +331,7 @@ export default function ActionTrayView() {
             ) : (
               workspaces.length === 0 && (
                 <p className="text-xs text-muted-foreground">
-                  New requests aren&apos;t available yet — the team has no active workspace to add them to.
+                  New requests aren&apos;t available yet — the team has no active folder to add them to.
                 </p>
               )
             )}

@@ -22,11 +22,11 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1287: "Only a manager can send feedback back for fixing.",
 
   // Assigning (or creating a task with an assignee)
-  1131: "That person isn't in this workspace.",
+  1131: "That person isn't in this folder.",
   1256: "That person isn't available at this task's deadline. Check their working hours and time off on the Availability page.",
 
   // The task's Manager, on create or on the task (QA VQ-16)
-  1595: "The chosen manager isn't an owner or admin of this workspace any more. Pick another manager.",
+  1595: "The chosen manager isn't an Owner or Supervisor of this folder any more. Pick another manager.",
 
   // Workspace settings
   1520: "Days before a reminder must be a whole number from 1 to 30.",
@@ -39,7 +39,7 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1542: "Press Start before you submit for review.",
   1543: "Use Confirm fix done to report that the feedback is fixed.",
   1544: "Send the task to the client with Approve & send on the review page first.",
-  1545: "A closed task can only be reopened by an admin on the task itself.",
+  1545: "A closed task can only be reopened by a manager, from the task itself.",
   1546: "Only an Assigned task can be started.",
   1547: "You can submit only from In progress, Revision or Internal feedback fixed.",
   1548: "This task is completed. Reopen it (change its status) before assigning or unassigning.",
@@ -80,7 +80,7 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   // Payroll periods (contract ka-api-contract.md §7). Codes whose meaning depends on the action (1197, 1199, 1200,
   // 1348, 1355, 1357, 1594, 1604) have a general text here; lib/payroll-errors.ts words them per action.
   1596: "Bonus tiers aren't valid. Use ranks 1 to 10, each once, with a percent from 0 to 100.",
-  1603: "This payroll period wasn't found in this workspace. Reload and pick another one.",
+  1603: "This payroll period wasn't found in this folder. Reload and pick another one.",
   1604: "This payroll period isn't open. Only an open period takes tasks or adjustments.",
   1605: "This period still has unfinished or unpaid tasks. Choose an open period to move them to.",
   1606: "A payroll period with this name already exists. Pick another name.",
@@ -90,7 +90,7 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   // Video review R0: per-person access (Settings › Team permissions › Access) — D1 edits, D6 views, delegation
   1611: "That access setting isn't valid. Check the permission, the scope and the projects you picked.",
   1612: "You can't change access for this person.",
-  1613: "Your delegation doesn't allow this. Ask the workspace owner to extend it.",
+  1613: "Your delegation doesn't allow this. Ask the folder's Owner to extend it.",
   1614: "That delegation isn't valid. Pick at least one permission, a scope and the editors it covers.",
   1615: "This view or location is outside your current access. Your permissions have been refreshed.",
   1616: "The brief changed elsewhere. Choose which version to keep before saving again.",
@@ -99,34 +99,34 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1200: "That amount isn't valid for this payroll.",
   1201: "There's no recorded payment to revert.",
   1202: "Someone else just changed this payroll period. Reload and try again.",
-  1203: "This workspace isn't linked to a team, so it has no payroll.",
+  1203: "This folder isn't linked to an agency, so it has no payroll.",
   1348: "This task's editor was already paid in its period, so its money can't change.",
   1355: "Calculate bonuses first. That locks the period.",
   1357: "This period has recorded payments, or another period's adjustment points at it. Revert those first.",
   1512: "Payouts can't be made in this currency. Pick VND, USD, AUD, CAD, SGD, HKD, NZD, EUR, GBP or CNY.",
 
   // Access and limits the payroll and task-period screens can now meet
-  1102: "Only the team's owner or admins can do this.",
-  1103: "You don't have access to this workspace.",
-  1109: "This workspace isn't active.",
-  1117: "That person isn't a member of this workspace.",
+  1102: "Only the agency's Owner or Admins can do this.",
+  1103: "You don't have access to this folder.",
+  1109: "This folder isn't active.",
+  1117: "That person isn't a member of this folder.",
   1125: "This task wasn't found. It may have been deleted.",
   // Also what an editor gets for changing a task's payroll period (owners and admins only)
   1126: "You don't have access to this task.",
   // The plan gates the payroll routes check (PAYROLL_FULL; writes are refused while a lapsed plan is in grace)
-  1270: "Your team's plan is in its grace period, so changes are paused. Renew the plan to make changes again.",
-  1271: "Your team's plan is locked. Renew it to use this again.",
-  1272: "Your team's plan doesn't include this feature.",
+  1270: "Your agency's plan is in its grace period, so changes are paused. Renew the plan to make changes again.",
+  1271: "Your agency's plan is locked. Renew it to use this again.",
+  1272: "Your agency's plan doesn't include this feature.",
   // Video review R1: creating in a place — a task in a project subfolder (V08), a brand in a brand folder (V07)
-  1363: "That folder no longer exists. Reload the project and try again.",
-  1366: "That folder belongs to another project. Open the project the task is in.",
-  1412: "That brand folder no longer exists. Reload and try again.",
-  1617: "Set up and activate this folder before editing its own content.",
-  1618: "This folder is already active. Reload to see its content.",
+  1363: "That sub project no longer exists. Reload the project and try again.",
+  1366: "That sub project belongs to another project. Open the project the task is in.",
+  1412: "That brand group no longer exists. Reload and try again.",
+  1617: "Set up and activate this sub project before editing its own content.",
+  1618: "This sub project is already active. Reload to see its content.",
   1619: "This copy request has already been used for a different selection. Preview the selection again.",
-  1620: "You cannot copy or activate this selection. Check your permissions and any content already prepared in the folder.",
+  1620: "You cannot copy or activate this selection. Check your permissions and any content already prepared in the sub project.",
   1621: "This copy can no longer be undone.",
-  1622: "This folder resource is unavailable. Reload and try again.",
+  1622: "This sub project resource is unavailable. Reload and try again.",
   1623: "This task property is no longer available. Reload the task.",
   1624: "This resource is unavailable or invalid. Check the link or choose another file.",
   1625: "Finish uploading this file before attaching it.",

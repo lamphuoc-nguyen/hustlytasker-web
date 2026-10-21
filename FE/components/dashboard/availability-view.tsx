@@ -70,7 +70,7 @@ const AVAILABILITY_ERROR_MESSAGES: Record<number, string> = {
   1254: "That entry was already removed.",
   1255: "You can't change a day that has already passed.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
 }
 
 function availabilityErrorMessage(err: unknown, fallback: string): string {
@@ -789,14 +789,14 @@ function HourGrid({
               className={cn(
                 "flex h-12 flex-col items-center justify-center rounded-md border text-xs tabular-nums transition-colors disabled:opacity-60",
                 value === "BUSY"
-                  ? "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                  ? "border-rose-500/40 bg-rose-500/15 text-rose-800 dark:text-rose-300"
                   : value === "TENTATIVE"
-                    ? "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    ? "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300"
                     : "border-border bg-background text-muted-foreground hover:bg-muted"
               )}
             >
               <span className="font-medium">{String(hour).padStart(2, "0")}:00</span>
-              <span className="text-[10px]">{value === "BUSY" ? "Busy" : value === "TENTATIVE" ? "Maybe" : "Free"}</span>
+              <span className="text-xs">{value === "BUSY" ? "Busy" : value === "TENTATIVE" ? "Maybe" : "Free"}</span>
             </button>
           )
         })}
@@ -898,7 +898,7 @@ function TeamAvailability({ profileId, workspaceId }: { profileId: string; works
           <Spinner className="size-6" />
         </div>
       ) : members.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No one is in this workspace yet.</p>
+        <p className="text-sm text-muted-foreground">No one is in this folder yet.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-sm">
@@ -965,14 +965,14 @@ function TeamDayCell({
         <span
           key={ex.id}
           title={ex.reason ?? undefined}
-          className={ex.type === "BLOCK" ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}
+          className={ex.type === "BLOCK" ? "text-rose-700 dark:text-rose-400" : "text-emerald-800 dark:text-emerald-400"}
         >
           {ex.type === "BLOCK" ? "Off" : "Extra"}{" "}
           {isAllDay(ex.startTime, ex.endTime) ? "all day" : `${hhmm(ex.startTime)}–${hhmm(ex.endTime)}`}
         </span>
       ))}
       {busyHours > 0 && (
-        <span className="text-amber-600 dark:text-amber-400">
+        <span className="text-amber-800 dark:text-amber-400">
           {busyHours} busy {busyHours === 1 ? "hour" : "hours"}
         </span>
       )}

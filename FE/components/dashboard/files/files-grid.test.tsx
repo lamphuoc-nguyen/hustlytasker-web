@@ -9,7 +9,7 @@ import { EmptyState } from "./files-grid"
 describe("Empty folder (files grid)", () => {
   it("read-only: the headline stays, who fills the folder is in its (?)", () => {
     render(<EmptyState hasQuery={false} />)
-    const why = "Files of your projects and tasks show up here — ask an admin to add or reorganise files."
+    const why = "Files of your projects and tasks show up here — ask an Owner or Supervisor to add or reorganise files."
     expect(screen.getByText("Nothing here yet.")).toBeVisible()
     expect(screen.getByRole("button", { name: "About this folder" })).toHaveAccessibleDescription(why)
     expect(screen.getByText(why)).not.toBeVisible()

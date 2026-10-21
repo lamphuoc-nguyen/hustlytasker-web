@@ -168,7 +168,7 @@ export function ConfirmFixDialog({
               data-slot="confirm-fix-warning"
               className="flex gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2.5"
             >
-              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
               <div className="flex min-w-0 flex-col items-start gap-2">
                 <div className="flex flex-col gap-0.5">
                   <p className="font-medium text-foreground">{onUpload ? "Upload your fix first?" : "No newer version yet"}</p>

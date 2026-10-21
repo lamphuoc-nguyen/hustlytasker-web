@@ -161,7 +161,7 @@ describe("TaskPeriodField", () => {
     render(<Harness initial={task()} />)
     choose(await openPicker(), /November 2026/)
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Only workspace owners and admins can change a task's period.",
+      "Only the folder's Owners and Supervisors can change a task's period.",
     )
   })
 

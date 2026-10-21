@@ -145,7 +145,7 @@ describe("TaskManagerField (QA VQ-16)", () => {
     fireEvent.click(within(list).getByRole("option", { name: /QA Owner/ }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The chosen manager isn't an owner or admin of this workspace any more. Pick another manager.",
+      "The chosen manager isn't an Owner or Supervisor of this folder any more. Pick another manager.",
     )
     expect(screen.getByTestId("version")).toHaveTextContent("3")
   })
@@ -166,7 +166,7 @@ describe("TaskManagerField (QA VQ-16)", () => {
     fine.unmount()
 
     render(<Harness initial={task({ managerId: "u-gone" })} />)
-    expect(screen.getByText("The Manager left this workspace. Pick another one.")).toBeInTheDocument()
+    expect(screen.getByText("The Manager left this folder. Pick another one.")).toBeInTheDocument()
   })
 })
 

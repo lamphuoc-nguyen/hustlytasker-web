@@ -186,7 +186,7 @@ function ItemCard({ item, boardId }: { item: HqItem; boardId: string }) {
     >
       <FileText className="size-4 text-muted-foreground" />
       <span className="text-sm font-semibold text-foreground">{item.title}</span>
-      <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
         {item.assignee && <HqPersonAvatar person={item.assignee} title={item.assignee.name} />}
         {item.dueDate ? `Due ${formatDue(item.dueDate)} · ` : ""}
         Updated {formatRelativeTime(item.updatedAt)}

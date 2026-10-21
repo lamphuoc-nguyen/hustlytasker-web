@@ -177,7 +177,7 @@ export function DeliveryVideoPreview({ url }: { url: string | null }) {
           />
         ) : (
           <div className="flex size-full items-end justify-center bg-muted pb-2">
-            <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               {source.label}
             </span>
           </div>

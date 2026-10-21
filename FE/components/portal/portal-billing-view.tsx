@@ -127,7 +127,7 @@ function InvoiceCard({ invoice }: { invoice: PortalInvoice }) {
             {invoice.title && <span className="text-sm text-muted-foreground">{invoice.title}</span>}
             <span
               className={cn(
-                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                "rounded-full px-2 py-0.5 text-xs font-semibold",
                 invoiceStatusStyle(invoice.status)
               )}
             >
@@ -183,7 +183,7 @@ function InvoiceCard({ invoice }: { invoice: PortalInvoice }) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[32rem] text-sm">
             <thead>
-              <tr className="text-[11px] tracking-wide text-muted-foreground uppercase">
+              <tr className="text-xs tracking-wide text-muted-foreground uppercase">
                 <th className="px-4 py-2 text-left font-medium">Description</th>
                 <th className="px-4 py-2 text-right font-medium">Qty</th>
                 <th className="px-4 py-2 text-right font-medium">Rate</th>
@@ -313,7 +313,7 @@ function PartyBlock({ label, party }: { label: string; party: NonNullable<Portal
 function TextBlock({ label, text }: { label: string; text: string }) {
   return (
     <div>
-      <p className="mb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{label}</p>
+      <p className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{label}</p>
       <p className="text-sm whitespace-pre-line text-foreground">{text}</p>
     </div>
   )
@@ -340,7 +340,7 @@ function BankDetails({ billing, paymentLink }: { billing: PortalInvoice["billing
 
   return (
     <div className="border-t border-border bg-muted/30 px-4 py-3">
-      <p className="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+      <p className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         Payment details
       </p>
       <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">

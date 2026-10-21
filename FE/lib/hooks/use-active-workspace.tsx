@@ -109,7 +109,7 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
       } catch (err) {
         if (cancelled || seq !== requestSeq.current) return
         setState({ profiles: [], profile: null, workspaces: [], workspaceId: null, workspaceRole: null, loading: false,
-          error: err instanceof ApiError ? err.message : "Failed to load workspaces." })
+          error: err instanceof ApiError ? err.message : "Failed to load your agencies and folders." })
       }
     }
     void load()
@@ -149,7 +149,7 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
   const selectTeam = useCallback(async (profileId: string) => {
     if (switchingTeam.current) return
     const nextProfile = state.profiles.find((team) => team.id === profileId)
-    if (!nextProfile) throw new Error("This workspace is unavailable.")
+    if (!nextProfile) throw new Error("This agency is unavailable.")
     switchingTeam.current = true
     const seq = ++requestSeq.current
     setState((previous) => ({ ...previous, loading: true, error: null }))
@@ -166,7 +166,7 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
         workspaceId: preferred?.id ?? null, workspaceRole: preferred?.myRole ?? null, loading: false, error: null }))
     } catch (err) {
       if (seq === requestSeq.current) setState((previous) => ({ ...previous, loading: false,
-        error: err instanceof ApiError ? err.message : "Couldn't switch workspace." }))
+        error: err instanceof ApiError ? err.message : "Couldn't switch agency." }))
       throw err
     } finally { switchingTeam.current = false }
   }, [state.profiles])

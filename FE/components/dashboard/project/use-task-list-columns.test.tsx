@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { ALL_LIST_COLUMNS, GLOBAL_LIST_COLUMNS, type ListColumn } from "./project-task-list"
-import { DEFAULT_VISIBLE_COLUMNS } from "./task-list-defaults"
+import { DEFAULT_VISIBLE_COLUMNS, GLOBAL_VIEW_DEFAULT_COLUMNS } from "./task-list-defaults"
 import { useTaskListColumns } from "./use-task-list-columns"
 
 const FIELDS: ListColumn[] = ["assignee", "pricing", "notes", "raw", "brolls", "collect", "submission", "references"]
@@ -19,11 +19,23 @@ describe("task columns start with the owner's D10 set (decision D10)", () => {
     expect(result.current.columns).toEqual(D10)
   })
 
-  it("keeps Global View's Folder and Brand in Details until switched on", () => {
+  it("keeps Folder and Brand in Details on a page that starts from D10", () => {
     const { result } = renderHook(() => useTaskListColumns("team:p-1", ["sourceFolder", ...GLOBAL_LIST_COLUMNS]))
     expect(result.current.columns).toEqual(D10)
     expect(result.current.columns).not.toContain("sourceFolder")
     expect(result.current.columns).not.toContain("brand")
+  })
+
+  it("CO-41: Global View's defaults show its source Folder right before Project; Brand still waits in Details", () => {
+    const { result } = renderHook(() =>
+      useTaskListColumns("team:p-1", ["sourceFolder", ...GLOBAL_LIST_COLUMNS], GLOBAL_VIEW_DEFAULT_COLUMNS)
+    )
+    expect(result.current.columns).toEqual([
+      "status", "due", "sourceFolder", "project", "revisions", "chat", "assignee", "manager", "pricing", "period",
+    ])
+    expect(result.current.columns).not.toContain("brand")
+    act(() => result.current.setColumnVisible("sourceFolder", false))
+    expect(result.current.columns).toEqual(D10)
   })
 
   it("gives a project's own list the D10 set without Project (every row is in that project)", () => {

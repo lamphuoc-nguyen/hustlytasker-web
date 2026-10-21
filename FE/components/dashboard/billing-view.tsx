@@ -340,7 +340,7 @@ export default function BillingView() {
         ) : (
           <Card className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
             <Spinner className="size-4" />
-            Loading billing...
+            Loading…
           </Card>
         )}
       </div>
@@ -390,7 +390,7 @@ export default function BillingView() {
       )}
       {ent.status === "GRACE" && (
         <Banner tone="warning">
-          Your payment is overdue, so the workspace is read-only
+          Your payment is overdue, so the agency is read-only
           {ent.graceEndsAt ? ` — renew before ${formatDateLabel(ent.graceEndsAt)} to avoid a lock` : ""}.
         </Banner>
       )}
@@ -507,7 +507,7 @@ export default function BillingView() {
               descriptionId={REDEEM_HELP_ID}
             />
           </div>
-          {!isOwner && <p className="text-xs text-muted-foreground">Only the profile owner can redeem codes.</p>}
+          {!isOwner && <p className="text-xs text-muted-foreground">Only the agency Owner can redeem codes.</p>}
         </div>
         <div className="flex w-full gap-1.5 sm:w-auto">
           <input
@@ -576,7 +576,7 @@ export default function BillingView() {
       </div>
 
       {!isOwner && (
-        <p className="text-sm text-muted-foreground">Only the profile owner can change the plan.</p>
+        <p className="text-sm text-muted-foreground">Only the agency Owner can change the plan.</p>
       )}
 
       <div className="grid gap-5 md:grid-cols-3">
@@ -661,7 +661,7 @@ export default function BillingView() {
 
       <p className="text-xs text-muted-foreground">
         Need more seats or an Enterprise plan?{" "}
-        <a href="mailto:support@hustlytasker.xyz" className="text-amber-500 hover:underline">
+        <a href="mailto:support@hustlytasker.xyz" className="font-medium text-primary-ink hover:underline">
           Contact support@hustlytasker.xyz
         </a>
       </p>

@@ -6,7 +6,7 @@ import { getTask, getTaskColumns, setTaskColumnValue } from "@/lib/api/tasks"
 import { getTaskTags } from "@/lib/api/tags"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import { Sheet } from "@/components/ui/sheet"
-import { TaskDetailsPanel, type TaskDetailsPanelProps } from "./task-details-panel"
+import { TaskDetailsPanel, toListItem, type TaskDetailsPanelProps } from "./task-details-panel"
 import { TASK_VIEW_SHOWN_FIELDS } from "./task-details-fields"
 
 vi.mock("@/lib/api/tasks", async (load) => ({
@@ -317,5 +317,25 @@ describe("TaskDetailsPanel", () => {
     expect(screen.getByRole("button", { name: "About Details" })).toHaveAccessibleDescription(
       "Details hold the fields that aren't in the list's columns. Only fields with a value are listed.",
     )
+  })
+})
+
+describe("toListItem — the row shape the panel's editors get", () => {
+  it("D13: carries the removed-member marker with the people, and nothing from a server before it", () => {
+    const removed = {
+      ...baseTask,
+      assigneeRemoved: true, assigneeRemovedFrom: "AGENCY", assigneeRemovedName: "Lan",
+      managerRemoved: true, managerRemovedFrom: "FOLDER", managerRemovedName: "Mia",
+    } as TaskResponse
+    expect(toListItem(removed, [])).toMatchObject({
+      assigneeId: "editor-1", managerId: "owner-1",
+      assigneeRemoved: true, assigneeRemovedFrom: "AGENCY", assigneeRemovedName: "Lan",
+      managerRemoved: true, managerRemovedFrom: "FOLDER", managerRemovedName: "Mia",
+    })
+    const old = toListItem(baseTask, [])
+    expect(old.assigneeRemoved).toBeUndefined()
+    expect(old.managerRemoved).toBeUndefined()
+    // Money still never travels into the editors.
+    expect(old).toMatchObject({ clientPrice: null, jobPriceUSD: null, wageVND: null, editorAmount: null })
   })
 })

@@ -7,8 +7,8 @@ import { UPLOAD_IMAGE_TYPES_LABEL } from "@/lib/image-upload"
 import TeamSettingsView from "./team-settings-view"
 
 /**
- * Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): Team settings prints titles, values and states; upload hints, the
- * colour field's help and what Delete / Deleted teams mean sit behind a (?) next to their titles.
+ * Help tips (QA-OUTPUT/help-tips/GUIDELINE.md): Agency settings prints titles, values and states; upload hints, the
+ * colour field's help and what Delete / Deleted agencies mean sit behind a (?) next to their titles.
  */
 
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
@@ -74,16 +74,16 @@ describe("Team settings — help tips", () => {
     expect(accent).toHaveAccessibleDescription("Empty means the default colour.")
     expect(screen.getByText("Empty means the default colour.")).not.toBeVisible()
 
-    expect(tip("deleting this team")).toHaveAccessibleDescription(
-      "Moves it to trash for 30 days and suspends all of its workspaces. You can restore it until then."
+    expect(tip("deleting this agency")).toHaveAccessibleDescription(
+      "Moves it to trash for 30 days and suspends all of its folders. You can restore it until then."
     )
     expect(screen.getByText(/^Moves it to trash for 30 days and suspends/)).not.toBeVisible()
 
-    await screen.findByText("No deleted teams.")
-    expect(tip("Deleted teams")).toHaveAccessibleDescription(
-      "Teams you own stay here after deletion and can be restored for 30 days."
+    await screen.findByText("No deleted agencies.")
+    expect(tip("Deleted agencies")).toHaveAccessibleDescription(
+      "Agencies you own stay here after deletion and can be restored for 30 days."
     )
-    expect(screen.getByText(/^Teams you own stay here/)).not.toBeVisible()
+    expect(screen.getByText(/^Agencies you own stay here/)).not.toBeVisible()
   })
 
   it("shows a colour typo as an error in view, added to the field's description", async () => {
@@ -104,7 +104,7 @@ describe("Team settings — help tips", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }))
 
     expect(
-      await screen.findByText("Every workspace in it is suspended. You can restore the team within 30 days.")
+      await screen.findByText("Every folder in it is suspended. You can restore the agency within 30 days.")
     ).toBeVisible()
   })
 
@@ -112,7 +112,7 @@ describe("Team settings — help tips", () => {
     vi.mocked(getProfileSettings).mockResolvedValue(ok(settings("USER")))
     render(<TeamSettingsView />)
 
-    expect(await screen.findByText("Only the team owner can change these settings.")).toBeVisible()
-    expect(screen.queryByRole("button", { name: "About deleting this team" })).not.toBeInTheDocument()
+    expect(await screen.findByText("Only the agency Owner can change these settings.")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "About deleting this agency" })).not.toBeInTheDocument()
   })
 })

@@ -82,7 +82,7 @@ export default function EditorBreakdown({
   row: PayrollPeriodEditorRow
   periodStatus: PayrollPeriodStatus
   canWrite: boolean
-  /** A user id as a name ("an admin" when unknown). */
+  /** A user id as a name ("an Owner or Supervisor" when unknown). */
   nameOf: (userId: string | null) => string
   onAddAdjustment: (row: PayrollPeriodEditorRow) => void
   onRemoveAdjustment: (row: PayrollPeriodEditorRow, item: PayrollPeriodItem) => void

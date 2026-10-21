@@ -374,7 +374,7 @@ export default function ProjectTreePanel({
         const { data } = await createBrandFolder(workspaceId, { name })
         // The new folder is empty, so it would otherwise be a silent line in the tree: open it and say it is there.
         setExpandedItems((prev) => [...prev, GROUP_PREFIX + data.id])
-        toast.add({ type: "success", title: `Folder “${data.name}” created`, description: "Move brands into it from their ... menu." })
+        toast.add({ type: "success", title: `Brand group “${data.name}” created`, description: "Move brands into it from their ... menu." })
       } else {
         await renameBrandFolder(workspaceId, folderDialog.folder.id, { name })
       }
@@ -382,7 +382,7 @@ export default function ProjectTreePanel({
       setFolderDialog(null)
       setFolderName("")
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't save the folder.")
+      setNodeError(err instanceof ApiError ? err.message : "Couldn't save the brand group.")
     } finally {
       setBusyNode(false)
     }
@@ -401,7 +401,7 @@ export default function ProjectTreePanel({
       if (openFolderId === folderToDelete.id) router.push("/dashboard/tasks")
       setFolderToDelete(null)
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't delete the folder.")
+      setNodeError(err instanceof ApiError ? err.message : "Couldn't delete the brand group.")
     } finally {
       setBusyNode(false)
     }
@@ -456,7 +456,7 @@ export default function ProjectTreePanel({
       setSubfolderName("")
       router.push(withFolderScope(projectFolderHref(target.id, data.id), workspaceId))
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't create the sub-folder.")
+      setNodeError(err instanceof ApiError ? err.message : "Couldn't create the sub project.")
     } finally {
       setBusyNode(false)
     }
@@ -500,7 +500,7 @@ export default function ProjectTreePanel({
       ? "The brands inside keep their place — only the heading changes."
       : "Group brands inside this folder."
   const renameTitle = renaming?.parentId == null ? "Rename brand" : "Rename project"
-  const subfolderHelp = `Group tasks inside “${subfolderFor?.name ?? ""}” with a sub-folder.`
+  const subfolderHelp = `Group tasks inside “${subfolderFor?.name ?? ""}” with a sub project.`
 
   return (
     <div className="flex h-full w-[246px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
@@ -618,7 +618,7 @@ export default function ProjectTreePanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {foldersLoading ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">Loading...</p>
+          <p className="px-2 py-3 text-xs text-muted-foreground">Loading…</p>
         ) : error && inFolder ? (
           <div className="px-2 py-3 text-xs text-muted-foreground">
             {error}{" "}
@@ -627,7 +627,7 @@ export default function ProjectTreePanel({
             </button>
           </div>
         ) : loading && roots.length === 0 && profileFolders.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">Loading...</p>
+          <p className="px-2 py-3 text-xs text-muted-foreground">Loading…</p>
         ) : profileFolders.length === 0 ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">
             {canCreateFolder ? "No folders yet — add one with +." : "No folders available."}
@@ -687,7 +687,7 @@ export default function ProjectTreePanel({
                             {item.getItemName()}
                           </span>
                           {isRoot && node?.raw.sample && (
-                            <span className="shrink-0 rounded bg-muted px-1 text-[10px] font-medium text-muted-foreground">
+                            <span className="shrink-0 rounded bg-muted px-1 text-xs font-medium text-muted-foreground">
                               Sample
                             </span>
                           )}
@@ -727,7 +727,7 @@ export default function ProjectTreePanel({
                         <DropdownMenuContent align="start" className="w-52">
                           <DropdownMenuItem render={<Link href={brandFolderHref(data.folder.id)} />}>
                             <ExternalLink aria-hidden="true" />
-                            Open folder
+                            Open brand group
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
@@ -738,7 +738,7 @@ export default function ProjectTreePanel({
                             }}
                           >
                             <Pencil aria-hidden="true" />
-                            Rename folder
+                            Rename brand group
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => {
@@ -758,7 +758,7 @@ export default function ProjectTreePanel({
                             }}
                           >
                             <Trash2 aria-hidden="true" />
-                            Delete folder
+                            Delete brand group
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -800,7 +800,7 @@ export default function ProjectTreePanel({
                               }}
                             >
                               <FolderPlus aria-hidden="true" />
-                              New sub-folder
+                              New sub project
                             </DropdownMenuItem>
                           )}
                           {isRoot && (
@@ -965,7 +965,7 @@ export default function ProjectTreePanel({
               void submitFolderDialog()
             }}
           >
-            <Label htmlFor="velox-brand-folder-name">Folder Name</Label>
+            <Label htmlFor="velox-brand-folder-name">Brand group name</Label>
             <Input
               id="velox-brand-folder-name"
               autoFocus
@@ -994,7 +994,7 @@ export default function ProjectTreePanel({
       <Dialog open={folderToDelete !== null} onOpenChange={(open) => !open && !busyNode && setFolderToDelete(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Delete folder &ldquo;{folderToDelete?.name}&rdquo;?</DialogTitle>
+            <DialogTitle>Delete brand group &ldquo;{folderToDelete?.name}&rdquo;?</DialogTitle>
             <DialogDescription>
               Only the heading goes. The brands filed under it move back to the top of the tree, with their projects,
               tasks and files untouched.
@@ -1006,7 +1006,7 @@ export default function ProjectTreePanel({
               Cancel
             </Button>
             <Button variant="destructive" disabled={busyNode} onClick={() => void submitFolderDelete()}>
-              {busyNode ? "Deleting…" : "Delete folder"}
+              {busyNode ? "Deleting…" : "Delete brand group"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1059,8 +1059,8 @@ export default function ProjectTreePanel({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <div className="flex items-center gap-1.5">
-              <DialogTitle>Create sub-folder</DialogTitle>
-              <HelpTip topic="Create sub-folder" content={subfolderHelp} />
+              <DialogTitle>Create sub project</DialogTitle>
+              <HelpTip topic="Create sub project" content={subfolderHelp} />
             </div>
             {/* Kept for aria-describedby — the dialog is still announced with it. */}
             <DialogDescription className="sr-only">{subfolderHelp}</DialogDescription>
@@ -1072,7 +1072,7 @@ export default function ProjectTreePanel({
               void submitSubfolder()
             }}
           >
-            <Label htmlFor="velox-subfolder-name">Sub-folder name</Label>
+            <Label htmlFor="velox-subfolder-name">Sub project name</Label>
             <Input
               id="velox-subfolder-name"
               autoFocus
@@ -1105,8 +1105,8 @@ export default function ProjectTreePanel({
               Delete {deleting?.parentId == null ? "brand" : "project"} &ldquo;{deleting?.name}&rdquo;?
             </DialogTitle>
             <DialogDescription>
-              It moves to the Clients trash with everything under it — its
-              {deleting?.parentId == null ? " projects, their tasks" : " tasks"} and their files — across all folders in this workspace.
+              It moves to the Brands tab of Trash with everything under it — its
+              {deleting?.parentId == null ? " projects, their tasks" : " tasks"} and their files — across every folder of the agency.
               It can be restored from there. Nothing is erased today.
             </DialogDescription>
           </DialogHeader>

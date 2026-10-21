@@ -17,7 +17,7 @@ const VIEWS: { value: string; label: string }[] = [
   { value: PAGE_DEFAULT, label: "Whatever the page opens in" },
   { value: "list", label: "List" },
   { value: "kanban", label: "Board" },
-  { value: "folders", label: "Folders" },
+  { value: "folders", label: "Sub projects" },
 ]
 
 /**
@@ -79,7 +79,7 @@ export default function InterfacePreferencesCard() {
             <span className="text-sm font-medium">Default project view</span>
             <HelpTip
               topic="Default project view"
-              content="The view a project page opens in. Opening a folder link still lands in Folders."
+              content="The view a project page opens in. Opening a sub project link still lands in Sub projects."
               descriptionId={viewHelpId}
             />
           </div>

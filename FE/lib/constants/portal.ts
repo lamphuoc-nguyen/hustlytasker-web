@@ -15,10 +15,10 @@ export const PORTAL_STATUS_LABELS: Record<PortalTaskStatus, string> = {
 }
 
 export const PORTAL_STATUS_STYLES: Record<PortalTaskStatus, string> = {
-  IN_PROGRESS: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
-  AWAITING_REVIEW: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-  APPROVED: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  CHANGES_REQUESTED: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
+  IN_PROGRESS: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
+  AWAITING_REVIEW: "bg-amber-500/10 text-amber-800 dark:text-amber-400",
+  APPROVED: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400",
+  CHANGES_REQUESTED: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
   CLOSED: "bg-muted text-muted-foreground",
 }
 
@@ -35,9 +35,9 @@ export const PORTAL_DELIVERABLE_BADGES: Record<PortalTaskStatus, string> = {
 }
 
 const INVOICE_STATUS_STYLES: Record<string, string> = {
-  PAID: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  PARTIALLY_PAID: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
-  SENT: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  PAID: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400",
+  PARTIALLY_PAID: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
+  SENT: "bg-amber-500/10 text-amber-800 dark:text-amber-400",
   OVERDUE: "bg-destructive/10 text-destructive",
   VOID: "bg-muted text-muted-foreground line-through",
   DRAFT: "bg-muted text-muted-foreground",

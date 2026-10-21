@@ -94,11 +94,14 @@ export function TaskDetailsPanel(props: TaskDetailsPanelProps) {
   )
 }
 
-/** The list's row shape, for the list's editors. Money never travels into the panel's editors. */
-function toListItem(task: TaskResponse, tags: TagCategoryResponse[]): TaskListItemResponse {
+/** The list's row shape, for the list's editors. Money never travels into the panel's editors. Exported for its test. */
+export function toListItem(task: TaskResponse, tags: TagCategoryResponse[]): TaskListItemResponse {
   return {
     id: task.id, title: task.title, status: task.status, type: task.type, kind: task.kind, deadline: task.deadline,
     assigneeId: task.assigneeId, managerId: task.managerId ?? null, clientId: task.clientId,
+    // D13: the removed-member marker travels with the people (absent from an older server, as before).
+    assigneeRemoved: task.assigneeRemoved, assigneeRemovedFrom: task.assigneeRemovedFrom, assigneeRemovedName: task.assigneeRemovedName,
+    managerRemoved: task.managerRemoved, managerRemovedFrom: task.managerRemovedFrom, managerRemovedName: task.managerRemovedName,
     projectFolderId: task.projectFolderId ?? null, workspaceId: task.workspaceId, payrollPeriodId: task.payrollPeriodId,
     payrollPeriodName: null, jobPriceUSD: null, profitVND: null, wageVND: null, clientCurrency: task.clientCurrency,
     clientPrice: null, exchangeRate: null, editorCurrency: task.editorCurrency, editorAmount: null,

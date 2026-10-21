@@ -218,7 +218,7 @@ const NEXT = "Next: upload a new version with the fixes."
 const LINK_GOES = "When the new version is ready, the client's current link stops working."
 const C1 = "“Move to review when a cut is ready”"
 const T3 = "“Submit revised versions automatically”"
-const T3_WHO = "you are the task's Editor, or an Owner or Supervisor of this board"
+const T3_WHO = "you are the task's Editor, or an Owner or Supervisor of this folder"
 
 function afterUploadTip() {
   return screen.getByRole("button", { name: "About what happens after you upload" })

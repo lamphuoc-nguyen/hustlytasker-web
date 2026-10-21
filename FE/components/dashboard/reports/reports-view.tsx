@@ -38,7 +38,7 @@ export default function ReportsView({ tab }: { tab: ReportsTab }) {
   )
 
   if (tab === "finance") {
-    if (!financeAllowed) return <p role="alert">You do not have access to workspace financial reports.</p>
+    if (!financeAllowed) return <p role="alert">You do not have access to this folder&apos;s financial reports.</p>
     return (
       // Same width as the Production tab, with the switch on the title row as there.
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
@@ -56,7 +56,7 @@ export default function ReportsView({ tab }: { tab: ReportsTab }) {
               <h1 className="font-heading text-2xl font-semibold text-foreground">Monthly rank</h1>
               <HelpTip topic="Monthly rank" content="Editors ranked when a period's bonuses are calculated." />
             </div>
-            <p className="text-xs text-muted-foreground">{workspace?.name ?? "This workspace"}</p>
+            <p className="text-xs text-muted-foreground">{workspace?.name ?? "This folder"}</p>
           </div>
           {switcher}
         </div>
@@ -69,7 +69,7 @@ export default function ReportsView({ tab }: { tab: ReportsTab }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-heading text-2xl font-semibold text-foreground">Production analytics</h1>
-          <p className="text-xs text-muted-foreground">{workspace?.name ?? "This workspace"} · live data</p>
+          <p className="text-xs text-muted-foreground">{workspace?.name ?? "This folder"} · live data</p>
         </div>
         {switcher}
       </div>

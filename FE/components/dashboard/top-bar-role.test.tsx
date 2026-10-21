@@ -174,21 +174,21 @@ describe("permissions → words (only the keys the API sends)", () => {
     expect(accessModeWords(view("OWN"))).toBe("Own tasks")
     expect(accessModeWords(view("OWN", [3]))).toBe("Own tasks in listed projects")
     expect(accessModeWords(view("PROJECTS", [3]))).toBe("Listed projects")
-    expect(accessModeWords(view("WORKSPACE"))).toBe("Whole board")
+    expect(accessModeWords(view("WORKSPACE"))).toBe("Whole folder")
     expect(accessModeWords({ mode: "SOMETHING_NEW" as AccessMode, clientIds: [], source: "OWNER" })).toBeNull()
   })
 
   it("groups views, then money, then edits, with the Owner panel's names", () => {
     expect(accessLines(SUPERVISOR_ACCESS)).toEqual([
-      "Workload: Whole board · Calendar: Listed projects · Analytics: Off",
+      "Workload: Whole folder · Calendar: Listed projects · Analytics: Off",
       "Money: Off",
-      "Edit Brief: Whole board · Edit Links: Off · Edit Client contacts: Off",
+      "Edit Brief: Whole folder · Edit Links: Off · Edit Client contacts: Off",
     ])
   })
 
   it("lists no key the API did not send, and nothing without access", () => {
     const partial = { ...EDITOR_ACCESS, permissions: { VIEW_MONEY: view("WORKSPACE") } } as unknown as MyAccessResponse
-    expect(accessLines(partial)).toEqual(["Money: Whole board"])
+    expect(accessLines(partial)).toEqual(["Money: Whole folder"])
     expect(accessLines(null)).toEqual([])
     expect(accessLines({ ...EDITOR_ACCESS, permissions: undefined } as unknown as MyAccessResponse)).toEqual([])
   })
@@ -209,10 +209,10 @@ describe("whom to ask (the board's Owners, by name)", () => {
 })
 
 describe("the agency-wide tag (review #20)", () => {
-  it("same role on every board: that role, 'All boards', the boards in the (?)", () => {
+  it("same role on every board: that role, 'All folders', the boards in the (?)", () => {
     expect(agencyRoleSummary([SEPT, board("b3", "Tháng 11/2026", "MEMBER")])).toEqual({
       role: "Editor",
-      scope: "All boards",
+      scope: "All folders",
       boardsLine: "Editor in Tháng 9/2026, Tháng 11/2026",
     })
   })
@@ -301,11 +301,11 @@ describe("TopBarRole", () => {
     )
   })
 
-  it("agency-wide page with the same role everywhere: 'Editor · All boards'", () => {
+  it("agency-wide page with the same role everywhere: 'Editor · All folders'", () => {
     pathname = "/dashboard/salary"
     givenWorkspace({ boards: [SEPT, board("b3", "Tháng 11/2026", "MEMBER")] })
     const { container } = renderRole()
-    expect(roleTag(container)).toHaveTextContent("Editor · All boards")
+    expect(roleTag(container)).toHaveTextContent("Editor · All folders")
   })
 
   it("the task page names the task's board and reads that board's own access", async () => {
@@ -321,7 +321,7 @@ describe("TopBarRole", () => {
     expect(effectiveAccessCalls).toContain("b2")
     const tip = screen.getByRole("button", { name: "About the Supervisor role" })
     await waitFor(() => expect(tip).toHaveAccessibleDescription(/Ask Linh Tran or an to change your access\.$/))
-    expect(tip).toHaveAccessibleDescription(/^Your access on Tháng 10\/2026: Workload: Whole board · Calendar: Listed projects/)
+    expect(tip).toHaveAccessibleDescription(/^Your access on Tháng 10\/2026: Workload: Whole folder · Calendar: Listed projects/)
   })
 
   it("an Owner is not told to ask anyone", async () => {
@@ -333,7 +333,7 @@ describe("TopBarRole", () => {
 
     expect(roleTag(container)).toHaveTextContent("Owner · Tháng 12/2026")
     const tip = screen.getByRole("button", { name: "About the Owner role" })
-    expect(tip).toHaveAccessibleDescription(/Money: Whole board/)
+    expect(tip).toHaveAccessibleDescription(/Money: Whole folder/)
     expect(tip).not.toHaveAccessibleDescription(/Ask/)
   })
 

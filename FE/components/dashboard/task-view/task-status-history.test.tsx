@@ -20,6 +20,8 @@ describe("Status history (spec §14) — the player's History tab block", () => 
     expect(screen.getByText(about)).not.toBeVisible()
 
     expect(screen.getByText("No status changes yet")).toBeVisible()
+    // WP3.D: the design system's Empty.
+    expect(screen.getByText("No status changes yet").closest('[data-slot="empty"]')).not.toBeNull()
     const empty =
       "Every move of this task — by a person or an automation, and every automation that was skipped — shows up here."
     expect(screen.getByRole("button", { name: "About status changes" })).toHaveAccessibleDescription(empty)

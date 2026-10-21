@@ -30,10 +30,10 @@ const METHODS = ["Bank transfer", "PayPal", "Wise", "Card", "Cash", "Other"]
 // (lib/api-error-messages.ts) doesn't list; 1362 lives here because the backend also uses it for a project's link limit.
 const PAYMENT_ERROR_MESSAGES: Record<number, string> = {
   1206: "Enter an amount above zero.",
-  1207: "This client isn't active in this workspace anymore.",
+  1207: "This client isn't active in this folder anymore.",
   1210: "That payment was already deleted.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
   1362: "That invoice isn't one of this client's. Pick another one.",
 }
 
@@ -340,7 +340,7 @@ export default function ClientPaymentsPanel({
       {loadError && !sorted ? (
         <p className="py-4 text-center text-sm text-destructive">{loadError}</p>
       ) : !sorted ? (
-        <p className="py-4 text-center text-sm text-muted-foreground">Loading payments...</p>
+        <p className="py-4 text-center text-sm text-muted-foreground">Loading…</p>
       ) : sorted.length === 0 ? (
         <p className="py-4 text-center text-sm text-muted-foreground">No payments recorded for {client.name} yet.</p>
       ) : (
@@ -360,7 +360,7 @@ export default function ClientPaymentsPanel({
               return (
                 <div key={payment.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                       <Wallet className="size-4" />
                     </span>
                     <div className="min-w-0">

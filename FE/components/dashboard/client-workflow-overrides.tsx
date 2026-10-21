@@ -60,7 +60,7 @@ export default function ClientWorkflowOverrides({
           topic="Client workflow overrides"
           content={[
             `Rules for ${client.name} only.`,
-            "Locked rules aren't built yet, so nothing is saved for them. Agency-wide review rules live in Agency settings; these override nothing there.",
+            "Locked rules aren't built yet, so nothing is saved for them. The folder's review rules live in Folder settings; these override nothing there.",
           ]}
         />
       </div>

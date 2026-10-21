@@ -30,9 +30,9 @@ const STATUS_LABELS: Record<ClientRequestStatus, string> = {
 }
 
 const STATUS_STYLES: Record<ClientRequestStatus, string> = {
-  NEW: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
-  REVIEWING: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-  ACCEPTED: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  NEW: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
+  REVIEWING: "bg-amber-500/10 text-amber-800 dark:text-amber-400",
+  ACCEPTED: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400",
   REJECTED: "bg-destructive/10 text-destructive",
 }
 
@@ -160,7 +160,7 @@ export default function TaskRequestDetailSheet({
             >
               <div className="sticky top-0 z-10 flex shrink-0 flex-col gap-3 border-b border-border bg-card px-5 py-4">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Task request
                   </span>
                   <SheetClose

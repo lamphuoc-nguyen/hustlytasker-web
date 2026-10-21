@@ -192,7 +192,7 @@ export default function GettingStartedCard({ profileId, workspaceId }: { profile
               <span className="flex items-center gap-2 text-sm font-medium">
                 <span
                   className={cn(
-                    "flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                    "flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
                     isDone ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
                   )}
                 >

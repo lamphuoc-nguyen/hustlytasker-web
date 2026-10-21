@@ -35,7 +35,7 @@ export default function AdminOnlyGate({
   const { profile, workspaceRole, loading: workspaceLoading } = useActiveWorkspace()
 
   if (loading || ((allowWorkspaceManager || allowTeamAdmin) && workspaceLoading)) {
-    return <p className="text-sm text-muted-foreground">Loading...</p>
+    return <p className="text-sm text-muted-foreground">Loading…</p>
   }
 
   if (error || !user) {
@@ -59,7 +59,7 @@ export default function AdminOnlyGate({
         <div className="flex flex-col gap-1">
           <h2 className="text-base font-semibold text-foreground">This page isn&apos;t available on your account</h2>
           <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-            Ask a workspace admin if you need access.
+            Ask your agency&apos;s Owner if you need access.
           </p>
         </div>
         <Link

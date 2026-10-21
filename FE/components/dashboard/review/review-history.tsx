@@ -301,7 +301,7 @@ export default function ReviewHistory({
   if (loading) {
     return (
       <p className="flex items-center gap-2 px-4 py-4 text-xs text-muted-foreground">
-        <Spinner className="size-3.5" /> Loading the history...
+        <Spinner className="size-3.5" /> Loading…
       </p>
     )
   }

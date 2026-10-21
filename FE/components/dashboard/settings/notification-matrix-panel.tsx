@@ -71,7 +71,7 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
   }, [profileId])
 
   if (error) return <FormAlert variant="error">{error}</FormAlert>
-  if (!cells) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (!cells) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const saved = new Map(cells.map((c) => [key(c.event, c.channel), c]))
   const rows = matrixRows(cells)
@@ -126,7 +126,7 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
             ]}
           />
         </div>
-        {!canEdit && <p className="text-xs text-muted-foreground">Only agency admins can change these.</p>}
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the agency&apos;s Owners and Admins can change these.</p>}
       </div>
 
       <div className="overflow-x-auto">
@@ -150,7 +150,7 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
                           onCheckedChange={(on) => setColumn(channel, on === true)}
                         />
                       ) : (
-                        <span className="text-[10px] font-normal">{anyAvailable ? "always on" : "not connected"}</span>
+                        <span className="text-xs font-normal">{anyAvailable ? "always on" : "not connected"}</span>
                       )}
                     </span>
                   </th>
@@ -163,7 +163,7 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
               <tr key={row.event} className="border-b border-border">
                 <td className="py-2.5 pr-3">
                   {(i === 0 || rows[i - 1].group !== row.group) && (
-                    <span className="block text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                    <span className="block text-xs font-medium tracking-wide text-muted-foreground uppercase">
                       {row.group}
                     </span>
                   )}

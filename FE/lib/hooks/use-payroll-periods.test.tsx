@@ -169,7 +169,7 @@ describe("usePayrollPeriods", () => {
     const { result } = renderHook(() => usePayrollPeriods("ws-1"))
 
     await waitFor(() => expect(result.current.error).not.toBeNull())
-    expect(result.current.error).toBe("You don't have access to this workspace.")
+    expect(result.current.error).toBe("You don't have access to this folder.")
     expect(result.current.errorCode).toBe(1103)
     expect(result.current.loading).toBe(false)
     expect(result.current.loaded).toBe(false)

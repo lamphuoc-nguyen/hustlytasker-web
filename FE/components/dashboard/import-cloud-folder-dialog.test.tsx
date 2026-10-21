@@ -23,7 +23,7 @@ describe("Import tasks from a folder — help tip", () => {
     const dialog = await screen.findByRole("dialog")
 
     expect(within(dialog).getByText("Paste a Google Drive folder link.")).toBeVisible()
-    expect(within(dialog).getByRole("link", { name: "Workspace settings → Integrations" })).toBeVisible()
+    expect(within(dialog).getByRole("link", { name: "Folder settings → Storage connections" })).toBeVisible()
     expect(within(dialog).getByRole("button", { name: "About Import tasks from a folder" })).toHaveAccessibleDescription(HELP)
     expect(dialog).toHaveAccessibleDescription(`Paste a Google Drive folder link. ${HELP}`)
     // The link field still takes the focus as the dialog opens, not the (?) above it.

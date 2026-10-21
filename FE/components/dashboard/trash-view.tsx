@@ -50,7 +50,7 @@ export default function TrashView() {
           <Trash2 className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Workspace</p>
+          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Folder</p>
           <div className="flex items-center gap-1.5">
             <h1 className="font-heading text-xl font-semibold text-foreground">Trash</h1>
             <HelpTip topic="Trash" content="Cancelled tasks, deleted brands and deleted files." />
@@ -95,7 +95,7 @@ export default function TrashView() {
             </Button>
             <HelpTip
               topic="Recently deleted"
-              content="Deleted files and folders stay in Storage's Recently deleted, where they can be restored into their folders."
+              content="Deleted files and folders stay in Recently deleted on the Files page, where they can be restored into their folders."
             />
           </div>
         </TabsContent>

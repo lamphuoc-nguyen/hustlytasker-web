@@ -192,7 +192,7 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
       </div>
       {!canEdit && (
         <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          Only the agency owner can change the portal&apos;s appearance.
+          Only the agency Owner can change the portal&apos;s appearance.
         </p>
       )}
 
@@ -267,7 +267,7 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
               />
             </div>
             {accentInvalid && (
-              <p id={`${accentId}-error`} className="text-[11px] text-destructive">
+              <p id={`${accentId}-error`} className="text-xs text-destructive">
                 Use a hex color like #90a1b9.
               </p>
             )}
@@ -332,7 +332,7 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
         <Card className="flex flex-col gap-4 p-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">Client preview</h3>
-            <span className="text-[11px] text-muted-foreground">Sample content</span>
+            <span className="text-xs text-muted-foreground">Sample content</span>
           </div>
           <MiniPortal appearance={look} />
           <Button variant="outline" size="sm" className="w-fit gap-1.5" onClick={() => setPreviewOpen(true)}>
@@ -416,7 +416,7 @@ function MiniPortal({ appearance }: { appearance: PortalAppearance }) {
             </p>
           </div>
         )}
-        <div className="flex w-fit gap-0.5 rounded-full border border-border p-0.5 text-[10px] font-semibold">
+        <div className="flex w-fit gap-0.5 rounded-full border border-border p-0.5 text-xs font-semibold">
           <span className="rounded-full bg-primary px-2 py-0.5 text-primary-foreground">Grid</span>
           <span className="px-2 py-0.5 text-muted-foreground">List</span>
         </div>
@@ -429,7 +429,7 @@ function MiniPortal({ appearance }: { appearance: PortalAppearance }) {
               <p className="truncate text-xs font-semibold">{title}</p>
               <span
                 className={cn(
-                  "w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold",
+                  "w-fit rounded px-1.5 py-0.5 text-xs font-semibold",
                   PORTAL_STATUS_STYLES.AWAITING_REVIEW
                 )}
               >

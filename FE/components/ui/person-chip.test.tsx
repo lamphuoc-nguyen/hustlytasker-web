@@ -49,3 +49,50 @@ describe("PersonChip", () => {
     expect(sizeClasses(chip(md))).toEqual(["text-sm"])
   })
 })
+
+describe("PersonChip — D13 removed member", () => {
+  it("keeps the name and says the marker as a word inside the chip, on the neutral tone", () => {
+    const { container } = render(<PersonChip name="Lan" removedFrom="AGENCY" />)
+    const el = chip(container)
+    expect(el.textContent).toBe("LALan · Removed from the agency")
+    expect(el).toHaveAttribute("data-removed", "AGENCY")
+    // Neutral, not a hue; the dashed edge only echoes the word.
+    expect(el).toHaveClass("border-dashed", "border-border", "bg-card", "text-foreground")
+    const marker = el.querySelector<HTMLElement>('[data-slot="person-chip-marker"]')!
+    expect(marker).toHaveClass("shrink-0", "text-muted-foreground")
+    expect(marker).not.toHaveClass("truncate")
+  })
+
+  it("says where someone who only left the folder isn't, without claiming they were removed", () => {
+    const { container } = render(<PersonChip name="Mia" removedFrom="FOLDER" />)
+    expect(chip(container)).toHaveTextContent("Mia · No longer in the folder")
+  })
+
+  it("puts the marker on its own 12 px line under the chip when asked, with the class on the block", () => {
+    const { container } = render(<PersonChip name="Lan" removedFrom="AGENCY" markerPlacement="below" className="max-w-[60%]" />)
+    const el = chip(container)
+    expect(el.textContent).toBe("LALan")
+    const block = el.parentElement!
+    expect(block).toHaveClass("flex-col", "max-w-[60%]")
+    expect(el).not.toHaveClass("max-w-[60%]")
+    const marker = block.querySelector<HTMLElement>('[data-slot="person-chip-marker"]')!
+    expect(marker).toHaveTextContent(/^Removed from the agency$/)
+    expect(marker).toHaveClass("type-meta", "text-muted-foreground")
+    expect(block.textContent).toBe("LALanRemoved from the agency")
+  })
+
+  it("keeps every text at 12 px or more with the marker inline", () => {
+    const { container } = render(<PersonChip name="Lan" removedFrom="AGENCY" />)
+    expect(sizeClasses(chip(container))).toEqual(["text-xs"])
+  })
+
+  it("changes nothing without the server's field (an older API)", () => {
+    const { container } = render(<PersonChip name="Lan" removedFrom={null} markerPlacement="below" className="x" />)
+    const el = chip(container)
+    expect(el.textContent).toBe("LALan")
+    expect(el).not.toHaveAttribute("data-removed")
+    expect(el).not.toHaveClass("border-dashed")
+    expect(el).toHaveClass("x")
+    expect(container.querySelector('[data-slot="person-chip-marker"]')).toBeNull()
+  })
+})

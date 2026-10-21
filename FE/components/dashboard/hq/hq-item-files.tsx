@@ -105,7 +105,7 @@ export default function HqItemFiles({
               <Paperclip className="size-4 shrink-0 text-muted-foreground" />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">{file.fileName}</span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {formatBytes(file.sizeBytes)} · {file.uploadedBy?.name ?? "Someone"} · {formatRelativeTime(file.createdAt)}
                 </span>
               </div>

@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dialog"
 
 const WORKSPACE_HELP =
-  "A workspace holds your team and folders. You'll be its owner, and can create your first folder right after."
+  "An agency holds your people and folders. You'll be its Owner, and can create your first folder right after."
 
 interface CreateProfileDialogProps {
   open: boolean
@@ -55,11 +55,11 @@ export default function CreateProfileDialog({
       onCreated(profile)
       toast.add({
         type: "success",
-        title: "Workspace created",
+        title: "Agency created",
         description: profile.name,
       })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create workspace.")
+      setError(err instanceof ApiError ? err.message : "Failed to create agency.")
     } finally {
       setSubmitting(false)
     }
@@ -76,8 +76,8 @@ export default function CreateProfileDialog({
       <DialogContent initialFocus={nameRef}>
         <DialogHeader>
           <div className="flex items-center gap-1.5">
-            <DialogTitle>Create workspace</DialogTitle>
-            <HelpTip topic="workspaces" content={WORKSPACE_HELP} />
+            <DialogTitle>Create agency</DialogTitle>
+            <HelpTip topic="agencies" content={WORKSPACE_HELP} />
           </div>
           {/* Kept for aria-describedby: the dialog is still announced with it. */}
           <DialogDescription className="sr-only">{WORKSPACE_HELP}</DialogDescription>
@@ -86,7 +86,7 @@ export default function CreateProfileDialog({
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="team-name" className="text-sm font-medium text-foreground">
-              Workspace name
+              Agency name
             </label>
             <input
               ref={nameRef}

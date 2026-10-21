@@ -215,7 +215,7 @@ export default function PortalPreviewDialog({
                   {greeted?.raw.acceptsRequests && <span className="text-muted-foreground">Requests</span>}
                 </nav>
               )}
-              <span className="ml-auto flex size-7 items-center justify-center rounded-full bg-secondary text-[10px] font-semibold text-secondary-foreground">
+              <span className="ml-auto flex size-7 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">
                 {getInitials(greeted?.name ?? "Client")}
               </span>
             </header>
@@ -322,7 +322,7 @@ function SampleList({ tasks, onOpen }: { tasks: PortalTask[]; onOpen: (task: Por
       )}
       {decided.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h3 className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">Already reviewed</h3>
+          <h3 className="text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">Already reviewed</h3>
           <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
             {decided.map((task) => (
               <SampleRow key={task.id} task={task} onOpen={onOpen} />
@@ -375,7 +375,7 @@ function SampleRow({
       {/* One column of badges, so a client can scan for what still wants them. */}
       <span
         className={cn(
-          "w-32 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-semibold",
+          "w-32 shrink-0 rounded-md px-2 py-0.5 text-center text-xs font-semibold",
           PORTAL_STATUS_STYLES[task.status]
         )}
       >

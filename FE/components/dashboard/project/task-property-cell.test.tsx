@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import TaskPropertyCell, { type PropertyColumn } from "./task-property-cell"
 import { updateTask, type TaskListItemResponse } from "@/lib/api"
+import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { getTaskResources, addTaskResource } from "@/lib/api/task-resources"
 import { changeTaskTag, getMyTags } from "@/lib/api/tags"
 
@@ -32,7 +33,7 @@ describe("table property editors", () => {
       members={[]} canEdit onReload={reload} project={{ id: 1, name: "Project" }} />)
     fireEvent.click(screen.getByRole("button", { name: "Edit B-rolls" }))
     expect(screen.queryByRole("button", { name: "Upload files" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Pick from Storage" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Pick from Files" })).not.toBeInTheDocument()
     fireEvent.change(screen.getByRole("textbox", { name: "B-rolls text or link" }), { target: { value: "Shared note" } })
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
     await waitFor(() => expect(addTaskResource).toHaveBeenCalledTimes(2))
@@ -79,6 +80,31 @@ describe("table property editors", () => {
     await waitFor(() => expect(reload).toHaveBeenCalled())
     expect(vi.mocked(changeTaskTag).mock.calls).toEqual([["a", "shared", true], ["b", "shared", true]])
     expect(updateTask).not.toHaveBeenCalled()
+  })
+  it("D13: a removed Manager keeps their name with the marker, in the cell and the picker, and is never offered", async () => {
+    const owner = { userId: "minh", displayName: "Minh", username: "minh", role: "OWNER", avatarUrl: null } as WorkspaceMemberRow
+    const stale = { userId: "lan", displayName: "Lan", username: "lan", role: "ADMIN", avatarUrl: null } as WorkspaceMemberRow
+    const task = { ...first, managerId: "lan", managerRemoved: true, managerRemovedFrom: "AGENCY", managerRemovedName: "Lan" } as TaskListItemResponse
+    render(<TaskPropertyCell column="manager" label="Manager" task={task} targets={[task]} members={[owner, stale]} canEdit onReload={reload} />)
+    const cell = screen.getByRole("button", { name: "Edit Manager" })
+    expect(cell).toHaveTextContent("Lan")
+    expect(cell).toHaveTextContent("Removed from the agency")
+    expect(cell).not.toHaveTextContent("—")
+    fireEvent.click(cell)
+    const picker = screen.getByRole("combobox")
+    expect(picker).toHaveTextContent("Lan")
+    expect(picker).not.toHaveTextContent("No manager")
+    fireEvent.click(picker)
+    const list = await screen.findByRole("listbox")
+    expect(within(list).queryByRole("option", { name: /Lan/ })).not.toBeInTheDocument()
+    expect(within(list).getByRole("option", { name: /Minh/ })).toBeInTheDocument()
+  })
+  it("D13: without the server's field, a Manager missing from the roster reads as before", () => {
+    const task = { ...first, managerId: "lan" } as TaskListItemResponse
+    render(<TaskPropertyCell column="manager" label="Manager" task={task} targets={[task]} members={[]} canEdit={false} onReload={reload} />)
+    const cell = screen.getByRole("button", { name: "View Manager" })
+    expect(cell).toHaveTextContent("—")
+    expect(cell).not.toHaveTextContent(/Removed from|No longer in/)
   })
   it("lets a reader inspect notes without an editable surface or save button", () => {
     setup("notes", "Notes", false)

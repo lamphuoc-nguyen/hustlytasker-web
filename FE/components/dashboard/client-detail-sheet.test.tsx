@@ -110,8 +110,8 @@ describe("ClientDetailSheet — Client contacts", () => {
     render(<ClientDetailSheet client={LUMEN} onOpenChange={() => {}} workspaceId="ws-1" />)
 
     // Tasks, invoices and payments each land in their own render of the sheet; the contacts list loads too.
-    await waitFor(() => expect(screen.queryByText("Loading tasks...")).not.toBeInTheDocument())
-    await waitFor(() => expect(screen.queryByText("Loading invoices...")).not.toBeInTheDocument())
+    // One loading string (WP3.D): each list says "Loading…" until it lands.
+    await waitFor(() => expect(screen.queryAllByText("Loading…")).toHaveLength(0))
     await screen.findByText("No contacts yet.")
     await emptyContactsFor("Lumen Agency")
 
@@ -126,7 +126,7 @@ describe("ClientDetailSheet — Client contacts", () => {
 
     rerender(<ClientDetailSheet client={NORTHWIND} onOpenChange={() => {}} workspaceId="ws-1" />)
     await emptyContactsFor("Northwind")
-    await waitFor(() => expect(screen.queryByText("Loading tasks...")).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryAllByText("Loading…")).toHaveLength(0))
 
     expect(contactsHeadings()).toHaveLength(1)
     expect(screen.queryByText(/Add the people at Lumen Agency/)).not.toBeInTheDocument()

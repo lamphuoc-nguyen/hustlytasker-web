@@ -575,7 +575,7 @@ export default function CreateClientDialog({
             <Button type="submit" className="gap-2" disabled={!name.trim() || submitting}>
               {submitting ? "Creating..." : needsApprover ? "Next" : "Create"}
               {!submitting && !needsApprover && (
-                <kbd className="rounded bg-primary-foreground/15 px-1 font-sans text-[10px]">Ctrl ↵</kbd>
+                <kbd className="rounded bg-primary-foreground/15 px-1 font-sans text-[11px]">Ctrl ↵</kbd>
               )}
             </Button>
           </DialogFooter>

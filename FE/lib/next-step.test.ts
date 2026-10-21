@@ -62,15 +62,15 @@ const C1_ON: TurnSettings = { ...OFF, moveToReviewWhenReady: true }
 const T3_ON: TurnSettings = { ...OFF, autoSubmitRevisedVersions: true }
 
 // The strings that must stay word for word (moved from video-review-view.tsx / document-review-view.tsx, or PLAN WP0.2).
-const E1_HELP = "Uploading before Start moves the task to Overdue and tells your manager."
+const E1_HELP = "A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
 const V1_HELP = "When it's ready, the task moves to Submitted for review by itself."
 const SUBMIT_AFTER_HELP = "When it's ready, press Submit for review."
 const T3_HELP = "When it's ready, the open notes are marked resolved and the task moves on by itself."
 const V7_HELP = "When it's ready, the task moves back to Submitted for review by itself."
 const OVERDUE_HELP = "A new version doesn't move it out of Overdue — a manager does."
 const RESOLVING = "Resolving comments doesn't approve the cut."
-const SEND_NOT_YOURS = "Approve & send isn't yours here — the board keeps sending to the client with a manager."
-const DECISIONS_BELONG = "Decisions on this cut belong to the task's editor and the board's managers."
+const SEND_NOT_YOURS = "Approve & send isn't yours here — this folder keeps sending to the client with a manager."
+const DECISIONS_BELONG = "Decisions on this cut belong to the task's editor and the folder's managers."
 const WITH_CLIENT_HELP = "It comes back when they approve or ask for changes — or when a new version is uploaded."
 const COMPLETE_HELP = "New comments and versions don't reopen it — a manager can, from the stage menu."
 const CONFIRM_AFTER_HELP = "When it's ready, press Confirm fix done."

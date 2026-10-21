@@ -133,9 +133,9 @@ describe("Rail — Trash (D2: hidden becomes locked)", () => {
       }
     }
     expect(document.querySelector('a[href="/dashboard/trash"]')).toBeNull()
-    // Where an open Trash sits: under Storage on the rail; before the account on the phone bar (after Browse).
-    expect(entryNames(rail)).toEqual(["Projects", "HQ", "Discussion", "Storage", "Trash, locked"])
-    expect(entryNames(bar)).toEqual(["Projects", "HQ", "Discussion", "Storage", "Browse", "Trash, locked"])
+    // Where an open Trash sits: under Files on the rail; before the account on the phone bar (after Browse).
+    expect(entryNames(rail)).toEqual(["Projects", "HQ", "Discussion", "Files", "Trash, locked"])
+    expect(entryNames(bar)).toEqual(["Projects", "HQ", "Discussion", "Files", "Browse", "Trash, locked"])
     expect(rail.textContent).toMatch(/Trash, locked.*Account slot$/)
   })
 
@@ -145,8 +145,8 @@ describe("Rail — Trash (D2: hidden becomes locked)", () => {
     for (const nav of [bar, rail]) {
       expect(within(nav).getByRole("link", { name: "Trash" })).toHaveAttribute("href", "/dashboard/trash")
     }
-    expect(entryNames(rail)).toEqual(["Projects", "HQ", "Discussion", "Storage", "Trash"])
-    expect(entryNames(bar)).toEqual(["Projects", "HQ", "Discussion", "Storage", "Browse", "Trash"])
+    expect(entryNames(rail)).toEqual(["Projects", "HQ", "Discussion", "Files", "Trash"])
+    expect(entryNames(bar)).toEqual(["Projects", "HQ", "Discussion", "Files", "Browse", "Trash"])
     expect(document.querySelector('[data-slot="lock-badge"]')).toBeNull()
   })
 
@@ -240,7 +240,7 @@ describe("Browse sheet — the same pages as HQ (D2, D5)", () => {
     expect(locked).toHaveAccessibleDescription(expected)
     // A second way in is said, as on HQ.
     expect(within(sheet).getByRole("link", { name: "Files, locked" })).toHaveAccessibleDescription(
-      /Your own files are under Storage\. Ask Minh Tran\.$/
+      /Your own files open from Files in the navigation\. Ask Minh Tran\.$/
     )
   })
 

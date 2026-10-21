@@ -410,7 +410,7 @@ export function ProjectFields({
                 </span>
                 <span className="flex flex-col">
                   <span className="text-sm font-medium">New Project</span>
-                  <span className="text-xs text-muted-foreground">Create a new project folder</span>
+                  <span className="text-xs text-muted-foreground">Inside this brand — holds tasks</span>
                 </span>
               </button>
             ) : (

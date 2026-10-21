@@ -168,9 +168,9 @@ describe("HQ — help tips", () => {
 
     expect(screen.getByRole("heading", { name: "Your headquarters." })).toBeVisible()
     expect(screen.getByRole("button", { name: "About HQ" })).toHaveAccessibleDescription(
-      "Your team's back-office. Nothing here is ever visible to clients or guests."
+      "Your agency's back-office. Nothing here is ever visible to clients or guests."
     )
-    expect(screen.getByText(/^Your team's back-office\./)).not.toBeVisible()
+    expect(screen.getByText(/^Your agency's back-office\./)).not.toBeVisible()
     expect(screen.getByText("Private · team only")).toBeVisible()
   })
 
@@ -203,9 +203,9 @@ describe("HQ — help tips", () => {
     await renderHq()
     const production = screen.getByRole("region", { name: "Production" })
 
-    const taskBoard = within(production).getByRole("link", { name: "Task Board" })
+    const taskBoard = within(production).getByRole("link", { name: "Global View" })
     expect(taskBoard).toHaveAttribute("href", "/dashboard/tasks")
-    const tip = within(production).getByRole("button", { name: "About Task Board" })
+    const tip = within(production).getByRole("button", { name: "About Global View" })
     expect(tip).toHaveAccessibleDescription("Every task, stage by stage")
     expect(within(production).getByText("Every task, stage by stage")).not.toBeVisible()
 
@@ -225,11 +225,11 @@ describe("HQ — help tips", () => {
 })
 
 describe("HQ — groups (D5)", () => {
-  it("Production lists Task Board, Task Requests, Brands, Files and Calendar, in that order, and is always open", async () => {
+  it("Production lists Global View, Task Requests, Brands, Files and Calendar, in that order, and is always open", async () => {
     await renderHq()
     const production = screen.getByRole("region", { name: "Production" })
     expect(within(production).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "Task Board",
+      "Global View",
       "Task Requests",
       "Brands",
       "Files",
@@ -247,16 +247,16 @@ describe("HQ — groups (D5)", () => {
     expect(within(admin).getByText("10 pages")).toBeVisible()
     expect(within(admin).getByRole("list")).toBeVisible()
     expect(within(admin).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "Team Members",
-      "Team Performance",
+      "Members",
+      "Workload",
       "Invitations",
       "Salary",
-      "Reports & Analytics",
+      "Reports & analytics",
       "Availability",
-      "Workspace",
-      "Team",
-      "Audit log",
-      "Billing",
+      "Folder settings",
+      "Agency settings",
+      "Activity log",
+      "Plans & Billing",
     ])
   })
 
@@ -340,7 +340,7 @@ describe("HQ — locked tiles (D2)", () => {
     const names = within(production)
       .getAllByRole("link")
       .map((link) => link.textContent)
-    expect(names).toEqual(["Task Board", "Task Requests, locked", "Brands, locked", "Files, locked", "Calendar"])
+    expect(names).toEqual(["Global View", "Task Requests, locked", "Brands, locked", "Files, locked", "Calendar"])
   })
 
   it("the tile's one (?) holds the hint, the reason and who to ask; the locked name carries the same description", async () => {
@@ -359,8 +359,8 @@ describe("HQ — locked tiles (D2)", () => {
     // A page with a second way in says so.
     const files = screen.getByRole("link", { name: "Files, locked" })
     expect(files).toHaveAccessibleDescription(
-      "Storage Management Locked: open to the Owners and Supervisors of Tháng 9/2026. Your own files are under " +
-        "Storage. Ask Minh Tran."
+      "Every file, brand by brand Locked: open to the Owners and Supervisors of Tháng 9/2026. Your own files open " +
+        "from Files in the navigation. Ask Minh Tran."
     )
   })
 
@@ -484,7 +484,7 @@ describe("HQ — not known yet", () => {
     await renderHq()
     const production = screen.getByRole("region", { name: "Production" })
     // No rule at all: open right away.
-    expect(within(production).getByRole("link", { name: "Task Board" })).toBeInTheDocument()
+    expect(within(production).getByRole("link", { name: "Global View" })).toBeInTheDocument()
     for (const label of ["Task Requests", "Calendar"]) {
       expect(within(production).queryByRole("link", { name: new RegExp(`^${label}`) })).not.toBeInTheDocument()
       const tile = tileOf(within(production).getByText(label))

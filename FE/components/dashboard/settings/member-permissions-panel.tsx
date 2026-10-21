@@ -14,7 +14,7 @@ const LABELS: Record<AccessPermission, string> = {
   VIEW_WORKLOAD: "Workload", VIEW_CALENDAR: "Calendar", VIEW_ANALYTICS: "Analytics", VIEW_MONEY: "Money",
   EDIT_BRIEF: "Edit Brief", EDIT_LINKS: "Edit Links", EDIT_CONTACTS: "Edit Client contacts",
 }
-const MODES: Record<AccessMode, string> = { OFF: "Off", OWN: "Own tasks", PROJECTS: "Selected projects", WORKSPACE: "Whole workspace" }
+const MODES: Record<AccessMode, string> = { OFF: "Off", OWN: "Own tasks", PROJECTS: "Selected projects", WORKSPACE: "Whole folder" }
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm"
 type Option = { id: number; name: string; parentId?: number | null }
 type Save = (action: () => Promise<{ data: MemberAccessResponse }>) => Promise<void>
@@ -58,7 +58,7 @@ function PermissionRow({ member, permission, current, owner, caller, projects, b
         <option value="OFF">Off</option>
         {ownAllowed && <option value="OWN">Own tasks</option>}
         {(canProjects || mode === "PROJECTS") && <option value="PROJECTS" disabled={!canProjects}>Selected projects</option>}
-        {(canWorkspace || mode === "WORKSPACE") && <option value="WORKSPACE" disabled={!canWorkspace}>Whole workspace</option>}
+        {(canWorkspace || mode === "WORKSPACE") && <option value="WORKSPACE" disabled={!canWorkspace}>Whole folder</option>}
       </select>
       {mode === "PROJECTS" && <ProjectChoices options={available} value={ids} onChange={setIds} disabled={busy} />}
       {!owner && current.ownerRow && <p className="text-xs text-muted-foreground">The Owner&apos;s setting takes priority over your grant.</p>}
@@ -99,7 +99,7 @@ function SupervisorControls({ member, members, projects, workspaceId, save, busy
       </fieldset>
       <select aria-label="Maximum delegated scope" className={selectClass} disabled={busy} value={delegation.maxMode}
         onChange={(e) => setDraft({ ...delegation, maxMode: e.target.value as SetDelegationRequest["maxMode"] })}>
-        <option value="OWN">Own tasks (view permissions only)</option><option value="PROJECTS">Selected projects</option><option value="WORKSPACE">Whole workspace</option>
+        <option value="OWN">Own tasks (view permissions only)</option><option value="PROJECTS">Selected projects</option><option value="WORKSPACE">Whole folder</option>
       </select>
       {delegation.maxMode === "PROJECTS" && <ProjectChoices options={projects} value={delegation.clientIds ?? []} onChange={(clientIds) => setDraft({ ...delegation, clientIds })} disabled={busy} />}
       <label className="flex gap-2 text-sm"><input type="checkbox" disabled={busy} checked={delegation.allEditors}
@@ -159,10 +159,10 @@ function PermissionPanel({ workspaceId }: { workspaceId: string }) {
       ]} />
     </div>
     {error && <FormAlert variant="error">{error}</FormAlert>}
-    {!rows && !error && <p role="status">Loading permissions…</p>}
+    {!rows && !error && <p role="status">Loading…</p>}
     {rows?.map((member) => <details key={member.userId} className="rounded-xl border p-4">
       <summary className="cursor-pointer text-sm font-semibold">{member.name ?? member.username ?? "Member"} · {member.businessRole === "OWNER" ? "Owner" : member.businessRole === "SUPERVISOR" ? "Supervisor" : "Editor"}</summary>
-      {member.role === "OWNER" ? <p className="mt-3 text-sm text-muted-foreground">The workspace Owner always has full access.</p> : <>
+      {member.role === "OWNER" ? <p className="mt-3 text-sm text-muted-foreground">The folder&apos;s Owner always has full access.</p> : <>
         {(Object.entries(member.permissions) as [AccessPermission, MemberPermissionView][]).filter(([key]) => owner || access.delegation?.allowedPermissions.includes(key)).map(([permission, current]) =>
           <PermissionRow key={`${permission}:${JSON.stringify(current)}`} {...{ member, permission, current, owner, caller: access, projects, busy, save, workspaceId }} />)}
         {owner && member.role === "ADMIN" && <SupervisorControls key={JSON.stringify([member.managedProjectIds, member.delegation])} {...{ member, members: rows, projects, workspaceId, save, busy }} />}

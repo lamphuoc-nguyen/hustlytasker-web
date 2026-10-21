@@ -82,9 +82,9 @@ function lockedReason(label: string, who: PageViewer): string {
 }
 
 describe("HQ groups (D5)", () => {
-  it("Production holds Task Board, Task Requests, Brands, Files and Calendar, in that order", () => {
+  it("Production holds Global View, Task Requests, Brands, Files and Calendar, in that order", () => {
     expect(navItemsInGroup("production").map((entry) => entry.label)).toEqual([
-      "Task Board",
+      "Global View",
       "Task Requests",
       "Brands",
       "Files",
@@ -95,16 +95,16 @@ describe("HQ groups (D5)", () => {
   it("Admin holds every other page; no page is in both or in neither", () => {
     const admin = navItemsInGroup("admin").map((entry) => entry.label)
     expect(admin).toEqual([
-      "Team Members",
-      "Team Performance",
+      "Members",
+      "Workload",
       "Invitations",
       "Salary",
-      "Reports & Analytics",
+      "Reports & analytics",
       "Availability",
-      "Workspace",
-      "Team",
-      "Audit log",
-      "Billing",
+      "Folder settings",
+      "Agency settings",
+      "Activity log",
+      "Plans & Billing",
     ])
     expect(admin.length + navItemsInGroup("production").length).toBe(allNavItems.length)
     expect(allNavItems).toEqual([...workspaceNav, ...supportNav])
@@ -132,24 +132,24 @@ describe("pageAccess — the viewer matrix", () => {
   it("an Editor: the manager pages lock with the menu rule, Salary is My pay, the rest stays open", () => {
     const who = viewer({ access: access({ VIEW_CALENDAR: "OWN" }), askNames: ["Minh"] })
     expect(kinds(who)).toEqual({
-      "Task Board": "open",
+      "Global View": "open",
       "Task Requests": "locked",
-      "Team Members": "open",
-      "Team Performance": "locked",
+      "Members": "open",
+      "Workload": "locked",
       Invitations: "locked",
       Salary: "myPay",
       Brands: "locked",
       Files: "locked",
-      "Reports & Analytics": "locked",
+      "Reports & analytics": "locked",
       Calendar: "open",
       Availability: "open",
-      Workspace: "open",
-      Team: "open",
-      "Audit log": "locked",
-      Billing: "open",
+      "Folder settings": "open",
+      "Agency settings": "open",
+      "Activity log": "locked",
+      "Plans & Billing": "open",
     })
     expect(lockedReason("Task Requests", who)).toBe("Locked: open to the Owners and Supervisors of Tháng 9/2026.")
-    expect(lockedReason("Audit log", who)).toBe(
+    expect(lockedReason("Activity log", who)).toBe(
       "Locked: open to the Owners and Supervisors of Tháng 9/2026, and to agency Owners and Admins."
     )
     expect(pageAccess(item("Brands"), who)).toEqual({
@@ -169,10 +169,10 @@ describe("pageAccess — the viewer matrix", () => {
     }
   })
 
-  it("a Supervisor without Workload locks Team Performance; Money opens Reports for a board manager", () => {
+  it("a Supervisor without Workload locks Workload; Money opens Reports for a board manager", () => {
     const who = viewer({ canManageWorkspace: true, access: access({ VIEW_MONEY: "WORKSPACE" }) })
-    expect(lockedReason("Team Performance", who)).toBe("Locked: open to people with Workload access on Tháng 9/2026.")
-    expect(pageAccess(item("Reports & Analytics"), who).kind).toBe("open")
+    expect(lockedReason("Workload", who)).toBe("Locked: open to people with Workload access on Tháng 9/2026.")
+    expect(pageAccess(item("Reports & analytics"), who).kind).toBe("open")
     // Not an agency admin: never a payroll reader, so My pay — even with Money.
     expect(pageAccess(item("Salary"), who).kind).toBe("myPay")
   })
@@ -181,14 +181,14 @@ describe("pageAccess — the viewer matrix", () => {
     // Money on selected projects is Money access, but not on the whole board: the reason must say which one opens it.
     for (const money of ["OWN", "PROJECTS"] as const) {
       const who = viewer({ canManageWorkspace: true, access: access({ VIEW_MONEY: money }) })
-      expect(lockedReason("Reports & Analytics", who)).toBe(
+      expect(lockedReason("Reports & analytics", who)).toBe(
         "Locked: open to people with Analytics access on Tháng 9/2026, and to its Owners and Supervisors or agency " +
-          "Owners and Admins with Money access on the whole board."
+          "Owners and Admins with Money access on the whole folder."
       )
     }
     // Analytics alone opens it.
     expect(
-      pageAccess(item("Reports & Analytics"), viewer({ canManageWorkspace: true, access: access({ VIEW_ANALYTICS: "OWN" }) }))
+      pageAccess(item("Reports & analytics"), viewer({ canManageWorkspace: true, access: access({ VIEW_ANALYTICS: "OWN" }) }))
         .kind
     ).toBe("open")
   })
@@ -198,13 +198,13 @@ describe("pageAccess — the viewer matrix", () => {
     // The route opens the full Salary page read-only for this reader (salary-route.tsx), so no menu locks it.
     expect(pageAccess(item("Salary"), who)).toEqual({ kind: "open" })
     expect(pageAccess(item("Salary"), { ...who, hasFullAccess: "unknown" }).kind).toBe("open")
-    expect(pageAccess(item("Audit log"), who).kind).toBe("open")
-    expect(pageAccess(item("Reports & Analytics"), who).kind).toBe("locked")
+    expect(pageAccess(item("Activity log"), who).kind).toBe("open")
+    expect(pageAccess(item("Reports & analytics"), who).kind).toBe("locked")
   })
 
-  it("says \"this board\" when the board's name isn't known", () => {
+  it("says \"this folder\" when the folder's name isn't known", () => {
     expect(lockedReason("Invitations", viewer({ boardName: null }))).toBe(
-      "Locked: open to the Owners and Supervisors of this board."
+      "Locked: open to the Owners and Supervisors of this folder."
     )
   })
 
@@ -212,16 +212,16 @@ describe("pageAccess — the viewer matrix", () => {
     const loading = viewer({ hasFullAccess: "unknown", access: null, payrollReader: "unknown" })
     const result = kinds(loading)
     // Pages with no rule at all are open right away.
-    for (const label of ["Task Board", "Team Members", "Availability", "Workspace", "Team", "Billing"]) {
+    for (const label of ["Global View", "Members", "Availability", "Folder settings", "Agency settings", "Plans & Billing"]) {
       expect(result[label]).toBe("open")
     }
-    for (const label of ["Task Requests", "Invitations", "Brands", "Files", "Audit log", "Salary"]) {
+    for (const label of ["Task Requests", "Invitations", "Brands", "Files", "Activity log", "Salary"]) {
       expect(result[label]).toBe("unknown")
     }
     // A full-access account still waits for the board access before a view page opens or locks.
     const fullAccess = viewer({ hasFullAccess: true, access: undefined, payrollReader: false })
     expect(pageAccess(item("Calendar"), fullAccess).kind).toBe("unknown")
-    expect(pageAccess(item("Team Performance"), fullAccess).kind).toBe("unknown")
+    expect(pageAccess(item("Workload"), fullAccess).kind).toBe("unknown")
     expect(pageAccess(item("Brands"), fullAccess).kind).toBe("open")
   })
 })
@@ -281,7 +281,7 @@ describe("the locked tip sentence", () => {
     const result = pageAccess(files, who)
     if (result.kind !== "locked") throw new Error("Files should be locked for an Editor")
     expect(lockedSentence(files, result)).toBe(
-      "Locked: open to the Owners and Supervisors of Tháng 9/2026. Your own files are under Storage. Ask Minh or Lan."
+      "Locked: open to the Owners and Supervisors of Tháng 9/2026. Your own files open from Files in the navigation. Ask Minh or Lan."
     )
   })
 

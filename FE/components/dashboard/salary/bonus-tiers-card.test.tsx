@@ -110,13 +110,13 @@ describe("BonusTiersCard", () => {
     render(<BonusTiersCard profileId="p-1" canEdit={false} />)
     expect(await screen.findByText("No bonus tiers: nobody gets a bonus.")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Save tiers" })).not.toBeInTheDocument()
-    expect(screen.getByText("Only the team's owner or admins can change bonus tiers.")).toBeVisible()
+    expect(screen.getByText("Only the agency's Owner or Admins can change bonus tiers.")).toBeVisible()
   })
 
   it("explains how tiers work behind the title's (?), not under it", async () => {
     render(<BonusTiersCard profileId="p-1" canEdit />)
     const about =
-      "When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier's percent of their base, rank 2 the next, and so on. Shared by every workspace of the team."
+      "When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier's percent of their base, rank 2 the next, and so on. Shared by every folder of the agency."
     expect(screen.getByRole("button", { name: "About Bonus tiers" })).toHaveAccessibleDescription(about)
     expect(screen.getByText(about)).not.toBeVisible()
     expect(screen.getByRole("heading", { name: "Bonus tiers" })).toBeInTheDocument()
@@ -127,7 +127,7 @@ describe("BonusTiersCard", () => {
       .mockRejectedValueOnce(new ApiError(403, "Không có quyền", 1102))
       .mockResolvedValueOnce(okResponse(CONFIG))
     render(<BonusTiersCard profileId="p-1" canEdit />)
-    expect(await screen.findByText("Only the team's owner or admins can do this.")).toBeInTheDocument()
+    expect(await screen.findByText("Only the agency's Owner or Admins can do this.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(await screen.findByLabelText("Rank 1")).toBeInTheDocument()
   })

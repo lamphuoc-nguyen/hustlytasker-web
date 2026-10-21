@@ -100,7 +100,7 @@ describe("FinanceReportView — by payroll period (round C)", () => {
     vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
     render(<FinanceReportView />)
     expect(await screen.findByText("Loose cut")).toBeInTheDocument()
-    expect(screen.getByText("Showing Whole workspace (no payroll period yet)")).toBeInTheDocument()
+    expect(screen.getByText("Showing Whole folder (no payroll period yet)")).toBeInTheDocument()
   })
 
   it("explains revenue behind the title's (?) and prints only what the figures leave out", async () => {

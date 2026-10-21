@@ -360,7 +360,7 @@ export function ShareLinksList({
     return (
       <div className="flex flex-1 items-center justify-center gap-2 px-6 py-12 text-sm text-muted-foreground">
         <Spinner className="size-4" />
-        Loading share links...
+        Loading…
       </div>
     )
   }
@@ -386,7 +386,7 @@ export function ShareLinksList({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-foreground">{link.name || "Untitled link"}</p>
               <p className="truncate font-mono text-xs text-muted-foreground">{link.url}</p>
-              <p className="truncate text-[11px] text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 Created {formatDateLabel(link.createdAt)} · {link.viewCount}{" "}
                 {link.viewCount === 1 ? "view" : "views"}
                 {link.hasPassword ? " · Password protected" : ""}

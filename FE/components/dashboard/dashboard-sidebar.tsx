@@ -209,8 +209,8 @@ export default function DashboardSidebar({ pages, account }: DashboardSidebarPro
       active: section === "discussion",
     },
   ]
-  // Storage is every member's: an editor reads the files of their own projects and tasks (the server cuts the tree).
-  const storageItem: RailItem = { key: "storage", label: "Storage", icon: FolderOpen, href: FILES_HREF, active: section === "storage" }
+  // Files is every member's: an editor reads the files of their own projects and tasks (the server cuts the tree).
+  const storageItem: RailItem = { key: "storage", label: "Files", icon: FolderOpen, href: FILES_HREF, active: section === "storage" }
   const trashItem: RailItem | null =
     trashAccess.kind === "open"
       ? { key: "trash", label: "Trash", icon: Trash2, href: TRASH_HREF, active: section === "trash" }

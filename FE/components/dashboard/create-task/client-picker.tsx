@@ -191,7 +191,7 @@ export default function ClientPicker({
 
       <ComboboxContent>
         <ComboboxInput showTrigger={false} placeholder="Search or create a client..." className="mb-1" />
-        {loading && <p className="px-2 py-1.5 text-xs text-muted-foreground">Loading clients...</p>}
+        {loading && <p className="px-2 py-1.5 text-xs text-muted-foreground">Loading…</p>}
         {error && <p className="px-2 py-1.5 text-xs text-destructive">{error}</p>}
         <ComboboxEmpty>{loading || error ? null : "No brands found."}</ComboboxEmpty>
         <ComboboxList className="max-h-[172px] overflow-y-auto">

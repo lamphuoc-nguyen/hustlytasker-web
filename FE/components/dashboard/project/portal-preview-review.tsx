@@ -76,11 +76,11 @@ export default function PortalPreviewReview({
           <p className="text-xs text-muted-foreground">{projectName}</p>
           <h2 className="flex flex-wrap items-center gap-2 font-heading text-xl font-semibold">
             {task.title}
-            <span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground">
+            <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
               V{task.deliverable?.versionNumber ?? 1}
             </span>
             {/* The badge is the piece's state, which every link shows — "Your approval" is only one of them. */}
-            <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", PORTAL_STATUS_STYLES[task.status])}>
+            <span className={cn("rounded px-1.5 py-0.5 text-xs font-medium", PORTAL_STATUS_STYLES[task.status])}>
               {PORTAL_DELIVERABLE_BADGES[task.status]}
             </span>
           </h2>
@@ -128,11 +128,11 @@ export default function PortalPreviewReview({
                 Sample preview
               </span>
             </span>
-            <span className="absolute bottom-2 left-3 text-[11px] text-muted-foreground">Preview content · sample frame</span>
+            <span className="absolute bottom-2 left-3 text-xs text-muted-foreground">Preview content · sample frame</span>
           </div>
           {/* The transport, drawn at a fixed position: there is no media to play, and a dead scrubber that moved
               would suggest otherwise. */}
-          <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
             <Play className="size-3.5 shrink-0" aria-hidden />
             <span className="relative h-1 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
               <span className="absolute inset-y-0 left-0 w-[43%] rounded-full bg-primary" />
@@ -167,7 +167,7 @@ export default function PortalPreviewReview({
           </div>
           {/* What a Viewer link can't do is its state, so it stays printed. */}
           {!canComment && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               A Viewer link only watches — no comment, section, drawing or compare.
             </p>
           )}
@@ -183,7 +183,7 @@ export default function PortalPreviewReview({
               Transcript
             </span>
           </div>
-          <div className="flex gap-2 border-b border-border px-3 py-1.5 text-[11px]">
+          <div className="flex gap-2 border-b border-border px-3 py-1.5 text-xs">
             {(
               [
                 ["all", `All ${SAMPLE_COMMENTS.length}`],
@@ -205,18 +205,18 @@ export default function PortalPreviewReview({
             {shown.map((c) => (
               <li key={c.body} className="flex flex-col gap-1 text-xs">
                 <span className="flex items-center gap-2">
-                  <span className="flex size-6 items-center justify-center rounded-full bg-secondary text-[10px] font-semibold">
+                  <span className="flex size-6 items-center justify-center rounded-full bg-secondary text-xs font-semibold">
                     {getInitials(c.who)}
                   </span>
                   <span className="flex flex-col">
                     <span className="font-medium">{c.who}</span>
-                    <span className="text-[10px] text-muted-foreground">Client feedback · sample</span>
+                    <span className="text-xs text-muted-foreground">Client feedback · sample</span>
                   </span>
                 </span>
-                <span className="w-fit rounded bg-secondary px-1.5 py-0.5 text-[10px]">{c.at}</span>
+                <span className="w-fit rounded bg-secondary px-1.5 py-0.5 text-xs">{c.at}</span>
                 <span>{c.body}</span>
                 {canComment && (
-                  <span className="flex gap-2 text-[11px] text-muted-foreground">
+                  <span className="flex gap-2 text-xs text-muted-foreground">
                     <button type="button" onClick={() => sample("Reply")}>
                       Reply
                     </button>
@@ -247,7 +247,7 @@ export default function PortalPreviewReview({
               </Button>
             </form>
           ) : (
-            <p className="mt-auto border-t border-border p-3 text-[11px] text-muted-foreground">
+            <p className="mt-auto border-t border-border p-3 text-xs text-muted-foreground">
               A Viewer link reads comments but can&apos;t write any.
             </p>
           )}

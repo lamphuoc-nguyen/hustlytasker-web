@@ -50,8 +50,11 @@ import { HelpTip } from "@/components/ui/help-tip"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 
-/** Table A, E1 (API `TaskSyncServiceImpl.applyReadyTable`): with C1 on, a cut finished before Start → Overdue, managers told. */
-export const EARLY_UPLOAD_HELP = "Uploading before Start moves the task to Overdue and tells your manager."
+/**
+ * Table A, E1 (API `TaskSyncServiceImpl.applyReadyTable`): with C1 on, a cut that is READY while the task is still
+ * Assigned → Overdue, managers told. Uploading alone doesn't move it: Start pressed while the cut processes wins.
+ */
+export const EARLY_UPLOAD_HELP = "A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
 const UPLOAD_KIND_HELP = "Upload a video or PDF for review."
 
 export function EmptyState({
@@ -249,7 +252,7 @@ export function PendingReopenNotice({ reopensAt }: { reopensAt: string | null })
       role="status"
       className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-sm"
     >
-      <MessageSquareWarning className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+      <MessageSquareWarning className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
       <span>
         Your client left comments without pressing Request changes. Unless they add more, this task reopens for changes
         at <strong>{time}</strong> (Vietnam time) — {CLIENT_FEEDBACK_REOPEN_DELAY_MINUTES} minutes after their last one
@@ -357,7 +360,7 @@ export function ProcessingState({
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {formatBytes(progress!.loadedBytes)} / {formatBytes(progress!.totalBytes)} ({pct}%)
           </p>
         </div>
@@ -401,7 +404,7 @@ const S = TASK_STATUS_LABELS
 const NOT_STARTED: ReadonlySet<string> = new Set(["Nhận task", "Đã nhận task"])
 const C1_SWITCH = "“Move to review when a cut is ready”"
 const T3_SWITCH = "“Submit revised versions automatically”"
-const T3_WHO = "you are the task's Editor, or an Owner or Supervisor of this board"
+const T3_WHO = "you are the task's Editor, or an Owner or Supervisor of this folder"
 
 /**
  * What a new version does to a task the client asked to change, once it is ready — the copy behind the banner's (?).
@@ -492,7 +495,7 @@ export function ClientReviewBanner({
     const note = currentPortalNote(task)
     return (
       <div className={cn("flex gap-3 border border-amber-500/30 bg-amber-500/5", box)}>
-        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-sm font-medium text-foreground">
             Client requested changes{when && <span className="font-normal text-muted-foreground"> · {when}</span>}
@@ -713,7 +716,7 @@ export function ClientLinkDialog({
               </Button>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Send it separately from the link. Changing or removing it signs out everyone who unlocked before.
           </p>
         </div>

@@ -288,7 +288,7 @@ export default function DiscussionsView({
 
             {/* With nothing written anywhere yet, the Brands tree below is where to start — no empty heading above it. */}
             {!(channels?.length === 0 && brandTree.length > 0 && !needle) && (
-              <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+              <p className="mt-2 px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Conversations
               </p>
             )}
@@ -319,7 +319,7 @@ export default function DiscussionsView({
 
             {brandTree.length > 0 && (
               <>
-                <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <p className="mt-2 px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                   Brands
                 </p>
                 {brandTree.map((brand) => {
@@ -360,7 +360,7 @@ export default function DiscussionsView({
 
             {startable.length > 0 && (
               <>
-                <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <p className="mt-2 px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                   Start a conversation
                 </p>
                 {startable.map((s) => (
@@ -544,7 +544,7 @@ function ListItem({
         </span>
       </span>
       {unread > 0 && (
-        <span className="mt-0.5 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
+        <span className="mt-0.5 rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground">
           {unread > 99 ? "99+" : unread}
           <span className="sr-only"> unread</span>
         </span>
@@ -599,7 +599,7 @@ function HintedListItem({
       {unread > 0 && (
         <span
           aria-hidden="true"
-          className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground"
+          className="rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground"
         >
           {unread > 99 ? "99+" : unread}
         </span>
@@ -639,13 +639,13 @@ function TreeRow({
       )}
     >
       {avatar ? (
-        <LetterAvatar label={label} className="size-5 text-[10px]" />
+        <LetterAvatar label={label} className="size-5" />
       ) : (
         <Folder className="size-3.5 shrink-0" aria-hidden="true" />
       )}
       <span className={cn("min-w-0 flex-1 truncate", unread > 0 && "font-semibold text-foreground")}>{label}</span>
       {unread > 0 && (
-        <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
+        <span className="rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground">
           {unread > 99 ? "99+" : unread}
           <span className="sr-only"> unread</span>
         </span>
@@ -745,7 +745,7 @@ function FeedPane({
               <ChannelIcon kind={channel.kind} />
               {channel.title}
             </button>
-            {channel.guestsCanSee && <span className="rounded bg-amber-500/15 px-1 text-[10px]">Client</span>}
+            {channel.guestsCanSee && <span className="rounded bg-amber-500/15 px-1 text-xs">Client</span>}
             <span aria-hidden>·</span>
             <span className="font-medium text-foreground/80">{authorName(message)}</span>
             <span aria-hidden>·</span>

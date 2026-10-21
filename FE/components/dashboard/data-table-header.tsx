@@ -187,7 +187,7 @@ export default function DataTableHeader({
     <div
       style={{ gridTemplateColumns: layout.gridTemplateColumns }}
       className={cn(
-        "grid items-stretch border-b border-border text-[11px] font-semibold tracking-wide text-muted-foreground uppercase",
+        "grid items-stretch border-b border-border text-xs font-semibold tracking-wide text-muted-foreground uppercase",
         // A resize drag can start on one heading and finish over another; suppressing selection
         // everywhere stops the whole row highlighting blue on the way past.
         resizing && "select-none",

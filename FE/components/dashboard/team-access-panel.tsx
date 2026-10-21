@@ -41,15 +41,15 @@ import {
 
 /** Cross-team error codes (ErrorCode 1116–1124) plus the seat cap an approval can hit. */
 const ACCESS_ERROR_MESSAGES: Record<number, string> = {
-  1116: "They're the only owner of a workspace in this team. Make someone else owner there first.",
-  1118: "You already have a pending request for that team.",
+  1116: "They're the only Owner of a folder in this agency. Make someone else Owner there first.",
+  1118: "You already have a pending request for that agency.",
   1119: "You already have 5 pending requests. Wait for one to be answered first.",
   1120: "That request no longer exists.",
   1121: "That request was already answered.",
-  1122: "They no longer have access to this team.",
-  1123: "They're this team's last owner, so they can't be removed.",
+  1122: "They no longer have access to this agency.",
+  1123: "They're this agency's last Owner, so they can't be removed.",
   1124: "You can't remove someone whose role is above yours.",
-  1273: "Your plan has no seats left. Add seats in Billing, then approve again.",
+  1273: "Your plan has no seats left. Add seats in Plans & Billing, then approve again.",
 }
 
 function accessErrorMessage(err: unknown, fallback: string, overrides: Record<number, string> = {}): string {
@@ -101,7 +101,7 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
         setLoadError(null)
       })
       .catch((err) => {
-        if (!cancelled) setLoadError(err instanceof ApiError ? err.message : "Couldn't load team access.")
+        if (!cancelled) setLoadError(err instanceof ApiError ? err.message : "Couldn't load agency access.")
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -173,7 +173,7 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
         member.userId
       )
     } catch {
-      result = { owed: [], unchecked: [`${profile.name}'s workspaces`] }
+      result = { owed: [], unchecked: [`${profile.name}'s folders`] }
     }
     // Remove was pressed on someone else meanwhile: their check is the one on screen.
     if (seq !== removalCheckSeq.current) return
@@ -212,11 +212,11 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
             <div className="flex items-center gap-1.5">
               <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                 <KeyRound className="size-4" />
-                Team ID
+                Agency ID
               </h2>
               <HelpTip
-                topic="Team ID"
-                content={`Someone who runs another team can use this ID to request access to ${profile.name}. Approved people join as users — they still need a workspace invite to see any tasks.`}
+                topic="Agency ID"
+                content={`Someone who runs another agency can use this ID to request access to ${profile.name}. Approved people join as users — they still need a folder invite to see any tasks.`}
               />
             </div>
             <div className="flex items-center gap-2">
@@ -251,7 +251,7 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
                   />
                 </div>
                 {loading ? (
-                  <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading requests...</p>
+                  <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading…</p>
                 ) : requests.length === 0 ? (
                   <div className="flex flex-col items-center gap-2 px-5 py-8 text-center">
                     <Inbox className="size-6 text-muted-foreground" />
@@ -299,11 +299,11 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
                   <h2 className="text-sm font-semibold text-foreground">People with access</h2>
                   <HelpTip
                     topic="People with access"
-                    content={`Everyone in ${profile.name}. Removing someone also removes them from every workspace in it.`}
+                    content={`Everyone in ${profile.name}. Removing someone also removes them from every folder in it.`}
                   />
                 </div>
                 {loading ? (
-                  <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading people...</p>
+                  <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading…</p>
                 ) : (
                   <div className="flex flex-col divide-y divide-border">
                     {sortedMembers.map((member) => {
@@ -386,10 +386,10 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
       {canRequest && (
         <Card className="flex items-center justify-between gap-4 p-5">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-sm font-semibold text-foreground">Join another team</h2>
+            <h2 className="text-sm font-semibold text-foreground">Join another agency</h2>
             <HelpTip
-              topic="Join another team"
-              content="Ask for access with that team's ID. One of its admins has to approve it."
+              topic="Join another agency"
+              content="Ask for access with that agency's ID. One of its Owners or Admins has to approve it."
             />
           </div>
           <RequestAccessDialog />
@@ -418,11 +418,11 @@ function RequestAccessDialog() {
       toast.add({
         type: "success",
         title: "Request sent",
-        description: "Their admins aren't notified automatically, so let them know it's waiting.",
+        description: "Their Owners and Admins aren't notified automatically, so let them know it's waiting.",
       })
     } catch (err) {
       // 1120 here also covers "not an owner or admin anywhere", but this dialog is only shown to those who are.
-      setError(accessErrorMessage(err, "Couldn't send the request.", { 1120: "No team found with that ID." }))
+      setError(accessErrorMessage(err, "Couldn't send the request.", { 1120: "No agency found with that ID." }))
     } finally {
       setSubmitting(false)
     }
@@ -445,15 +445,15 @@ function RequestAccessDialog() {
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Request access to a team</DialogTitle>
+          <DialogTitle>Request access to an agency</DialogTitle>
           <DialogDescription>
-            Paste the team ID an admin of that team shared with you. You&apos;ll join as a user once they approve.
+            Paste the agency ID an Owner or Admin of that agency shared with you. You&apos;ll join as a user once they approve.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="team-access-id" className="text-sm font-medium text-foreground">
-              Team ID
+              Agency ID
             </label>
             <input
               id="team-access-id"

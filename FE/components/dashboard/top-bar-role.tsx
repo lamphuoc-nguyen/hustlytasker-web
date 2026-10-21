@@ -14,9 +14,9 @@ import { RoleTag, type RoleWord } from "@/components/dashboard/role-tag"
  * WP2.B · "Where am I, and as whom" for the top bar (and, on phones, the account menu's header).
  *
  * Rule (PLAN §5 WP2.B, review #20):
- * - A **board page** shows that board's role: "Editor · Tháng 9/2026".
- * - An **agency-wide page** shows one role when the person holds the same role on every board of the agency
- *   ("Editor · All boards"; with a single board, that board's name), else "Mixed roles".
+ * - A **folder page** shows that folder's role: "Editor · Tháng 9/2026".
+ * - An **agency-wide page** shows one role when the person holds the same role in every folder of the agency
+ *   ("Editor · All folders"; with a single folder, that folder's name), else "Mixed roles".
  *
  * Everything here is display text (owner decision D1): the role word comes from each board's `myRole` through the API's
  * documented mapping, and the (?) lists only the permission keys `access.permissions` carries, with their modes in words.
@@ -58,7 +58,7 @@ export function accessModeWords(view: AccessPermissionView): string | null {
     case "PROJECTS":
       return "Listed projects"
     case "WORKSPACE":
-      return "Whole board"
+      return "Whole folder"
     default:
       return null
   }
@@ -89,7 +89,7 @@ export function askOwnersLine(names: string[], boardName?: string | null): strin
 
 export interface AgencyRoleSummary {
   role: RoleWord
-  /** "All boards", the one board's name, or null for "Mixed roles". */
+  /** "All folders", the one folder's name, or null for "Mixed roles". */
   scope: string | null
   /**
    * "Editor in Tháng 9/2026 · Supervisor in Tháng 10/2026" — only with two boards or more. Boards that share a role are
@@ -113,7 +113,7 @@ export function agencyRoleSummary(boards: Pick<FolderResponse, "name" | "myRole"
   for (const board of known) byRole.set(board.word, [...(byRole.get(board.word) ?? []), board.name])
   const boardsLine = [...byRole].map(([word, names]) => `${word} in ${names.join(", ")}`).join(" · ")
   return byRole.size === 1
-    ? { role: known[0].word, scope: "All boards", boardsLine }
+    ? { role: known[0].word, scope: "All folders", boardsLine }
     : { role: "Mixed roles", scope: null, boardsLine }
 }
 

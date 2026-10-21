@@ -69,7 +69,7 @@ export default function NotFoundView() {
       {/* ── Left panel: copy + actions ── */}
       <div className="flex flex-1 items-center justify-center overflow-y-auto bg-white px-6 py-12 md:px-14">
         <div className="w-full max-w-md">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-gray-500">
             Error 404
           </span>
           <h1 className="mt-5 text-[34px] font-bold leading-tight tracking-tight text-gray-900 font-heading sm:text-[40px]">

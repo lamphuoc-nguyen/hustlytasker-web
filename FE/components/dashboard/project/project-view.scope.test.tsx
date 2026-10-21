@@ -459,7 +459,7 @@ describe("project page — tasks first (WP2.D)", () => {
     expect(panel).not.toBeVisible()
     // Nothing that sets the project up stands between the project card and the tasks.
     expect(screen.queryByRole("region", { name: "Setup" })).not.toBeInTheDocument()
-    expect(screen.queryByText("Folders waiting for setup")).not.toBeInTheDocument()
+    expect(screen.queryByText("Sub projects waiting for setup")).not.toBeInTheDocument()
     expect(screen.queryByText("This is a sample project")).not.toBeInTheDocument()
   })
 
@@ -469,7 +469,7 @@ describe("project page — tasks first (WP2.D)", () => {
 
     expect(screen.getByRole("button", { name: "Setup (3)" })).toHaveAttribute("aria-expanded", "true")
     const panel = screen.getByRole("region", { name: "Setup" })
-    expect(within(panel).getByRole("heading", { name: "Folders waiting for setup" })).toHaveClass("type-section")
+    expect(within(panel).getByRole("heading", { name: "Sub projects waiting for setup" })).toHaveClass("type-section")
     expect(within(panel).getByRole("heading", { name: "This is a sample project" })).toHaveClass("type-section")
     expect(within(panel).getByLabelText("Client revisions")).toBeInTheDocument()
     expect(within(panel).getByRole("button", { name: "Remove sample" })).toBeInTheDocument()
@@ -486,7 +486,7 @@ describe("project page — tasks first (WP2.D)", () => {
 
     expect(screen.queryByRole("button", { name: /^Setup/ })).not.toBeInTheDocument()
     expect(container.querySelector('[aria-label="Setup"]')).toBeNull()
-    expect(screen.queryByText("Folders waiting for setup")).not.toBeInTheDocument()
+    expect(screen.queryByText("Sub projects waiting for setup")).not.toBeInTheDocument()
     expect(screen.queryByText("This is a sample project")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Remove sample" })).not.toBeInTheDocument()
     // The Sample tag says what it is behind the (?) beside the title — not in a `title=` — without "move it to Trash".
@@ -509,12 +509,12 @@ describe("project page — tasks first (WP2.D)", () => {
 
     const panel = screen.getByRole("region", { name: "Setup" })
     expect(within(panel).getByRole("heading", { name: "This is a sample project" })).toBeInTheDocument()
-    expect(within(panel).queryByText("Folders waiting for setup")).not.toBeInTheDocument()
+    expect(within(panel).queryByText("Sub projects waiting for setup")).not.toBeInTheDocument()
     // Removing the sample still needs the project edit (agency Owner/Admin and board manager), as before.
     expect(within(panel).queryByRole("button", { name: "Remove sample" })).not.toBeInTheDocument()
   })
 
-  it("in a pending sub-folder everyone reads where its content comes from; its setter finds 'Set up folder content' in Setup", async () => {
+  it("in a pending sub-folder everyone reads where its content comes from; its setter finds 'Set up sub project content' in Setup", async () => {
     page.tree = treeOf({ sample: false })
     page.resources = resourcesFor("PENDING")
     await renderProjectPage("f-prod")
@@ -523,11 +523,11 @@ describe("project page — tasks first (WP2.D)", () => {
     expect(screen.getByText("Shared from project")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Setup (1)" }))
     const panel = screen.getByRole("region", { name: "Setup" })
-    expect(within(panel).getByText("Shared from project — this folder has no own content yet.")).toBeInTheDocument()
+    expect(within(panel).getByText("Shared from project — this sub project has no own content yet.")).toBeInTheDocument()
     // Outline: the page's one lime button stays New Task.
-    expect(within(panel).getByRole("button", { name: "Set up folder content" })).not.toHaveClass("bg-primary")
+    expect(within(panel).getByRole("button", { name: "Set up sub project content" })).not.toHaveClass("bg-primary")
     // The folders list belongs to the project's top level.
-    expect(within(panel).queryByText("Folders waiting for setup")).not.toBeInTheDocument()
+    expect(within(panel).queryByText("Sub projects waiting for setup")).not.toBeInTheDocument()
     expect(limeButtons().map((button) => button.textContent)).toEqual(["New Task"])
   })
 
@@ -539,7 +539,7 @@ describe("project page — tasks first (WP2.D)", () => {
 
     expect(screen.getByText("Shared from project")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /^Setup/ })).not.toBeInTheDocument()
-    expect(screen.queryByText("Shared from project — this folder has no own content yet.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Shared from project — this sub project has no own content yet.")).not.toBeInTheDocument()
   })
 
   it("in an own-content sub-folder, an Editor holding a Brief edit grant gets 'Setup' (nothing waiting) with Copy from project", async () => {
@@ -554,7 +554,7 @@ describe("project page — tasks first (WP2.D)", () => {
     )
     fireEvent.click(screen.getByRole("button", { name: "Setup" }))
     const panel = screen.getByRole("region", { name: "Setup" })
-    expect(within(panel).getByText("This folder has its own content.")).toBeInTheDocument()
+    expect(within(panel).getByText("This sub project has its own content.")).toBeInTheDocument()
     expect(within(panel).getByRole("button", { name: "Copy from project" })).not.toHaveClass("bg-primary")
   })
 

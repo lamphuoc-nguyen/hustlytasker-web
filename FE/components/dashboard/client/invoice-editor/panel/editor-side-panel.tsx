@@ -246,7 +246,7 @@ function TasksSection({
           <div className="-mx-1.5 flex max-h-[22rem] flex-col overflow-y-auto">
             {groups.map((group) => (
               <div key={group.project} role="group" aria-label={group.project}>
-                <p className="sticky top-0 z-[1] bg-card px-1.5 py-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <p className="sticky top-0 z-[1] bg-card px-1.5 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                   {group.project} · {group.tasks.length}
                 </p>
                 {group.tasks.map((task) => (

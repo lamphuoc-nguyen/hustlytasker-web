@@ -228,7 +228,81 @@ describe("WP1.C — responsibility under the bar, without hovering", () => {
     // Answered, and the person isn't on this board any more.
     vi.mocked(useWorkspaceMembers).mockReturnValue({ members: [MEMBERS[1]], loading: false, error: null })
     view.rerender(<TaskViewHeader task={placed()} projectName={null} canRename={false} onClose={vi.fn()} onRenamed={vi.fn()} />)
-    expect(responsibility()).toHaveTextContent("Assigned to someone not on this board")
+    expect(responsibility()).toHaveTextContent("Assigned to someone not in this folder")
+  })
+})
+
+describe("D13 — a removed person keeps their name, with the marker", () => {
+  const removed = {
+    assigneeRemoved: true,
+    assigneeRemovedFrom: "AGENCY",
+    assigneeRemovedName: "Lan Editor",
+  } as const
+
+  it("names the removed editor with \"Removed from the agency\" and one (?) that says what it means", () => {
+    // The roster no longer has the editor (a removal deletes the member row).
+    vi.mocked(useWorkspaceMembers).mockReturnValue({ members: [MEMBERS[1], MEMBERS[2]], loading: false, error: null })
+    header(placed(removed))
+    const line = responsibility()
+    const chip = within(line).getByText("Assigned to").nextElementSibling as HTMLElement
+    expect(chip).toHaveAttribute("data-slot", "person-chip")
+    expect(chip).toHaveAttribute("data-removed", "AGENCY")
+    expect(chip).toHaveTextContent("Lan Editor · Removed from the agency")
+    expect(line).not.toHaveTextContent("someone not in this folder")
+    expect(within(line).getByText("Managed by").nextElementSibling).toHaveTextContent("Mia")
+    const tips = within(line).getAllByRole("button", { name: /^About / })
+    expect(tips).toHaveLength(1)
+    expect(tips[0]).toHaveAccessibleName("About Removed from the agency")
+    expect(tips[0]).toHaveAccessibleDescription(
+      "Someone no longer in the agency or the folder keeps their name on the task, so the record of who worked on it stays. " +
+        "They no longer get notifications about this task. A folder Owner or Supervisor can assign the task to someone else."
+    )
+  })
+
+  it("on a Completed task the (?) doesn't offer reassigning, which the server refuses until it is reopened", () => {
+    vi.mocked(useWorkspaceMembers).mockReturnValue({ members: [MEMBERS[1], MEMBERS[2]], loading: false, error: null })
+    header(placed({ ...removed, status: "Hoàn tất" }))
+    const tip = within(responsibility()).getByRole("button", { name: "About Removed from the agency" })
+    expect(tip).toHaveAccessibleDescription(/They no longer get notifications about this task\.$/)
+    expect(tip).not.toHaveAccessibleDescription(/assign/i)
+  })
+
+  it("shows the marker while the roster still loads, and even when a roster read earlier still lists the person", () => {
+    vi.mocked(useWorkspaceMembers).mockReturnValue({ members: [], loading: true, error: null })
+    const view = header(placed(removed))
+    expect(responsibility()).toHaveTextContent("Assigned toLELan Editor · Removed from the agency")
+
+    vi.mocked(useWorkspaceMembers).mockReturnValue({ members: MEMBERS, loading: false, error: null })
+    view.rerender(<TaskViewHeader task={placed(removed)} projectName={null} canRename={false} onClose={vi.fn()} onRenamed={vi.fn()} />)
+    expect(within(responsibility()).getByText("Assigned to").nextElementSibling).toHaveTextContent("Lan Editor · Removed from the agency")
+  })
+
+  it("a Manager who only left the folder: the folder wording, and one (?) after the last removed person", () => {
+    vi.mocked(useWorkspaceMembers).mockReturnValue({ members: [MEMBERS[2]], loading: false, error: null })
+    header(placed({ ...removed, managerRemoved: true, managerRemovedFrom: "FOLDER", managerRemovedName: "Mia" }))
+    const line = responsibility()
+    expect(within(line).getByText("Managed by").nextElementSibling).toHaveTextContent("Mia · No longer in the folder")
+    const tips = within(line).getAllByRole("button", { name: /^About / })
+    expect(tips).toHaveLength(1)
+    expect(within(line).getByText("Managed by").parentElement).toContainElement(tips[0])
+    expect(tips[0]).toHaveAccessibleDescription(/assign the task to someone else and pick another Manager\.$/)
+  })
+
+  it("an older API (no fields): as before — the roster decides, and no marker or (?)", () => {
+    vi.mocked(useWorkspaceMembers).mockReturnValue({ members: [MEMBERS[1]], loading: false, error: null })
+    header(placed())
+    expect(responsibility()).toHaveTextContent("Assigned to someone not in this folder")
+    expect(responsibility()).not.toHaveTextContent(/Removed from|No longer in/)
+    expect(within(responsibility()).queryByRole("button", { name: /^About / })).toBeNull()
+  })
+
+  it("the chip never says it is a removed person's turn, even from a roster that still lists them", () => {
+    const review = placed({ status: "Đang thực hiện", managerRemoved: true, managerRemovedFrom: "AGENCY", managerRemovedName: "Mia" })
+    const facts = { viewerId: "owner", isBoardManager: true, members: MEMBERS }
+    expect(taskTurnText(placed({ status: "Đang thực hiện" }), facts)).toBe("with Linh")
+    expect(taskTurnText(placed({ status: "Đang thực hiện", ...removed }), facts)).toBeNull()
+    expect(taskTurnText(placed({ status: "Đã nộp video (nội bộ)" }), facts)).toBe("with Mia")
+    expect(taskTurnText({ ...review, status: "Đã nộp video (nội bộ)" }, facts)).toBeNull()
   })
 })
 

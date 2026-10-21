@@ -96,7 +96,7 @@ function typeKey(row: RequestRow): string {
 // Accept/decline share the tinted-outline look of the dashboard's other
 // approve/deny pairs (guest-requests-card, marketplace-tasks-card).
 const ACCEPT_TONE =
-  "border-emerald-500/40 text-emerald-600 hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-emerald-600 dark:border-emerald-400/40 dark:bg-transparent dark:text-emerald-400 dark:hover:border-emerald-400/60 dark:hover:bg-emerald-400/10 dark:hover:text-emerald-400"
+  "border-emerald-500/40 text-emerald-800 hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-emerald-800 dark:border-emerald-400/40 dark:bg-transparent dark:text-emerald-400 dark:hover:border-emerald-400/60 dark:hover:bg-emerald-400/10 dark:hover:text-emerald-400"
 const DECLINE_TONE =
   "border-destructive/40 text-destructive hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive dark:bg-transparent dark:hover:border-destructive/60 dark:hover:bg-destructive/10"
 
@@ -128,7 +128,7 @@ function DeadlineCell({ iso }: { iso: string | null }) {
           tone === "overdue"
             ? "font-medium text-destructive"
             : tone === "soon"
-              ? "font-medium text-amber-600 dark:text-amber-400"
+              ? "font-medium text-amber-800 dark:text-amber-400"
               : "text-foreground"
         )}
       >
@@ -481,8 +481,8 @@ export default function TaskRequestsView() {
         title: done === 1 ? "Request accepted" : `${done} requests accepted`,
         description:
           targets.length === 1
-            ? `"${targets[0].title}" is on the Task Board, waiting to be assigned.`
-            : "The new tasks are on the Task Board, waiting to be assigned.",
+            ? `"${targets[0].title}" is in Global View, waiting to be assigned.`
+            : "The new tasks are in Global View, waiting to be assigned.",
       })
     }
     if (failed > 0) {
@@ -565,7 +565,7 @@ export default function TaskRequestsView() {
         cell: ({ row }: { row: TableRow<DataGridFeatures, RequestRow> }) => (
           <div className="flex items-center gap-2.5">
             <Avatar size="sm">
-              <AvatarFallback className="text-[10px]">{getInitials(clientLabel(row.original))}</AvatarFallback>
+              <AvatarFallback>{getInitials(clientLabel(row.original))}</AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-col">
               <span
@@ -713,7 +713,7 @@ export default function TaskRequestsView() {
           <h1 className="font-heading text-2xl font-semibold text-foreground">Task Requests</h1>
           <HelpTip
             topic="Task Requests"
-            content="Requests your clients sent through their share links. Accepting one creates an unassigned task on the Task Board."
+            content="Requests your clients sent through their share links. Accepting one creates an unassigned task in Global View."
           />
         </div>
         {!loading && (

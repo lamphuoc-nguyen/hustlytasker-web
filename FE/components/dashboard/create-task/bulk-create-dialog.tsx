@@ -563,7 +563,7 @@ function BulkCreateForm({
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">Exchange rate</dt>
                 <dd className="text-foreground tabular-nums">
-                  {rate ? `1 USD = ${formatVnd(rate)}` : "Loading today's rate…"}
+                  {rate ? `1 USD = ${formatVnd(rate)}` : "Loading…"}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
@@ -616,7 +616,7 @@ function BulkCreateForm({
           hint="Paste the video names — one per line"
           action={
             titles.length > 0 && (
-              <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground tabular-nums">
+              <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground tabular-nums">
                 {titles.length} {kind === "DOCUMENT" ? "doc" : "video"}
                 {titles.length === 1 ? "" : "s"}
               </span>

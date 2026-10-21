@@ -79,14 +79,14 @@ const ROLES: WorkspaceRole[] = ["OWNER", "ADMIN", "MEMBER"]
 // siblings don't makes that pill render a couple pixels larger than the
 // rest of the column, so all three stay border-free for even sizing.
 const rolePillStyles: Record<WorkspaceRole, string> = {
-  OWNER: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-  ADMIN: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-  MEMBER: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  OWNER: "bg-amber-500/15 text-amber-800 dark:text-amber-400",
+  ADMIN: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
+  MEMBER: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-400",
 }
 
 const statusPillStyles: Record<InvitationStatus, string> = {
-  PENDING: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-  ACCEPTED: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  PENDING: "bg-amber-500/15 text-amber-800 dark:text-amber-400",
+  ACCEPTED: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-400",
   DECLINED: "bg-muted text-muted-foreground",
   REVOKED: "bg-muted text-muted-foreground",
   EXPIRED: "bg-destructive/10 text-destructive",
@@ -102,8 +102,8 @@ const statusDotStyles: Record<InvitationStatus, string> = {
 
 const expiresTextStyles: Record<ExpiryUrgency, string> = {
   normal: "text-muted-foreground",
-  soon: "font-medium text-amber-600 dark:text-amber-400",
-  today: "font-semibold text-amber-600 dark:text-amber-400",
+  soon: "font-medium text-amber-800 dark:text-amber-400",
+  today: "font-semibold text-amber-800 dark:text-amber-400",
   expired: "font-medium text-destructive",
   resolved: "text-muted-foreground",
 }
@@ -116,12 +116,12 @@ const statusFilterTones: Record<InvitationStatus, { dot: string; badge: string }
   PENDING: {
     dot: "bg-amber-500",
     badge:
-      "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
+      "border-amber-500/20 bg-amber-500/10 text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
   },
   ACCEPTED: {
     dot: "bg-emerald-500",
     badge:
-      "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
+      "border-emerald-500/20 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
   },
   DECLINED: {
     dot: "bg-muted-foreground/50",
@@ -429,7 +429,7 @@ export default function InvitationsView() {
             <div className="flex items-center gap-2">
               <Avatar size="sm">
                 <AvatarImage src={inviter.avatarUrl} alt={inviter.label} />
-                <AvatarFallback className="text-[10px]">{getInitials(inviter.label)}</AvatarFallback>
+                <AvatarFallback>{getInitials(inviter.label)}</AvatarFallback>
               </Avatar>
               <span className="font-medium text-foreground">{inviter.label}</span>
             </div>

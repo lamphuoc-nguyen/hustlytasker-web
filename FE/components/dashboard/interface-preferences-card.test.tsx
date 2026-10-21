@@ -17,7 +17,7 @@ function ok<T>(data: T): ApiResponse<T> {
 }
 
 const SCOPE = "Yours only — it follows your account, not your browser."
-const FIELD_HELP = "The view a project page opens in. Opening a folder link still lands in Folders."
+const FIELD_HELP = "The view a project page opens in. Opening a sub project link still lands in Sub projects."
 
 beforeEach(() => {
   vi.mocked(getUserPreferences).mockResolvedValue(ok<UserPreferencesResponse>({ defaultProjectView: "kanban" }))

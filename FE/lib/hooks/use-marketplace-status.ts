@@ -30,7 +30,7 @@ export function useMarketplaceStatus(workspaceId: string | null) {
   }, [workspaceId])
 
   async function toggle(next: boolean): Promise<string | null> {
-    if (!workspaceId) return "No active workspace."
+    if (!workspaceId) return "No active folder."
     setOpen(next)
     try {
       await toggleMarketplace(workspaceId, { open: next })

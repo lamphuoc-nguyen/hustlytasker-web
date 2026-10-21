@@ -217,6 +217,13 @@ describe("WP0.3 components — every text colour they add", () => {
     expectAA("person you · role", `${PERSON_CHIP_TONES.you.chip} ${PERSON_CHIP_TONES.you.role}`)
   })
 
+  it("PersonChip D13: a removed person's name and marker word, inside the chip and on its own line", () => {
+    expectAA("person removed · name", PERSON_CHIP_TONES.removed.chip)
+    expectAA("person removed · marker in the chip", `${PERSON_CHIP_TONES.removed.chip} ${PERSON_CHIP_TONES.removed.role}`)
+    // Under the chip it sits on whatever holds it: card and page in light, page and menus in dark.
+    expectAA("person removed · marker below", PERSON_CHIP_TONES.removed.marker)
+  })
+
   it("RoleTag: the neutral pill", () => {
     expectAA("role tag", ROLE_TAG_TONE.pill)
     // The icon is meaningful non-text next to the word: >= 3:1.

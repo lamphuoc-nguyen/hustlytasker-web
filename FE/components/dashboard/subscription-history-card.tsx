@@ -68,7 +68,7 @@ export default function SubscriptionHistoryCard({ profileId }: { profileId: stri
       ) : !events ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner className="size-4" />
-          Loading...
+          Loading…
         </div>
       ) : events.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing has happened to this plan yet.</p>

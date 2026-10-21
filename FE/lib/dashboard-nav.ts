@@ -22,7 +22,7 @@ import type { MyAccessResponse } from "@/lib/api"
 import type { PayrollReadAccess } from "@/lib/payroll-access"
 
 /**
- * HQ's two page groups (owner decision D5): Production (Task Board, Task Requests, Brands, Files, Calendar) is always
+ * HQ's two page groups (owner decision D5): Production (Global View, Task Requests, Brands, Files, Calendar) is always
  * open; Admin holds the rest and starts collapsed for everyone but the agency's Owner.
  */
 export type NavGroup = "production" | "admin"
@@ -30,7 +30,7 @@ export type NavGroup = "production" | "admin"
 /**
  * A page's own check beyond the menu rule, copied from its route (PLAN §5 WP2.C: `canSeeView`/`canSeeMoney` for view
  * pages). It opens when any listed view is on for the caller (`ScopedViewGate`), or — with `money` — when the caller
- * sees Money on the whole board and manages the board or the agency (Reports' Finance and Monthly rank tabs,
+ * sees Money on the whole folder and manages the folder or the agency (Reports' Finance and Monthly rank tabs,
  * `components/dashboard/reports/reports-view.tsx`).
  */
 export interface PageGate {
@@ -69,7 +69,7 @@ export const FILES_HREF = "/dashboard/files"
 
 export const workspaceNav: NavItem[] = [
   {
-    label: "Task Board",
+    label: "Global View",
     href: "/dashboard/tasks",
     icon: KanbanSquare,
     hint: "Every task, stage by stage",
@@ -86,15 +86,15 @@ export const workspaceNav: NavItem[] = [
     group: "production",
   },
   {
-    label: "Team Members",
+    label: "Members",
     href: "/dashboard/members",
     icon: Users,
-    hint: "Who's on the team and their roles",
+    hint: "Who's in this folder and their roles",
     group: "admin",
   },
   // The page itself is `ScopedViewGate view="WORKLOAD"`.
   {
-    label: "Team Performance",
+    label: "Workload",
     href: "/dashboard/team-performance",
     icon: Gauge,
     fullAccessOnly: true,
@@ -135,20 +135,20 @@ export const workspaceNav: NavItem[] = [
     hint: "Clients, approvers and portal access",
     group: "production",
   },
-  // The route opens for every member (an editor reads the files of their own tasks, from "Storage" in the rail); this
-  // entry is the manager's Storage Management and keeps its manager rule (it also decides who sees Trash).
+  // The route opens for every member (an editor reads the files of their own tasks, from "Files" in the rail); this
+  // entry is the manager's view of every file and keeps its manager rule (it also decides who sees Trash).
   {
     label: "Files",
     href: FILES_HREF,
     icon: FolderOpen,
     fullAccessOnly: true,
     workspaceManagerAllowed: true,
-    hint: "Storage Management",
+    hint: "Every file, brand by brand",
     group: "production",
-    lockedNote: "Your own files are under Storage.",
+    lockedNote: "Your own files open from Files in the navigation.",
   },
   {
-    label: "Reports & Analytics",
+    label: "Reports & analytics",
     href: "/dashboard/reports",
     icon: BarChart3,
     fullAccessOnly: true,
@@ -169,7 +169,7 @@ export const supportNav: NavItem[] = [
     group: "production",
     gate: { views: ["CALENDAR"] },
   },
-  // Everyone sets their own; workspace admins also see the team's week.
+  // Everyone sets their own; the folder's Owners and Supervisors also see everyone's week.
   {
     label: "Availability",
     href: "/dashboard/availability",
@@ -178,23 +178,23 @@ export const supportNav: NavItem[] = [
     group: "admin",
   },
   {
-    label: "Workspace",
+    label: "Folder settings",
     href: "/dashboard/settings/workspace",
     icon: Settings2,
-    hint: "Workspace settings",
+    hint: "Workflow, permissions and portal for this folder",
     group: "admin",
   },
-  // Any member can view the team's settings; only its owner can change them.
+  // Any member can view the agency's settings; only its Owner can change them.
   {
-    label: "Team",
+    label: "Agency settings",
     href: "/dashboard/settings/team",
     icon: UsersRound,
-    hint: "Agency settings and policies",
+    hint: "The agency's name, logo and banner",
     group: "admin",
   },
-  // Team OWNER/ADMIN read the team's log; workspace OWNER/ADMIN read their workspace's (both guarded server-side).
+  // Agency OWNER/ADMIN read the agency's log; folder OWNER/ADMIN read their folder's (both guarded server-side).
   {
-    label: "Audit log",
+    label: "Activity log",
     href: "/dashboard/audit-log",
     icon: ScrollText,
     fullAccessOnly: true,
@@ -204,7 +204,7 @@ export const supportNav: NavItem[] = [
     group: "admin",
   },
   {
-    label: "Billing",
+    label: "Plans & Billing",
     href: "/dashboard/settings/billing",
     icon: CreditCard,
     hint: "Plan, invoices and storage",
@@ -227,7 +227,7 @@ export function isNavVisible(
 /** Every page entry of the menus, in menu order. */
 export const allNavItems: NavItem[] = [...workspaceNav, ...supportNav]
 
-/** The entries of one HQ group (D5), in menu order: Production reads Task Board, Task Requests, Brands, Files, Calendar. */
+/** The entries of one HQ group (D5), in menu order: Production reads Global View, Task Requests, Brands, Files, Calendar. */
 export function navItemsInGroup(group: NavGroup, items: NavItem[] = allNavItems): NavItem[] {
   return items.filter((item) => (item.group ?? "admin") === group)
 }
@@ -235,7 +235,7 @@ export function navItemsInGroup(group: NavGroup, items: NavItem[] = allNavItems)
 // ---- Locked pages (owner decision D2) ----
 // A page someone may not open stays in its menu as a locked entry instead of disappearing, or of opening onto a
 // refusal. Who may open it is read from what the API already sent — the menu rule (`isNavVisible`, unchanged), the
-// caller's board access (`canSeeView`/`canSeeMoney`) and the payroll reader rule (`canReadPayroll`). This never opens
+// caller's folder access (`canSeeView`/`canSeeMoney`) and the payroll reader rule (`canReadPayroll`). This never opens
 // anything `isNavVisible` keeps shut; it only turns "hidden" into "locked" (PLAN §2.3: presentation may lock, never
 // enable). The one exception is Salary, which follows its route's own reader rule (CO-40 B, owner-approved). Role words in the reasons are display text for the flags above (API mapping OWNER → Owner, ADMIN →
 // Supervisor); the page still refuses a direct URL and the server is unchanged.
@@ -247,30 +247,30 @@ export type PageAccess =
   | { kind: "myPay" }
   /** `reason` is one sentence ("Locked: open to …"); `askNames` are display names, possibly none. */
   | { kind: "locked"; reason: string; askNames: string[] }
-  /** Not known yet (account or board access still loading, or unreadable): show no lock, no reason, no link. */
+  /** Not known yet (account or folder access still loading, or unreadable): show no lock, no reason, no link. */
   | { kind: "unknown" }
 
 export interface PageViewer {
   /** UserRole.ADMIN; "unknown" while the account is still loading. */
   hasFullAccess: boolean | "unknown"
-  /** OWNER/ADMIN of the active board (`canManageWorkspace(workspaceRole)`). */
+  /** OWNER/ADMIN of the active folder (`canManageWorkspace(workspaceRole)`). */
   canManageWorkspace: boolean
   /** OWNER/ADMIN of the agency (`profile.role`). */
   isTeamAdmin: boolean
-  /** The caller's access on the active board (`GET …/me/access`); null or undefined while not known. */
+  /** The caller's access on the active folder (`GET …/me/access`); null or undefined while not known. */
   access: MyAccessResponse | null | undefined
   /** `canReadPayroll(...)` (WP0.7). */
   payrollReader: PayrollReadAccess
-  /** The active board's name, for the reason ("… of Tháng 9/2026"); "this board" when not known. */
+  /** The active folder's name, for the reason ("… of Tháng 9/2026"); "this folder" when not known. */
   boardName?: string | null
-  /** Who to ask: the board's Owners by display name (the viewer left out). Display only; may be empty. */
+  /** Who to ask: the folder's Owners by display name (the viewer left out). Display only; may be empty. */
   askNames?: string[]
 }
 
 export const MY_PAY_LABEL = "My pay"
 export const MY_PAY_HINT = "Your own pay by period, the tasks behind it and your payments"
 
-/** The access keys by the names Board settings gives them (`components/dashboard/settings/member-permissions-panel.tsx`). */
+/** The access keys by the names Folder settings gives them (`components/dashboard/settings/member-permissions-panel.tsx`). */
 const VIEW_WORDS: Record<AccessView, string> = { WORKLOAD: "Workload", CALENDAR: "Calendar", ANALYTICS: "Analytics" }
 
 /** "A", "A or B", "A, B or C". */
@@ -279,29 +279,29 @@ export function joinWithOr(words: string[]): string {
   return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`
 }
 
-function boardOf(who: PageViewer): string {
-  return who.boardName?.trim() || "this board"
+function folderOf(who: PageViewer): string {
+  return who.boardName?.trim() || "this folder"
 }
 
 /** The menu rule in words — the same flags `isNavVisible` reads (WorkspaceRole OWNER/ADMIN = Owner/Supervisor). */
 function roleReason(item: NavItem, who: PageViewer): string {
-  const board = item.workspaceManagerAllowed ? `the Owners and Supervisors of ${boardOf(who)}` : null
+  const folder = item.workspaceManagerAllowed ? `the Owners and Supervisors of ${folderOf(who)}` : null
   const agency = item.teamAdminAllowed ? "agency Owners and Admins" : null
-  if (board && agency) return `Locked: open to ${board}, and to ${agency}.`
-  if (board || agency) return `Locked: open to ${board ?? agency}.`
+  if (folder && agency) return `Locked: open to ${folder}, and to ${agency}.`
+  if (folder || agency) return `Locked: open to ${folder ?? agency}.`
   return "Locked: not open on your account."
 }
 
 /**
- * The page's own check in words. With `money`, the second way in is Money access on the whole board for someone who
- * manages the board (Owner, Supervisor) or the agency (Owner, Admin) — what Reports' Finance and Monthly rank check.
- * "On the whole board" matters: Money on selected projects or own tasks doesn't open it (`canSeeMoney` without a
+ * The page's own check in words. With `money`, the second way in is Money access on the whole folder for someone who
+ * manages the folder (Owner, Supervisor) or the agency (Owner, Admin) — what Reports' Finance and Monthly rank check.
+ * "On the whole folder" matters: Money on selected projects or own tasks doesn't open it (`canSeeMoney` without a
  * project = WORKSPACE only), so a Supervisor with project-level Money must not read the reason as already met.
  */
 function gateReason(gate: PageGate, who: PageViewer): string {
-  const views = `Locked: open to people with ${joinWithOr(gate.views.map((view) => VIEW_WORDS[view]))} access on ${boardOf(who)}`
+  const views = `Locked: open to people with ${joinWithOr(gate.views.map((view) => VIEW_WORDS[view]))} access on ${folderOf(who)}`
   return gate.money
-    ? `${views}, and to its Owners and Supervisors or agency Owners and Admins with Money access on the whole board.`
+    ? `${views}, and to its Owners and Supervisors or agency Owners and Admins with Money access on the whole folder.`
     : `${views}.`
 }
 

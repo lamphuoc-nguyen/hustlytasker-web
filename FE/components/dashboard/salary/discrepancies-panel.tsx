@@ -209,7 +209,7 @@ export default function DiscrepanciesPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <GitCompareArrows className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          <GitCompareArrows className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
           <div className="flex min-w-0 items-center gap-1.5">
             <h2 id={`${listId}-title`} className="flex items-center gap-2 text-sm font-semibold text-foreground">
               Changes after lock

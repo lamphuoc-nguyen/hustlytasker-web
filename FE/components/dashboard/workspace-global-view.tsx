@@ -35,6 +35,7 @@ import ProjectKanban, { ALL_CARD_FIELDS } from "@/components/dashboard/project/p
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
 import { useTaskListColumns } from "@/components/dashboard/project/use-task-list-columns"
+import { GLOBAL_VIEW_DEFAULT_COLUMNS } from "@/components/dashboard/project/task-list-defaults"
 import TaskFilterPopover, { EMPTY_TASK_FILTERS, matchesTaskFilters, taskFilterCount, type TaskFilters } from "@/components/dashboard/project/task-filter-popover"
 import { NoProfile, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import DiscussionDock from "@/components/dashboard/project/discussion-dock"
@@ -68,9 +69,9 @@ function FolderScope({ context, onRefresh, children }: { context: GlobalFolderCo
 }
 
 /**
- * The agency has no board this viewer is on. The list holds only the boards the viewer is a member of (the API's
- * `listMyWorkspaces`), so the agency may well have boards — an Owner or Supervisor who left theirs still sees none —
- * and the title says only what is known: "You're not on a board yet." Only an agency Owner or Supervisor (the sidebar's
+ * The agency has no folder this viewer is in. The list holds only the folders the viewer is a member of (the API's
+ * `listMyWorkspaces`), so the agency may well have folders — an Owner or Supervisor who left theirs still sees none —
+ * and the title says only what is known: "You're not in a folder yet." Only an agency Owner or Supervisor (the sidebar's
  * own check for its "+", `project-tree-panel.tsx` `canCreateFolder`) is pointed at the "+"; everyone else is told who
  * adds them.
  */
@@ -78,7 +79,7 @@ function NoBoards({ canCreate }: { canCreate: boolean }) {
   return <Empty className="border border-dashed border-border bg-card py-12">
     <EmptyHeader>
       <EmptyMedia variant="icon"><FolderOpen aria-hidden="true" /></EmptyMedia>
-      <EmptyTitle><h2>{"You're not on a board yet."}</h2></EmptyTitle>
+      <EmptyTitle><h2>{"You're not in a folder yet."}</h2></EmptyTitle>
       <EmptyDescription>{canCreate ? "Use the + in the sidebar to add one." : "Ask your agency's Owner to add you."}</EmptyDescription>
     </EmptyHeader>
   </Empty>
@@ -128,8 +129,8 @@ function viewTabClass(active: boolean) {
 /**
  * WP2.E (AUDIT 4.3) — two labelled views and "More views". List and Board are toggle buttons (`aria-pressed`); the
  * menu holds Folders and every gated view the viewer may open on some board. While one of those is showing, the menu's
- * button names it and carries `aria-current`, so the current view is always on screen and announced. The "Board" word
- * waits for WP3.A (PLAN §11 Q1).
+ * button names it and carries `aria-current`, so the current view is always on screen and announced. "Board" is the
+ * kanban view's name (owner Q1: the month level is "Folder").
  */
 function ViewSwitcher({ view, onChange, moreViews }: { view: View; onChange: (view: View) => void; moreViews: typeof MORE_VIEWS }) {
   const shownMore = MORE_VIEWS.find(option => option.value === view)
@@ -179,7 +180,8 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
   const [createOpen, setCreateOpen] = useState(false)
   const [createFolderId, setCreateFolderId] = useState("")
   const [createStage, setCreateStage] = useState<TaskColumn | null>(null)
-  const { columns, setColumnVisible } = useTaskListColumns(`team:${profileId}`, COLUMNS)
+  // CO-41: Global View alone starts with its source Folder column (the rows come from every folder).
+  const { columns, setColumnVisible } = useTaskListColumns(`team:${profileId}`, COLUMNS, GLOBAL_VIEW_DEFAULT_COLUMNS)
   const openTask = useOpenTask()
   const openChat = useTaskChat()
   useEffect(() => {
@@ -249,7 +251,7 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
   // D4: one header per viewer, no toggle. No number shows until the rows behind it are loaded.
   const assignedToYou = user ? tasks.filter(task => task.assigneeId === user.id).length : null
   const heading = error ? { title: profile?.name ?? "", meta: [] as string[] }
-    : managesAnyBoard ? { title: "All tasks", meta: [profile?.name ?? "", countLabel(contexts.length, "board"), countLabel(tasks.length, "task")] }
+    : managesAnyBoard ? { title: "All tasks", meta: [profile?.name ?? "", countLabel(contexts.length, "folder"), countLabel(tasks.length, "task")] }
     // With no board at all, the empty state below says why; a "0 assigned to you" would add nothing.
     : { title: "Your tasks", meta: assignedToYou === null || contexts.length === 0 ? [] : [`${assignedToYou} assigned to you`] }
   const meta = [...heading.meta, ...(narrowed && !error ? [`${visibleTasks.length} shown`] : [])].filter(Boolean)
@@ -306,6 +308,6 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
       {createContext && <FolderScope context={createContext} onRefresh={() => void reload()}><NewTaskMenu workspaceId={createContext.folder.id} members={createContext.members} canCreatePeriod={canWritePayroll(createContext.access.role, profile?.role)} onCreated={async ids => { if (createStage) await moveTasksToStage(createContext.folder.id, ids, createStage); setCreateOpen(false); await reload() }} /></FolderScope>}
     </DialogContent></Dialog>
     {statusMove.dialog}
-    {discussionOpen && <DiscussionDock profileId={profileId} channelKey="global" projectName="Global" subtitle="Synced with Discussions" emptyHint="Talk to your workspace." members={members} currentUserId={user?.id ?? null} tasks={tasks} onOpenTask={openTask} onClose={() => setDiscussionOpen(false)} onRead={() => {}} />}
+    {discussionOpen && <DiscussionDock profileId={profileId} channelKey="global" projectName="Global" subtitle="Synced with Discussions" emptyHint="Talk to your agency." members={members} currentUserId={user?.id ?? null} tasks={tasks} onOpenTask={openTask} onClose={() => setDiscussionOpen(false)} onRead={() => {}} />}
   </div>
 }

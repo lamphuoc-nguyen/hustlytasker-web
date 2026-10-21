@@ -26,6 +26,7 @@ import {
   Pencil,
   Play,
   Plus,
+  SearchX,
   Send,
   Trash2,
   Upload,
@@ -57,6 +58,7 @@ import { COLUMN_ACCENTS, COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColu
 import { turnLabel, whoseTurn, type TurnSettings } from "@/lib/task-turn"
 import { StatusChip, statusChipStyle, statusChipText } from "@/components/ui/status-chip"
 import { PersonChip } from "@/components/ui/person-chip"
+import { removedPerson } from "@/lib/removed-member"
 import { TaskDetailsButton } from "@/components/dashboard/task-details/task-details-button"
 import { LIST_LAYOUT_VISIBILITY_VERSION } from "@/components/dashboard/project/task-list-defaults"
 import {
@@ -71,6 +73,7 @@ import {
   type TransitionActor,
 } from "@/lib/task-transition-rules"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -126,7 +129,7 @@ export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
   sourceFolder: "Folder",
   brand: "Brand",
   project: "Project",
-  subfolder: "Sub-folder",
+  subfolder: "Sub project",
   type: "Type",
   due: "Deadline",
   assignee: "Assignee",
@@ -247,6 +250,7 @@ export interface RowTurnContext {
  * "with a manager", "in review"), from lib/task-turn.ts. Null when there is nothing true to say yet (an unknown turn,
  * a name not loaded, a Sent to client task on a server that doesn't send B1's `clientApproved`): the chip then shows the
  * status alone. B1 (CO-17): at Sent to client an approval is a manager's turn (Mark complete), else the client's.
+ * D13: a person the server marks removed is never named as the one to act (they can't), even on a roster read earlier.
  */
 export function rowTurnLabel(task: TaskListItemResponse, context: RowTurnContext): string | null {
   const turn = whoseTurn({
@@ -260,11 +264,14 @@ export function rowTurnLabel(task: TaskListItemResponse, context: RowTurnContext
     settings: context.settings,
     callerCanSendToClient: context.viewerManagesBoard ? true : undefined,
   })
-  const nameOf = (id: string | null | undefined) => {
-    const member = id ? context.membersById.get(id) : undefined
+  const nameOf = (id: string | null | undefined, removed: boolean) => {
+    const member = id && !removed ? context.membersById.get(id) : undefined
     return member ? memberDisplayName(member) : null
   }
-  return turnLabel(turn, { userId: context.viewerId }, { assignee: nameOf(task.assigneeId), manager: nameOf(task.managerId) })
+  return turnLabel(turn, { userId: context.viewerId }, {
+    assignee: nameOf(task.assigneeId, task.assigneeRemoved === true),
+    manager: nameOf(task.managerId, task.managerRemoved === true),
+  })
 }
 
 /**
@@ -655,7 +662,14 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         />
 
         {tasks.length === 0 && !groups.some((g) => canCreateIn(g.column)) && (
-          <p className="py-10 text-center text-sm text-muted-foreground">No tasks match.</p>
+          <Empty className="py-10">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <SearchX aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>No tasks match.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         )}
 
         <KanbanBoard className="flex-col items-stretch gap-4">
@@ -1053,7 +1067,9 @@ function TaskRow({
   const turn = rowTurnLabel(task, { viewerId: currentUserId, membersById, settings: turnSettings, viewerManagesBoard: canManage })
   const chipStyle = statusChipStyle(task.status)
   const guided = guidedActions(task, actor.userId)
-  const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
+  // D13: a removed assignee keeps their name (the server's) with the marker; the roster is not asked for them.
+  const removedAssignee = removedPerson(task, "assignee")
+  const assignee = task.assigneeId && !removedAssignee ? membersById.get(task.assigneeId) : undefined
   const assigneeName = assignee ? memberDisplayName(assignee) : null
   const isSelected = canManage && selected.has(task.id)
   const pricingTargets = isSelected ? pricingSelection : [task]
@@ -1253,6 +1269,7 @@ function TaskRow({
             <AssigneePicker
               members={editMembers}
               displayMember={assignee}
+              removedPerson={removedAssignee}
               value={task.assigneeId}
               onValueChange={(userId) => {
                 if (pricingTargets.length === 1) { onSetAssignee(task, userId); return }
@@ -1266,6 +1283,16 @@ function TaskRow({
         )
       }
       // The name is on screen, not only in a tooltip; the viewer reads "You".
+      if (removedAssignee) {
+        return (
+          <PersonChip
+            name={removedAssignee.name}
+            removedFrom={removedAssignee.from}
+            markerPlacement="below"
+            isYou={!!currentUserId && task.assigneeId === currentUserId}
+          />
+        )
+      }
       return assignee && assigneeName ? (
         <PersonChip
           name={assigneeName}

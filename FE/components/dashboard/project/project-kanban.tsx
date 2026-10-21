@@ -39,6 +39,7 @@ import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 import { PersonChip } from "@/components/ui/person-chip"
+import { removedPerson } from "@/lib/removed-member"
 import { StatusChip } from "@/components/ui/status-chip"
 import type { TurnSettings } from "@/lib/task-turn"
 import {
@@ -329,7 +330,9 @@ function BoardCard({
   const summary = media[task.id]
   const comfortable = density === "comfortable"
   const show = (field: CardField) => fields.includes(field)
-  const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
+  // D13: a removed assignee keeps their name (the server's) with the marker; the roster is not asked for them.
+  const removedAssignee = removedPerson(task, "assignee")
+  const assignee = task.assigneeId && !removedAssignee ? membersById.get(task.assigneeId) : undefined
   const assigneeName = assignee ? memberDisplayName(assignee) : null
   const openFeedback = summary?.openFeedbackCount ?? 0
   const outputs = summary?.outputs ?? []
@@ -355,15 +358,28 @@ function BoardCard({
     </div>
   )
 
-  // The assignee by name (not a bare avatar with a tooltip); the viewer reads "You".
-  const person = show("assignee") && assigneeName && (
-    <PersonChip
-      name={assigneeName}
-      avatarUrl={assignee?.avatarUrl}
-      isYou={!!viewerId && task.assigneeId === viewerId}
-      className="max-w-[60%] shrink"
-    />
-  )
+  // The assignee by name (not a bare avatar with a tooltip); the viewer reads "You". A removed one (D13) keeps the
+  // name, with the marker on its own line under the chip (a card is too narrow for both on one line).
+  const person =
+    show("assignee") &&
+    (removedAssignee ? (
+      <PersonChip
+        name={removedAssignee.name}
+        removedFrom={removedAssignee.from}
+        markerPlacement="below"
+        isYou={!!viewerId && task.assigneeId === viewerId}
+        className="max-w-[60%] shrink items-end text-right"
+      />
+    ) : (
+      assigneeName && (
+        <PersonChip
+          name={assigneeName}
+          avatarUrl={assignee?.avatarUrl}
+          isYou={!!viewerId && task.assigneeId === viewerId}
+          className="max-w-[60%] shrink"
+        />
+      )
+    ))
 
   const card = (
     <div

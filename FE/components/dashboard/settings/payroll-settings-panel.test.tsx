@@ -88,14 +88,14 @@ describe("General › Payroll — Count adjustments in the Monthly rank", () => 
     expect(screen.getByRole("heading", { name: "Payroll" })).toBeInTheDocument()
     // What the switch does waits behind the (?) next to its title: not printed on the page, still read with the switch.
     expect(screen.getByRole("button", { name: "About Payroll" })).toHaveAccessibleDescription(
-      "How pay is ranked in Reports & Analytics."
+      "How pay is ranked in Reports & analytics."
     )
     expect(screen.getByRole("button", { name: `About ${TITLE}` })).toHaveAccessibleDescription(DESCRIPTION)
     expect(screen.getByRole("switch")).toHaveAccessibleDescription(DESCRIPTION)
     expect(screen.getByText(DESCRIPTION)).not.toBeVisible()
     expect(switchInput()).not.toBeChecked()
     expect(switchInput()).toBeEnabled()
-    expect(screen.queryByText(/Only workspace admins can change this/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Only the folder's Owners and Supervisors can change this/)).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
 
     press()
@@ -144,7 +144,7 @@ describe("General › Payroll — Count adjustments in the Monthly rank", () => 
       expect(addToast).toHaveBeenCalledWith({
         type: "error",
         title: "Couldn't save the payroll settings",
-        description: "Your team's plan is in its grace period, so changes are paused. Renew the plan to make changes again.",
+        description: "Your agency's plan is in its grace period, so changes are paused. Renew the plan to make changes again.",
       })
     )
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
@@ -167,7 +167,7 @@ describe("General › Payroll — Count adjustments in the Monthly rank", () => 
   it("someone who is not a workspace admin sees the saved value, read-only, with a hint and no Save", async () => {
     await renderPanel(settings({ monthlyRankCountsAdjustments: true }), false)
 
-    expect(screen.getByText(/Only workspace admins can change this\./)).toBeInTheDocument()
+    expect(screen.getByText(/Only the folder's Owners and Supervisors can change this\./)).toBeInTheDocument()
     expect(switchInput()).toBeChecked()
     expect(switchInput()).toBeDisabled()
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument()
@@ -182,7 +182,7 @@ describe("General › Payroll — Count adjustments in the Monthly rank", () => 
     vi.mocked(getWorkspaceSettings).mockRejectedValue(new ApiError(403, "QA-backend-text", 1103))
     render(<PayrollSettingsPanel workspaceId="ws-1" canEdit />)
 
-    expect(await screen.findByText("You don't have access to this workspace.")).toBeInTheDocument()
+    expect(await screen.findByText("You don't have access to this folder.")).toBeInTheDocument()
     expect(screen.queryByText(TITLE, { selector: "label" })).not.toBeInTheDocument()
   })
 })

@@ -194,13 +194,13 @@ describe("MyPendingPayCard (My pay)", () => {
     )
     vi.mocked(getMyPayrollHistory).mockResolvedValue(okResponse([]))
     render(<MyPendingPayCard />)
-    expect(await screen.findByText("This workspace has no payroll period yet.")).toBeVisible()
+    expect(await screen.findByText("This folder has no payroll period yet.")).toBeVisible()
     // What happens next waits behind the card's (?).
     expect(screen.getByRole("button", { name: "About My pay" })).toHaveAccessibleDescription(
-      "Your own pay in Velox Studio, by payroll period. Other people's pay isn't shown here. Your pay shows here once an admin creates a payroll period."
+      "Your own pay in Velox Studio, by payroll period. Other people's pay isn't shown here. Your pay shows here once a payroll period is created."
     )
     expect(screen.queryByRole("combobox", { name: "Period" })).not.toBeInTheDocument()
-    expect(await screen.findByText("No payment recorded for you in this workspace yet.")).toBeInTheDocument()
+    expect(await screen.findByText("No payment recorded for you in this folder yet.")).toBeInTheDocument()
   })
 
   it("shows a failed read in English with Retry", async () => {
@@ -208,7 +208,7 @@ describe("MyPendingPayCard (My pay)", () => {
       .mockRejectedValueOnce(new ApiError(403, "Không có quyền", 1103))
       .mockResolvedValue(okResponse(pay()))
     render(<MyPendingPayCard />)
-    expect(await screen.findByText("You don't have access to this workspace.")).toBeInTheDocument()
+    expect(await screen.findByText("You don't have access to this folder.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(await screen.findByRole("heading", { name: "In progress" })).toBeInTheDocument()
   })

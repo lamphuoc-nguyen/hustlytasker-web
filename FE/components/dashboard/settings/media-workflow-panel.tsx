@@ -76,7 +76,7 @@ export default function MediaWorkflowPanel({
   }, [workspaceId])
 
   if (loadError) return <FormAlert variant="error">{loadError}</FormAlert>
-  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const dirty = automationDirty(saved, draft)
   const valid = automationValid(draft)
@@ -129,17 +129,17 @@ export default function MediaWorkflowPanel({
             topic="Media & workflow"
             content={[
               "Review steps that run by themselves. Every automatic move is recorded in the task's status history.",
-              "Each switch starts off — turn on the ones your agency wants. Changes apply from when you save: tasks already on the board don't move.",
+              "Each switch starts off — turn on the ones your agency wants. Changes apply from when you save: tasks already in the folder don't move.",
             ]}
           />
         </div>
-        {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change these.</p>}
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the folder&apos;s Owners and Supervisors can change these.</p>}
       </div>
 
       <GroupHeading
         title="Core moves"
         description={[
-          "What the board does by itself as work comes in.",
+          "What the folder does by itself as work comes in.",
           `Always on, no switch: a new cut on a task that's with the client takes back the client link and returns the task to ${S["Đã nộp video (nội bộ)"]} (or ${S["Đã sửa feedback (khách)"]} when “Submit revised versions automatically” is on and the client asked for changes). Closed tasks are never reopened by an automation.`,
         ]}
       />
@@ -188,7 +188,7 @@ export default function MediaWorkflowPanel({
       />
       <PolicyRow
         title="Submit revised versions automatically"
-        description={`After changes were requested, a revised cut goes back for review by itself once it has finished processing — never while it is still uploading or processing. It does what "Confirm fix done" does (open notes on the cut are resolved, managers are told), and only for the task's editor or an admin.`}
+        description={`After changes were requested, a revised cut goes back for review by itself once it has finished processing — never while it is still uploading or processing. It does what "Confirm fix done" does (open notes on the cut are resolved, managers are told), and only for the task's editor or an Owner or Supervisor of this folder.`}
         checked={draft.autoSubmitRevisedVersions}
         disabled={locked}
         onChange={(on) => setSwitch("autoSubmitRevisedVersions", on)}

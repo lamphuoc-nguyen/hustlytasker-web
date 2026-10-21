@@ -68,14 +68,14 @@ describe("Task detail — section cards keep their description behind the title'
     fireEvent.click(await screen.findByRole("button", { name: "Edit tags" }))
     const dialog = await screen.findByRole("dialog", { name: "Tags" })
     const help =
-      "Tick the tags for this task. Each admin has their own tags, up to 15 across all their workspaces. You can only add your own tags."
+      "Tick the tags for this task. Each Owner and Supervisor has their own tags, up to 15 across all their folders. You can only add your own tags."
     expect(within(dialog).getByRole("button", { name: "About Tags" })).toHaveAccessibleDescription(help)
     expect(dialog).toHaveAccessibleDescription(help)
     expect(document.querySelector('[data-slot="dialog-description"]')).toHaveClass("sr-only")
 
     // What saving will do to the other admin's tag stays printed, in one line; the why is in the (?).
     expect(
-      await within(dialog).findByText("“Brand A” was added by another admin and will come off this task when you save.")
+      await within(dialog).findByText("“Brand A” was added by another Owner or Supervisor and will come off this task when you save.")
     ).toBeVisible()
     expect(within(dialog).getByRole("checkbox")).toBeVisible()
   })

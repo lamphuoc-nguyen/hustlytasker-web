@@ -71,7 +71,7 @@ export default function MonthlyRankView() {
   const readBlocked = profile?.role != null && profile.role !== "OWNER" && profile.role !== "ADMIN"
 
   if (!workspaceId) {
-    return <p className="text-sm text-muted-foreground">Pick a workspace to see its ranking.</p>
+    return <p className="text-sm text-muted-foreground">Pick a folder to see its ranking.</p>
   }
   if (readBlocked) return <NoPayrollAccess />
   return (
@@ -207,7 +207,7 @@ function AdjustmentsMode({ counted, canChange }: { counted: boolean; canChange: 
         <>
           {" "}
           <Link href={PAYROLL_SETTINGS_HREF} className="font-medium text-foreground underline underline-offset-2">
-            Change in Agency settings
+            Change in Folder settings
           </Link>
         </>
       )}
@@ -344,7 +344,7 @@ function RankRow({ row, withAdjustments }: { row: PayrollRankingRow; withAdjustm
         {row.bonus ? (
           <span className="flex flex-col items-end">
             <span className="font-medium tabular-nums text-foreground">{formatMoney(row.bonus.amount, "VND")}</span>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Rank {row.bonus.rank} · {row.bonus.percent}%
             </span>
           </span>
@@ -406,10 +406,10 @@ function NoPayrollAccess() {
   return (
     <EmptyNote
       icon={ShieldAlert}
-      title="Monthly rank is for the team's owner and admins"
+      title="Monthly rank is for the agency's Owners and Admins"
       tip={{ topic: "Monthly rank access", content: "The ranking shows pay, so it has the Salary page's access." }}
     >
-      Ask the team owner to make you a team admin if you need to see it.
+      Ask the agency Owner to make you an agency Admin if you need to see it.
     </EmptyNote>
   )
 }

@@ -13,17 +13,17 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
 const POOL_ERROR_MESSAGES: Record<number, string> = {
-  1268: "This team doesn't have a plan to share.",
-  1273: "Adding that team would go over your plan's seats. Buy more seats or upgrade first.",
-  1277: "All of your plan's team slots are in use.",
-  1278: "That team already has its own plan or shares another one.",
+  1268: "This agency doesn't have a plan to share.",
+  1273: "Adding that agency would go over your plan's seats. Buy more seats or upgrade first.",
+  1277: "All of your plan's agency slots are in use.",
+  1278: "That agency already has its own plan or shares another one.",
 }
 
 function poolErrorMessage(err: unknown, fallback: string): string {
   if (!(err instanceof ApiError)) return fallback
   if (err.status === 429) return "Too many changes in a short time. Try again later."
   if (err.code !== undefined && POOL_ERROR_MESSAGES[err.code]) return POOL_ERROR_MESSAGES[err.code]
-  if (err.status === 404) return "That team isn't sharing this plan."
+  if (err.status === 404) return "That agency isn't sharing this plan."
   return err.message || fallback
 }
 
@@ -102,24 +102,24 @@ export default function PlanSharingCard({
         <UsersRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div>
           <div className="flex items-center gap-1.5">
-            <h2 className="text-sm font-semibold text-foreground">Share this plan with your other teams</h2>
+            <h2 className="text-sm font-semibold text-foreground">Share this plan with your other agencies</h2>
             <HelpTip
-              topic="Share this plan with your other teams"
-              content="Only teams you own can be added, and everyone's seats count toward the plan."
+              topic="Share this plan with your other agencies"
+              content="Only agencies you own can be added, and everyone's seats count toward the plan."
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            {planLabel} covers up to {profilesIncluded} teams, including this one.
+            {planLabel} covers up to {profilesIncluded} agencies, including this one.
           </p>
         </div>
       </div>
 
       {otherProfiles.length === 0 ? (
-        <p className="text-sm text-muted-foreground">You don&apos;t own any other teams yet.</p>
+        <p className="text-sm text-muted-foreground">You don&apos;t own any other agencies yet.</p>
       ) : loading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner className="size-4" />
-          Checking your teams...
+          Checking your agencies...
         </div>
       ) : (
         <div className="flex flex-col divide-y divide-border rounded-lg border border-border">
@@ -129,7 +129,7 @@ export default function PlanSharingCard({
             let status: React.ReactNode
             let action: React.ReactNode = null
             if (state === null || state === undefined) {
-              status = <span className="text-xs text-muted-foreground">Couldn&apos;t check this team</span>
+              status = <span className="text-xs text-muted-foreground">Couldn&apos;t check this agency</span>
             } else if (state.hasSubscription && state.isOwner) {
               status = <Badge variant="secondary">Has its own plan</Badge>
             } else if (state.hasSubscription) {
@@ -147,7 +147,7 @@ export default function PlanSharingCard({
                   variant="outline"
                   size="sm"
                   disabled={busyId !== null || sharingCount + 1 >= profilesIncluded}
-                  title={sharingCount + 1 >= profilesIncluded ? "All team slots are in use" : undefined}
+                  title={sharingCount + 1 >= profilesIncluded ? "All agency slots are in use" : undefined}
                   onClick={() => void change(profile, "add")}
                 >
                   {busy && <Spinner className="size-3.5" />}

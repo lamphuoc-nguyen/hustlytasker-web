@@ -24,7 +24,7 @@ export const ROLE_TAG_TONE = { pill: "border-border bg-card text-foreground", ic
 
 export interface RoleTagProps {
   role: RoleWord
-  /** Where the role applies — a board name, "All boards". Shown after the role: "Editor · Tháng 9/2026". */
+  /** Where the role applies — a folder name, "All folders". Shown after the role: "Editor · Tháng 9/2026". */
   scope?: string | null
   /** The explanation behind one (?) next to the tag (e.g. what this role may do here). An array is paragraphs. */
   help?: ReactNode

@@ -204,7 +204,7 @@ export default function ShareProjectDialog({
       const { data } = await inviteToWorkspace(workspaceId, { usernameOrEmail: who, role: "MEMBER" })
       toast.add({
         type: "success",
-        title: data.directAdd ? `${who} was added to the workspace` : `Invitation sent to ${who}`,
+        title: data.directAdd ? `${who} was added to the folder` : `Invitation sent to ${who}`,
         // Invited as MEMBER (an Editor): the same scope as the Project members tip — never "every project" (VX-R10), and
         // never "only their tasks' projects" either (EditorClientScope.navigationClientIds adds the granted projects).
         description: "Editors see the projects that hold their tasks, plus any project shared with them.",
@@ -357,7 +357,7 @@ export default function ShareProjectDialog({
     ...(isBrand ? ["Campaigns added later are covered too."] : []),
     ...(folderName
       ? [
-          `You're in the ${folderName} folder. Folders sort your team's tasks and never appear on a client link, so a folder can't be shared by itself.`,
+          `You're in the ${folderName} sub project. Sub projects sort your team's tasks and never appear on a client link, so a sub project can't be shared by itself.`,
         ]
       : []),
   ]
@@ -410,7 +410,7 @@ export default function ShareProjectDialog({
                 projects their tasks sit in, plus the projects granted to them (navigationClientIds). */}
             <HelpTip
               topic="Project members"
-              content="Owners and Supervisors see every project in this board. Editors see the projects that hold their tasks, plus any project shared with them."
+              content="Owners and Supervisors see every project in this folder. Editors see the projects that hold their tasks, plus any project shared with them."
             />
           </div>
           <div className="flex gap-2">
@@ -427,7 +427,7 @@ export default function ShareProjectDialog({
             <Button
               className="shrink-0 gap-1.5"
               disabled={inviting || !memberQuery.trim() || shownMembers.length > 0}
-              title={shownMembers.length > 0 ? "Already on the team" : "Invite to the workspace"}
+              title={shownMembers.length > 0 ? "Already in this folder" : "Invite to the folder"}
               onClick={() => void inviteMember()}
             >
               {inviting ? <Spinner className="size-3.5" /> : <UserPlus className="size-3.5" />}
@@ -437,7 +437,7 @@ export default function ShareProjectDialog({
           <ul className="flex max-h-40 flex-col overflow-y-auto">
             {shownMembers.map((m) => (
               <li key={m.userId} className="flex items-center gap-2.5 py-1.5">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold uppercase">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold uppercase">
                   {memberDisplayName(m).slice(0, 2)}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-sm">{memberDisplayName(m)}</span>

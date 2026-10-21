@@ -144,7 +144,7 @@ export default function CompareComments({
                     comment.resolvedAt && "opacity-70"
                   )}
                 >
-                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold">
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-semibold">
                     {v ? `v${v.versionNumber}` : "v?"}
                   </span>
                   {at !== null && (
@@ -159,7 +159,7 @@ export default function CompareComments({
                     </span>
                     {comment.body || "Drawing / attachment"}
                   </span>
-                  {comment.resolvedAt && <span className="shrink-0 text-[11px] text-muted-foreground">Resolved</span>}
+                  {comment.resolvedAt && <span className="shrink-0 text-xs text-muted-foreground">Resolved</span>}
                 </button>
               </li>
             )

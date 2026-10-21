@@ -7,6 +7,9 @@ import { TASK_STATUS_LABELS, TASK_STATUS_STYLES } from "@/lib/constants/task"
 import { cn } from "@/lib/utils"
 import FeedbackBadge, { FEEDBACK_BADGE_TONE } from "@/components/dashboard/feedback-badge"
 import { badgeVariants } from "@/components/reui/badge"
+import { PORTAL_STATUS_STYLES, invoiceStatusStyle } from "@/lib/constants/portal"
+import { rolePillStyles } from "@/components/dashboard/members-view"
+import { AVATAR_PALETTE, tierStyles } from "@/components/dashboard/client-tier"
 
 /**
  * WP2.F (E7): every status and semantic text in the remaining class maps is >= 4.5:1 on its own tint, in light AND dark,
@@ -56,6 +59,25 @@ const PALETTE: Record<string, string> = {
   "indigo-500": "#615fff",
   "indigo-600": "#4f39f6",
   "indigo-700": "#432dd7",
+  // WP3.D (role pills, client tiers, portal statuses): same source, same conversion.
+  "violet-800": "#5d0ec0",
+  "rose-300": "#ffa1ad",
+  "rose-400": "#ff637e",
+  "rose-500": "#ff2056",
+  "rose-700": "#c70036",
+  "rose-800": "#a50036",
+  "cyan-300": "#53eafd",
+  "cyan-400": "#00d3f2",
+  "cyan-500": "#00b8db",
+  "cyan-700": "#007595",
+  "cyan-800": "#005f78",
+  "red-300": "#ffa2a2",
+  "red-400": "#ff6467",
+  "red-500": "#fb2c36",
+  "red-700": "#c10007",
+  "slate-300": "#cad5e2",
+  "slate-400": "#90a1b9",
+  "slate-600": "#45556c",
   white: "#ffffff",
 }
 
@@ -310,5 +332,50 @@ describe("reui Badge — every variant that sets a text colour", () => {
 
   it("leaves `outline` without a colour of its own (it reads the text around it)", () => {
     expect(() => painted(cn(badgeVariants({ variant: "outline" })), "light")).toThrow(/No text colour/)
+  })
+})
+
+describe("WP3.D — the remaining -600 pills and plain semantic text (AUDIT 1.5)", () => {
+  it.each(Object.entries(PORTAL_STATUS_STYLES))("portal status %s: >= 4.5:1 on its tint, light and dark", (status, classes) => {
+    expectAA(`PORTAL_STATUS_STYLES.${status}`, classes)
+  })
+
+  it.each(["PAID", "PARTIALLY_PAID", "SENT", "OVERDUE", "VOID", "DRAFT"])(
+    "portal invoice status %s: >= 4.5:1 on its tint, light and dark",
+    (status) => {
+      expectAA(`invoiceStatusStyle(${status})`, invoiceStatusStyle(status))
+    }
+  )
+
+  it.each(Object.entries(rolePillStyles))("Members role pill %s: >= 4.5:1 on its tint, light and dark", (role, classes) => {
+    expectAA(`rolePillStyles.${role}`, classes ?? "")
+  })
+
+  it.each(Object.entries(tierStyles))("client tier %s: >= 4.5:1 on its tint, light and dark", (tier, classes) => {
+    expectAA(`tierStyles.${tier}`, classes)
+  })
+
+  it.each(AVATAR_PALETTE.map((classes, i) => [i, classes] as const))(
+    "brand avatar colour %i: the initials are >= 4.5:1 on their tint, light and dark",
+    (_i, classes) => {
+      expectAA(`AVATAR_PALETTE[${_i}]`, classes)
+    }
+  )
+
+  it("plain amber / emerald text on paper is -800 in light (the -600 read 2.8:1 and 3.2:1)", () => {
+    expectAA("plain amber", "text-amber-800 dark:text-amber-400")
+    expectAA("plain emerald", "text-emerald-800 dark:text-emerald-400")
+    expect(ratioOn("text-amber-600", "light", SURFACES.light.page)).toBeLessThan(3)
+    expect(ratioOn("text-emerald-600", "light", SURFACES.light.page)).toBeLessThan(4.5)
+  })
+
+  it("no light -600 text is left in these maps (icons may keep -600/-700 where they clear 3:1)", () => {
+    const maps = [
+      ...Object.values(PORTAL_STATUS_STYLES),
+      ...Object.values(rolePillStyles),
+      ...Object.values(tierStyles),
+      ...AVATAR_PALETTE,
+    ]
+    for (const classes of maps) expect(classes).not.toMatch(/(^|\s)text-(amber|emerald|sky|violet|cyan|rose|red|blue)-600(\s|$)/)
   })
 })

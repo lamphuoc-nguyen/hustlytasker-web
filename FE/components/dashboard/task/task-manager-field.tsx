@@ -12,11 +12,11 @@ import AssigneePicker from "@/components/dashboard/assignee-picker"
 import { HelpTip } from "@/components/ui/help-tip"
 
 /** Where the manager notices go while a task has no Manager — the server's fallback (TaskManagerResolver). */
-export const NO_MANAGER_HINT = "Notices go to whoever assigned the task, or else to the workspace owners and admins."
+export const NO_MANAGER_HINT = "Notices go to whoever assigned the task, or else to the folder's Owners and Supervisors."
 
 /** The server counts a Manager only while they are an owner or admin here (TaskManagerResolver) — say so when not. */
 export const DEMOTED_MANAGER_HINT =
-  "No longer an owner or admin here, so notices go to whoever assigned the task, or else to the workspace owners and admins."
+  "No longer an Owner or Supervisor here, so notices go to whoever assigned the task, or else to the folder's Owners and Supervisors."
 
 /** The task's Manager as a member of this workspace; `undefined` when there is none or they left. */
 function managerOf(task: TaskResponse, members: WorkspaceMemberRow[]) {
@@ -114,7 +114,7 @@ export default function TaskManagerField({
           {canEdit ? " Pick another one." : ""}
         </p>
       ) : canEdit && !manager && members.length > 0 ? (
-        <p className="text-xs text-muted-foreground">The Manager left this workspace. Pick another one.</p>
+        <p className="text-xs text-muted-foreground">The Manager left this folder. Pick another one.</p>
       ) : null}
     </section>
   )

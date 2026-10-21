@@ -391,7 +391,7 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
               <DollarSign className="size-5" />
             </span>
             <div className="flex items-center gap-1.5">
@@ -455,7 +455,7 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
       ) : !current ? (
         <Card className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
           <Spinner className="size-4" />
-          Loading the report...
+          Loading…
         </Card>
       ) : (
         <>

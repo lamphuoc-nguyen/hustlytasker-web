@@ -213,7 +213,7 @@ export default function ProjectLevelBoard({
       </div>
 
       {loading && cards.length === 0 ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">Loading projects...</p>
+        <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p>
       ) : (
         <Kanban
           value={columns}
@@ -226,7 +226,7 @@ export default function ProjectLevelBoard({
             {STAGES.map((stage, i) => (
               <div key={stage.key} className="flex shrink-0 flex-col gap-1.5">
                 {/* The group label over its first column: IN PRODUCTION, then ARCHIVE. */}
-                <p className="h-4 px-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                <p className="h-4 px-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                   {i === 0 ? "In production" : stage.group === "archive" ? "Archive" : ""}
                 </p>
                 <KanbanColumn
@@ -335,10 +335,10 @@ function ProjectCard({
         )}
       </div>
       <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <LetterAvatar label={row.brand} className="size-4 text-[9px]" />
+        <LetterAvatar label={row.brand} className="size-4" />
         <span className="truncate">{row.brand}</span>
         {!card.pinned && (
-          <span className="ml-auto shrink-0 text-[10px]" title="Not set by hand — follows the project's tasks">
+          <span className="ml-auto shrink-0 text-xs" title="Not set by hand — follows the project's tasks">
             auto
           </span>
         )}
@@ -369,7 +369,7 @@ function ProjectCard({
             {people.slice(0, 3).map((m) => (
               <Avatar key={m.userId} className="size-6 ring-2 ring-card">
                 <AvatarImage src={m.avatarUrl ?? undefined} alt="" />
-                <AvatarFallback className="bg-secondary text-[9px] font-semibold text-secondary-foreground">
+                <AvatarFallback className="bg-secondary text-xs font-semibold text-secondary-foreground">
                   {getInitials(memberDisplayName(m))}
                 </AvatarFallback>
               </Avatar>
@@ -387,7 +387,7 @@ function ProjectCard({
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
           >
             {foldersOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-            {foldersOpen ? "Hide" : "Show"} sub-folders ({folders.length})
+            {foldersOpen ? "Hide" : "Show"} sub projects ({folders.length})
           </button>
           {foldersOpen && (
             <ul className="mt-1 flex flex-col gap-0.5 pl-4">

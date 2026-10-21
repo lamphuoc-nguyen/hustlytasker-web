@@ -28,10 +28,10 @@ import { DiscountRow, DueDateField, IssueDateField, TaxRow, TotalsRowShell } fro
 
 const LABEL: CSSProperties = { fontSize: PAPER.size.label, fontWeight: 700, color: PAPER.color.label }
 
+/** The paper's 9 pt label (12 px) in every layout: the phone's stacked one used to shrink it to 11 px (WP3.D floor). */
 function Label({ children, className }: { children: ReactNode; className?: string }) {
-  const { layout } = usePaper()
   return (
-    <div className={className} style={layout === "stacked" ? { ...LABEL, fontSize: 11 } : LABEL}>
+    <div className={className} style={LABEL}>
       {children}
     </div>
   )
@@ -133,7 +133,7 @@ function PageGuides() {
           className="absolute inset-x-0 border-t border-dashed border-[rgb(200,200,195)]"
           style={{ top }}
         >
-          <span className="absolute top-[-8px] left-[8px] bg-white px-1 font-sans text-[10.5px] leading-[16px] text-[rgb(130,130,130)]">
+          <span className="absolute top-[-8px] left-[8px] bg-white px-1 font-sans text-xs leading-[16px] text-[rgb(130,130,130)]">
             {COPY.pageGuide(index + 2)}
           </span>
         </div>
@@ -348,7 +348,7 @@ function ServerCheckBadge() {
   if (mode !== "edit") return null
   const invalid = [...issues.values()].some((list) => list.some((issue) => issue.severity === "error"))
   const wrap = cn(
-    "inline-flex items-center gap-1 font-sans text-[11px] font-normal whitespace-nowrap",
+    "inline-flex items-center gap-1 font-sans text-xs font-normal whitespace-nowrap",
     layout === "sheet" ? "absolute top-[3px] left-full ml-[10px]" : "ml-1.5 align-middle",
   )
   if (previewStatus === "pending" || previewStatus === "stale") {
@@ -364,7 +364,7 @@ function ServerCheckBadge() {
       <span data-editor-only className={cn(wrap, "text-[#b91c1c]")}>
         <AlertCircle className="size-3" aria-hidden />
         <span className="sr-only">{COPY.checkFailed}</span>
-        <Button variant="link" size="xs" className="h-auto px-0 text-[11px] text-[#b91c1c]" onClick={retryPreview}>
+        <Button variant="link" size="xs" className="h-auto px-0 text-xs text-[#b91c1c]" onClick={retryPreview}>
           {COPY.retry}
         </Button>
       </span>
@@ -527,7 +527,7 @@ function HintChip({ children }: { children: ReactNode }) {
   return (
     <span
       data-editor-only
-      className="pointer-events-none rounded-full border border-[rgb(220,220,214)] bg-white px-1.5 font-sans text-[10.5px] font-normal whitespace-nowrap text-[rgb(90,90,90)] opacity-0 transition-opacity group-hover/paper-button:opacity-100 group-focus-visible/paper-button:opacity-100"
+      className="pointer-events-none rounded-full border border-[rgb(220,220,214)] bg-white px-1.5 font-sans text-xs font-normal whitespace-nowrap text-[rgb(90,90,90)] opacity-0 transition-opacity group-hover/paper-button:opacity-100 group-focus-visible/paper-button:opacity-100"
     >
       {children}
     </span>

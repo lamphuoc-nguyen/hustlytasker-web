@@ -25,6 +25,6 @@ it("keeps the reviewed task's source folder on standalone project navigation", (
 it("preserves Storage origin instead of exposing a project link when review was opened there", () => {
   search = new URLSearchParams("from=files")
   render(<ReviewPageBreadcrumb clientId={1002} clientName="October only" workspaceId="october" />)
-  expect(screen.getByRole("link", { name: "Storage" })).toHaveAttribute("href", "/dashboard/files")
+  expect(screen.getByRole("link", { name: "Files" })).toHaveAttribute("href", "/dashboard/files")
   expect(screen.queryByRole("link", { name: "October only" })).not.toBeInTheDocument()
 })

@@ -1380,7 +1380,7 @@ export default function FilesView({ initialAssetId, embeddedRootId }: { initialA
   const sectionTitle = isFolderSection(section)
     ? activeFolder ? folderName(activeFolder) : "Folder"
     : section === "assets"
-      ? "Storage Management"
+      ? "Files"
       : section === "recently-deleted"
         ? "Recently Deleted"
         : "Share Links"
@@ -1466,7 +1466,7 @@ export default function FilesView({ initialAssetId, embeddedRootId }: { initialA
             </nav>
           )}
           {section === "assets" && (
-            <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Workspace</p>
+            <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Folder</p>
           )}
           <div className="flex min-w-0 items-center gap-1.5">
             <h1 className="truncate font-heading text-2xl font-semibold text-foreground">{sectionTitle}</h1>
@@ -1744,7 +1744,7 @@ export default function FilesView({ initialAssetId, embeddedRootId }: { initialA
             <CenteredSpinner />
           ) : (
             <div className="flex flex-1 items-center justify-center px-6 py-12 text-center">
-              <p className="text-sm text-muted-foreground">Select a workspace to see its files.</p>
+              <p className="text-sm text-muted-foreground">Select a folder to see its files.</p>
             </div>
           )
         ) : section === "recently-deleted" ? (

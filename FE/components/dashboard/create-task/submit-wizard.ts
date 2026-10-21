@@ -62,7 +62,7 @@ export async function submitTaskWizard(
   onClientCreated?: OnClientCreated,
   onTasksCreated?: (taskIds: string[]) => void
 ): Promise<string | null> {
-  if (!workspaceId) return "No active workspace."
+  if (!workspaceId) return "No active folder."
   const videoNames = getVideoNames(form.videoNames, form.kind)
   if (videoNames.length === 0) return form.kind === "PARENT" ? "Name the deliverable." : "Add at least one name."
 

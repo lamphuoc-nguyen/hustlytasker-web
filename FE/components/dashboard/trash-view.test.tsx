@@ -42,7 +42,7 @@ describe("Trash — help tips", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }))
     fireEvent.click(screen.getByRole("tab", { name: "Files" }))
     const help =
-      "Deleted files and folders stay in Storage's Recently deleted, where they can be restored into their folders."
+      "Deleted files and folders stay in Recently deleted on the Files page, where they can be restored into their folders."
 
     expect(screen.getByText("Open Recently deleted").closest("a")).toHaveAttribute("href", "/dashboard/files?section=trash")
     expect(screen.getByText("Open Recently deleted")).toBeVisible()

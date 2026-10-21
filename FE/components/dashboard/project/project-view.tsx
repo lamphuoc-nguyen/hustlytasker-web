@@ -616,7 +616,7 @@ export default function ProjectView({
   // Through bulk/update with one item: it edits just the RAW part of the packed `resources` column, keeping the
   // task's B-roll and submission links — a plain PATCH of `resources` would have to re-pack them here.
   async function setRawFootage(task: TaskListItemResponse, url: string) {
-    if (!workspaceId) return { message: "No active workspace." }
+    if (!workspaceId) return { message: "No active folder." }
     try {
       const res = await bulkUpdateTasks(workspaceId, {
         items: [{ taskId: task.id, version: task.version }],
@@ -651,24 +651,24 @@ export default function ProjectView({
   }
 
   async function createFolder(name: string) {
-    if (!workspaceId) return "No active workspace."
+    if (!workspaceId) return "No active folder."
     try {
       await createProjectFolder(workspaceId, { clientId, name })
       reloadFolders()
       return null
     } catch (err) {
-      return err instanceof ApiError ? err.message : "Couldn't create the folder."
+      return err instanceof ApiError ? err.message : "Couldn't create the sub project."
     }
   }
 
   async function renameFolder(folder: ProjectFolderResponse, name: string) {
-    if (!workspaceId) return "No active workspace."
+    if (!workspaceId) return "No active folder."
     try {
       await renameProjectFolder(workspaceId, folder.id, name)
       reloadFolders()
       return null
     } catch (err) {
-      return err instanceof ApiError ? err.message : "Couldn't rename the folder."
+      return err instanceof ApiError ? err.message : "Couldn't rename the sub project."
     }
   }
 
@@ -680,7 +680,7 @@ export default function ProjectView({
     } catch (err) {
       toast.add({
         type: "error",
-        title: "Couldn't delete the folder",
+        title: "Couldn't delete the sub project",
         description: err instanceof ApiError ? err.message : undefined,
       })
     }
@@ -837,7 +837,7 @@ export default function ProjectView({
               topic="project access"
               content={[
                 "You see the projects you have a task in.",
-                "Ask an admin of this workspace if you need this project.",
+                "Ask an Owner or Supervisor of this folder if you need this project.",
               ]}
             />
           </div>
@@ -853,7 +853,7 @@ export default function ProjectView({
       )
     }
     return (
-      <p className="text-sm text-muted-foreground">{treeLoading ? "Loading project..." : "Project not found."}</p>
+      <p className="text-sm text-muted-foreground">{treeLoading ? "Loading…" : "Project not found."}</p>
     )
   }
 
@@ -901,7 +901,7 @@ export default function ProjectView({
             <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 type-meta">
               <p className="flex min-w-0 items-center gap-1.5" title={trailLabel}>
                 <span className="shrink-0 rounded bg-muted px-1.5 font-semibold">
-                  {openFolder ? "Sub-folder" : isBrandPage ? (isInternal ? "Internal" : "Client") : "Project view"}
+                  {openFolder ? "Sub project" : isBrandPage ? (isInternal ? "Internal" : "Client") : "Project view"}
                 </span>
                 {brandNode && brandNode.id !== project.id && (
                   <>
@@ -983,7 +983,7 @@ export default function ProjectView({
                   </Avatar>
                 ))}
                 {projectPeople.length > 3 && (
-                  <span className="flex size-6 items-center justify-center rounded-full bg-muted text-[11px] font-semibold ring-2 ring-card">
+                  <span className="flex size-6 items-center justify-center rounded-full bg-muted text-xs font-semibold ring-2 ring-card">
                     +{projectPeople.length - 3}
                   </span>
                 )}
@@ -1028,7 +1028,7 @@ export default function ProjectView({
           </div>
         </div>
 
-        {shownFolderId && resourcesLoading && <p className="px-4 py-3 text-sm text-muted-foreground">Loading folder content…</p>}
+        {shownFolderId && resourcesLoading && <p className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>}
         {resourcesError && <p role="alert" className="px-4 py-3 text-sm text-destructive">{resourcesError} <button type="button" className="underline" onClick={reloadResources}>Retry</button></p>}
         {!resourcesCompact && contentReady && (
           <div className="flex gap-4 overflow-x-auto border-t border-border px-3 py-3 sm:px-4">
@@ -1114,19 +1114,19 @@ export default function ProjectView({
             {setupOpen && (
               <>
                 {setupThisFolder && (
-                  <SetupSection title="Folder content">
+                  <SetupSection title="Sub project content">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      <p className="min-w-0 flex-1 text-sm">Shared from project — this folder has no own content yet.</p>
+                      <p className="min-w-0 flex-1 text-sm">Shared from project — this sub project has no own content yet.</p>
                       <Button size="sm" variant="outline" onClick={() => setSetupFolder(setupThisFolder)}>
-                        Set up folder content
+                        Set up sub project content
                       </Button>
                     </div>
                   </SetupSection>
                 )}
                 {copyIntoThisFolder && (
-                  <SetupSection title="Folder content">
+                  <SetupSection title="Sub project content">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      <p className="min-w-0 flex-1 text-sm">This folder has its own content.</p>
+                      <p className="min-w-0 flex-1 text-sm">This sub project has its own content.</p>
                       <Button size="sm" variant="outline" onClick={() => setSetupFolder(copyIntoThisFolder)}>
                         Copy from project
                       </Button>
@@ -1275,13 +1275,13 @@ export default function ProjectView({
             <ViewIcons>
               <ViewIconButton label="List" icon={List} active={view === "list"} onClick={() => changeView("list")} />
               <ViewIconButton
-                label="Kanban"
+                label="Board"
                 icon={KanbanSquare}
                 active={view === "kanban"}
                 onClick={() => changeView("kanban")}
               />
               <ViewIconButton
-                label="Folders"
+                label="Sub projects"
                 icon={FolderKanban}
                 active={view === "folders"}
                 onClick={() => changeView("folders")}

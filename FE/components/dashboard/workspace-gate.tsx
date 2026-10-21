@@ -14,7 +14,7 @@ import { PageError } from "@/components/errors/page-error"
  */
 
 export function WorkspaceLoading() {
-  return <p className="text-sm text-muted-foreground">Loading workspace...</p>
+  return <p className="text-sm text-muted-foreground">Loading…</p>
 }
 
 export function WorkspaceError({
@@ -24,13 +24,13 @@ export function WorkspaceError({
   message: string
   onRetry?: () => void
 }) {
-  return <PageError title="Couldn't load your workspace" message={message} onRetry={onRetry} />
+  return <PageError title="Couldn't load your agency" message={message} onRetry={onRetry} />
 }
 
 export function NoProfile() {
   return (
     <p className="text-sm text-muted-foreground">
-      You don&apos;t belong to any team yet. Use &quot;Create workspace&quot; in the top bar to
+      You don&apos;t belong to any agency yet. Use &quot;Create agency&quot; in the top bar to
       get started.
     </p>
   )
@@ -39,7 +39,7 @@ export function NoProfile() {
 export function NoWorkspace({ profileName }: { profileName: string }) {
   return (
     <p className="text-sm text-muted-foreground">
-      No workspace found in {profileName} yet.
+      You&apos;re not in any folder of {profileName} yet.
     </p>
   )
 }

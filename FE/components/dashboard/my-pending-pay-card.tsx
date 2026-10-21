@@ -166,7 +166,7 @@ export function MyPaySummary({
     return (
       <p className="text-sm text-muted-foreground">
         {noPeriod
-          ? "This workspace has no payroll period yet."
+          ? "This folder has no payroll period yet."
           : "No payroll period is open right now. Pick a period to see your pay in it."}
       </p>
     )
@@ -304,7 +304,7 @@ export function MyPayHistory({ workspaceId, reloadToken = 0 }: { workspaceId: st
   }
   const payments = (currentHistory.rows ?? []).filter((p) => p.workspaceId === workspaceId)
   if (payments.length === 0) {
-    return <p className="text-xs text-muted-foreground">No payment recorded for you in this workspace yet.</p>
+    return <p className="text-xs text-muted-foreground">No payment recorded for you in this folder yet.</p>
   }
   const visiblePayments = showAll ? payments : payments.slice(0, HISTORY_SHOWN)
   return (
@@ -375,7 +375,7 @@ export default function MyPendingPayCard({ periodId, onPeriodChange }: MyPending
             topic="My pay"
             content={[
               `Your own pay${workspace?.name ? ` in ${workspace.name}` : ""}, by payroll period. Other people's pay isn't shown here.`,
-              ...(noPeriod ? ["Your pay shows here once an admin creates a payroll period."] : []),
+              ...(noPeriod ? ["Your pay shows here once a payroll period is created."] : []),
             ]}
           />
         </div>

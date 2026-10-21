@@ -73,7 +73,7 @@ function describe(err: unknown, fallback: string): string {
   if (err.status === 429) return "Too many changes in a short time. Try again in a minute."
   if (err.code === 1209) return "Those bank details no longer exist."
   if (err.code === 1270) return "Your plan is in its grace period, so changes are paused until payment goes through."
-  if (err.code === 1271) return "Your plan has lapsed. Renew it in Billing to make changes."
+  if (err.code === 1271) return "Your plan has lapsed. Renew it in Plans & Billing to make changes."
   return err.message || fallback
 }
 

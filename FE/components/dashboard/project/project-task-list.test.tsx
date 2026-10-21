@@ -478,6 +478,8 @@ describe("ProjectTaskList", () => {
   it("says so plainly when nothing matches, instead of showing seven empty stages", () => {
     render(<ProjectTaskList {...props({ tasks: [] })} />)
     expect(screen.getByText("No tasks match.")).toBeInTheDocument()
+    // WP3.D: the design system's Empty, not a hand-made line.
+    expect(screen.getByText("No tasks match.").closest('[data-slot="empty"]')).not.toBeNull()
     expect(screen.queryByLabelText(/^(Collapse|Expand) Approved$/)).not.toBeInTheDocument()
   })
 })
@@ -958,5 +960,66 @@ describe("ProjectTaskList — one status language and the D10 columns (WP1.B)", 
       // The assignee by name; the viewer reads "You".
       expect(within(gridOf(screen.getByText("Own cut"))).getByText("You")).toBeInTheDocument()
     })
+  })
+})
+
+describe("ProjectTaskList — D13 removed members keep their name, with the marker", () => {
+  const member = (userId: string, displayName: string, role = "MEMBER"): WorkspaceMemberRow => ({
+    userId, displayName, username: null, avatarUrl: null, role: role as WorkspaceMemberRow["role"],
+  })
+  // A roster read before the removal still lists Lan; the task's own fields win.
+  const roster = [member("lan", "Lan"), member("minh", "Minh"), member("mai", "Mai", "ADMIN")]
+  const gone: TaskListItemResponse = {
+    ...task("gone", IN_PROGRESS, "Gone cut"), assigneeId: "lan", managerId: "mai",
+    assigneeRemoved: true, assigneeRemovedFrom: "AGENCY", assigneeRemovedName: "Lan Tran",
+  }
+  const readerActor = { isAdmin: false, userId: "minh", editorsLocked: false }
+
+  it("a reader's row names the removed editor with \"Removed from the agency\" on its own line, and no turn for them", () => {
+    render(<ProjectTaskList {...props({
+      tasks: [gone], members: roster, currentUserId: "minh", canManage: false, moveActor: readerActor, columns: ["assignee", "status"],
+    })} />)
+    const row = gridOf(screen.getByText("Gone cut"))
+    const chip = row.querySelector<HTMLElement>('[data-slot="person-chip"]')!
+    expect(chip).toHaveAttribute("data-removed", "AGENCY")
+    expect(chip).toHaveTextContent(/^LTLan Tran$/)
+    const marker = chip.parentElement!.querySelector('[data-slot="person-chip-marker"]')
+    expect(marker).toHaveTextContent(/^Removed from the agency$/)
+    expect(row).not.toHaveTextContent("Unassigned")
+    // They can't act any more: the chip never says it is their turn.
+    expect(row.querySelector('[data-slot="status-chip"]')).toHaveTextContent(/^In progress$/)
+  })
+
+  it("a manager's picker keeps the name with the marker under it and never offers the removed person", async () => {
+    const onSetAssignee = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: [gone], members: roster, currentUserId: "mai", canManage: true, onSetAssignee, columns: ["assignee"] })} />)
+    const row = gridOf(screen.getByText("Gone cut"))
+    const trigger = within(row).getAllByRole("combobox").find((el) => el.textContent?.includes("Lan Tran"))!
+    expect(trigger).toHaveAccessibleDescription("Removed from the agency")
+    fireEvent.click(trigger)
+    const list = await screen.findByRole("listbox")
+    expect(within(list).queryByRole("option", { name: /Lan/ })).not.toBeInTheDocument()
+    fireEvent.click(within(list).getByRole("option", { name: /Minh/ }))
+    expect(onSetAssignee).toHaveBeenCalledWith(gone, "minh")
+  })
+
+  it("someone who only left the folder reads \"No longer in the folder\"", () => {
+    render(<ProjectTaskList {...props({
+      tasks: [{ ...gone, assigneeRemovedFrom: "FOLDER" }], members: roster, currentUserId: "minh", canManage: false,
+      moveActor: readerActor, columns: ["assignee"],
+    })} />)
+    expect(gridOf(screen.getByText("Gone cut"))).toHaveTextContent("Lan TranNo longer in the folder")
+  })
+
+  it("an older API (no fields) behaves as before: the roster decides, and no marker", () => {
+    const old = { ...task("old", IN_PROGRESS, "Old cut"), assigneeId: "lan", managerId: "mai" }
+    render(<ProjectTaskList {...props({
+      tasks: [old], members: roster, currentUserId: "minh", canManage: false, moveActor: readerActor, columns: ["assignee", "status"],
+    })} />)
+    const row = gridOf(screen.getByText("Old cut"))
+    expect(row.querySelector('[data-slot="person-chip"]')).toHaveTextContent("Lan")
+    expect(row.querySelector("[data-removed]")).toBeNull()
+    expect(row).not.toHaveTextContent(/Removed from|No longer in/)
+    expect(row).toHaveTextContent("In progress · with Lan")
   })
 })

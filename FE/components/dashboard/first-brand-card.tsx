@@ -82,7 +82,7 @@ export default function FirstBrandCard({ workspaceId }: { workspaceId: string })
       <ol className="flex flex-col gap-3 border-border md:border-l md:pl-5">
         {STEPS.map((step, i) => (
           <li key={step.title} className="flex gap-2.5">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold">
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
               {i + 1}
             </span>
             {/* What the step means waits behind its (?) — the outline shows the steps by name. */}

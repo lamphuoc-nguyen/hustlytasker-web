@@ -42,6 +42,8 @@ describe("PortalRequestsView — subtitles behind a (?), the client's next step 
     expect(screen.getByText("Work you've asked the team for, and where each request stands.")).not.toBeVisible()
     expect(await screen.findByText("No requests yet")).toBeVisible()
     expect(screen.getByText("Need something new? Send a request and follow it here.")).toBeVisible()
+    // WP3.D: the design system's Empty.
+    expect(screen.getByText("No requests yet").closest('[data-slot="empty"]')).not.toBeNull()
     expect(screen.queryByRole("button", { name: "About the request list" })).toBeNull()
   })
 
@@ -63,7 +65,7 @@ describe("PortalRequestsView — subtitles behind a (?), the client's next step 
     render(<PortalRequestsView />)
 
     expect(
-      await screen.findByText("New requests aren't available yet — the team has no active workspace to add them to.")
+      await screen.findByText("New requests aren't available yet — the team has no active folder to add them to.")
     ).toBeVisible()
   })
 })

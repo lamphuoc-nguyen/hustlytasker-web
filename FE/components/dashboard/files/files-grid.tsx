@@ -81,7 +81,7 @@ export function EmptyState({ hasQuery, onUploadClick }: { hasQuery: boolean; onU
           <p className="text-sm text-muted-foreground">Nothing here yet.</p>
           <HelpTip
             topic="this folder"
-            content="Files of your projects and tasks show up here — ask an admin to add or reorganise files."
+            content="Files of your projects and tasks show up here — ask an Owner or Supervisor to add or reorganise files."
           />
         </div>
       ) : (
@@ -494,18 +494,18 @@ export function FileCard({
         {(isProcessing(status) || status === "FAILED" || asset.versionCount > 1) && (
           <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
             {isProcessing(status) && (
-              <span className="flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+              <span className="flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
                 <Spinner className="size-3" />
                 Processing
               </span>
             )}
             {status === "FAILED" && (
-              <span className="rounded-md bg-destructive px-1.5 py-0.5 text-[11px] font-medium text-white shadow-sm">
+              <span className="rounded-md bg-destructive px-1.5 py-0.5 text-xs font-medium text-white shadow-sm">
                 Failed
               </span>
             )}
             {asset.versionCount > 1 && (
-              <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+              <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
                 v{asset.currentVersion?.versionNumber ?? asset.versionCount}
               </span>
             )}

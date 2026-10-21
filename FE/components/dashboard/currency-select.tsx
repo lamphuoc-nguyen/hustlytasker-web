@@ -36,7 +36,7 @@ export function CurrencySelect({
       <SelectContent>
         {BILLING_CURRENCY_GROUPS.map((group) => (
           <SelectGroup key={group}>
-            <div className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-muted-foreground">{group}</div>
+            <div className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">{group}</div>
             {BILLING_CURRENCIES.filter((c) => c.group === group).map((c) => (
               <SelectItem key={c.code} value={c.code}>
                 <span className="flex items-center gap-2">

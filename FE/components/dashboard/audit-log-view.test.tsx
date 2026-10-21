@@ -54,17 +54,17 @@ describe("AuditLogView — what the log covers is the title's tip", () => {
   it("tips the team log's scope, follows the scope switch, and keeps the empty state printed", async () => {
     render(<AuditLogView />)
 
-    const tip = screen.getByRole("button", { name: "About Audit log" })
+    const tip = screen.getByRole("button", { name: "About Activity log" })
     expect(tip).toHaveAccessibleDescription(auditScopeText("team"))
     expect(screen.getByText(auditScopeText("team"))).not.toBeVisible()
-    expect(await screen.findByText("Nothing has been logged for this team yet.")).toBeVisible()
+    expect(await screen.findByText("Nothing has been logged for this agency yet.")).toBeVisible()
 
     // The scope switch is the shared SegmentedToggle, a radio group (WP3.F, D12).
-    fireEvent.click(screen.getByRole("radio", { name: "This workspace" }))
-    expect(screen.getByRole("button", { name: "About Audit log" })).toHaveAccessibleDescription(
+    fireEvent.click(screen.getByRole("radio", { name: "This folder" }))
+    expect(screen.getByRole("button", { name: "About Activity log" })).toHaveAccessibleDescription(
       auditScopeText("workspace")
     )
-    expect(await screen.findByText("Nothing has been logged for this workspace yet.")).toBeVisible()
+    expect(await screen.findByText("Nothing has been logged for this folder yet.")).toBeVisible()
     // The scope stays printed above the title.
     expect(screen.getByText("Velox Studio · Main agency")).toBeVisible()
   })

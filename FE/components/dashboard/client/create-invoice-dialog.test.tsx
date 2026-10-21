@@ -338,7 +338,7 @@ describe("CreateInvoiceDialog — payroll period (round C)", () => {
     openDialog()
     expect(
       await screen.findByText(
-        "This payroll period wasn't found in this workspace. Reload and pick another one.",
+        "This payroll period wasn't found in this folder. Reload and pick another one.",
         {},
         { timeout: 4000 }
       )

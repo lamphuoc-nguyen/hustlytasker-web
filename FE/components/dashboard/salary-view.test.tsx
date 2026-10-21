@@ -271,7 +271,7 @@ describe("SalaryView", () => {
     workspace.workspaceRole = "MEMBER"
     vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
     render(<SalaryView />)
-    expect(await screen.findByText("Ask a workspace admin to create the first period.")).toBeVisible()
+    expect(await screen.findByText("Ask an Owner or Supervisor of this folder to create the first period.")).toBeVisible()
     // No task count for them (admins only), so the tip holds the one explanation.
     expect(screen.getByRole("button", { name: "About payroll periods" })).toHaveAccessibleDescription(
       "Pay, bonuses and invoices are grouped by payroll period. Periods are created by hand: once one is open, new tasks go into it."
@@ -282,9 +282,9 @@ describe("SalaryView", () => {
   it("doesn't read payroll for someone who isn't a team admin", async () => {
     workspace.profile = { id: "p-1", name: "Velox Studio", role: "USER" }
     render(<SalaryView />)
-    expect(await screen.findByText("Payroll is for the team's owner and admins")).toBeInTheDocument()
+    expect(await screen.findByText("Payroll is for the agency's Owners and Admins")).toBeInTheDocument()
     // What to do stays printed; where their own pay is waits behind the (?).
-    expect(screen.getByText("Ask the team owner to make you a team admin if you need to see or record pay.")).toBeVisible()
+    expect(screen.getByText("Ask the agency Owner to make you an agency Admin if you need to see or record pay.")).toBeVisible()
     expect(screen.getByRole("button", { name: "About payroll access" })).toHaveAccessibleDescription(
       "Your own pay is on your profile page under My pay."
     )
@@ -296,7 +296,7 @@ describe("SalaryView", () => {
     expect(await screen.findByText("Base salaries")).toBeInTheDocument()
     workspace.moneyMode = "OFF"
     view.rerender(<SalaryView />)
-    expect(screen.getByRole("alert")).toHaveTextContent("Workspace money access is required")
+    expect(screen.getByRole("alert")).toHaveTextContent("Money access on the whole folder is required")
     expect(screen.queryByText("Base salaries")).not.toBeInTheDocument()
   })
 
@@ -305,7 +305,7 @@ describe("SalaryView", () => {
       .mockRejectedValueOnce(new ApiError(403, "Không có quyền", 1103))
       .mockResolvedValue(okResponse(OPEN_DETAIL))
     render(<SalaryView />)
-    expect(await screen.findByText("You don't have access to this workspace.")).toBeInTheDocument()
+    expect(await screen.findByText("You don't have access to this folder.")).toBeInTheDocument()
     expect(screen.queryByText("Không có quyền")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(await screen.findByText("Base salaries")).toBeInTheDocument()

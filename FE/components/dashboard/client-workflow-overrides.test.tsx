@@ -35,7 +35,7 @@ describe("ClientWorkflowOverrides — help tips", () => {
     expect(tip).toHaveAccessibleDescription(expect.stringContaining("Rules for Northwind only."))
     expect(tip).toHaveAccessibleDescription(
       expect.stringContaining(
-        "Locked rules aren't built yet, so nothing is saved for them. Agency-wide review rules live in Agency settings; these override nothing there."
+        "Locked rules aren't built yet, so nothing is saved for them. The folder's review rules live in Folder settings; these override nothing there."
       )
     )
     expect(screen.getByText("Rules for Northwind only.", { exact: false })).not.toBeVisible()

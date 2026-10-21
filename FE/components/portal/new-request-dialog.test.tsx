@@ -48,7 +48,7 @@ describe("NewRequestDialog — files the request under a workspace (round B/C)",
     render(<NewRequestDialog open onOpenChange={() => {}} />)
 
     // One workspace: nothing to pick.
-    expect(screen.queryByRole("combobox", { name: "Workspace" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: "Folder" })).not.toBeInTheDocument()
     await fillAndSend()
 
     await waitFor(() => expect(submitClientRequest).toHaveBeenCalled())
@@ -62,7 +62,7 @@ describe("NewRequestDialog — files the request under a workspace (round B/C)",
     ])
     render(<NewRequestDialog open onOpenChange={() => {}} />)
 
-    const picker = screen.getByRole("combobox", { name: "Workspace" })
+    const picker = screen.getByRole("combobox", { name: "Folder" })
     expect(picker).toHaveTextContent("Velox Production")
     fireEvent.click(picker)
     const option = within(await screen.findByRole("listbox")).getByRole("option", { name: "Velox Archive" })
@@ -73,7 +73,7 @@ describe("NewRequestDialog — files the request under a workspace (round B/C)",
 
     fireEvent.change(screen.getByPlaceholderText("e.g. Product launch teaser"), { target: { value: "QA teaser" } })
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole("button", { name: /Next/ }))
-    expect(screen.getByText("Workspace").parentElement).toHaveTextContent("Velox Archive")
+    expect(screen.getByText("Folder").parentElement).toHaveTextContent("Velox Archive")
     fireEvent.click(screen.getByRole("button", { name: /Send request/ }))
 
     await waitFor(() => expect(submitClientRequest).toHaveBeenCalled())

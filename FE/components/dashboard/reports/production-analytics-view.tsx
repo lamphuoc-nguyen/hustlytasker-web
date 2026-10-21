@@ -138,7 +138,7 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
   const scopeTitle = !scopeClient ? "Global View" : scopeParent ? `${scopeParent.name} / ${scopeClient.name}` : scopeClient.name
   const scopeMember = assignee === ALL ? null : members.find((m) => m.userId === assignee)
   const scopeDetail = [
-    projectFolderId ? "One subfolder" : !scopeClient ? "Projects within your access" : scopeParent ? "One project" : "A brand, with its campaigns",
+    projectFolderId ? "One sub project" : !scopeClient ? "Projects within your access" : scopeParent ? "One project" : "A brand, with its campaigns",
     scopeMember ? `${memberDisplayName(scopeMember)}'s tasks` : "Tasks within your access",
   ].join(" · ")
 
@@ -326,7 +326,7 @@ export default function ProductionAnalyticsView({ clientId, projectFolderId }: V
             {canSeeView(access, "WORKLOAD") && <Link
               href={clientId === undefined ? "/dashboard/team-performance" : `/dashboard/projects/${clientId}?view=workload${projectFolderId ? `&folder=${encodeURIComponent(projectFolderId)}` : ""}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
-              title={hasFeature("ANALYTICS") ? undefined : "Team performance is part of a higher plan"}
+              title={hasFeature("ANALYTICS") ? undefined : "Workload is part of a higher plan"}
             >
               {hasFeature("ANALYTICS") ? <Gauge className="size-4" /> : <Lock className="size-4" />}
               Workload
@@ -389,7 +389,7 @@ function Stat({
         {hint && <HelpTip topic={label} content={hint} />}
       </div>
       <span className={cn("font-heading text-3xl font-semibold tabular-nums", tone === "warn" && "text-destructive")}>{value}</span>
-      {detail && <span className="text-[11px] text-muted-foreground">{detail}</span>}
+      {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
     </Card>
   )
 }

@@ -175,7 +175,7 @@ function ChatWindow({
           </span>
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-sm font-semibold">{title}</span>
-            {status && <span className="truncate text-[11px] text-muted-foreground">{status}</span>}
+            {status && <span className="truncate text-xs text-muted-foreground">{status}</span>}
           </span>
         </button>
         <div className="flex shrink-0 items-center">

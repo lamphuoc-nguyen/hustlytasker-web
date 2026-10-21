@@ -33,7 +33,7 @@ export function ToolbarSearch({ value, onChange }: { value: string; onChange: (v
 /** The count on a toolbar button ("Columns 4"). */
 export function ToolbarCount({ count }: { count: number }) {
   return (
-    <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">
+    <span className="rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground tabular-nums">
       {count}
     </span>
   )

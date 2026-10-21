@@ -188,7 +188,7 @@ export default function PayoutDetailsCard() {
             </div>
           </form>
         ) : loading ? (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <p className="text-sm text-muted-foreground">Loading…</p>
         ) : user?.paymentQrUrl || user?.paymentBankName || user?.paymentAccountNum ? (
           <div className="flex flex-wrap items-start gap-4">
             {user.paymentQrUrl && (

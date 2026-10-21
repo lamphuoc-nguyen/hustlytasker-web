@@ -54,7 +54,7 @@ describe("Task Requests — help tips", () => {
     answer([REQUEST])
     render(<TaskRequestsView />)
     const help =
-      "Requests your clients sent through their share links. Accepting one creates an unassigned task on the Task Board."
+      "Requests your clients sent through their share links. Accepting one creates an unassigned task in Global View."
 
     await waitFor(() => expect(screen.getByText("1 pending")).toBeVisible())
     expect(screen.getByRole("heading", { name: "Task Requests" })).toBeVisible()

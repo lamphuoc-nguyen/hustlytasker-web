@@ -63,7 +63,7 @@ export default function MyPayView() {
           topic="My pay"
           content={[
             `Your own pay${board?.name ? ` in ${board.name}` : ""}, by payroll period. Other people's pay isn't shown here.`,
-            ...(noPeriod ? ["Your pay shows here once an admin creates a payroll period."] : []),
+            ...(noPeriod ? ["Your pay shows here once a payroll period is created."] : []),
           ]}
         />
       </div>
@@ -75,7 +75,7 @@ export default function MyPayView() {
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <p className="text-sm text-muted-foreground">Open a board to see your pay.</p>
+        <p className="text-sm text-muted-foreground">Open a folder to see your pay.</p>
       </div>
     )
   }

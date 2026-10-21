@@ -103,7 +103,7 @@ export default function HqBoardAccessDialog({
           <p className="text-sm text-destructive">{loadError}</p>
         ) : !access ? (
           <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-            <Spinner className="size-4" /> Loading...
+            <Spinner className="size-4" /> Loading…
           </p>
         ) : (
           <>
@@ -117,7 +117,7 @@ export default function HqBoardAccessDialog({
               />
               <ScopeOption
                 label="Specific members"
-                description="Agency admins retain access to administer this board, and so does whoever created it."
+                description="Agency Owners and Admins keep access to manage this board, and so does whoever created it."
                 selected={visibility === "MEMBERS"}
                 disabled={!canEdit}
                 onSelect={() => setVisibility("MEMBERS")}
@@ -144,7 +144,7 @@ export default function HqBoardAccessDialog({
                 <span className="text-sm font-medium">Members</span>
                 {pickable.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    Everyone else on the team is an agency admin, so they can open it either way.
+                    Everyone else in the agency is an agency Owner or Admin, so they can open it either way.
                   </p>
                 ) : (
                   <ul className="flex max-h-56 flex-col overflow-y-auto rounded-lg border border-border">
@@ -204,7 +204,7 @@ export default function HqBoardAccessDialog({
 
             {!canEdit && (
               <p className="text-xs text-muted-foreground">
-                Only the board&apos;s creator and the agency&apos;s admins change this.
+                Only the board&apos;s creator and the agency&apos;s Owners and Admins change this.
               </p>
             )}
             {saveError && <p className="text-sm text-destructive">{saveError}</p>}

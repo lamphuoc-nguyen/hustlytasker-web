@@ -59,7 +59,7 @@ export default function DownloadPolicyPanel({ workspaceId, canEdit }: { workspac
   }, [workspaceId])
 
   if (loadError) return <FormAlert variant="error">{loadError}</FormAlert>
-  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const dirty = draft !== saved
 
@@ -92,12 +92,12 @@ export default function DownloadPolicyPanel({ workspaceId, canEdit }: { workspac
           <HelpTip
             topic="Download policy"
             content={[
-              "When clients of this workspace may download a deliverable — on the review link and in the portal.",
+              "When clients of this folder may download a deliverable — on the review link and in the portal.",
               "Downloads are the original file. Video is streamed either way, so this doesn't stop a client recording their screen — it decides whether we hand them the master.",
             ]}
           />
         </div>
-        {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change this.</p>}
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the folder&apos;s Owners and Supervisors can change this.</p>}
       </div>
 
       <div className="flex flex-col gap-3" role="radiogroup" aria-label="Download policy">

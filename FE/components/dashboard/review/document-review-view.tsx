@@ -60,6 +60,7 @@ import { sanitizeDocumentHtml } from "@/lib/sanitize-html"
 import { clearHighlight, locateQuote, paintHighlight, quoteFromRange } from "@/lib/text-anchor"
 import type { TextQuote } from "@/lib/text-anchor"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
 import { HelpTip } from "@/components/ui/help-tip"
 import { StatusChip } from "@/components/ui/status-chip"
@@ -904,13 +905,22 @@ export default function DocumentReviewView({
           <ol className="flex min-h-40 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
             {commentsError && <li className="p-2 text-xs text-destructive">{commentsError}</li>}
             {shown.length === 0 && !commentsError && (
-              <li className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-                <MessageSquare className="size-6" strokeWidth={1.5} />
-                {query
-                  ? "No notes match your search."
-                  : topLevel.length === 0
-                    ? "Select words in the document to comment on them."
-                    : "Nothing here."}
+              // WP3.D: the design system's Empty, as on the video review panel; the words are unchanged.
+              <li className="mt-4">
+                <Empty className="flex-none gap-3 p-4">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <MessageSquare aria-hidden="true" />
+                    </EmptyMedia>
+                    <EmptyTitle>
+                      {query
+                        ? "No notes match your search."
+                        : topLevel.length === 0
+                          ? "Select words in the document to comment on them."
+                          : "Nothing here."}
+                    </EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
               </li>
             )}
             {shown.map((c) => (
@@ -1110,7 +1120,7 @@ export default function DocumentReviewView({
               ) : (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" />
-                  Loading version…
+                  Loading…
                 </p>
               )}
             </div>
@@ -1151,7 +1161,7 @@ export default function DocumentReviewView({
         <div className="flex flex-col gap-2">
           <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <Link href="/dashboard/tasks" className="hover:text-foreground">
-              Task Board
+              Global View
             </Link>
             {task.clientId != null && clientName && (
               <>
@@ -1254,7 +1264,7 @@ export default function DocumentReviewView({
 
 function Person({ name }: { name: string }) {
   return (
-    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold">
+    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
       {getInitials(name)}
     </span>
   )
@@ -1358,7 +1368,7 @@ function NoteCard({
               className={cn(
                 "ml-0.5 inline-flex size-7 items-center justify-center rounded-md border transition-colors disabled:opacity-50",
                 resolved
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-400"
                   : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground"
               )}
             >

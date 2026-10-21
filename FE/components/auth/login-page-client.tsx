@@ -200,7 +200,7 @@ export default function LoginPageClient() {
                 aria-invalid={!!errors.email}
                 className={`${inputBase} ${errors.email ? inputInvalid : "border-border"}`}
               />
-              {errors.email && <p className="text-[11px] text-destructive">{errors.email}</p>}
+              {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
             </div>
 
             {/* Password */}
@@ -220,7 +220,7 @@ export default function LoginPageClient() {
                 aria-invalid={!!errors.password}
                 className={`${inputBase} ${errors.password ? inputInvalid : "border-border"}`}
               />
-              {errors.password && <p className="text-[11px] text-destructive">{errors.password}</p>}
+              {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
             </div>
 
             {/* Remember / Forgot */}

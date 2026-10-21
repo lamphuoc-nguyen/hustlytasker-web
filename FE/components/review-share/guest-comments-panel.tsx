@@ -58,6 +58,7 @@ import {
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Message, MessageAvatar, MessageContent, MessageFooter } from "@/components/ui/message"
 import { Marker, MarkerContent } from "@/components/ui/marker"
 import { Spinner } from "@/components/ui/spinner"
@@ -420,13 +421,16 @@ export function CommentsPanel({
             {filter === "open" ? "Nothing open — every comment is resolved." : "Nothing resolved yet."}
           </p>
         ) : threads.length === 0 ? (
-          <p className="mt-8 text-center text-sm text-muted-foreground">
-            {canComment
-              ? isVideo
-                ? "No comments yet. Pause on a moment and leave a note."
-                : "No comments yet."
-              : "No comments on this version."}
-          </p>
+          // WP3.D: the design system's Empty (title and one line), as on the staff review panel.
+          <Empty className="mt-4 flex-none gap-3 p-4">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <MessageSquare aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{canComment ? "No comments yet" : "No comments on this version."}</EmptyTitle>
+              {canComment && isVideo && <EmptyDescription>Pause on a moment and leave a note.</EmptyDescription>}
+            </EmptyHeader>
+          </Empty>
         ) : (
           shownThreads.map(({ root, replies }) => (
             <div key={root.id} className="flex flex-col gap-2">
@@ -625,9 +629,9 @@ function GuestCommentBubble({
       <MessageContent>
         <div className="flex items-center gap-1.5 px-1">
           <span className="text-xs font-medium text-foreground">{name}</span>
-          <span className="text-[11px] text-muted-foreground">{fromTeam ? "Team" : "Client feedback"}</span>
+          <span className="text-xs text-muted-foreground">{fromTeam ? "Team" : "Client feedback"}</span>
           {comment.resolvedAt && (
-            <span className="rounded bg-emerald-500/10 px-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="rounded bg-emerald-500/10 px-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-400">
               Resolved
             </span>
           )}

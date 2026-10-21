@@ -144,7 +144,7 @@ export function createCascaderMoreNode<T = unknown>(
     value: `${CASCADER_MORE_PREFIX}${parentKey}`,
     // Empty on purpose: a typeahead letter must never reach the paging row.
     label: "",
-    // Feeds the row's "Loading more..." wording, with no second prop to thread.
+    // Feeds the row's "Loading more…" wording, with no second prop to thread.
     count: loadedCount,
   }
 }

@@ -99,10 +99,10 @@ const COMPLETE = "This task is complete."
 // "an admin" → "a manager" (PLAN §2.7 relationship words); "status menu" → "stage menu", the task view's name for the
 // same control (TaskStageSelect, where a board manager reopens it — checkManualMove R1), as in the D11 and Overdue lines.
 const COMPLETE_HELP = "New comments and versions don't reopen it — a manager can, from the stage menu."
-// "the workspace's admins" → "the board's managers".
-const DECISIONS_BELONG = "Decisions on this cut belong to the task's editor and the board's managers."
-// sendIsWithAnAdmin, "the workspace … with an admin" → "the board … with a manager".
-const SEND_NOT_YOURS = "Approve & send isn't yours here — the board keeps sending to the client with a manager."
+// "the workspace's admins" → "the folder's managers" (owner Q1: the month level is "Folder").
+const DECISIONS_BELONG = "Decisions on this cut belong to the task's editor and the folder's managers."
+// sendIsWithAnAdmin, "the workspace … with an admin" → "this folder … with a manager".
+const SEND_NOT_YOURS = "Approve & send isn't yours here — this folder keeps sending to the client with a manager."
 // The decision group's title.
 const LINK_GONE = "The client link expired or was revoked."
 const LINK_GONE_HELP = "Approve & send gives the client a new one."
@@ -124,8 +124,9 @@ const NO_EDITOR_ON_TASK = "No editor on this task."
 const ASSIGN_ONE = "No editor yet. Assign one to get it started."
 const CLIENT_ASKED = "The client asked for changes."
 const FIX_UPLOAD = "Your turn: upload a new version with the fixes."
-// Table A, E1 (C1 on): Assigned + a finished cut → Overdue, the managers are told.
-const E1_HELP = "Uploading before Start moves the task to Overdue and tells your manager."
+// Table A, E1 (C1 on): Assigned + a finished cut → Overdue, the managers are told. The move happens when the cut is
+// READY, not at upload: Start pressed while it still processes means the task is In progress by then (V1, not E1).
+const E1_HELP = "A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
 // Table A, V1 (C1 on): In progress / Revision + a finished cut → Submitted for review.
 const V1_HELP = "When it's ready, the task moves to Submitted for review by itself."
 // C1 off: the status stays, Submit for review is the next press.

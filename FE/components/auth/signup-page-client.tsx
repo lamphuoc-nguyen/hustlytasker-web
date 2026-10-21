@@ -269,7 +269,7 @@ export default function SignupPageClient() {
                 aria-invalid={!!errors.name}
                 className={`${inputBase} ${errors.name ? inputInvalid : "border-border"}`}
               />
-              {errors.name && <p className="text-[11px] text-destructive">{errors.name}</p>}
+              {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
             </div>
 
             {/* Email */}
@@ -289,7 +289,7 @@ export default function SignupPageClient() {
                 aria-invalid={!!errors.email}
                 className={`${inputBase} ${errors.email ? inputInvalid : "border-border"}`}
               />
-              {errors.email && <p className="text-[11px] text-destructive">{errors.email}</p>}
+              {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
             </div>
 
             {/* Password */}
@@ -321,13 +321,13 @@ export default function SignupPageClient() {
                   ))}
                 </div>
                 {/* Strength label — only when typing */}
-                <p className={`text-[11px] font-semibold transition-all duration-300 ${strength.text}`}>
+                <p className={`text-xs font-semibold transition-all duration-300 ${strength.text}`}>
                   {pwScore > 0 ? strength.label : "Password strength"}
                 </p>
               </div>
 
               {errors.password && (
-                <p className="text-[11px] text-destructive">{errors.password}</p>
+                <p className="text-xs text-destructive">{errors.password}</p>
               )}
             </div>
 
@@ -358,7 +358,7 @@ export default function SignupPageClient() {
               </label>
             </div>
             {errors.agree && (
-              <p className="mb-2.5 text-[11px] text-destructive">{errors.agree}</p>
+              <p className="mb-2.5 text-xs text-destructive">{errors.agree}</p>
             )}
 
             {/* Success / API error banner */}
@@ -392,7 +392,7 @@ export default function SignupPageClient() {
           </form>
 
           {/* Divider */}
-          <div className="my-5 flex w-full items-center gap-3 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+          <div className="my-5 flex w-full items-center gap-3 text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
             <span className="h-px flex-1 bg-border" />
             or continue with
             <span className="h-px flex-1 bg-border" />

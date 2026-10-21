@@ -84,8 +84,8 @@ describe("TeamPerformanceView — round A2 (penalty points, error logs and grade
     render(<TeamPerformanceView />)
 
     const tip = await screen.findByRole("button", { name: "About Workload" })
-    expect(tip).toHaveAccessibleDescription("Completed tasks within your access and the selected project or subfolder.")
-    expect(screen.getByText("Completed tasks within your access and the selected project or subfolder.")).not.toBeVisible()
+    expect(tip).toHaveAccessibleDescription("Completed tasks within your access and the selected project or sub project.")
+    expect(screen.getByText("Completed tasks within your access and the selected project or sub project.")).not.toBeVisible()
   })
 
   it("shows the empty state when nobody has completed a task", async () => {
@@ -176,15 +176,15 @@ describe("TeamPerformanceView — by payroll period (round C)", () => {
     await pick("All periods")
     await waitFor(() => expect(getTeamAnalytics).toHaveBeenLastCalledWith("ws-1", "all", { clientId: undefined, projectFolderId: undefined }))
     expect(await screen.findByText("Showing All periods")).toBeInTheDocument()
-    expect(await screen.findByRole("heading", { name: "This workspace" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "This folder" })).toBeInTheDocument()
   })
 
   it("covers the whole workspace while there is no period, and says so", async () => {
     vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
     vi.mocked(getTeamAnalytics).mockResolvedValue(ok([]))
     render(<TeamPerformanceView />)
-    expect(await screen.findByText("Showing Whole workspace (no payroll period yet)")).toBeInTheDocument()
-    expect(await screen.findByText("No completed tasks in this workspace yet.")).toBeInTheDocument()
+    expect(await screen.findByText("Showing Whole folder (no payroll period yet)")).toBeInTheDocument()
+    expect(await screen.findByText("No completed tasks in this folder yet.")).toBeInTheDocument()
   })
 
   it("words a refused period (1603) in English", async () => {
@@ -196,7 +196,7 @@ describe("TeamPerformanceView — by payroll period (round C)", () => {
     await screen.findByText("Showing October 2026 · Open (default)")
     await pick(/August 2026/)
     expect(
-      await screen.findByText("This payroll period wasn't found in this workspace. Reload and pick another one.")
+      await screen.findByText("This payroll period wasn't found in this folder. Reload and pick another one.")
     ).toBeInTheDocument()
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
   })

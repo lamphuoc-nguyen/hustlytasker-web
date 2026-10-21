@@ -61,10 +61,10 @@ const BY_ACTION: Partial<Record<PayrollAction, Readonly<Record<number, string>>>
     1604: "Adjustments can only be removed while their period is open.",
   },
   bonusTiers: {
-    1102: "Only the team's owner or admins can change bonus tiers.",
+    1102: "Only the agency's Owner or Admins can change bonus tiers.",
   },
   taskPeriod: {
-    1126: "Only workspace owners and admins can change a task's period.",
+    1126: "Only the folder's Owners and Supervisors can change a task's period.",
     1604: "A task can only move into an open payroll period, and never out of a locked one or out of a closed one that paid it.",
   },
   taskStatus: {

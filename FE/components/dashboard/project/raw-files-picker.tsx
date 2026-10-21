@@ -447,13 +447,13 @@ export default function RawFilesPicker({
             <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
               <Lock className="size-6 text-muted-foreground" />
               <p className="text-sm font-medium">You do not have access to these files</p>
-              <p className="text-xs text-muted-foreground">Ask your project administrator for access.</p>
+              <p className="text-xs text-muted-foreground">Ask an Owner or Supervisor for access.</p>
             </div>
           ) : !listing ? (
             /* VX-RESOURCE-LOADING-001 — a slow folder never costs you the pick you already made. */
             <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
               <Spinner className="size-5 text-muted-foreground" />
-              <p className="text-sm font-medium">Loading files…</p>
+              <p className="text-sm font-medium">Loading…</p>
               {choice && <p className="text-xs text-muted-foreground">Your existing selection is kept.</p>}
             </div>
           ) : folders.length === 0 && assets.length === 0 ? (

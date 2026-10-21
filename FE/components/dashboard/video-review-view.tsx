@@ -146,6 +146,7 @@ import type {
   ReviewShareLinkResponse,
 } from "@/lib/api"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
 import { HelpTip } from "@/components/ui/help-tip"
 import {
@@ -188,6 +189,7 @@ import NextStepStrip from "@/components/dashboard/next-step-strip"
 import DeliveryLink, { DELIVERY_LINK_TONE, parseDeliveryLink } from "@/components/dashboard/task-view/delivery-link"
 import StatusChip from "@/components/ui/status-chip"
 import PersonChip from "@/components/ui/person-chip"
+import { removedPeopleHelp, removedPerson, REMOVED_MARKER } from "@/lib/removed-member"
 import {
   deliveryLinkShown,
   fixUploadedFrom,
@@ -303,7 +305,7 @@ export function submitAfterUploadStep(input: {
   if (input.moveToReviewWhenReady !== false || typeof input.versionNumber !== "number") return null
   return {
     line: `Your turn: submit V${input.versionNumber} for review.`,
-    help: ["“Move to review when a cut is ready” is off on this board, so a finished cut doesn't move the task."],
+    help: ["“Move to review when a cut is ready” is off in this folder, so a finished cut doesn't move the task."],
   }
 }
 
@@ -1817,7 +1819,12 @@ export default function VideoReviewView({
       ? `${place.brand.name} › ${place.project.name}`
       : place.brand.name
     : clientName
-  const assigneeMember = task?.assigneeId ? members.find((m) => m.userId === task.assigneeId) : undefined
+  // D13: a person the server marks removed keeps their name (the server's) with the marker; the roster isn't asked for
+  // them, so they are never named as the one to act either.
+  const removedAssignee = removedPerson(task, "assignee")
+  const removedManager = removedPerson(task, "manager")
+  const assigneeMember =
+    task?.assigneeId && !removedAssignee ? members.find((m) => m.userId === task.assigneeId) : undefined
 
   // Timeliner keeps one list: the team's notes (locked — the client never sees them) and the client's, together.
   const allThreads = [
@@ -1881,7 +1888,7 @@ export default function VideoReviewView({
    * stage menu (emptyDecisionNote, sendIsWithAnAdmin, the link-gone / older-cut / "resolving isn't approving" lines)
    * moved there, split into a state line and its (?), with "a manager" for "an admin". Every permission fact is an
    * input from data the page already has: callerCanSendToClient, the board role, the assignee and Manager links. */
-  const managerMember = task?.managerId ? members.find((m) => m.userId === task.managerId) : undefined
+  const managerMember = task?.managerId && !removedManager ? members.find((m) => m.userId === task.managerId) : undefined
   const turnNames = {
     assignee: assigneeMember ? memberDisplayName(assigneeMember) : null,
     manager: managerMember ? memberDisplayName(managerMember) : null,
@@ -2482,7 +2489,8 @@ export default function VideoReviewView({
         // C1 is known to be on (Table A: a cut finished before Start → Overdue, the managers told).
         startDue={headerGuided.start}
         earlyUploadMovesToOverdue={reviewRules?.moveToReviewWhenReady === true}
-        hasAssignee={task?.assigneeId != null}
+        // D13: a removed assignee can't open the task any more, so only a new assignee can submit — the zone says so.
+        hasAssignee={task?.assigneeId != null && !removedAssignee}
         assigneeName={assigneeMember ? memberDisplayName(assigneeMember) : task?.assigneeId ? "the assignee" : null}
         onPick={() => fileInputRef.current?.click()}
         onDropFile={(file) => void handleFileSelected(file)}
@@ -2648,16 +2656,20 @@ export default function VideoReviewView({
           />
         </div>
       ) : sidebarTab === "transcript" ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
-          <Captions className="size-8 text-muted-foreground" strokeWidth={1.5} />
-          <div className="flex items-center gap-1.5">
-            <p className="text-sm font-semibold">No transcript yet</p>
-            <HelpTip
-              topic="transcripts"
-              content="Timecoded transcripts need a speech-to-text service, which isn't connected to this workspace."
-            />
-          </div>
-        </div>
+        <Empty className="px-8">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Captions aria-hidden="true" />
+            </EmptyMedia>
+            <div className="flex items-center gap-1.5">
+              <EmptyTitle>No transcript yet</EmptyTitle>
+              <HelpTip
+                topic="transcripts"
+                content="Timecoded transcripts need a speech-to-text service, which isn't connected to this folder."
+              />
+            </div>
+          </EmptyHeader>
+        </Empty>
       ) : compareOn && compareSides ? (
         // R6 (V13): one comment area while comparing — the panel's own list, scoped Left / Right / Both.
         <CompareComments
@@ -2840,39 +2852,53 @@ export default function VideoReviewView({
                     : "No resolved notes yet."}
               </p>
             ) : visibleThreads.length === 0 ? (
-              <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-                <MessageSquare className="size-6" strokeWidth={1.5} />
-                {reviewAsset && audience === "client" ? (
-                  <div className="flex items-center gap-1.5">
-                    <p>No client comments yet.</p>
-                    <HelpTip
-                      topic="client comments"
-                      content="Client comments show up here once the client reviews the link you sent."
-                    />
-                  </div>
-                ) : (
-                  <p>
-                    {!reviewAsset
-                      ? "Comments appear here once there's a version to review."
-                      : activeVersion && activeVersion.versionNumber > 1
-                        ? `No comments on ${versionLabel(activeVersion)} yet — it starts clean.`
-                        : isPdf
-                          ? "No comments yet. Press Comment to leave the first note on this page."
-                          : "No comments yet. Play the video and press Comment to leave the first note."}
-                  </p>
-                )}
+              // WP3.D: the design system's Empty (title, one line, one action) instead of a hand-made block.
+              <Empty className="mt-4 flex-none gap-3 p-4">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <MessageSquare aria-hidden="true" />
+                  </EmptyMedia>
+                  {reviewAsset && audience === "client" ? (
+                    <div className="flex items-center gap-1.5">
+                      <EmptyTitle>No client comments yet.</EmptyTitle>
+                      <HelpTip
+                        topic="client comments"
+                        content="Client comments show up here once the client reviews the link you sent."
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <EmptyTitle>
+                        {reviewAsset && activeVersion && activeVersion.versionNumber > 1
+                          ? `No comments on ${versionLabel(activeVersion)} yet`
+                          : "No comments yet"}
+                      </EmptyTitle>
+                      <EmptyDescription>
+                        {!reviewAsset
+                          ? "Comments appear here once there's a version to review."
+                          : activeVersion && activeVersion.versionNumber > 1
+                            ? "It starts clean."
+                            : isPdf
+                              ? "Press Comment to leave the first note on this page."
+                              : "Play the video and press Comment to leave the first note."}
+                      </EmptyDescription>
+                    </>
+                  )}
+                </EmptyHeader>
                 {/* VX-E14: earlier feedback stays on the version it was about, one click away. */}
                 {audience !== "client" && previousWithNotes && (
-                  <button
-                    type="button"
-                    onClick={() => requestVersion(previousWithNotes.id)}
-                    className="text-xs font-medium text-foreground underline underline-offset-2"
-                  >
-                    {versionLabel(previousWithNotes)}&apos;s {previousWithNotes.commentCount}{" "}
-                    {previousWithNotes.commentCount === 1 ? "comment" : "comments"} — view them
-                  </button>
+                  <EmptyContent>
+                    <button
+                      type="button"
+                      onClick={() => requestVersion(previousWithNotes.id)}
+                      className="text-xs font-medium text-foreground underline underline-offset-2"
+                    >
+                      {versionLabel(previousWithNotes)}&apos;s {previousWithNotes.commentCount}{" "}
+                      {previousWithNotes.commentCount === 1 ? "comment" : "comments"} — view them
+                    </button>
+                  </EmptyContent>
                 )}
-              </div>
+              </Empty>
             ) : (
               visibleThreads.map(({ root, replies, client }) => {
                 const rootAuthor = commentAuthor(root)
@@ -3176,7 +3202,22 @@ export default function VideoReviewView({
                   {task && <TaskOverdueBadge overdue={task.overdue} status={task.status} focusable />}
                   {[
                     placeText ? <span>{placeText}</span> : null,
-                    assigneeMember ? (
+                    removedAssignee ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        Assigned to
+                        <PersonChip
+                          name={removedAssignee.name}
+                          removedFrom={removedAssignee.from}
+                          isYou={!!currentUser && removedAssignee.userId === currentUser.id}
+                        />
+                        {!removedManager && (
+                          <HelpTip
+                            topic={REMOVED_MARKER[removedAssignee.from]}
+                            content={removedPeopleHelp({ assignee: removedAssignee, manager: null }, { status, isArchived: task?.isArchived })}
+                          />
+                        )}
+                      </span>
+                    ) : assigneeMember ? (
                       <span className="inline-flex min-w-0 items-center gap-1.5">
                         Assigned to
                         <PersonChip
@@ -3188,7 +3229,24 @@ export default function VideoReviewView({
                     ) : task && !task.assigneeId ? (
                       <span>Unassigned</span>
                     ) : null,
-                    managerMember ? (
+                    removedManager ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        Managed by
+                        <PersonChip
+                          name={removedManager.name}
+                          removedFrom={removedManager.from}
+                          isYou={!!currentUser && removedManager.userId === currentUser.id}
+                        />
+                        {/* One (?) for the line, after the last removed person. */}
+                        <HelpTip
+                          topic={REMOVED_MARKER[removedManager.from]}
+                          content={removedPeopleHelp(
+                            { assignee: removedAssignee, manager: removedManager },
+                            { status, isArchived: task?.isArchived }
+                          )}
+                        />
+                      </span>
+                    ) : managerMember ? (
                       <span className="inline-flex min-w-0 items-center gap-1.5">
                         Managed by
                         <PersonChip

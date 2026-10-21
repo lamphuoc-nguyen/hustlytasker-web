@@ -185,7 +185,7 @@ describe("DashboardNavbar · where am I, and as whom", () => {
     const { container } = renderNavbar()
 
     const nav = breadcrumb()
-    expect(within(nav).getByRole("button", { name: "Switch workspace: Velox Agency" })).toBeInTheDocument()
+    expect(within(nav).getByRole("button", { name: "Switch agency: Velox Agency" })).toBeInTheDocument()
     // The agency's name keeps the foreground colour; only the crumbs after it are muted.
     expect(nav).not.toHaveClass("text-muted-foreground")
     expect(within(nav).queryByRole("link")).toBeNull()

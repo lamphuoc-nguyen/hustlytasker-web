@@ -34,8 +34,8 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
-/** What a brand folder is — the tip after the folder's name. */
-const FOLDER_HELP = "A folder is a heading, so the brands keep everything they have."
+/** What a brand group is — the tip after the group's name. */
+const FOLDER_HELP = "A brand group is a heading, so the brands keep everything they have."
 const BRANDS_DIALOG_HELP =
   "Tick a brand to file it here; untick it to put it back at the top of the tree. A brand moves with its campaigns, projects and files — this only changes the heading it sits under."
 const RENAME_DIALOG_HELP = "The brands inside keep their place — only the heading changes."
@@ -94,18 +94,18 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
 
   // Until the member's role is known there is no tree to look the folder up in.
   if (!enabled) {
-    return <p className="text-sm text-muted-foreground">Loading folder...</p>
+    return <p className="text-sm text-muted-foreground">Loading…</p>
   }
 
   if (!folder) {
     // Until the list has answered, "not in it" only means "not known yet".
-    if (!brandFoldersLoaded) return <p className="text-sm text-muted-foreground">Loading folder...</p>
+    if (!brandFoldersLoaded) return <p className="text-sm text-muted-foreground">Loading…</p>
     return (
       <div className="flex flex-col items-start gap-1">
         <div className="flex items-center gap-1.5">
-          <p className="text-sm font-medium">This folder no longer exists.</p>
+          <p className="text-sm font-medium">This brand group no longer exists.</p>
           <HelpTip
-            label="About this missing folder"
+            label="About this missing brand group"
             content="It may have been deleted — the brands that were in it are back at the top of the Global View, with everything under them untouched."
           />
         </div>
@@ -131,7 +131,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       reloadBrandFolders()
       setRenameOpen(false)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't rename the folder.")
+      setError(err instanceof ApiError ? err.message : "Couldn't rename the brand group.")
     } finally {
       setBusy(false)
     }
@@ -150,7 +150,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       // This page is the folder, so there is nothing left to stand on.
       router.push("/dashboard/tasks")
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't delete the folder.")
+      setError(err instanceof ApiError ? err.message : "Couldn't delete the brand group.")
       setBusy(false)
     }
   }
@@ -189,13 +189,13 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
               <FolderClosed className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="truncate">{folder.name}</span>
             </h1>
-            <HelpTip label="About brand folders" content={FOLDER_HELP} />
+            <HelpTip label="About brand groups" content={FOLDER_HELP} />
             <Badge variant="secondary" className="shrink-0 rounded-full px-2.5 py-1">
               {brands.length} {brands.length === 1 ? "brand" : "brands"}
             </Badge>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            {projectCount} project{projectCount === 1 ? "" : "s"} in this folder
+            {projectCount} project{projectCount === 1 ? "" : "s"} in this group
           </p>
         </div>
 
@@ -203,7 +203,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setBrandsOpen(true)}>
               <Building2 className="size-4" />
-              Brands in this folder
+              Brands in this group
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -220,7 +220,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
                   }}
                 >
                   <Pencil aria-hidden="true" />
-                  Rename folder
+                  Rename brand group
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -231,7 +231,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
                   }}
                 >
                   <Trash2 aria-hidden="true" />
-                  Delete folder
+                  Delete brand group
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -245,7 +245,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
           brandFolderId={folder.id}
           emptyMessage={
             canEdit
-              ? "No brands are filed here yet. Use “Brands in this folder” to move some in."
+              ? "No brands are filed here yet. Use “Brands in this group” to move some in."
               : "No brands are filed here yet."
           }
         />
@@ -261,13 +261,13 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
           <DialogHeader>
             <div className="flex items-center gap-1.5">
               <DialogTitle>Brands in “{folder.name}”</DialogTitle>
-              <HelpTip topic="Brands in this folder" content={BRANDS_DIALOG_HELP} />
+              <HelpTip topic="Brands in this group" content={BRANDS_DIALOG_HELP} />
             </div>
             {/* Kept for aria-describedby — the dialog is still announced with it. */}
             <DialogDescription className="sr-only">{BRANDS_DIALOG_HELP}</DialogDescription>
           </DialogHeader>
           {roots.length === 0 ? (
-            <p className="text-sm text-muted-foreground">There are no brands in this workspace yet.</p>
+            <p className="text-sm text-muted-foreground">There are no brands in this folder yet.</p>
           ) : (
             <ul ref={brandListRef} className="-mx-2 flex max-h-80 flex-col overflow-y-auto px-2">
               {roots.map((brand) => {
@@ -319,8 +319,8 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
         <DialogContent className="sm:max-w-md" initialFocus={renameInputRef}>
           <DialogHeader>
             <div className="flex items-center gap-1.5">
-              <DialogTitle>Rename brand folder</DialogTitle>
-              <HelpTip topic="Rename brand folder" content={RENAME_DIALOG_HELP} />
+              <DialogTitle>Rename brand group</DialogTitle>
+              <HelpTip topic="Rename brand group" content={RENAME_DIALOG_HELP} />
             </div>
             {/* Kept for aria-describedby — the dialog is still announced with it. */}
             <DialogDescription className="sr-only">{RENAME_DIALOG_HELP}</DialogDescription>
@@ -332,7 +332,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
               void submitRename()
             }}
           >
-            <Label htmlFor="velox-folder-page-name">Folder Name</Label>
+            <Label htmlFor="velox-folder-page-name">Brand group name</Label>
             <Input
               ref={renameInputRef}
               id="velox-folder-page-name"
@@ -360,7 +360,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       <Dialog open={deleteOpen} onOpenChange={(open) => !open && !busy && setDeleteOpen(false)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Delete folder “{folder.name}”?</DialogTitle>
+            <DialogTitle>Delete brand group “{folder.name}”?</DialogTitle>
             <DialogDescription>
               Only the heading goes. The {brands.length} brand{brands.length === 1 ? "" : "s"} filed under it move
               back to the top of the tree, with their projects, tasks and files untouched.
@@ -372,7 +372,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
               Cancel
             </Button>
             <Button variant="destructive" disabled={busy} onClick={() => void submitDelete()}>
-              {busy ? "Deleting..." : "Delete folder"}
+              {busy ? "Deleting..." : "Delete brand group"}
             </Button>
           </DialogFooter>
         </DialogContent>

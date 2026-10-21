@@ -40,11 +40,11 @@ const REVIEW_ERROR_MESSAGES: Record<number, string> = {
   1318: "Folders can't be nested more than 20 levels deep.",
   1319: "A folder can't be moved into itself or one of its subfolders.",
   1320: "The root folder can't be renamed or moved.",
-  1321: "This workspace has too many folders to load at once (max 2,000).",
+  1321: "There are too many folders here to load at once (max 2,000).",
   1322: "The list is out of date. Refresh and try again.",
   1323: "This folder has subfolders (including ones in Recently Deleted), so it can't be ungrouped.",
   1324: "This folder is part of a share link, so it can't be ungrouped.",
-  1325: "Only the person who created this folder or a workspace admin can ungroup it.",
+  1325: "Only the person who created this folder, or an Owner or Supervisor, can ungroup it.",
   1326: "Select at least 2 files from the same folder to group them.",
   1327: "Choose one destination for the upload: a folder or a file.",
   1152: "That version hasn't finished processing yet.",
@@ -57,7 +57,7 @@ const REVIEW_ERROR_MESSAGES: Record<number, string> = {
   1334: "That's too much to copy at once (max 500 folders and files).",
   1335: "This folder has more than 1,000 files. Download its subfolders one at a time.",
   // VX-R01: a share link is client access, so it follows the workspace's Team permissions.
-  1402: "Your team permissions don't let you send this work to the client — ask a workspace admin to share it.",
+  1402: "Your permissions don't let you send this work to the client — ask an Owner or Supervisor to share it.",
 }
 
 export function describeError(err: unknown, fallback = "Something went wrong."): string {

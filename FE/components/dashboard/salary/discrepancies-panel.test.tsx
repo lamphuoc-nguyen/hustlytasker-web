@@ -178,7 +178,7 @@ describe("DiscrepanciesPanel (Changes after lock)", () => {
       .mockRejectedValueOnce(new ApiError(403, "Không có quyền", 1103))
       .mockResolvedValueOnce(okResponse(response()))
     render(<DiscrepanciesPanel workspaceId="ws-1" periodId="pp-sep" count={2} reloadKey={0} canWrite onAdjust={vi.fn()} />)
-    expect(await screen.findByText("You don't have access to this workspace.")).toBeInTheDocument()
+    expect(await screen.findByText("You don't have access to this folder.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(await screen.findByRole("link", { name: "Brand film" })).toBeInTheDocument()
   })

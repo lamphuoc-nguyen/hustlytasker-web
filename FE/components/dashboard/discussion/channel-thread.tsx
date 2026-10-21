@@ -519,13 +519,13 @@ export default function ChannelThread({
               return (
                 <Fragment key={m.id}>
                   {newDay && (
-                    <p className="text-center text-[11px] font-medium text-muted-foreground">{dayLabel(m.createdAt)}</p>
+                    <p className="text-center text-xs font-medium text-muted-foreground">{dayLabel(m.createdAt)}</p>
                   )}
                   <article className={cn("group flex gap-2.5", grouped && "-mt-2")}>
                     <span
                       aria-hidden
                       className={cn(
-                        "flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                        "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
                         fromClient ? "bg-primary/15 text-primary-ink" : "bg-muted",
                         grouped && "invisible"
                       )}
@@ -537,7 +537,7 @@ export default function ChannelThread({
                         <p className="flex flex-wrap items-baseline gap-1.5 text-xs">
                           <span className="font-semibold">{name}</span>
                           {fromClient && (
-                            <span className="rounded bg-primary/10 px-1 text-[10px] font-medium text-primary-ink">Client</span>
+                            <span className="rounded bg-primary/10 px-1 text-xs font-medium text-primary-ink">Client</span>
                           )}
                           <time dateTime={m.createdAt} className="text-muted-foreground">
                             {timeLabel(m.createdAt)}
@@ -656,8 +656,8 @@ export default function ChannelThread({
             </ToolIcon>
             <span
               className={cn(
-                "ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
-                guestsCanSee ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-muted text-muted-foreground"
+                "ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs",
+                guestsCanSee ? "bg-amber-500/15 text-amber-800 dark:text-amber-300" : "bg-muted text-muted-foreground"
               )}
               title={
                 guestsCanSee
@@ -683,7 +683,7 @@ export default function ChannelThread({
         {sendError ? (
           <p className="text-xs text-destructive">{sendError}</p>
         ) : (
-          <p className="hidden text-[11px] text-muted-foreground sm:block">
+          <p className="hidden text-xs text-muted-foreground sm:block">
             Enter to send · Shift+Enter for a new line · @ a person · # a brand, project or task
           </p>
         )}
@@ -776,7 +776,7 @@ function PickerPopover({
             shown.map((i, idx) => (
               <li key={i.id}>
                 {i.group && i.group !== shown[idx - 1]?.group && (
-                  <p className="px-2 pt-1.5 pb-0.5 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  <p className="px-2 pt-1.5 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     {i.group}
                   </p>
                 )}

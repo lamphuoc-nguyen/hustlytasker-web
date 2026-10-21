@@ -76,7 +76,7 @@ function StatTile({
     <div className="rounded-lg border border-border p-3.5">
       <div className="text-xs text-primary-ink">{label}</div>
       <p className="mt-1.5 text-xl font-bold text-foreground">{value}</p>
-      {sub && <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>}
+      {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
     </div>
   )
 }
@@ -465,7 +465,7 @@ function ClientDetailContent({
 
             <div className="sticky top-0 z-10 flex shrink-0 flex-col gap-3 border-b border-border bg-card px-5 py-4">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                   Client details
                 </span>
                 <SheetClose
@@ -639,7 +639,7 @@ function ClientDetailContent({
                 {invoicesError && !sortedInvoices ? (
                   <p className="py-4 text-center text-sm text-destructive">{invoicesError}</p>
                 ) : !sortedInvoices ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">Loading invoices...</p>
+                  <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>
                 ) : sortedInvoices.length === 0 ? (
                   <Empty className="py-4">
                     <EmptyHeader>
@@ -765,7 +765,7 @@ function ClientDetailContent({
 
               <Panel title="Recent tasks & videos">
                 {loading ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">Loading tasks...</p>
+                  <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>
                 ) : recentTasks.length === 0 ? (
                   <Empty className="py-4">
                     <EmptyHeader>
@@ -793,7 +793,7 @@ function ClientDetailContent({
                           <span
                             className={cn(
                               "flex size-8 shrink-0 items-center justify-center rounded-md",
-                              hasVideo ? "bg-violet-500/10 text-violet-600 dark:text-violet-400" : "bg-muted text-muted-foreground"
+                              hasVideo ? "bg-violet-500/10 text-violet-700 dark:text-violet-400" : "bg-muted text-muted-foreground"
                             )}
                           >
                             {hasVideo ? (

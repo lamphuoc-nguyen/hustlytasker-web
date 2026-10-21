@@ -482,6 +482,13 @@ export type TaskKind = "MEDIA" | "DOCUMENT" | "PARENT";
 /** B4r — who wrote a task's `productLink` (`Task.productLinkSource`, V69, exposed in V101). */
 export type ProductLinkSource = "EDITOR" | "MANAGER" | "REVIEW_LINK";
 
+/**
+ * D13 — where a task's assignee or Manager was removed from (`task.dto.response.RemovedFrom`), read by the server from
+ * membership as it is now: `AGENCY` no staff access to the folder's agency any more; `FOLDER` still on the agency's team,
+ * but no longer a member of the task's folder. Removal never unassigns the task.
+ */
+export type RemovedFrom = "AGENCY" | "FOLDER";
+
 /** Full Task detail — jobPriceUSD/profitVND are masked to `null` for non-admin callers. */
 export interface TaskResponse {
   resourceItems?: import("./task-resources").TaskResourceItem[];
@@ -554,6 +561,22 @@ export interface TaskResponse {
    */
   managerId?: string | null;
   /**
+   * D13 — `assigneeId` is set and that person has no member row in the task's folder now (removed from the folder, or
+   * from the agency). The task stays theirs. Never null; same value for every caller. Absent from servers before D13:
+   * read as false (behave as before).
+   */
+  assigneeRemoved?: boolean;
+  /** D13 — where the assignee was removed from; null unless {@link assigneeRemoved}. */
+  assigneeRemovedFrom?: RemovedFrom | null;
+  /** D13 — the assignee's display name (else username), sent because the folder's member list no longer has them; null unless removed. */
+  assigneeRemovedName?: string | null;
+  /** D13 — the same test for `managerId`. Never null; absent from servers before D13. */
+  managerRemoved?: boolean;
+  /** D13 — null unless {@link managerRemoved}. */
+  managerRemovedFrom?: RemovedFrom | null;
+  /** D13 — null unless {@link managerRemoved}. */
+  managerRemovedName?: string | null;
+  /**
    * Payroll period round A — the period the task is paid (and later billed) in; null = "Tasks without a period". Not
    * money, never masked: editors see it too. Only workspace OWNER/ADMIN change it (`updateTask` / `setTaskPayrollPeriod`,
    * `bulkSetTaskPeriod`); its name is in the period list (`listPayrollPeriods`).
@@ -598,6 +621,18 @@ export interface TaskListItemResponse {
   assigneeId: string | null;
   /** QA VQ-16 — the task's Manager (see TaskResponse.managerId). */
   managerId?: string | null;
+  /** D13 — same as TaskResponse.assigneeRemoved (absent from servers before D13: read as false). */
+  assigneeRemoved?: boolean;
+  /** D13 — same as TaskResponse.assigneeRemovedFrom; null unless `assigneeRemoved`. */
+  assigneeRemovedFrom?: RemovedFrom | null;
+  /** D13 — same as TaskResponse.assigneeRemovedName; null unless `assigneeRemoved`. */
+  assigneeRemovedName?: string | null;
+  /** D13 — same as TaskResponse.managerRemoved. */
+  managerRemoved?: boolean;
+  /** D13 — null unless `managerRemoved`. */
+  managerRemovedFrom?: RemovedFrom | null;
+  /** D13 — null unless `managerRemoved`. */
+  managerRemovedName?: string | null;
   clientId: number | null;
   /** The project subfolder this task is filed in (Velox Folders view); null = the project's top level. */
   projectFolderId: string | null;

@@ -138,7 +138,7 @@ export default function ProfileEditForm() {
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
-      {loading && <p className="text-sm text-muted-foreground">Loading your profile...</p>}
+      {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
 
       <form onSubmit={handleSave} className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-6">

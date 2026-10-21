@@ -137,12 +137,12 @@ function Headquarters({ profileId }: { profileId: string }) {
           <Building className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">HQ</p>
+          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">HQ</p>
           <div className="flex items-center gap-1.5">
             <h1 className="font-heading text-xl font-semibold text-foreground">Your headquarters.</h1>
             <HelpTip
               topic="HQ"
-              content="Your team's back-office. Nothing here is ever visible to clients or guests."
+              content="Your agency's back-office. Nothing here is ever visible to clients or guests."
             />
           </div>
         </div>
@@ -398,7 +398,7 @@ const ACCESS_CHECK_FAILED = "Couldn't check your access to this page. Reload to 
 const TILE = "relative flex h-full items-center gap-3 rounded-xl border border-border px-3 py-2.5"
 
 /**
- * The workspace's pages as tiles in two groups (owner decision D5): Production (Task Board, Task Requests, Brands,
+ * The agency's pages as tiles in two groups (owner decision D5): Production (Global View, Task Requests, Brands,
  * Files, Calendar), always open, and Admin (everything else), open for the agency's Owner and collapsed for everyone
  * else until they open it. Every page is on the page for everyone: one the viewer may not open is a locked tile with
  * a glowing corner lock (D2), the reason behind its (?); a Salary non-reader gets a "My pay" tile instead of a lock.

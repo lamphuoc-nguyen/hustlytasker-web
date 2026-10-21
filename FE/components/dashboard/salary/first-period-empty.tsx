@@ -74,7 +74,7 @@ export default function FirstPeriodEmpty({
           />
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">Ask a workspace admin to create the first period.</p>
+        <p className="text-sm text-muted-foreground">Ask an Owner or Supervisor of this folder to create the first period.</p>
       )}
     </Empty>
   )

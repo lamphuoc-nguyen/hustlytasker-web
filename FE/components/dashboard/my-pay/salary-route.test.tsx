@@ -402,12 +402,12 @@ describe("Salary route (D2)", () => {
     state.loading = false
     state.error = "Network down"
     rerender(<SalaryRoute />)
-    expect(screen.getByText("Couldn't load your workspace")).toBeInTheDocument()
+    expect(screen.getByText("Couldn't load your agency")).toBeInTheDocument()
 
     state.error = null
     state.workspaceId = null
     rerender(<SalaryRoute />)
-    expect(screen.getByText("No workspace found in Velox Studio yet.")).toBeInTheDocument()
+    expect(screen.getByText("You're not in any folder of Velox Studio yet.")).toBeInTheDocument()
     expectNoAgencyWideRead()
     expect(getMyPendingPay).not.toHaveBeenCalled()
   })

@@ -126,6 +126,32 @@ describe("Board cards (WP1.B)", () => {
     if (density === "compact") expect(screen.getAllByText("Spring launch")[0].className).toContain("text-xs")
   })
 
+  it("D13: a removed editor keeps their name on the card, with the marker word on its own line and no turn", () => {
+    board({
+      currentUserId: "mai",
+      canManage: true,
+      moveActor: { isAdmin: true, userId: "mai", editorsLocked: false },
+      tasks: [
+        // The roster still lists ed-1 (read before the removal); the task's own fields win.
+        card("Gone cut", "Đang thực hiện", { assigneeRemoved: true, assigneeRemovedFrom: "AGENCY", assigneeRemovedName: "Dang Le" }),
+        card("Left folder", "Đang thực hiện", { assigneeRemoved: true, assigneeRemovedFrom: "FOLDER", assigneeRemovedName: "Dang Le" }),
+        card("Still here", "Đang thực hiện"),
+      ],
+    })
+    const gone = cardOf("Gone cut")
+    const chip = gone.querySelector<HTMLElement>('[data-slot="person-chip"]')!
+    expect(chip).toHaveAttribute("data-removed", "AGENCY")
+    expect(chip).toHaveTextContent(/^DLDang Le$/)
+    expect(chip.parentElement).toHaveClass("max-w-[60%]", "items-end")
+    expect(chip.parentElement!.querySelector('[data-slot="person-chip-marker"]')).toHaveTextContent(/^Removed from the agency$/)
+    expect(gone.querySelector('[data-slot="status-chip"]')).toHaveTextContent(/^In progress$/)
+    expect(cardOf("Left folder")).toHaveTextContent("No longer in the folder")
+    // A member's card, and a server without the fields, are as before.
+    expect(cardOf("Still here").querySelector('[data-slot="status-chip"]')).toHaveTextContent("In progress · with Dang")
+    expect(cardOf("Still here").querySelector("[data-removed]")).toBeNull()
+    expect(cardOf("Still here")).not.toHaveTextContent(/Removed from|No longer in/)
+  })
+
   it("keeps Posted and the To Do '+' exactly as they were (D7)", () => {
     board({ canManage: true, moveActor: { isAdmin: true, userId: "mai", editorsLocked: false } })
     expect(screen.getByText("Posted")).toBeInTheDocument()

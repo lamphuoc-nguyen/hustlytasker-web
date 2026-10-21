@@ -36,7 +36,7 @@ vi.mock("@/lib/hooks/use-active-workspace", () => ({
   }),
 }))
 
-const SETTINGS_LINK = "Change in Agency settings"
+const SETTINGS_LINK = "Change in Folder settings"
 const NOTE_LOCK = "Bonuses were given at lock by task pay only, so a position here can differ from the bonus rank."
 const NOTE_OLD_APP =
   "Bonuses were given by the old app when it locked this period, so a position here can differ from the bonus rank."
@@ -449,9 +449,9 @@ describe("MonthlyRankView", () => {
     vi.mocked(getPayrollPeriodRanking).mockRejectedValue(new ApiError(403, "QA-backend-text", 1103))
     render(<MonthlyRankView />)
 
-    expect(await screen.findByText("Monthly rank is for the team's owner and admins")).toBeInTheDocument()
+    expect(await screen.findByText("Monthly rank is for the agency's Owners and Admins")).toBeInTheDocument()
     // What to do stays printed; why it has the Salary page's access is the title's tip.
-    expect(screen.getByText("Ask the team owner to make you a team admin if you need to see it.")).toBeVisible()
+    expect(screen.getByText("Ask the agency Owner to make you an agency Admin if you need to see it.")).toBeVisible()
     expect(screen.getByRole("button", { name: "About Monthly rank access" })).toHaveAccessibleDescription(
       "The ranking shows pay, so it has the Salary page's access."
     )
@@ -463,8 +463,8 @@ describe("MonthlyRankView", () => {
     vi.mocked(getPayrollPeriodRanking).mockRejectedValue(new ApiError(403, "QA-backend-text", 1271))
     render(<MonthlyRankView />)
 
-    expect(await screen.findByText("Your team's plan is locked. Renew it to use this again.")).toBeInTheDocument()
-    expect(screen.queryByText("Monthly rank is for the team's owner and admins")).not.toBeInTheDocument()
+    expect(await screen.findByText("Your agency's plan is locked. Renew it to use this again.")).toBeInTheDocument()
+    expect(screen.queryByText("Monthly rank is for the agency's Owners and Admins")).not.toBeInTheDocument()
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
   })
 
@@ -472,14 +472,14 @@ describe("MonthlyRankView", () => {
     vi.mocked(getPayrollPeriodRanking).mockRejectedValue(new ApiError(403, "Forbidden"))
     render(<MonthlyRankView />)
 
-    expect(await screen.findByText("Monthly rank is for the team's owner and admins")).toBeInTheDocument()
+    expect(await screen.findByText("Monthly rank is for the agency's Owners and Admins")).toBeInTheDocument()
   })
 
   it("a known non-admin of the team gets the notice without any call", async () => {
     workspace.profile = { id: "p-1", name: "Velox Studio", role: "MEMBER" }
     render(<MonthlyRankView />)
 
-    expect(screen.getByText("Monthly rank is for the team's owner and admins")).toBeInTheDocument()
+    expect(screen.getByText("Monthly rank is for the agency's Owners and Admins")).toBeInTheDocument()
     expect(vi.mocked(listPayrollPeriods)).not.toHaveBeenCalled()
     expect(vi.mocked(getPayrollPeriodRanking)).not.toHaveBeenCalled()
   })
@@ -489,7 +489,7 @@ describe("MonthlyRankView", () => {
     render(<MonthlyRankView />)
 
     expect(
-      await screen.findByText("This payroll period wasn't found in this workspace. Reload and pick another one.")
+      await screen.findByText("This payroll period wasn't found in this folder. Reload and pick another one.")
     ).toBeInTheDocument()
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
 

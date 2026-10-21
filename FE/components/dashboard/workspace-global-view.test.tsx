@@ -5,6 +5,7 @@ import type { TaskKind, TaskListItemResponse, WorkspaceRole } from "@/lib/api"
 import type { GlobalFolderContext } from "@/lib/hooks/use-workspace-global-data"
 import { GLOBAL_LIST_COLUMNS, LIST_COLUMN_LABELS, type ListColumn, type ProjectTaskListProps } from "./project/project-task-list"
 import { EMPTY_TASK_FILTERS, UNASSIGNED, type TaskFilters } from "./project/task-filter-popover"
+import { GLOBAL_VIEW_DEFAULT_COLUMNS } from "./project/task-list-defaults"
 import { useTaskListColumns } from "./project/use-task-list-columns"
 import WorkspaceGlobalView from "./workspace-global-view"
 
@@ -130,14 +131,17 @@ it("shows both months with source-aware rights and the page's default columns", 
   expect(screen.getByText("September cut · September/2026")).toHaveAttribute("data-manage", "false")
   expect(screen.getByText("September cut · September/2026")).toHaveAttribute("data-money", "false")
   // Which columns start visible is the column hook's rule (use-task-list-columns.ts, tested there); this page's part
-  // is handing it its own catalogue — the source board first, then the agency-wide list columns.
+  // is handing it its own catalogue — the source folder first, then the agency-wide list columns — and, CO-41, its own
+  // defaults: D10 plus the source Folder column, which only Global View starts with.
   const catalogue: ListColumn[] = ["sourceFolder", ...GLOBAL_LIST_COLUMNS]
-  const { result } = renderHook(() => useTaskListColumns("team:team", catalogue))
+  const { result } = renderHook(() => useTaskListColumns("team:team", catalogue, GLOBAL_VIEW_DEFAULT_COLUMNS))
   expect(result.current.columns.length).toBeGreaterThan(0)
   const shown = () => screen.getByLabelText("Task table").querySelector("p")?.textContent?.split(",") ?? []
   expect(shown().join(",")).toBe(result.current.columns.join(","))
-  // The catalogue really starts with the source board, and its switch reaches the table whatever the default is.
+  expect(shown().slice(0, 4)).toEqual(["status", "due", "sourceFolder", "project"])
+  // The catalogue really starts with the source folder, and its switch reaches the table whatever the default is.
   const hadSource = shown().includes("sourceFolder")
+  expect(hadSource).toBe(true)
   fireEvent.click(screen.getByRole("button", { name: "Columns" }))
   const items = await screen.findAllByRole("menuitemcheckbox")
   expect(items.map(item => item.textContent)).toEqual(catalogue.map(column => LIST_COLUMN_LABELS[column]))
@@ -167,7 +171,7 @@ describe("filters the server would apply on a board page (S3)", () => {
     expect(rows()).toHaveLength(3)
     apply({ assignees: new Set(["ed"]) })
     expect(rows()).toEqual(["September cut · September/2026"])
-    expect(screen.getByText("Hustly Team · 2 boards · 3 tasks · 1 shown")).toBeInTheDocument()
+    expect(screen.getByText("Hustly Team · 2 folders · 3 tasks · 1 shown")).toBeInTheDocument()
     expect(mocks.filter!.value.assignees).toEqual(new Set(["ed"]))
   })
 
@@ -214,13 +218,13 @@ describe("header (D4: no toggle, one header per viewer)", () => {
     render(<WorkspaceGlobalView />)
     expect(screen.getByRole("heading", { level: 1, name: "Your tasks" })).toBeInTheDocument()
     expect(screen.getByText("2 assigned to you")).toBeInTheDocument()
-    expect(screen.queryByText(/boards?\b/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/\d+ (boards?|folders?)\b/)).not.toBeInTheDocument()
   })
 
   it("gives a viewer who manages any board the agency-wide header, with plurals", () => {
     render(<WorkspaceGlobalView />)
     expect(screen.getByRole("heading", { level: 1, name: "All tasks" })).toHaveClass("text-2xl", "font-heading")
-    expect(screen.getByText("Hustly Team · 2 boards · 3 tasks")).toBeInTheDocument()
+    expect(screen.getByText("Hustly Team · 2 folders · 3 tasks")).toBeInTheDocument()
     expect(screen.queryByText(/assigned to you/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Global View · All folders/)).not.toBeInTheDocument()
   })
@@ -228,7 +232,7 @@ describe("header (D4: no toggle, one header per viewer)", () => {
   it("uses the singular for one board and one task", () => {
     mocks.data = data([context("oct", "ADMIN")], [task("October cut", "oct", "ed")])
     render(<WorkspaceGlobalView />)
-    expect(screen.getByText("Hustly Team · 1 board · 1 task")).toBeInTheDocument()
+    expect(screen.getByText("Hustly Team · 1 folder · 1 task")).toBeInTheDocument()
   })
 
   it("counts each board's brands and tasks with plurals in the Folders view", async () => {
@@ -262,8 +266,8 @@ describe("no board yet", () => {
     mocks.data = data([], [])
     render(<WorkspaceGlobalView />)
     // Only the viewer's own boards are listed, so an empty list never claims the agency has none.
-    expect(screen.getByRole("heading", { level: 2, name: "You're not on a board yet." })).toBeInTheDocument()
-    expect(screen.queryByText(/No boards/)).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 2, name: "You're not in a folder yet." })).toBeInTheDocument()
+    expect(screen.queryByText(/No (boards|folders)/)).not.toBeInTheDocument()
     expect(screen.getByText("Use the + in the sidebar to add one.")).toBeInTheDocument()
     expect(screen.queryByText(/Ask your agency's Owner/)).not.toBeInTheDocument()
     expect(screen.queryByText(/\d+ (boards?|tasks?|folders?)|assigned to you/)).not.toBeInTheDocument()
@@ -273,7 +277,7 @@ describe("no board yet", () => {
     mocks.data = data([], [])
     render(<WorkspaceGlobalView />)
     apply({ kinds: new Set<TaskKind>(["DOCUMENT"]) })
-    expect(screen.getByRole("heading", { level: 2, name: "You're not on a board yet." })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 2, name: "You're not in a folder yet." })).toBeInTheDocument()
     expect(screen.queryByText(/shown/)).not.toBeInTheDocument()
   })
 
@@ -281,7 +285,7 @@ describe("no board yet", () => {
     mocks.profileRole = "USER"
     mocks.data = data([], [])
     render(<WorkspaceGlobalView />)
-    expect(screen.getByRole("heading", { level: 2, name: "You're not on a board yet." })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 2, name: "You're not in a folder yet." })).toBeInTheDocument()
     expect(screen.getByText("Ask your agency's Owner to add you.")).toBeInTheDocument()
     expect(screen.queryByText(/Use the \+/)).not.toBeInTheDocument()
   })

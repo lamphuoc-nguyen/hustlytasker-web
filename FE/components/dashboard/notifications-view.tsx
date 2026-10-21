@@ -200,7 +200,7 @@ export default function NotificationsView() {
 
       <Card className="flex flex-col overflow-hidden p-0">
         {loading ? (
-          <p className="px-5 py-10 text-center text-sm text-muted-foreground">Loading...</p>
+          <p className="px-5 py-10 text-center text-sm text-muted-foreground">Loading…</p>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-5 py-14 text-center">
             <Bell className="size-6 text-muted-foreground" />
@@ -288,7 +288,7 @@ export default function NotificationsView() {
 
       {nextCursor && (
         <Button variant="outline" onClick={loadMore} disabled={loadingMore} className="self-center">
-          {loadingMore ? "Loading..." : "Load more"}
+          {loadingMore ? "Loading…" : "Load more"}
         </Button>
       )}
 

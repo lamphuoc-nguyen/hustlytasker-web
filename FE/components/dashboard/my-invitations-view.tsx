@@ -42,17 +42,18 @@ export default function MyInvitationsView() {
         <h1 className="font-heading text-2xl font-semibold text-foreground">
           My Invitations
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {loading
-            ? "Loading..."
-            : `${invitations.length} pending ${invitations.length === 1 ? "invitation" : "invitations"}`}
-        </p>
+        {/* One loading string per view: the body below says "Loading…", so the count waits without its own. */}
+        {!loading && (
+          <p className="mt-1 text-sm text-muted-foreground">
+            {`${invitations.length} pending ${invitations.length === 1 ? "invitation" : "invitations"}`}
+          </p>
+        )}
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading your invitations...</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
       ) : invitations.length === 0 ? (
         <Card className="p-8 text-center">
           <p className="text-sm text-muted-foreground">
@@ -78,7 +79,7 @@ export default function MyInvitationsView() {
                       className={cn(
                         "text-xs",
                         expiry.urgency === "soon" || expiry.urgency === "today"
-                          ? "font-medium text-amber-600 dark:text-amber-400"
+                          ? "font-medium text-amber-800 dark:text-amber-400"
                           : expiry.urgency === "expired"
                             ? "font-medium text-destructive"
                             : "text-muted-foreground"

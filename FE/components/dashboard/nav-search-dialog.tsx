@@ -69,7 +69,7 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
           hits.push({
             key: `folder-${folder.id}`,
             name: folder.name,
-            path: `${node.name} · Task sub-folder`,
+            path: `${node.name} · Sub project`,
             href: projectFolderHref(node.id, folder.id),
             icon: FolderOpen,
           })
@@ -109,7 +109,7 @@ export default function NavSearchDialog({ open, onOpenChange }: { open: boolean;
           onKeyDown={(e) => {
             if (e.key === "Enter" && hits.length > 0) go(hits[0])
           }}
-          placeholder="Search brands, projects and sub-folders..."
+          placeholder="Search brands, projects and sub projects..."
           aria-label="Search brands and projects"
           className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring"
         />

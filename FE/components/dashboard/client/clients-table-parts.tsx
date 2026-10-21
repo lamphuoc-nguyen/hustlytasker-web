@@ -145,7 +145,7 @@ export function ClientNameCell({
       <span
         className={cn(
           "flex shrink-0 items-center justify-center rounded-full font-semibold",
-          client.isSubBrand ? "size-6 text-[11px]" : "size-8 text-xs",
+          client.isSubBrand ? "size-6 text-xs" : "size-8 text-xs",
           avatarStyle(client.clientId)
         )}
       >

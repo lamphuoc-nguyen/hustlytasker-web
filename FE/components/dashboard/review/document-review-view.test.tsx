@@ -137,6 +137,13 @@ describe("DocumentReviewView — help behind the (?)", () => {
     )
     expect(within(banner).getByRole("button", { name: "Edit the current draft" })).toBeVisible()
   })
+
+  it("WP3.D: the empty comment list is the design system's Empty, with the same words", async () => {
+    await renderView()
+
+    const line = await screen.findByText("Select words in the document to comment on them.")
+    expect(line.closest('[data-slot="empty"]')).not.toBeNull()
+  })
 })
 
 describe("DocumentReviewView — next step, status and decisions (WP1.C)", () => {

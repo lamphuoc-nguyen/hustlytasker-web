@@ -83,7 +83,7 @@ export default function DeliverableCalendar({
         onClick={() => onOpen(task)}
         title={`${task.title} · ${PORTAL_DELIVERABLE_BADGES[task.status]}`}
         className={cn(
-          "w-full truncate rounded-md px-1.5 py-1 text-left text-[11px] font-medium transition-opacity enabled:hover:opacity-80 disabled:cursor-default",
+          "w-full truncate rounded-md px-1.5 py-1 text-left text-xs font-medium transition-opacity enabled:hover:opacity-80 disabled:cursor-default",
           PORTAL_STATUS_STYLES[task.status]
         )}
       >

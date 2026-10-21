@@ -168,7 +168,7 @@ export default function NotificationPreferencesView() {
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading...</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <div className="flex flex-col gap-4">
           <Card className="flex items-center justify-between gap-4 p-5">

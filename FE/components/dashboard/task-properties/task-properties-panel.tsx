@@ -101,7 +101,7 @@ function TaskProperties({ task, canEdit, canCreatePeriod, members, currentUserId
   return <section aria-label="Task properties" className="flex flex-col gap-3">
     <h3 className="text-sm font-semibold">Properties</h3>
     {fields.filter(([key]) => hasTaskProperty(task, key)).map(([key, label]) => <div key={key} className="flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-2"><span className={["MANAGER", "PERIOD", ...RESOURCE_SLOTS].includes(key) ? "sr-only" : "text-xs text-muted-foreground"}>{label}</span>{canEdit && <button type="button" disabled={busy} className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => void changeProperty(key, true)} aria-label={`Remove ${label} from this task`}>Remove from this task</button>}</div>
+      <div className="flex items-center justify-between gap-2"><span className={["MANAGER", "PERIOD", ...RESOURCE_SLOTS].includes(key) ? "sr-only" : "text-xs text-muted-foreground"}>{label}</span>{canEdit && <button type="button" disabled={busy} className="text-xs text-muted-foreground hover:text-foreground" onClick={() => void changeProperty(key, true)} aria-label={`Remove ${label} from this task`}>Remove from this task</button>}</div>
       {content(key)}
     </div>)}
     {hasTaskProperty(task, "REFERENCES") && resources.some(i => i.slot === "SCRIPT") && <ResourceSlotEditor slot="SCRIPT" label="Script" workspaceId={task.workspaceId!} taskId={task.id} canEdit={canEdit} project={project} brand={brand}

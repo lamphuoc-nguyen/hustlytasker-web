@@ -95,7 +95,7 @@ export default function DashboardNavbar({
         ) : !profile ? (
           <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={onCreateWorkspace}>
             <Plus className="size-4" />
-            Create workspace
+            Create agency
           </Button>
         ) : (
           <div className="flex min-w-0 items-center gap-3 text-sm">
@@ -368,7 +368,7 @@ function TopBarLink({
     >
       <Icon className="size-[18px]" aria-hidden="true" />
       {count > 0 && (
-        <Badge size="sm" className="absolute -top-1.5 -right-2 rounded-full px-1" aria-hidden="true">
+        <Badge size="sm" className="absolute -top-1.5 -right-2 rounded-full px-1 text-[11px]" aria-hidden="true">
           {count > 9 ? "9+" : count}
         </Badge>
       )}

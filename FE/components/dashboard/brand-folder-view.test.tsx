@@ -59,51 +59,51 @@ describe("BrandFolderView — help tips", () => {
   it("explains what a folder is behind a (?) after its name; the empty line keeps only its call to action", () => {
     render(<BrandFolderView folderId="f-1" />)
     expect(screen.getByRole("heading", { name: "Retail" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "About brand folders" })).toHaveAccessibleDescription(
-      "A folder is a heading, so the brands keep everything they have."
+    expect(screen.getByRole("button", { name: "About brand groups" })).toHaveAccessibleDescription(
+      "A brand group is a heading, so the brands keep everything they have."
     )
     expect(
-      screen.getByText("No brands are filed here yet. Use “Brands in this folder” to move some in.")
+      screen.getByText("No brands are filed here yet. Use “Brands in this group” to move some in.")
     ).toBeVisible()
-    expect(screen.getByText("0 projects in this folder")).toBeVisible()
+    expect(screen.getByText("0 projects in this group")).toBeVisible()
   })
 
   it("keeps the missing-folder headline and its way back; the explanation moves into the tip", () => {
     tree.folders = []
     render(<BrandFolderView folderId="f-gone" />)
-    expect(screen.getByText("This folder no longer exists.")).toBeVisible()
-    expect(screen.getByRole("button", { name: "About this missing folder" })).toHaveAccessibleDescription(MISSING_HELP)
+    expect(screen.getByText("This brand group no longer exists.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About this missing brand group" })).toHaveAccessibleDescription(MISSING_HELP)
     expect(screen.getByText(MISSING_HELP)).not.toBeVisible()
     expect(screen.getByRole("link", { name: "Global View" })).toHaveAttribute("href", "/dashboard/tasks")
   })
 
-  it("Brands in this folder: the instructions sit behind the title's (?) and still describe the dialog", async () => {
+  it("Brands in this group: the instructions sit behind the title's (?) and still describe the dialog", async () => {
     render(<BrandFolderView folderId="f-1" />)
-    fireEvent.click(screen.getByRole("button", { name: "Brands in this folder" }))
+    fireEvent.click(screen.getByRole("button", { name: "Brands in this group" }))
     const dialog = await screen.findByRole("dialog")
     expect(dialog).toHaveAccessibleDescription(BRANDS_HELP)
-    expect(screen.getByRole("button", { name: "About Brands in this folder" })).toHaveAccessibleDescription(BRANDS_HELP)
+    expect(screen.getByRole("button", { name: "About Brands in this group" })).toHaveAccessibleDescription(BRANDS_HELP)
     expect(screen.getByText(BRANDS_HELP, { selector: "[data-slot=dialog-description]" })).toHaveClass("sr-only")
     // It still opens on the first brand's checkbox, not on the (?) in its header.
     await waitFor(() => expect(screen.getByRole("checkbox")).toHaveFocus())
   })
 
-  it("Rename brand folder: the note moves into the tip; the dialog keeps it as its description", async () => {
+  it("Rename brand group: the note moves into the tip; the dialog keeps it as its description", async () => {
     render(<BrandFolderView folderId="f-1" />)
     fireEvent.click(screen.getByRole("button", { name: "Retail actions" }))
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename folder" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename brand group" }))
     const dialog = await screen.findByRole("dialog")
     expect(dialog).toHaveAccessibleDescription(RENAME_HELP)
-    expect(screen.getByRole("button", { name: "About Rename brand folder" })).toHaveAccessibleDescription(RENAME_HELP)
+    expect(screen.getByRole("button", { name: "About Rename brand group" })).toHaveAccessibleDescription(RENAME_HELP)
     expect(screen.getByText(RENAME_HELP, { selector: "[data-slot=dialog-description]" })).toHaveClass("sr-only")
-    const name = screen.getByRole("textbox", { name: "Folder Name" })
+    const name = screen.getByRole("textbox", { name: "Brand group name" })
     expect(name).toHaveValue("Retail")
   })
 
-  it("Delete folder keeps its consequence text visible", async () => {
+  it("Delete brand group keeps its consequence text visible", async () => {
     render(<BrandFolderView folderId="f-1" />)
     fireEvent.click(screen.getByRole("button", { name: "Retail actions" }))
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete folder" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete brand group" }))
     await screen.findByRole("dialog")
     expect(screen.getByText(/Only the heading goes\./)).not.toHaveClass("sr-only")
     expect(screen.queryByRole("button", { name: /^About Delete/ })).not.toBeInTheDocument()

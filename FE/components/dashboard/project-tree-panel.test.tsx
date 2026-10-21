@@ -160,7 +160,7 @@ describe("ProjectTreePanel — New brand keeps the folder it was made from (V07)
     render(<ProjectTreePanel brand="hustlytasker." onMinimize={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "October/2026 folder actions" }))
     expect(await screen.findByRole("menuitem", { name: "Add existing brand or project" })).toBeInTheDocument()
-    expect(screen.queryByRole("menuitem", { name: "Delete folder" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Delete brand group" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "September/2026 folder actions" })).not.toBeInTheDocument()
   })
 
@@ -191,7 +191,7 @@ describe("ProjectTreePanel — name dialogs keep their explanation in a (?)", ()
   it("Rename brand group", async () => {
     render(<ProjectTreePanel brand="hustlytasker." onMinimize={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Folder A actions" }))
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename folder" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename brand group" }))
 
     const dialog = await screen.findByRole("dialog", { name: "Rename brand group" })
     expectInTipOnly(dialog, "Rename brand group", "The brands inside keep their place — only the heading changes.")

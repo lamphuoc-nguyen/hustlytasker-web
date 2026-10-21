@@ -1,13 +1,14 @@
 "use client"
 
 import { useId } from "react"
-import { AlertCircle, Loader2, MessageSquare } from "lucide-react"
+import { AlertCircle, CheckCircle2, Loader2, MessageSquare } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import type { ReviewCommentResponse, TaskClientNoteResponse } from "@/lib/api"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
 import type { OpenFeedback, OpenFeedbackNote, OpenFeedbackOutput } from "@/lib/hooks/use-open-feedback"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { HelpTip } from "@/components/ui/help-tip"
 import { SourceChip, TimecodeChip, VersionChip } from "@/components/dashboard/review/feedback-cue-chips"
 
@@ -219,7 +220,17 @@ export function OpenFeedbackList({
         </Button>
       )}
 
-      {empty && <p className="text-sm text-muted-foreground">No open notes.</p>}
+      {/* WP3.D: the design system's Empty for the list's empty state. */}
+      {empty && (
+        <Empty className="flex-none gap-2 border border-border p-4">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CheckCircle2 aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No open notes.</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      )}
     </section>
   )
 }

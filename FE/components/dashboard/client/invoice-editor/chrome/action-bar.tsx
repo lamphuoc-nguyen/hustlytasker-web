@@ -80,7 +80,7 @@ export const ActionBar = forwardRef<HTMLButtonElement, ActionBarProps>(function 
       )}
       {label}
       {layout !== "narrow" && state !== "creating" && (
-        <kbd className="rounded bg-primary-foreground/15 px-1 font-sans text-[10px]">{props.mod} ↵</kbd>
+        <kbd className="rounded bg-primary-foreground/15 px-1 font-sans text-[11px]">{props.mod} ↵</kbd>
       )}
     </Button>
   )

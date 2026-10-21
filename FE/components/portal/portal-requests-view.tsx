@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import NewRequestDialog from "@/components/portal/new-request-dialog"
@@ -18,12 +19,12 @@ const STATUS_COPY: Record<
   ClientRequestStatus,
   { label: string; icon: React.ComponentType<{ className?: string }>; className: string }
 > = {
-  NEW: { label: "Waiting for review", icon: Clock, className: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
-  REVIEWING: { label: "In review", icon: Clock, className: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
+  NEW: { label: "Waiting for review", icon: Clock, className: "bg-sky-500/10 text-sky-700 dark:text-sky-400" },
+  REVIEWING: { label: "In review", icon: Clock, className: "bg-sky-500/10 text-sky-700 dark:text-sky-400" },
   ACCEPTED: {
     label: "Accepted",
     icon: CheckCircle2,
-    className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    className: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400",
   },
   REJECTED: { label: "Declined", icon: XCircle, className: "bg-muted text-muted-foreground" },
 }
@@ -132,28 +133,31 @@ export default function PortalRequestsView() {
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border bg-card/50 px-6 py-12 text-center">
-          <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            <ClipboardList className="size-5" />
-          </span>
-          <div className="flex items-center gap-1.5">
-            <p className="text-sm font-medium text-foreground">No requests yet</p>
-            {/* Paused: the header already says so, and what this list is for only needs a (?) — named apart from the
-                header's "About Requests". */}
-            {!acceptsRequests && (
-              <HelpTip label="About the request list" content="Requests you send the team will show up here." />
+        {/* WP3.D: the design system's Empty (title, one line). */}
+        <Empty className="gap-3 border border-border bg-card/50 px-6 py-12">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ClipboardList aria-hidden="true" />
+            </EmptyMedia>
+            <div className="flex items-center gap-1.5">
+              <EmptyTitle>No requests yet</EmptyTitle>
+              {/* Paused: the header already says so, and what this list is for only needs a (?) — named apart from the
+                  header's "About Requests". */}
+              {!acceptsRequests && (
+                <HelpTip label="About the request list" content="Requests you send the team will show up here." />
+              )}
+            </div>
+            {canRequest ? (
+              <EmptyDescription>Need something new? Send a request and follow it here.</EmptyDescription>
+            ) : (
+              acceptsRequests && (
+                <EmptyDescription>
+                  New requests aren&apos;t available yet — the team has no active folder to add them to.
+                </EmptyDescription>
+              )
             )}
-          </div>
-          {canRequest ? (
-            <p className="text-sm text-muted-foreground">Need something new? Send a request and follow it here.</p>
-          ) : (
-            acceptsRequests && (
-              <p className="text-sm text-muted-foreground">
-                New requests aren&apos;t available yet — the team has no active workspace to add them to.
-              </p>
-            )
-          )}
-        </div>
+          </EmptyHeader>
+        </Empty>
         {dialog}
       </div>
     )

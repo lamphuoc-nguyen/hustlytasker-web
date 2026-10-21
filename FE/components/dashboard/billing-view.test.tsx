@@ -112,15 +112,15 @@ describe("BillingView — help tips", () => {
     expect(screen.getByRole("button", { name: "About Redeem a code" })).toHaveAccessibleDescription(CODE_HELP)
     expect(screen.getByPlaceholderText("Enter code")).toHaveAccessibleDescription(CODE_HELP)
     expect(screen.getByText(CODE_HELP)).not.toBeVisible()
-    expect(screen.queryByText("Only the profile owner can redeem codes.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Only the agency Owner can redeem codes.")).not.toBeInTheDocument()
   })
 
   it("still prints the permission lines for someone who isn't the owner", async () => {
     state.role = "ADMIN"
     render(<BillingView />)
     await screen.findByText("Redeem a code")
-    expect(screen.getByText("Only the profile owner can redeem codes.")).toBeVisible()
-    expect(screen.getByText("Only the profile owner can change the plan.")).toBeVisible()
+    expect(screen.getByText("Only the agency Owner can redeem codes.")).toBeVisible()
+    expect(screen.getByText("Only the agency Owner can change the plan.")).toBeVisible()
   })
 
   it("moves the plan-change rules into the Choose a plan tip and keeps the support link visible", async () => {

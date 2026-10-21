@@ -251,7 +251,7 @@ function Message({
       </div>
 
       <div className="flex items-center gap-1.5">
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {mine ? "You" : "The team"}
           {sentAt && ` · ${sentAt}`}
           {comment.editedAt && " · edited"}

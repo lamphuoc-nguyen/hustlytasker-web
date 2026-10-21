@@ -129,7 +129,7 @@ export default function BonusTiersCard({ profileId, canEdit }: { profileId: stri
         <h2 className="text-sm font-semibold text-foreground">Bonus tiers</h2>
         <HelpTip
           topic="Bonus tiers"
-          content="When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier's percent of their base, rank 2 the next, and so on. Shared by every workspace of the team."
+          content="When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier's percent of their base, rank 2 the next, and so on. Shared by every folder of the agency."
         />
       </div>
 
@@ -221,7 +221,7 @@ export default function BonusTiersCard({ profileId, canEdit }: { profileId: stri
             </div>
           ) : (
             <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
-              Only the team&apos;s owner or admins can change bonus tiers.
+              Only the agency&apos;s Owner or Admins can change bonus tiers.
             </p>
           )}
           {canEdit && draft.length >= max && (
