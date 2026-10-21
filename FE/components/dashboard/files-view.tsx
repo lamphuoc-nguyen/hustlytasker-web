@@ -1480,7 +1480,7 @@ export default function FilesView({ initialAssetId, embeddedRootId }: { initialA
                     ? RECENTLY_DELETED_HELP
                     : readOnly
                       ? "Files of your projects and tasks. Open one of your folders to upload into it."
-                      : "Everything you clean goes to Trash first — restore it from there before it's deleted for good."
+                      : "Deleted files go to Recently Deleted first. Restore them from there."
                 }
               />
             )}

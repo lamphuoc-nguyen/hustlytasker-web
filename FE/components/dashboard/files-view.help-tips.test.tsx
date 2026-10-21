@@ -46,7 +46,7 @@ beforeEach(() => {
 describe("Files — the title's (?)", () => {
   it("admins: where cleaned files go is the tip, not a printed line", () => {
     render(<FilesView />)
-    const help = "Everything you clean goes to Trash first — restore it from there before it's deleted for good."
+    const help = "Deleted files go to Recently Deleted first. Restore them from there."
     expect(screen.getByRole("heading", { name: "Files" })).toBeVisible()
     expect(screen.getByRole("button", { name: "About Files" })).toHaveAccessibleDescription(help)
     expect(screen.getByText(help)).not.toBeVisible()
