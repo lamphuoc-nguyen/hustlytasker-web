@@ -88,8 +88,12 @@ const ACTION_LABELS: Record<string, string> = {
   "profile.updated": "Updated agency settings",
   "task.assigned": "Assigned a task",
   "task.client_approved": "Client approved a task",
+  "workspace.created": "Created a folder",
   "workspace.hard_deleted": "Folder permanently deleted",
+  "workspace.restored": "Restored a folder",
   "workspace.setting_changed": "Changed a folder setting",
+  "workspace.soft_deleted": "Deleted a folder",
+  "workspace.updated": "Renamed a folder",
 }
 
 export function actionLabel(action: string): string {

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { ApiResponse, ClientResponse } from "@/lib/api"
-import { getClients } from "@/lib/api"
+import { deleteClient, getClients } from "@/lib/api"
 import ClientsView from "./clients-view"
 
 /**
@@ -73,5 +73,24 @@ describe("ClientsView — help tips", () => {
     expect(screen.getByRole("button", { name: "About deleting brands" })).toHaveAccessibleDescription(DELETE_HELP)
     expect(screen.getByRole("button", { name: "Delete" })).toHaveAccessibleDescription(DELETE_HELP)
     expect(screen.getByText(DELETE_HELP)).not.toBeVisible()
+  })
+
+  it("asks before the selection's Delete moves brands to Trash (BUG-S2-023)", async () => {
+    vi.mocked(deleteClient).mockReset().mockResolvedValue(ok(null as never))
+    render(<ClientsView />)
+    await screen.findByText("Northwind")
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Select row" })[0])
+    await screen.findByText("1 brand selected")
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+    expect(await screen.findByRole("heading", { name: "Delete this brand?" })).toBeVisible()
+    expect(deleteClient).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(deleteClient).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }))
+    await waitFor(() => expect(deleteClient).toHaveBeenCalledWith("ws-1", 7))
   })
 })

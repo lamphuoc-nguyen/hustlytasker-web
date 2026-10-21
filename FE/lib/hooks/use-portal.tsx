@@ -171,7 +171,7 @@ export function PortalProvider({
         const code = err instanceof ApiError ? err.code : undefined
         setUnlockError(
           code === PORTAL_PASSPHRASE_INCORRECT
-            ? "That password doesn't match this link."
+            ? "That password isn't right."
             : // English only — never the server's (Vietnamese) message.
               portalErrorMessage(err, "Couldn't unlock this link. Please try again."),
         )

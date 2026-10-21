@@ -210,9 +210,11 @@ export default function PortalPreviewDialog({
               {device === "desktop" && (
                 <nav className="flex gap-5 text-sm" aria-label="Sample portal navigation">
                   <span className="font-semibold">Projects</span>
-                  <span className="text-muted-foreground">Chat</span>
                   {/* Only where the brand takes requests (its own server-side switch) — no upload the client couldn't use. */}
                   {greeted?.raw.acceptsRequests && <span className="text-muted-foreground">Requests</span>}
+                  <span className="text-muted-foreground">Files</span>
+                  <span className="text-muted-foreground">Billing</span>
+                  <span className="text-muted-foreground">Chat</span>
                 </nav>
               )}
               <span className="ml-auto flex size-7 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">

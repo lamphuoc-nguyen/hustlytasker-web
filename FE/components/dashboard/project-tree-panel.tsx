@@ -1,6 +1,7 @@
 "use client"
 
 import { Fragment, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { hotkeysCoreFeature, syncDataLoaderFeature } from "@headless-tree/core"
@@ -27,7 +28,6 @@ import {
 
 import { cn } from "@/lib/utils"
 import {
-  ApiError,
   createBrandFolder,
   createProjectFolder,
   deleteBrandFolder,
@@ -382,7 +382,7 @@ export default function ProjectTreePanel({
       setFolderDialog(null)
       setFolderName("")
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't save the brand group.")
+      setNodeError(apiErrorMessage(err, "Couldn't save the brand group."))
     } finally {
       setBusyNode(false)
     }
@@ -401,7 +401,7 @@ export default function ProjectTreePanel({
       if (openFolderId === folderToDelete.id) router.push("/dashboard/tasks")
       setFolderToDelete(null)
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't delete the brand group.")
+      setNodeError(apiErrorMessage(err, "Couldn't delete the brand group."))
     } finally {
       setBusyNode(false)
     }
@@ -417,7 +417,7 @@ export default function ProjectTreePanel({
       toast.add({
         type: "error",
         title: "Couldn't move the brand",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }
@@ -436,7 +436,7 @@ export default function ProjectTreePanel({
       reload()
       setRenaming(null)
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't rename it.")
+      setNodeError(apiErrorMessage(err, "Couldn't rename it."))
     } finally {
       setBusyNode(false)
     }
@@ -456,7 +456,7 @@ export default function ProjectTreePanel({
       setSubfolderName("")
       router.push(withFolderScope(projectFolderHref(target.id, data.id), workspaceId))
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't create the sub project.")
+      setNodeError(apiErrorMessage(err, "Couldn't create the sub project."))
     } finally {
       setBusyNode(false)
     }
@@ -473,7 +473,7 @@ export default function ProjectTreePanel({
       setDeleting(null)
       router.push("/dashboard/tasks")
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't delete it.")
+      setNodeError(apiErrorMessage(err, "Couldn't delete it."))
     } finally {
       setBusyNode(false)
     }
@@ -488,7 +488,7 @@ export default function ProjectTreePanel({
       toast.add({
         type: "error",
         title: kind === "INTERNAL" ? "Couldn't make it internal" : "Couldn't make it a client brand",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }

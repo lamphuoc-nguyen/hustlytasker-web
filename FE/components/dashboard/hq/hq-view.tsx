@@ -179,7 +179,7 @@ function Headquarters({ profileId }: { profileId: string }) {
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <ToolbarSearch value={query} onChange={setQuery} />
+          <ToolbarSearch value={query} onChange={setQuery} label="Search boards" />
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums" title="Boards shown / in HQ">
             <LayoutGrid className="size-3.5" aria-hidden="true" />
             {boards.length} / {boardCount}

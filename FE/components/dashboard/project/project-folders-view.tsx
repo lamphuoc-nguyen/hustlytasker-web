@@ -601,7 +601,7 @@ function FolderNameDialog({
             Cancel
           </Button>
           <Button onClick={() => void submit()} disabled={saving}>
-            {folder ? "Save" : "Create folder"}
+            {folder ? "Save" : "Create"}
           </Button>
         </DialogFooter>
       </DialogContent>

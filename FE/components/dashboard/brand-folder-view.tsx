@@ -1,12 +1,13 @@
 "use client"
 
 import { useRef, useState } from "react"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Building2, ChevronLeft, FolderClosed, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { ApiError, deleteBrandFolder, renameBrandFolder, setBrandFolder } from "@/lib/api"
+import { deleteBrandFolder, renameBrandFolder, setBrandFolder } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import ProjectsOverview from "@/components/dashboard/projects-overview"
@@ -131,7 +132,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       reloadBrandFolders()
       setRenameOpen(false)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't rename the brand group.")
+      setError(apiErrorMessage(err, "Couldn't rename the brand group."))
     } finally {
       setBusy(false)
     }
@@ -150,7 +151,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       // This page is the folder, so there is nothing left to stand on.
       router.push("/dashboard/tasks")
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't delete the brand group.")
+      setError(apiErrorMessage(err, "Couldn't delete the brand group."))
       setBusy(false)
     }
   }
@@ -166,7 +167,7 @@ export default function BrandFolderView({ folderId }: { folderId: string }) {
       toast.add({
         type: "error",
         title: "Couldn't move the brand",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setMoving((prev) => prev.filter((id) => id !== brandId))

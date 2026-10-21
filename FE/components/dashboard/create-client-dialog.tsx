@@ -243,7 +243,7 @@ export default function CreateClientDialog({
       setError(
         apiErrorMessage(
           err,
-          err instanceof ApiError ? err.message : isBrand ? "Failed to create brand." : "Failed to create project."
+          isBrand ? "Failed to create brand." : "Failed to create project."
         )
       )
     } finally {

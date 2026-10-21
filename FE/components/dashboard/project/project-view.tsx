@@ -631,7 +631,7 @@ export default function ProjectView({
       await loadTasks()
       return null
     } catch (err) {
-      return { message: err instanceof ApiError ? err.message : "Couldn't save the link." }
+      return { message: apiErrorMessage(err, "Couldn't save the link.") }
     }
   }
 
@@ -657,7 +657,7 @@ export default function ProjectView({
       reloadFolders()
       return null
     } catch (err) {
-      return err instanceof ApiError ? err.message : "Couldn't create the sub project."
+      return apiErrorMessage(err, "Couldn't create the sub project.")
     }
   }
 
@@ -668,7 +668,7 @@ export default function ProjectView({
       reloadFolders()
       return null
     } catch (err) {
-      return err instanceof ApiError ? err.message : "Couldn't rename the sub project."
+      return apiErrorMessage(err, "Couldn't rename the sub project.")
     }
   }
 
@@ -681,7 +681,7 @@ export default function ProjectView({
       toast.add({
         type: "error",
         title: "Couldn't delete the sub project",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
     reloadFolders()
@@ -709,7 +709,7 @@ export default function ProjectView({
       toast.add({
         type: "error",
         title: `Couldn't move to ${target}`,
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
     reloadFolders()
@@ -730,7 +730,7 @@ export default function ProjectView({
       toast.add({
         type: "error",
         title: "Couldn't open the project folder",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }
@@ -742,7 +742,7 @@ export default function ProjectView({
       reloadColumns()
       return null
     } catch (err) {
-      return { message: err instanceof ApiError ? err.message : "Couldn't save the value." }
+      return { message: apiErrorMessage(err, "Couldn't save the value.") }
     }
   }
 
@@ -758,7 +758,7 @@ export default function ProjectView({
       toast.add({
         type: "error",
         title: "Couldn't delete the column",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     } finally {
       setDeletingColumn(false)
@@ -781,7 +781,7 @@ export default function ProjectView({
       toast.add({
         type: "error",
         title: "Couldn't add the page",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }
@@ -805,7 +805,7 @@ export default function ProjectView({
         await loadTasks()
         return "Changed by someone else — reloaded. Press Enter to save your name anyway."
       }
-      return err instanceof ApiError ? err.message : "Couldn't rename the task."
+      return apiErrorMessage(err, "Couldn't rename the task.")
     }
   }
 
@@ -820,7 +820,7 @@ export default function ProjectView({
         await loadTasks()
         return "Changed by someone else — reloaded. Pick the date again."
       }
-      return err instanceof ApiError ? err.message : "Please try again."
+      return apiErrorMessage(err, "Please try again.")
     }
   }
 
@@ -1578,6 +1578,7 @@ export default function ProjectView({
             onOpenChange={setAdvancedShareOpen}
             client={project.raw}
             workspaceId={workspaceId}
+            onUpdated={applyClientUpdate}
           />
         </>
       )}

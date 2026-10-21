@@ -206,7 +206,7 @@ export default function ProjectLevelBoard({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <ToolbarSearch value={query} onChange={setQuery} />
+        <ToolbarSearch value={query} onChange={setQuery} label="Search projects" />
         <p className="ml-auto text-xs text-muted-foreground">
           {canEdit ? "Drag a project to set where it stands. " : ""}Until then it follows its tasks.
         </p>

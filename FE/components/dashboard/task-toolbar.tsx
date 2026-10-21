@@ -10,7 +10,16 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/compone
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /** The task toolbar's search box: narrow until it's used. */
-export function ToolbarSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function ToolbarSearch({
+  value,
+  onChange,
+  label = "Search tasks",
+}: {
+  value: string
+  onChange: (value: string) => void
+  /** What the box searches, for assistive technology. */
+  label?: string
+}) {
   return (
     <label className="flex h-8 w-40 items-center gap-2 rounded-lg border border-border bg-background px-2.5 transition-[width] focus-within:w-56">
       <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -18,7 +27,7 @@ export function ToolbarSearch({ value, onChange }: { value: string; onChange: (v
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="Search"
-        aria-label="Search tasks"
+        aria-label={label}
         className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
       />
       {value && (
