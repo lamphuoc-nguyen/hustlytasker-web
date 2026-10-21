@@ -23,6 +23,8 @@ const LISTED_CODES = [
   ...range(1611, 1614), // video review R0: member access and delegation
   1197, 1199, 1200, 1201, 1202, 1203, 1348, 1355, 1357, 1512,
   1102, 1103, 1109, 1117, 1125, 1126, 429,
+  1107, 1214, 1364, 1365, 1395, 1413, 1414, // QA S2: a name already taken, a cap reached, an internal switch refused
+  1003, 1006, 1007, 1008, 1009, 1010, 1194, // sign-in and e-mail links
   1363, 1366, 1412, // video review R1: a task created in a subfolder, a brand created in a brand folder
 ]
 

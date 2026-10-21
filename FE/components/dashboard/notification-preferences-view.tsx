@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
 import { HelpTip } from "@/components/ui/help-tip"
+import { segmentClassName } from "@/components/ui/segmented-toggle"
 import { Switch } from "@/components/ui/switch"
 import {
   Select,
@@ -195,19 +196,15 @@ export default function NotificationPreferencesView() {
               <p className="text-sm font-semibold text-foreground">Digest frequency</p>
               <HelpTip topic="Digest frequency" content="How often we bundle notifications into an email." />
             </div>
-            <div className="flex gap-1 rounded-lg bg-muted/60 p-1">
+            <div role="group" aria-label="Digest frequency" className="flex gap-1 rounded-full bg-muted/60 p-1">
               {DIGEST_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   disabled={!emailEnabled}
+                  aria-pressed={digestMode === opt.value}
                   onClick={() => saveDigestMode(opt.value)}
-                  className={cn(
-                    "flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed",
-                    digestMode === opt.value
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
+                  className={cn(segmentClassName(digestMode === opt.value), "flex-1 justify-center disabled:cursor-not-allowed")}
                 >
                   {opt.label}
                 </button>

@@ -18,6 +18,7 @@ import {
   leaveWorkspace,
   restoreWorkspace,
 } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import type { WorkspaceResponse } from "@/lib/api"
 import { toast } from "@/components/ui/toast"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -74,7 +75,7 @@ export default function WorkspaceSettingsView({
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const { entitlements, hasFeature } = useEntitlements(profile?.id ?? null)
 
-  const [tab, setTab] = useState<Tab>(initialTab ?? "general")
+  const [requestedTab, setTab] = useState<Tab>(initialTab ?? "general")
   const [error, setError] = useState<string | null>(null)
 
   // Say how the connection went once, then drop the result from the address so a reload doesn't repeat it.
@@ -108,6 +109,8 @@ export default function WorkspaceSettingsView({
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
   // Only the Profile OWNER can see the trash (`getWorkspaceTrash` is OWNER-only server-side).
   const canSeeTrash = profile?.role === "OWNER"
+  // A link to the Trash tab that this person cannot see opens General instead of an empty page (BUG-S1-009).
+  const tab: Tab = requestedTab === "trash" && profile && !canSeeTrash ? "general" : requestedTab
   // Cross-team access: managing it needs ADMIN+ on this team; requesting it needs ADMIN+ on any team.
   const canManageTeamAccess = profile?.role === "OWNER" || profile?.role === "ADMIN"
   const canRequestTeamAccess = profiles.some((p) => p.role === "OWNER" || p.role === "ADMIN")
@@ -115,24 +118,30 @@ export default function WorkspaceSettingsView({
   const owners = useMemo(() => members.filter((m) => m.role === "OWNER"), [members])
   const isSoleOwner = isOwner && owners.length === 1 && owners[0]?.userId === currentUser?.id
 
-  async function loadTrash() {
-    if (!profile) return
-    setTrashLoading(true)
-    try {
-      const res = await getWorkspaceTrash(profile.id)
-      setTrash(res.data)
-      setTrashLoaded(true)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load trash.")
-    } finally {
-      setTrashLoading(false)
-    }
-  }
-
   function openTab(next: Tab) {
     setTab(next)
-    if (next === "trash" && !trashLoaded) loadTrash()
   }
+
+  // `?tab=trash` opens on this tab without a click, so the list loads here (it would sit on "Loading" otherwise).
+  useEffect(() => {
+    if (tab !== "trash" || !canSeeTrash || !profile || trashLoaded) return
+    let cancelled = false
+    getWorkspaceTrash(profile.id)
+      .then((res) => {
+        if (cancelled) return
+        setTrash(res.data)
+        setTrashLoaded(true)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(apiErrorMessage(err, "Failed to load trash."))
+      })
+      .finally(() => {
+        if (!cancelled) setTrashLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tab, canSeeTrash, profile, trashLoaded])
 
   async function handleLeave() {
     if (!workspaceId) return

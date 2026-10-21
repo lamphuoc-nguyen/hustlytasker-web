@@ -7,6 +7,21 @@ import { ApiError } from "@/lib/api/client"
 export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   // Accounts: signup (and Google sign-in, which ends on /login?error=oauth2) for an email or username already taken —
   // the email matched whatever its case (QA VQ-35)
+  // Folders, brand groups, brands, projects and sub projects: a name already taken, a cap reached, an internal switch refused
+  1107: "A folder with this name already exists in this agency.",
+  1214: "A brand or project with this name already exists here.",
+  1364: "This project already has a sub project with this name.",
+  1365: "A project can have at most 100 sub projects.",
+  1395: "This brand still has an active client portal link. Revoke it first, then make it internal.",
+  1413: "A brand group with this name already exists.",
+  1414: "An agency can have at most 50 brand groups.",
+  1003: "Wrong email, username or password.",
+  1006: "That code has expired. Request a new one.",
+  1007: "That code isn't right or has been cancelled. Request a new one.",
+  1008: "Choose a stronger password that meets the requirements.",
+  1009: "Verify your email address before signing in.",
+  1010: "Your new password must be different from the current one.",
+  1194: "This unsubscribe link isn't valid or has expired.",
   1002: "An account with this email or username already exists. Sign in or reset your password.",
   // Acting as another user (impersonation): their password, profile, MCP tokens and "sign out everywhere" (r3-final) are
   // theirs to change

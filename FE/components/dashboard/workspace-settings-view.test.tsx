@@ -13,12 +13,12 @@ import WorkspaceSettingsView from "./workspace-settings-view"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
 
-const state = vi.hoisted(() => ({ members: [] as WorkspaceMemberRow[] }))
+const state = vi.hoisted(() => ({ members: [] as WorkspaceMemberRow[], profileRole: "OWNER" as "OWNER" | "MEMBER" }))
 
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => ({
-    profile: { id: "p-1", name: "Northstar Studio", role: "OWNER" },
-    profiles: [{ id: "p-1", name: "Northstar Studio", role: "OWNER" }],
+    profile: { id: "p-1", name: "Northstar Studio", role: state.profileRole },
+    profiles: [{ id: "p-1", name: "Northstar Studio", role: state.profileRole }],
     workspaces: [
       {
         id: "ws-1",
@@ -98,6 +98,7 @@ function tip(topic: string) {
 }
 
 beforeEach(() => {
+  state.profileRole = "OWNER"
   state.members = [member("u-owner", "OWNER"), member("u-owner-2", "OWNER"), member("u-ed", "MEMBER")]
   vi.mocked(getWorkspaceSettings).mockResolvedValue(ok(SETTINGS))
   vi.mocked(getTeamAvailability).mockResolvedValue(ok({ rules: [], exceptions: [], dailyRecords: [] }))
@@ -169,5 +170,22 @@ describe("Folder settings › Client portal", () => {
     expect(afterApproval).toBeChecked()
     expect(afterApproval).toHaveAccessibleDescription(/^Clients may download a deliverable once they have approved it/)
     expect(tip("Download policy")).toHaveAccessibleDescription(/Downloads are the original file\./)
+  })
+})
+
+describe("Folder settings › Trash tab link", () => {
+  it("opens General, not an empty page, for someone who cannot see the Trash tab (BUG-S1-009)", async () => {
+    state.profileRole = "MEMBER"
+    render(<WorkspaceSettingsView initialTab="trash" />)
+    await screen.findByRole("heading", { name: "Payroll" })
+
+    expect(screen.queryByRole("tab", { name: "Trash" })).not.toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("keeps the Trash tab for the agency Owner", async () => {
+    render(<WorkspaceSettingsView initialTab="trash" />)
+
+    expect(await screen.findByRole("tab", { name: "Trash" })).toHaveAttribute("aria-selected", "true")
   })
 })

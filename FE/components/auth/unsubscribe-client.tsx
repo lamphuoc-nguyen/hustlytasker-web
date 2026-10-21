@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation"
 import { BellIcon, BellOffIcon, Loader2Icon, MailWarningIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { ApiError, confirmNotificationUnsubscribe, previewNotificationUnsubscribe } from "@/lib/api"
+import { confirmNotificationUnsubscribe, previewNotificationUnsubscribe } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Button } from "@/components/ui/button"
 
 type Status = "loading" | "subscribed" | "unsubscribing" | "unsubscribed" | "error"
@@ -30,7 +31,7 @@ export default function UnsubscribeClient() {
       })
       .catch((err) => {
         if (cancelled) return
-        setError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+        setError(apiErrorMessage(err, "Something went wrong. Please try again."))
         setStatus("error")
       })
     return () => {
@@ -46,7 +47,7 @@ export default function UnsubscribeClient() {
       await confirmNotificationUnsubscribe(token)
       setStatus("unsubscribed")
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setError(apiErrorMessage(err, "Something went wrong. Please try again."))
       setStatus("error")
     }
   }

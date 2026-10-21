@@ -13,7 +13,8 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { ApiError, forgotPassword, resetPassword, verifyOtp } from "@/lib/api"
+import { forgotPassword, resetPassword, verifyOtp } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -99,7 +100,7 @@ export default function ForgotPasswordClient() {
       setStep("otp")
       setCountdown(RESEND_COOLDOWN_SECONDS)
     } catch (err) {
-      setApiError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setApiError(apiErrorMessage(err, "Something went wrong. Please try again."))
     } finally {
       setIsLoading(false)
     }
@@ -119,7 +120,7 @@ export default function ForgotPasswordClient() {
       setResetToken(res.data.resetToken)
       setStep("password")
     } catch (err) {
-      setApiError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setApiError(apiErrorMessage(err, "Something went wrong. Please try again."))
     } finally {
       setIsLoading(false)
     }
@@ -133,7 +134,7 @@ export default function ForgotPasswordClient() {
       await forgotPassword({ email: email.trim() })
       setCountdown(RESEND_COOLDOWN_SECONDS)
     } catch (err) {
-      setApiError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setApiError(apiErrorMessage(err, "Something went wrong. Please try again."))
     } finally {
       setIsLoading(false)
     }
@@ -163,7 +164,7 @@ export default function ForgotPasswordClient() {
       await resetPassword({ resetToken, newPassword: password })
       setStep("success")
     } catch (err) {
-      setApiError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setApiError(apiErrorMessage(err, "Something went wrong. Please try again."))
     } finally {
       setIsLoading(false)
     }

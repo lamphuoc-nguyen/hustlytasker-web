@@ -56,4 +56,16 @@ describe("Notification preferences — help tips", () => {
     expect(screen.getByText(/^No emails during this window\./)).not.toBeVisible()
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
   })
+
+  it("tells which digest frequency is chosen without colour (BUG-S1-021)", async () => {
+    render(<NotificationPreferencesView />)
+    await screen.findByRole("switch", { name: "Email notifications" })
+
+    const group = screen.getByRole("group", { name: "Digest frequency" })
+    expect(group).toBeVisible()
+    expect(screen.getByRole("button", { name: "Daily" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Realtime" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Hourly" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "false")
+  })
 })

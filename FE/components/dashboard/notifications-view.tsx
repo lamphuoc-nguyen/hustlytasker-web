@@ -259,7 +259,7 @@ export default function NotificationsView() {
                           <span
                             className={cn(
                               "absolute inset-0 text-xs text-muted-foreground transition-opacity",
-                              tab !== "archived" && "group-hover:opacity-0"
+                              tab !== "archived" && "group-hover:opacity-0 group-focus-within:opacity-0"
                             )}
                           >
                             {formatNotificationClock(n.createdAt)}
@@ -269,7 +269,7 @@ export default function NotificationsView() {
                               type="button"
                               disabled={archivingId === n.id}
                               onClick={() => handleArchive(n.id)}
-                              className="absolute inset-0 flex items-center justify-end gap-1 text-xs font-medium text-foreground opacity-0 transition-opacity hover:underline group-hover:opacity-100 disabled:opacity-50"
+                              className="absolute inset-0 flex items-center justify-end gap-1 text-xs font-medium text-foreground opacity-0 transition-opacity hover:underline focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-50"
                             >
                               <Archive className="size-3.5" />
                               Archive

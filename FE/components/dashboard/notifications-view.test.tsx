@@ -71,4 +71,14 @@ describe("Notifications — help tips", () => {
       )
     ).toBeVisible()
   })
+
+  it("shows Archive on keyboard focus, not only on hover (BUG-S1-022)", async () => {
+    render(<NotificationsView />)
+    await screen.findByText("You were assigned “Teaser cut”")
+
+    // jsdom has no CSS, so check the classes that reveal the button: focus shows it and hides the time label it sits on.
+    const archive = screen.getByRole("button", { name: "Archive" })
+    expect(archive).toHaveClass("focus-visible:opacity-100")
+    expect(archive.parentElement?.firstElementChild).toHaveClass("group-focus-within:opacity-0")
+  })
 })
