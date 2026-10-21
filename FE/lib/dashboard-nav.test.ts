@@ -130,6 +130,7 @@ describe("pageAccess — the viewer matrix", () => {
   })
 
   it("an Editor: the manager pages lock with the menu rule, Salary is My pay, the rest stays open", () => {
+    // Workload and Reports follow access (BUG-S1-007/008): this Editor has Calendar only, so both lock by access.
     const who = viewer({ access: access({ VIEW_CALENDAR: "OWN" }), askNames: ["Minh"] })
     expect(kinds(who)).toEqual({
       "Global View": "open",
@@ -199,7 +200,22 @@ describe("pageAccess — the viewer matrix", () => {
     expect(pageAccess(item("Salary"), who)).toEqual({ kind: "open" })
     expect(pageAccess(item("Salary"), { ...who, hasFullAccess: "unknown" }).kind).toBe("open")
     expect(pageAccess(item("Activity log"), who).kind).toBe("open")
-    expect(pageAccess(item("Reports & analytics"), who).kind).toBe("locked")
+    // The page's Finance and Monthly rank tabs open for this reader (reports-view.tsx), so the tile opens too.
+    expect(pageAccess(item("Reports & analytics"), who).kind).toBe("open")
+  })
+
+  it("Workload and Reports follow the person's access, not their role (BUG-S1-007/008)", () => {
+    // An Editor with Own tasks on Workload and Analytics: both tiles open, as their routes already do.
+    const editor = viewer({ access: access({ VIEW_WORKLOAD: "OWN", VIEW_ANALYTICS: "OWN", VIEW_CALENDAR: "OWN" }) })
+    expect(pageAccess(item("Workload"), editor).kind).toBe("open")
+    expect(pageAccess(item("Reports & analytics"), editor).kind).toBe("open")
+    // Switch the access off and the tile locks, for the access key's reason: no role sentence.
+    const off = viewer({ access: access({ VIEW_WORKLOAD: "OFF", VIEW_ANALYTICS: "OFF", VIEW_CALENDAR: "OWN" }), askNames: ["Minh"] })
+    expect(lockedReason("Workload", off)).toBe("Locked: open to people with Workload access on Tháng 9/2026.")
+    expect(pageAccess(item("Reports & analytics"), off).kind).toBe("locked")
+    // The others keep their role rule.
+    expect(pageAccess(item("Task Requests"), editor).kind).toBe("locked")
+    expect(pageAccess(item("Brands"), editor).kind).toBe("locked")
   })
 
   it("says \"this folder\" when the folder's name isn't known", () => {

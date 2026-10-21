@@ -62,6 +62,15 @@ const EDITOR: PageViewer = {
   askNames: ["Minh Tran"],
 }
 
+/** An Editor whose Analytics access was switched off: Reports & analytics is locked for them, by that access alone (D1/D2). */
+const EDITOR_NO_ANALYTICS: PageViewer = {
+  ...EDITOR,
+  access: access({ VIEW_WORKLOAD: "OWN", VIEW_CALENDAR: "OWN", VIEW_ANALYTICS: "OFF" }),
+}
+const REPORTS_LOCKED_REASON =
+  "Locked: open to people with Analytics access on Tháng 9/2026, and to its Owners and Supervisors or agency Owners and Admins " +
+  "with Money access on the whole folder. Ask Minh Tran."
+
 const OWNER: PageViewer = {
   hasFullAccess: false,
   canManageWorkspace: true,
@@ -109,8 +118,17 @@ function agencyEntries(menu: HTMLElement) {
 }
 
 describe("AccountMenu — agency pages by pageAccess (D2)", () => {
-  it("an Editor: Salary is \"My pay\" (a link, never locked); Reports is locked in its place; the rest open", async () => {
+  it("an Editor with Own-tasks Analytics: Reports & analytics is a link, by their access and not their role (BUG-S1-008)", async () => {
     renderMenu(pagesFor(EDITOR))
+    const menu = await openMenu()
+    const reports = within(menu).getByRole("menuitem", { name: "Reports & analytics" })
+    expect(reports).toHaveAttribute("href", "/dashboard/reports")
+    expect(reports).toHaveAttribute("data-access", "open")
+    expect(menu.querySelector('[data-slot="lock-badge"]')).toBeNull()
+  })
+
+  it("an Editor without Analytics: Salary is \"My pay\" (a link, never locked); Reports is locked in its place; the rest open", async () => {
+    renderMenu(pagesFor(EDITOR_NO_ANALYTICS))
     const menu = await openMenu()
 
     expect(agencyEntries(menu)).toEqual([
@@ -134,7 +152,7 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
     expect(reports.tagName).not.toBe("A")
     expect(reports.querySelector("a")).toBeNull()
     // The same reason and "Ask" line as the page's HQ tile.
-    expect(reports).toHaveAccessibleDescription("Locked: open to the Owners and Supervisors of Tháng 9/2026. Ask Minh Tran.")
+    expect(reports).toHaveAccessibleDescription(REPORTS_LOCKED_REASON)
     // The shared locked look: muted name, not-allowed pointer, card paper with a dashed edge, the glowing corner lock.
     for (const cls of ["text-muted-foreground", "cursor-not-allowed", "bg-card", "border-dashed", "group/lock"]) {
       expect(reports.className).toContain(cls)
@@ -164,14 +182,14 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
   })
 
   it("pressing a locked entry goes nowhere, keeps the menu open and shows why; a tap toggles the reason", async () => {
-    renderMenu(pagesFor(EDITOR))
+    renderMenu(pagesFor(EDITOR_NO_ANALYTICS))
     const menu = await openMenu()
     const reports = within(menu).getByRole("menuitem", { name: "Reports & analytics, locked" })
 
     fireEvent.pointerDown(reports, { pointerType: "mouse" })
     fireEvent.click(reports)
     await waitFor(() =>
-      expect(tooltip()).toHaveTextContent("Locked: open to the Owners and Supervisors of Tháng 9/2026. Ask Minh Tran.")
+      expect(tooltip()).toHaveTextContent(REPORTS_LOCKED_REASON)
     )
     expect(screen.getByRole("menu")).toBeInTheDocument()
 
@@ -184,7 +202,7 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
   })
 
   it("is reached like its neighbours and Enter on it shows the reason instead of going anywhere", async () => {
-    renderMenu(pagesFor(EDITOR))
+    renderMenu(pagesFor(EDITOR_NO_ANALYTICS))
     const menu = await openMenu()
     const reports = within(menu).getByRole("menuitem", { name: "Reports & analytics, locked" })
     // A menu item, so the menu's arrow keys reach it (Base UI's roving focus over every item).
@@ -192,7 +210,7 @@ describe("AccountMenu — agency pages by pageAccess (D2)", () => {
     act(() => reports.focus())
     expect(reports).toHaveFocus()
     fireEvent.keyDown(reports, { key: "Enter" })
-    await waitFor(() => expect(tooltip()).toHaveTextContent(/^Locked: open to the Owners and Supervisors/))
+    await waitFor(() => expect(tooltip()).toHaveTextContent(/^Locked: open to people with Analytics access/))
     expect(screen.getByRole("menu")).toBeInTheDocument()
     expect(document.querySelector('[data-access="locked"] a, a[href="/dashboard/reports"]')).toBeNull()
   })

@@ -92,13 +92,12 @@ export const workspaceNav: NavItem[] = [
     hint: "Who's in this folder and their roles",
     group: "admin",
   },
-  // The page itself is `ScopedViewGate view="WORKLOAD"`.
+  // The page itself is `ScopedViewGate view="WORKLOAD"`. No role flag: who may open it is the person's Workload access
+  // (D1/D2), so an Editor with Own tasks opens it and sees only their own work, as the page already allows.
   {
     label: "Workload",
     href: "/dashboard/team-performance",
     icon: Gauge,
-    fullAccessOnly: true,
-    workspaceManagerAllowed: true,
     hint: "Output, on-time rate, revisions",
     group: "admin",
     gate: { views: ["WORKLOAD"] },
@@ -147,12 +146,12 @@ export const workspaceNav: NavItem[] = [
     group: "production",
     lockedNote: "Your own files open from Files in the navigation.",
   },
+  // No role flag (D1/D2): the Production tab follows Analytics access, Finance and the monthly rank follow Money (see
+  // `reports-view.tsx`), and `gate` says the same for the tile.
   {
     label: "Reports & analytics",
     href: "/dashboard/reports",
     icon: BarChart3,
-    fullAccessOnly: true,
-    workspaceManagerAllowed: true,
     hint: "Production, finance and the monthly rank",
     group: "admin",
     gate: { views: ["ANALYTICS"], money: true },
