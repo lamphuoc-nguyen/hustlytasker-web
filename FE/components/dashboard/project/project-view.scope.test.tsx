@@ -117,6 +117,7 @@ vi.mock("@/components/dashboard/project/project-task-list", async (original) => 
   ...(await original<typeof import("@/components/dashboard/project/project-task-list")>()),
   default: (props: ProjectTaskListProps) => (
     <div data-testid="task-list">
+      <p>{`columns: can edit=${String(props.canEditColumns)}`}</p>
       {[...(props.customValues ?? new Map<string, Map<string, string>>())].map(([taskId, row]) => (
         <p key={taskId}>
           {taskId}: {[...row.values()].join(", ")}
@@ -512,6 +513,17 @@ describe("project page — tasks first (WP2.D)", () => {
     expect(within(panel).queryByText("Sub projects waiting for setup")).not.toBeInTheDocument()
     // Removing the sample still needs the project edit (agency Owner/Admin and board manager), as before.
     expect(within(panel).queryByRole("button", { name: "Remove sample" })).not.toBeInTheDocument()
+  })
+
+  it("BUG-S3-010: custom columns are offered to a board manager who is also an agency Owner/Admin, not to a Supervisor the server refuses", async () => {
+    viewAs("owner")
+    const owner = await renderProjectPage()
+    expect(screen.getByText("columns: can edit=true")).toBeInTheDocument()
+    owner.unmount()
+
+    viewAs("supervisor")
+    await renderProjectPage()
+    expect(screen.getByText("columns: can edit=false")).toBeInTheDocument()
   })
 
   it("in a pending sub-folder everyone reads where its content comes from; its setter finds 'Set up sub project content' in Setup", async () => {

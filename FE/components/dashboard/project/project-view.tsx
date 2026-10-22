@@ -1231,7 +1231,7 @@ export default function ProjectView({
                     {column.name}
                   </DropdownMenuCheckboxItem>
                 ))}
-              {view === "list" && isWorkspaceAdmin && (
+              {view === "list" && canEditProject && (
                 <>
                   <DropdownMenuSeparator />
                   {/* VX-TASK-COLUMN-MENU-001 — the six types, in the order the design lists them.
@@ -1368,6 +1368,8 @@ export default function ProjectView({
             layoutKey={projectListLayoutKey(clientId)}
             placeOf={(task) => taskPlace(byId, foldersByClient, task.clientId, task.projectFolderId)}
             onAddColumn={(type) => setColumnDialog({ type })}
+            columnsRevision={columnsReloadKey}
+            canEditColumns={canEditProject}
             customColumns={customColumns}
             customValues={customValues}
             onSetColumnValue={setColumnValue}

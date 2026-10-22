@@ -388,6 +388,17 @@ export interface ProjectTaskListProps {
   onReloadTasks: () => void
   onRenameColumn?: (column: TaskColumnView) => void
   onDeleteColumn?: (column: TaskColumnView) => void
+  /**
+   * BUG-S3-011 — counts up whenever the page created, renamed or deleted a column or saved a value. The list reads the
+   * columns of its tasks' projects itself (Global View has no page to hand them over), so it needs to be told to read again.
+   */
+  columnsRevision?: number
+  /**
+   * BUG-S3-010 — whether this viewer may create, rename or delete custom columns. The server needs a folder Owner or
+   * Supervisor who is also an agency Owner or Admin (TaskColumnServiceImpl.authorizeWrite); without it the list offers
+   * nothing it would refuse. Default: `canManage`.
+   */
+  canEditColumns?: boolean
   /** A stage heading's "+": an Untitled task, unassigned — so To Do only (spec v2 R4). */
   onAddToGroup?: (column: TaskColumn) => void
   /** Files dropped on a stage: one task per file, named after it, in that stage (never Client Approval). */
@@ -458,7 +469,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       setExtraColumns({ key: extraKey, columns: results.flatMap(r => r.data.columns), values, workspaces })
     }).catch(() => { if (active) toast.add({ type: "error", title: "Could not load custom task columns" }) })
     return () => { active = false }
-  }, [projectScopes, extraKey, revision])
+  }, [projectScopes, extraKey, revision, props.columnsRevision])
   const extra = extraColumns?.key === extraKey ? extraColumns : null
   const customColumns = useMemo(() => [...new Map([...(extra?.columns ?? []), ...(props.customColumns ?? NO_CUSTOM_COLUMNS)].map(c => [c.id,c])).values()], [extra, props.customColumns])
   const customValues = useMemo(() => {
@@ -634,7 +645,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
             ) : null
           }
           addColumnMenu={
-            canManage && props.onAddColumn
+            (props.canEditColumns ?? canManage) && props.onAddColumn
               ? TASK_COLUMN_TYPES.map((type) => (
                   <ContextMenuItem key={type} onClick={() => props.onAddColumn?.(type)}>
                     {TASK_COLUMN_TYPE_LABELS[type]}
@@ -644,7 +655,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
           }
           columnMenuExtra={(column) => {
             const custom = customById.get(column.id)
-            if (!custom || !canManage) return null
+            if (!custom || !(props.canEditColumns ?? canManage)) return null
             return (
               <>
                 <ContextMenuSeparator />

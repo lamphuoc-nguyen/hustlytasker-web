@@ -361,6 +361,35 @@ describe("ProjectTaskList", () => {
     expect(getTaskColumns).toHaveBeenCalledWith("other-folder", 10)
   })
 
+  it("reads the columns of its projects again when the page says they changed (BUG-S3-011)", async () => {
+    const stale = { id: "c1", clientId: 10, name: "GPT-QA-Platform", type: "TEXT", options: [], sortOrder: 0 }
+    vi.mocked(getTaskColumns).mockResolvedValue({ data: { columns: [stale], values: [] } } as never)
+    const base = { tasks: [task("first", WAITING)], workspaceId: null,
+      placeOf: () => ({ brand: { id: 1, name: "Jacob" }, project: { id: 10, name: "Project" }, subfolder: null }) }
+    const { rerender } = render(<ProjectTaskList {...props({ ...base, columnsRevision: 0 })} />)
+    await waitFor(() => expect(screen.getByText("GPT-QA-Platform")).toBeInTheDocument())
+
+    // The column is deleted: the page's own copy is empty and its counter moved.
+    vi.mocked(getTaskColumns).mockResolvedValue({ data: { columns: [], values: [] } } as never)
+    rerender(<ProjectTaskList {...props({ ...base, columnsRevision: 1 })} />)
+    await waitFor(() => expect(screen.queryByText("GPT-QA-Platform")).not.toBeInTheDocument())
+  })
+
+  it("offers 'Add a column' only to someone the server lets write columns (BUG-S3-010)", () => {
+    const { rerender } = render(<ProjectTaskList {...props({ onAddColumn: vi.fn(), canEditColumns: true })} />)
+    expect(screen.getByRole("button", { name: "Add a column" })).toBeInTheDocument()
+
+    // A Supervisor who is not an agency Owner/Admin: the server answers 403 to every column write.
+    rerender(<ProjectTaskList {...props({ onAddColumn: vi.fn(), canEditColumns: false })} />)
+    expect(screen.queryByRole("button", { name: "Add a column" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Column options" })).toBeInTheDocument()
+  })
+
+  it("keeps the old rule when the page does not say: a manager may add a column", () => {
+    render(<ProjectTaskList {...props({ onAddColumn: vi.fn() })} />)
+    expect(screen.getByRole("button", { name: "Add a column" })).toBeInTheDocument()
+  })
+
   it("puts every stage of the pipeline on the list, empty ones included", () => {
     render(<ProjectTaskList {...props()} />)
     for (const title of [
