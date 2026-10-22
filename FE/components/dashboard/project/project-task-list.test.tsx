@@ -543,6 +543,19 @@ describe("ProjectTaskList — status automation v2 (spec §10)", () => {
     expect(within(statusCell("theirs")).queryByRole("combobox")).not.toBeInTheDocument()
   })
 
+  it("S3B-002: the menu shows the current status first, as the selected entry; picking it sends nothing", async () => {
+    const onSetStatus = vi.fn()
+    render(<ProjectTaskList {...props({ canManage: false, moveActor: editor, onSetStatus, tasks: [mine("mine", IN_PROGRESS)] })} />)
+    fireEvent.click(within(statusCell("mine")).getByRole("combobox"))
+    const options = await screen.findAllByRole("option")
+    expect(options[0]).toHaveTextContent("In progress")
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+    // Only the entry for the status it already has is marked: every other entry is a real move.
+    expect(options.slice(1).some((option) => option.textContent === "In progress")).toBe(false)
+    fireEvent.click(options[0])
+    expect(onSetStatus).not.toHaveBeenCalled()
+  })
+
   it("locks an editor's status menu while T4 is on, and says why", () => {
     render(
       <ProjectTaskList

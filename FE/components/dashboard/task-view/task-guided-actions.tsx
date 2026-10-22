@@ -18,7 +18,7 @@ import { guidedActionsFor, type GuidedViewer } from "@/components/dashboard/task
 
 /** What submitting does — behind the (?) next to the dialog's title. */
 const SUBMIT_HELP =
-  "The task moves to Submitted for review and your managers are told. A video uploaded on this task needs no link."
+  "The task moves to Submitted for review and your managers are told. A video uploaded on this task needs no link; without one, add a delivery link."
 
 function isHttpUrl(value: string) {
   try {
@@ -157,7 +157,7 @@ export default function TaskGuidedActions({
           >
             <Field>
               <div className="flex items-center gap-1.5">
-                <FieldLabel htmlFor={linkId}>Delivery link (optional)</FieldLabel>
+                <FieldLabel htmlFor={linkId}>Delivery link</FieldLabel>
                 <HelpTip topic="Delivery link" content="Where your manager can watch the cut." descriptionId={linkHelpId} />
               </div>
               <Input

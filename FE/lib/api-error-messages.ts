@@ -58,6 +58,7 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1546: "Only an Assigned task can be started.",
   1547: "You can submit only from In progress, Revision or Internal feedback fixed.",
   1548: "This task is completed. Reopen it (change its status) before assigning or unassigning.",
+  1549: "There is nothing to review yet. Upload a video (or save a version of the document) or add a delivery link, then submit for review. Raw footage and the delivery folder don't count.",
 
   // Sending to the client
   1560: "This task was just sent to the client. Reload to see the client link.",

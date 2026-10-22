@@ -188,6 +188,9 @@ function checkEditorMove(task: MovableTask, target: string, actor: TransitionAct
   if (target === A3 && from !== A3) return refuse(FEEDBACK_ADMIN_ONLY)
   if (target === A4 && from !== A4) return refuse(1543)
   if (NOT_STARTED.has(from) && INTERNAL_REVIEW_STATUSES.has(target)) return refuse(1542)
+  // S3B-003 is the server's rule (TaskTransitionGuard.ensureHasSubmission): handing in needs an uploaded cut or a delivery
+  // link, and neither is known here — the list carries no link and no "loaded" flag for its media — so the refusal (1549,
+  // lib/api-error-messages.ts) comes from the server and shows as the move's error.
   // In progress → Revision is the old "submit with a link" — the guided Submit for review does it now.
   if (from === IN_PROGRESS && target === REVISION) {
     return refuse(PRODUCT_LINK_REQUIRED, "Use Submit for review to hand in your work.")

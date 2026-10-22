@@ -102,6 +102,17 @@ describe("checkManualMove — editors", () => {
     expect(verdict).toMatchObject({ ok: false, code: 1136, reason: "Use Submit for review to hand in your work." })
   })
 
+  it("S3B-004: an editor may take their own submitted task back (AC41) — and only that; nothing past review is theirs", () => {
+    const targets = statusMenuTargets(own(A2), EDITOR)
+    expect(targets).toHaveLength(3)
+    expect(targets).toEqual(expect.arrayContaining([ASSIGNED, IN_PROGRESS, REVISION]))
+    // Not into feedback rounds, the client's rounds, Completed or Cancelled — and not someone else's task at all.
+    expect(statusMenuTargets({ status: A2, assigneeId: "ed-2" }, EDITOR)).toEqual([])
+    expect(statusMenuLockedReason(own(A2), { ...EDITOR, editorsLocked: true })).toBe(
+      "Your agency locked status changes for editors. Use Start, Submit for review or Confirm fix done."
+    )
+  })
+
   it("restore first: a cancelled task never jumps into review", () => {
     expect(codeOf(own(CANCELLED), A2, EDITOR)).toBe(1531)
     expect(codeOf(own(IN_PROGRESS, { isArchived: true }), A2, ADMIN)).toBe(1531)

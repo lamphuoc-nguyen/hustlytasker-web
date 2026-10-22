@@ -10,7 +10,7 @@ const LISTED_CODES = [
   1127, 1128, 1129, 1130, 1136, 1158, 1287, // manual status moves
   1520,
   1530, 1531,
-  ...range(1540, 1548),
+  ...range(1540, 1549), // 1549: nothing to review yet (QA S3B-003)
   ...range(1560, 1566),
   ...range(1580, 1592),
   1211, 1593, 1594, // money: void of an invoice with payments, payment on a void invoice, payroll row already paid

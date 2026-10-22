@@ -14,7 +14,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 vi.mock("@/components/ui/toast", () => ({ toast: { add: vi.fn() } }))
 
 const SUBMIT_HELP =
-  "The task moves to Submitted for review and your managers are told. A video uploaded on this task needs no link."
+  "The task moves to Submitted for review and your managers are told. A video uploaded on this task needs no link; without one, add a delivery link."
 const LINK_HELP = "Where your manager can watch the cut."
 
 function task(overrides: Partial<TaskResponse> = {}): TaskResponse {
@@ -46,7 +46,7 @@ describe("TaskGuidedActions — Submit for review", () => {
     )
     expect(dialog).toHaveAccessibleDescription(SUBMIT_HELP)
     expect(document.querySelector('[data-slot="dialog-description"]')).toHaveClass("sr-only")
-    const link = within(dialog).getByLabelText("Delivery link (optional)")
+    const link = within(dialog).getByLabelText("Delivery link")
     await waitFor(() => expect(link).toHaveFocus())
 
     // What the field is for: in its (?) and still the field's description, not printed under it.
@@ -57,7 +57,7 @@ describe("TaskGuidedActions — Submit for review", () => {
 
   it("prints what an empty field does to an existing link, and the invalid-link error", async () => {
     const dialog = await openSubmit(task({ productLink: "https://drive.example.test/cut" }))
-    const link = within(dialog).getByLabelText("Delivery link (optional)")
+    const link = within(dialog).getByLabelText("Delivery link")
 
     expect(within(dialog).getByText("Leave it empty to keep the current link.")).toBeVisible()
     expect(link).toHaveAccessibleDescription(`${LINK_HELP} Leave it empty to keep the current link.`)
@@ -76,7 +76,7 @@ describe("TaskGuidedActions — Submit for review", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "About Delivery link" }))
     expect(submitTask).not.toHaveBeenCalled()
 
-    fireEvent.change(within(dialog).getByLabelText("Delivery link (optional)"), {
+    fireEvent.change(within(dialog).getByLabelText("Delivery link"), {
       target: { value: "https://drive.example.test/v2" },
     })
     fireEvent.change(within(dialog).getByLabelText("Note for your manager (optional)"), { target: { value: "Ready" } })
