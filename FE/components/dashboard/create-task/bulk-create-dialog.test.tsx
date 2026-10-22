@@ -28,7 +28,7 @@ import {
 } from "@/components/dashboard/create-task/draft-data"
 import { createTasksInScope, type TaskScope } from "@/components/dashboard/create-task/new-task-menu"
 
-const session = vi.hoisted(() => ({ userId: "u-1" }))
+const session = vi.hoisted(() => ({ userId: "u-1", usdRate: null as number | null }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -55,7 +55,7 @@ vi.mock("@/lib/hooks/use-client-tree", () => ({
 
 vi.mock("@/lib/hooks/use-exchange-rates", () => ({
   useExchangeRates: () => null,
-  vndPerUnit: () => null,
+  vndPerUnit: () => session.usdRate,
 }))
 
 function ok<T>(data: T): ApiResponse<T> {
@@ -161,6 +161,7 @@ async function waitClosed() {
 beforeEach(() => {
   localStorage.clear()
   session.userId = "u-1"
+  session.usdRate = null
   vi.mocked(getMyTags).mockReset().mockResolvedValue(ok([]))
   vi.mocked(getPriceTemplates).mockReset().mockResolvedValue(ok([]))
   resetPayrollPeriodsCache()
@@ -246,6 +247,20 @@ describe("Several tasks drafts (VQ-20)", () => {
     expect(field(dialog, "Editor reward (VND)")).toHaveValue("750.000")
     expect(within(dialog).getByLabelText("Deadline time")).toHaveValue("09:30")
     expect(within(dialog).getByRole("button", { name: "Create 2 tasks" })).toBeEnabled()
+  })
+
+  it.each([
+    ["warns when the editor reward is more than the job price brings in", "5", 150000, true],
+    ["stays quiet when the job price covers the editor reward", "20", 150000, false],
+    ["stays quiet while no job price is entered yet", "", 150000, false],
+  ])("BUG-S3-002: %s", async (_name, usdText, wage, warns) => {
+    session.usdRate = 25000
+    writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, usdText, wage }, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    const warning = within(dialog).queryByText("The editor is paid more than the client pays for this task.")
+    if (warns) expect(warning).toBeInTheDocument()
+    else expect(warning).not.toBeInTheDocument()
   })
 
   it("ignores and removes the draft once 3 minutes passed since the last edit", async () => {

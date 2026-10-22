@@ -351,6 +351,8 @@ function BulkCreateForm({
   const rate = vndPerUnit(useExchangeRates(), "USD")
   const revenue = usd * (rate ?? 0)
   const editorShare = revenue > 0 && wage > 0 ? (wage / revenue) * 100 : null
+  // Same warning as the Pricing popover on a task: the editor would be paid more than the client pays.
+  const overpaid = editorShare !== null && wage > revenue
 
   const scopeLabel = useMemo(() => {
     if (!scope) return null
@@ -572,6 +574,7 @@ function BulkCreateForm({
               </div>
               {editorShare !== null && <EditorShareRow share={editorShare} />}
             </dl>
+            {overpaid && <p className="text-xs text-destructive">The editor is paid more than the client pays for this task.</p>}
           </Section>
         </div>
 
