@@ -182,7 +182,7 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
   const [createFolderId, setCreateFolderId] = useState("")
   const [createStage, setCreateStage] = useState<TaskColumn | null>(null)
   // CO-41: Global View alone starts with its source Folder column (the rows come from every folder).
-  const { columns, setColumnVisible } = useTaskListColumns(`team:${profileId}`, COLUMNS, GLOBAL_VIEW_DEFAULT_COLUMNS)
+  const { columns, setColumnVisible } = useTaskListColumns(`team:${profileId}`, COLUMNS, GLOBAL_VIEW_DEFAULT_COLUMNS, user?.id)
   const openTask = useOpenTask()
   const openChat = useTaskChat()
   useEffect(() => {

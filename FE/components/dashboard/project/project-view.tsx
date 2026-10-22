@@ -295,7 +295,9 @@ export default function ProjectView({
   const columnOptions: ListColumn[] = isBrandPage ? ["chat", "project", ...ALL_LIST_COLUMNS.slice(1)] : ALL_LIST_COLUMNS
   const { columns, setColumnVisible } = useTaskListColumns(
     JSON.stringify([workspaceId, clientId, folderId]),
-    columnOptions
+    columnOptions,
+    undefined,
+    currentUser?.id
   )
   const [cardFields, setCardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   // Remembered per browser: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.

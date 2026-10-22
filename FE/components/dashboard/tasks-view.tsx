@@ -202,7 +202,7 @@ export default function TasksView({
     setFilters(filtersForAnotherWorkspace)
   }
   const [overdueOnly, setOverdueOnly] = useState(false)
-  const { columns, setColumnVisible } = useTaskListColumns(`global:${workspaceId}`, GLOBAL_LIST_COLUMNS)
+  const { columns, setColumnVisible } = useTaskListColumns(`global:${workspaceId}`, GLOBAL_LIST_COLUMNS, undefined, currentUser?.id)
   const [cardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   // Shared with the project board: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
