@@ -15,6 +15,8 @@ import { taskKindOption } from "@/components/dashboard/create-task/task-kinds"
 import PeriodSelect from "@/components/dashboard/payroll/period-select"
 import ResourceSlotEditor from "@/components/dashboard/task-resources/resource-slot-editor"
 import { TagEditorDialog } from "@/components/dashboard/task-tags-section"
+import { NO_MANAGER_HINT } from "@/components/dashboard/task/task-manager-field"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { toast } from "@/components/ui/toast"
@@ -87,7 +89,10 @@ export default function TaskPropertyCell({ column, label, task, targets, members
     <PopoverContent align="start" className={column === "notes" ? "w-[min(36rem,90vw)]" : "w-[min(25rem,90vw)]"}>
       <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-semibold">{label}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-semibold">{label}</p>
+            {column === "manager" && !task.managerId && <HelpTip topic="Manager" content={NO_MANAGER_HINT} />}
+          </div>
           {column === "tags" && canEditField && selection.length === 1 && (
             <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => { setOpen(false); setEditorOpen(true) }}>Edit tags</Button>
           )}

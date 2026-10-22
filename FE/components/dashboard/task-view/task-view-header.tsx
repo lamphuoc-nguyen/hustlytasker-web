@@ -43,6 +43,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { HelpTip } from "@/components/ui/help-tip"
+import { NO_MANAGER_HINT } from "@/components/dashboard/task/task-manager-field"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -187,7 +188,17 @@ export function TaskResponsibility({
     none: string,
     removed: RemovedPerson | null
   ) {
-    if (!userId) return <span>{none}</span>
+    if (!userId) {
+      // BUG-S3-006: "No manager" says where the manager notices go instead, behind a (?).
+      return key === "manager" ? (
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span>{none}</span>
+          <HelpTip topic="Manager" content={NO_MANAGER_HINT} />
+        </div>
+      ) : (
+        <span>{none}</span>
+      )
+    }
     const isYou = !!currentUser && currentUser.id === userId
     if (removed) {
       return (

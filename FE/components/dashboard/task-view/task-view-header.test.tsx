@@ -213,6 +213,16 @@ describe("WP1.C — responsibility under the bar, without hovering", () => {
     expect(within(line).getByText("No deadline")).toBeVisible()
   })
 
+  it("BUG-S3-006: 'No manager' has a (?) that says where the notices go; a task with a Manager has none", () => {
+    const view = header(placed({ managerId: null }))
+    expect(within(responsibility()).getByRole("button", { name: "About Manager" })).toHaveAccessibleDescription(
+      "Notices go to whoever assigned the task, or else to the folder's Owners and Supervisors."
+    )
+    view.unmount()
+    header(placed({ managerId: "u-2" }))
+    expect(within(responsibility()).queryByRole("button", { name: "About Manager" })).not.toBeInTheDocument()
+  })
+
   it("holds a placeholder while the roster loads and never guesses a name it doesn't have", () => {
     vi.mocked(useWorkspaceMembers).mockReturnValue({ members: [], loading: true, error: null })
     const view = header(placed())

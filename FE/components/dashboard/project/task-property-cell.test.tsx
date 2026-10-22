@@ -81,6 +81,14 @@ describe("table property editors", () => {
     expect(vi.mocked(changeTaskTag).mock.calls).toEqual([["a", "shared", true], ["b", "shared", true]])
     expect(updateTask).not.toHaveBeenCalled()
   })
+  it("BUG-S3-006: the Manager picker says where the notices go while there is no Manager", () => {
+    render(<TaskPropertyCell column="manager" label="Manager" task={first} targets={[first]} members={[]} canEdit onReload={reload} />)
+    fireEvent.click(screen.getByRole("button", { name: "Edit Manager" }))
+    expect(screen.getByRole("button", { name: "About Manager" })).toHaveAccessibleDescription(
+      "Notices go to whoever assigned the task, or else to the folder's Owners and Supervisors."
+    )
+  })
+
   describe("the tag library (BUG-S3-008)", () => {
     function openEditor(canEdit = true, targets: TaskListItemResponse[] = [first]) {
       render(<TaskPropertyCell column="tags" label="Tags" task={first} targets={targets} members={[]} canEdit={canEdit} onReload={reload} />)
