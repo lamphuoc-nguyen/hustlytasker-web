@@ -116,26 +116,61 @@ export default function TaskTagsSection({
       )}
 
       {editable && (
-        <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-          <DialogContent>
-            {/* Mounted only while open, so every opening starts from the task's current tags. */}
-            {editorOpen && (
-              <TagEditor
-                taskId={taskId}
-                workspaceId={workspaceId}
-                taskTags={tags}
-                onClose={() => setEditorOpen(false)}
-                onSaved={setTags}
-                onTagRenamed={(renamed) =>
-                  setTags((prev) => prev?.map((t) => (t.id === renamed.id ? renamed : t)) ?? null)
-                }
-                onTagDeleted={(tagId) => setTags((prev) => prev?.filter((t) => t.id !== tagId) ?? null)}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
+        <TagEditorDialog
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          taskId={taskId}
+          workspaceId={workspaceId}
+          taskTags={tags}
+          onSaved={setTags}
+          onTagRenamed={(renamed) => setTags((prev) => prev?.map((t) => (t.id === renamed.id ? renamed : t)) ?? null)}
+          onTagDeleted={(tagId) => setTags((prev) => prev?.filter((t) => t.id !== tagId) ?? null)}
+        />
       )}
     </div>
+  )
+}
+
+/**
+ * The tag editor in its dialog: tick this task's tags, and create, rename or delete tags in the person's own library.
+ * Kept apart from the section above so the list's Tags cell can open it too (BUG-S3-008).
+ */
+export function TagEditorDialog({
+  open,
+  onOpenChange,
+  taskId,
+  workspaceId,
+  taskTags,
+  onSaved,
+  onTagRenamed,
+  onTagDeleted,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  taskId: string
+  workspaceId: string
+  taskTags: TagCategoryResponse[]
+  onSaved: (tags: TagCategoryResponse[]) => void
+  onTagRenamed: (tag: TagCategoryResponse) => void
+  onTagDeleted: (tagId: string) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        {/* Mounted only while open, so every opening starts from the task's current tags. */}
+        {open && (
+          <TagEditor
+            taskId={taskId}
+            workspaceId={workspaceId}
+            taskTags={taskTags}
+            onClose={() => onOpenChange(false)}
+            onSaved={onSaved}
+            onTagRenamed={onTagRenamed}
+            onTagDeleted={onTagDeleted}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 

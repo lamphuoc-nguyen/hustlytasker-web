@@ -14,6 +14,7 @@ import NotesEditor from "@/components/dashboard/create-task/notes-editor"
 import { taskKindOption } from "@/components/dashboard/create-task/task-kinds"
 import PeriodSelect from "@/components/dashboard/payroll/period-select"
 import ResourceSlotEditor from "@/components/dashboard/task-resources/resource-slot-editor"
+import { TagEditorDialog } from "@/components/dashboard/task-tags-section"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { toast } from "@/components/ui/toast"
@@ -36,6 +37,7 @@ export default function TaskPropertyCell({ column, label, task, targets, members
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [tags, setTags] = useState<TagCategoryResponse[]>([])
+  const [editorOpen, setEditorOpen] = useState(false)
   const crossFolderSelection = new Set(selection.map(target => target.workspaceId)).size > 1
   const workspaceBound = column === "period" || column === "tags"
   const canEditField = canEdit && !(workspaceBound && crossFolderSelection)
@@ -74,7 +76,8 @@ export default function TaskPropertyCell({ column, label, task, targets, members
     queue.current = run
     return run
   }
-  return <Popover open={open} onOpenChange={changeOpen}>
+  return <>
+  <Popover open={open} onOpenChange={changeOpen}>
     <PopoverTrigger render={<button type="button" aria-label={`${canEdit ? "Edit" : "View"} ${label}`} title={summary || label} className="w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted" />}>
       {removedManager
         // The cell is one short line, so the marker gets its own line under the name (as the Assignee column does).
@@ -83,7 +86,12 @@ export default function TaskPropertyCell({ column, label, task, targets, members
     </PopoverTrigger>
     <PopoverContent align="start" className={column === "notes" ? "w-[min(36rem,90vw)]" : "w-[min(25rem,90vw)]"}>
       <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto">
-        <p className="text-sm font-semibold">{label}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-semibold">{label}</p>
+          {column === "tags" && canEditField && selection.length === 1 && (
+            <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => { setOpen(false); setEditorOpen(true) }}>Edit tags</Button>
+          )}
+        </div>
         {selection.length > 1 && canEdit && <p className="text-xs text-muted-foreground">Editing {selection.length} selected tasks. {slot ? "New text, links and files are added; existing content stays." : "Only this field will change."}</p>}
         {crossFolderSelection && workspaceBound && <p className="text-xs text-muted-foreground">Select tasks from one folder to change their {column === "period" ? "period" : "tags"}.</p>}
         {crossFolderSelection && slot && <p className="text-xs text-muted-foreground">Text and links can be added across folders. Select one folder to share files or items from Files.</p>}
@@ -122,4 +130,10 @@ export default function TaskPropertyCell({ column, label, task, targets, members
       </div>
     </PopoverContent>
   </Popover>
+  {/* BUG-S3-008 — the tag library (create, rename, delete) and this task's ticks live in the editor behind "Edit tags". */}
+  {column === "tags" && canEditField && (
+    <TagEditorDialog open={editorOpen} onOpenChange={setEditorOpen} taskId={task.id} workspaceId={task.workspaceId}
+      taskTags={task.tags ?? []} onSaved={() => onReload()} onTagRenamed={() => onReload()} onTagDeleted={() => onReload()} />
+  )}
+  </>
 }
