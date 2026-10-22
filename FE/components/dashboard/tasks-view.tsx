@@ -84,6 +84,7 @@ import {
 } from "@/components/dashboard/create-task/new-task-menu"
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
+import { useCancelTaskConfirm } from "@/components/dashboard/project/cancel-task-confirm"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
 import { ProgressRing } from "@/components/dashboard/project/project-progress"
 import ProjectKanban, {
@@ -355,6 +356,7 @@ export default function TasksView({
     onChanged: loadTasks,
   })
   const setStatus = statusMove.setStatus
+  const cancelTask = useCancelTaskConfirm((task) => setStatus(task, "Đã huỷ"))
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
@@ -715,7 +717,7 @@ export default function TasksView({
           moveActor={statusMove.actor}
           onOpen={openTask}
           onSetStatus={setStatus}
-          onCancel={(task) => void setStatus(task, "Đã huỷ")}
+          onCancel={cancelTask.ask}
           onStart={(task) => void statusMove.start(task)}
           onSubmit={(task) => void statusMove.submit(task)}
           onAddTask={(column) => setAddToStage({ column })}
@@ -753,7 +755,7 @@ export default function TasksView({
             onStart={(task) => void statusMove.start(task)}
             onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}
-            onCancel={(task) => void setStatus(task, "Đã huỷ")}
+            onCancel={cancelTask.ask}
             onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
             onSetDeadline={setDeadline}
             workspaceId={workspaceId}
@@ -801,6 +803,7 @@ export default function TasksView({
 
       {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
       {statusMove.dialog}
+      {cancelTask.dialog}
 
       {discussionOpen && (
         <DiscussionDock

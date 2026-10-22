@@ -135,6 +135,7 @@ import ProjectLinksSheet from "@/components/dashboard/project/project-links-shee
 import { ClientContactsSheet } from "@/components/dashboard/client-contacts/client-contacts-sheet"
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
+import { useCancelTaskConfirm } from "@/components/dashboard/project/cancel-task-confirm"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { addTaskResource } from "@/lib/api/task-resources"
 import RawFilesPicker, { readRawLink } from "@/components/dashboard/project/raw-files-picker"
@@ -602,6 +603,7 @@ export default function ProjectView({
     onChanged: loadTasks,
   })
   const setStatus = statusMove.setStatus
+  const cancelTask = useCancelTaskConfirm((task) => setStatus(task, "Đã huỷ"))
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
@@ -1336,7 +1338,7 @@ export default function ProjectView({
             onRenameFolder={renameFolder}
             onDeleteFolder={removeFolder}
             onMoveTasks={moveToFolder}
-            onCancel={(task) => void setStatus(task, "Đã huỷ")}
+            onCancel={cancelTask.ask}
           />
         ) : view === "list" ? (
           <ProjectTaskList
@@ -1359,7 +1361,7 @@ export default function ProjectView({
             onStart={(task) => void statusMove.start(task)}
             onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}
-            onCancel={(task) => void setStatus(task, "Đã huỷ")}
+            onCancel={cancelTask.ask}
             onSetRawFootage={setRawFootage}
             onPickRawFiles={(task, columnId, link) => setRawPicker({ task, columnId, link })}
             workspaceId={workspaceId}
@@ -1403,7 +1405,7 @@ export default function ProjectView({
             moveActor={statusMove.actor}
             onOpen={openTask}
             onSetStatus={setStatus}
-            onCancel={(task) => void setStatus(task, "Đã huỷ")}
+            onCancel={cancelTask.ask}
             onStart={(task) => void statusMove.start(task)}
             onSubmit={(task) => void statusMove.submit(task)}
             onAddTask={(column) => void addTaskToColumn(column)}
@@ -1413,6 +1415,7 @@ export default function ProjectView({
 
       {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
       {statusMove.dialog}
+      {cancelTask.dialog}
 
       {workspaceId && (
         <ProjectBriefSheet
