@@ -96,7 +96,7 @@ export default function StackAssetDialog({
         )}
 
         {target?.taskId && (
-          <p className="text-xs text-amber-600 dark:text-amber-400">
+          <p className="text-xs text-amber-800 dark:text-amber-400">
             “{target.name}” belongs to a task. Its newest version changes, so any client review link for it is turned off
             and the task goes back to internal review.
           </p>

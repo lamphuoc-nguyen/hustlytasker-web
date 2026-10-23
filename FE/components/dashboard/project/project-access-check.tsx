@@ -7,6 +7,7 @@ import { ApiError, getProjectAccess } from "@/lib/api"
 import type { ProjectAccessCapability, ProjectAccessResponse } from "@/lib/api"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { cn } from "@/lib/utils"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 
 const WORKSPACE_ROLE_LABELS = { OWNER: "Owner", ADMIN: "Supervisor", MEMBER: "Editor" } as const
@@ -26,17 +27,17 @@ const CAPABILITY_LABELS: Record<ProjectAccessCapability, string> = {
  * shows a neutral sentence ({@link reasonText}) rather than the raw code.
  */
 const REASONS: Record<string, string> = {
-  WORKSPACE_ADMIN: "Workspace admins and owners may.",
-  WORKSPACE_ADMIN_REQUIRED: "Only workspace admins and owners may.",
-  WORKSPACE_AND_AGENCY_ADMIN: "Admin of this workspace and of the agency.",
-  AGENCY_ADMIN_REQUIRED: "Admin here, but not in the agency — the brand tree belongs to the agency.",
-  ANY_STATUS: "Any task in the workspace, any status.",
+  WORKSPACE_ADMIN: "The folder's Owners and Supervisors may.",
+  WORKSPACE_ADMIN_REQUIRED: "Only the folder's Owners and Supervisors may.",
+  WORKSPACE_AND_AGENCY_ADMIN: "Owner or Supervisor of this folder, and Owner or Admin of the agency.",
+  AGENCY_ADMIN_REQUIRED: "Owner or Supervisor here, but not an agency Owner or Admin — the brand tree belongs to the agency.",
+  ANY_STATUS: "Any task in the folder, any status.",
   ASSIGNEE_INTERNAL_ONLY: "Their own task, internal statuses only — not to the client, not to Completed.",
   NOT_ASSIGNEE: "Not this task's editor.",
-  ADMIN: "Workspace admins and owners may.",
+  ADMIN: "The folder's Owners and Supervisors may.",
   ASSIGNEE: "This task's editor, under Extended editor permissions.",
-  EXTENDED_PERMISSIONS_OFF: "Extended editor permissions are off, so sending stays with admins.",
-  SUPERVISOR_EVERY_ROUND: "This task has been with the client before, and every later round goes back through an admin.",
+  EXTENDED_PERMISSIONS_OFF: "Extended editor permissions are off, so sending stays with the folder's Owners and Supervisors.",
+  SUPERVISOR_EVERY_ROUND: "This task has been with the client before, and every later round goes back through an Owner or Supervisor.",
   ALREADY_SENT: "The link is already out there — this task has been with the client.",
   NEEDS_TASK: "Pick a task above to answer this one.",
   // MOVE_TASK, from the guard every manual move runs (status menu, drag, bulk, AI).
@@ -46,6 +47,13 @@ const REASONS: Record<string, string> = {
   ADMIN_ONLY_FROM_HERE: "The task is closed or with the client. Only a manager moves it from here.",
   CLIENT_STATUSES_VIA_SEND: "Any status, but the client's statuses only through Approve & send.",
 }
+
+/** What the check is, behind the (?) after its title. */
+const ACCESS_CHECK_HELP = [
+  "Check one person against this project — the server answers, so it holds for what they can actually do.",
+  "Each line is the answer of the same check the endpoint runs — not a copy of the rules kept in this screen. Nobody is signed in as anyone: this reports what the server would decide.",
+  "Sending follows Folder settings → Team permissions: extended editor permissions and supervisor review every round.",
+]
 
 /** The sentence under a verdict: the server's reason in words, never a raw code. */
 function reasonText(reason: string, verdict: string): string {
@@ -124,21 +132,21 @@ export default function ProjectAccessCheck({
 
   return (
     <section className="flex flex-col gap-2" aria-label="Access check">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center justify-between gap-2 text-left"
-      >
-        <span className="text-sm font-semibold">What can the team do here?</span>
-        {open ? <ChevronUp className="size-4 shrink-0" /> : <ChevronDown className="size-4 shrink-0" />}
-      </button>
+      {/* The (?) sits beside the toggle, not inside it, so it isn't read as part of the button's name. */}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="flex items-center gap-1 text-left"
+        >
+          <span className="text-sm font-semibold">What can the team do here?</span>
+          {open ? <ChevronUp className="size-4 shrink-0" /> : <ChevronDown className="size-4 shrink-0" />}
+        </button>
+        <HelpTip topic="the access check" content={ACCESS_CHECK_HELP} />
+      </div>
 
-      {!open ? (
-        <p className="text-xs text-muted-foreground">
-          Check one person against this project — the server answers, so it holds for what they can actually do.
-        </p>
-      ) : (
+      {open && (
         <>
           <div className="flex flex-wrap gap-2">
             <label className="flex min-w-0 flex-1 flex-col gap-1">
@@ -208,17 +216,13 @@ export default function ProjectAccessCheck({
                   </li>
                 ))}
               </ul>
+              {/* The values the answers depend on stay in view; where Sending's rules live is in the (?) above. */}
               <p className="text-xs text-muted-foreground">
                 {person.profileRole === null
-                  ? `${nameOf(person.userId)} is in this workspace but has no role in the agency.`
-                  : `In the agency: ${person.profileRole.toLowerCase()}.`}{" "}
-                Sending follows Agency settings → Team permissions: extended editor permissions are{" "}
-                {data.extendedEditorPermissions ? "on" : "off"} and supervisor review every round is{" "}
-                {data.supervisorReviewEveryRound ? "on" : "off"}.
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Each line is the answer of the same check the endpoint runs — not a copy of the rules kept in this
-                screen. Nobody is signed in as anyone: this reports what the server would decide.
+                  ? `${nameOf(person.userId)} is in this folder but has no role in the agency.`
+                  : `In the agency: ${person.profileRole.charAt(0)}${person.profileRole.slice(1).toLowerCase()}.`}{" "}
+                Extended editor permissions: {data.extendedEditorPermissions ? "on" : "off"} · Supervisor review every
+                round: {data.supervisorReviewEveryRound ? "on" : "off"}
               </p>
             </>
           )}

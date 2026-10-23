@@ -83,7 +83,7 @@ export default function HqBoardTree({ profileId, pathname }: { profileId: string
             </button>
             {open &&
               (boards.length === 0 ? (
-                <span className="py-1 pl-8 text-[11px] text-muted-foreground">Empty</span>
+                <span className="py-1 pl-8 text-xs text-muted-foreground">Empty</span>
               ) : (
                 boards.map((board) => <BoardLink key={board.id} board={board} pathname={pathname} nested />)
               ))}

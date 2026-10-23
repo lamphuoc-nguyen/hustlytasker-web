@@ -85,12 +85,12 @@ const LINK_LOST_CODES = new Set([SHARE_UNAVAILABLE, SHARE_EXPIRED, SHARE_PASSWOR
 const REVIEW_STATE_COPY: Record<ReviewState, { label: string; className: string }> = {
   DRAFT: { label: "Not ready for review", className: "bg-muted text-muted-foreground" },
   // Spec v2 §4/§12 — the client's own words for "waiting on you": "Ready for your review".
-  AWAITING_REVIEW: { label: "Ready for your review", className: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
+  AWAITING_REVIEW: { label: "Ready for your review", className: "bg-sky-500/10 text-sky-700 dark:text-sky-400" },
   CHANGES_REQUESTED: {
     label: "Changes requested",
-    className: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    className: "bg-amber-500/10 text-amber-800 dark:text-amber-400",
   },
-  APPROVED: { label: "Approved", className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
+  APPROVED: { label: "Approved", className: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400" },
 }
 
 // ─── Page: gate → board ───

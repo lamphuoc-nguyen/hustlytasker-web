@@ -1,8 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { cn, getInitials } from "@/lib/utils"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { REMOVED_MARKER, type RemovedPerson } from "@/lib/removed-member"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -59,6 +60,19 @@ function buildMemberOption(member: WorkspaceMemberRow, currentUserId?: string | 
   }
 }
 
+/** D13: the removed person as the current value only — the name the server sent, no avatar (the roster has none). */
+function buildRemovedOption(person: RemovedPerson, currentUserId?: string | null): MemberOption {
+  return {
+    type: "member",
+    id: person.userId,
+    value: person.userId,
+    label: person.name,
+    avatarUrl: null,
+    isCurrentUser: person.userId === currentUserId,
+    searchText: person.name,
+  }
+}
+
 function AssigneeTriggerLabel({
   option,
   placeholder,
@@ -78,7 +92,7 @@ function AssigneeTriggerLabel({
     <span className="flex min-w-0 items-center gap-2">
       <Avatar size="sm">
         <AvatarImage src={option.avatarUrl ?? undefined} alt={option.label} />
-        <AvatarFallback className="text-[9px]">{getInitials(option.label)}</AvatarFallback>
+        <AvatarFallback>{getInitials(option.label)}</AvatarFallback>
       </Avatar>
       <span className="truncate">{option.label}</span>
     </span>
@@ -99,7 +113,7 @@ function AssigneeListRow({ option }: { option: AssigneeSelectionItem }) {
       <ItemMedia>
         <Avatar size="sm">
           <AvatarImage src={option.avatarUrl ?? undefined} alt={option.label} />
-          <AvatarFallback className="text-[9px]">{getInitials(option.label)}</AvatarFallback>
+          <AvatarFallback>{getInitials(option.label)}</AvatarFallback>
         </Avatar>
       </ItemMedia>
       <ItemContent>
@@ -116,6 +130,12 @@ export interface AssigneePickerProps {
   members: WorkspaceMemberRow[]
   /** Current row value may be outside the common members eligible for a bulk edit. Display it without adding an option. */
   displayMember?: WorkspaceMemberRow | null
+  /**
+   * D13 — the task's current person when the server marks them removed (from the agency or the folder). The trigger keeps
+   * their name with the marker word under it, and they are never offered as a pick, whatever `members` holds (a roster
+   * read before the removal still lists them).
+   */
+  removedPerson?: RemovedPerson | null
   /** Selected assignee's userId, or null for unassigned. */
   value: string | null
   onValueChange: (userId: string | null) => void
@@ -133,6 +153,7 @@ export interface AssigneePickerProps {
 export default function AssigneePicker({
   members,
   displayMember,
+  removedPerson,
   value,
   onValueChange,
   currentUserId,
@@ -140,12 +161,19 @@ export default function AssigneePicker({
   triggerClassName,
 }: AssigneePickerProps) {
   const [query, setQuery] = useState("")
+  const markerId = useId()
+  // D13: shown as the current value only while it IS the value; never a pick target.
+  const removed = removedPerson && value === removedPerson.userId ? removedPerson : null
+  const pickable = removedPerson ? members.filter((m) => m.userId !== removedPerson.userId) : members
   const noAssigneeOption = buildNoAssigneeOption(placeholder)
-  const memberOptions = members.map((m) => buildMemberOption(m, currentUserId))
+  const memberOptions = pickable.map((m) => buildMemberOption(m, currentUserId))
   const allOptions = [noAssigneeOption, ...memberOptions]
-  const selectedOption: AssigneeSelectionItem =
-    (value ? memberOptions.find((m) => m.value === value) : undefined) ??
-    (value && displayMember?.userId === value ? buildMemberOption(displayMember, currentUserId) : noAssigneeOption)
+  const selectedOption: AssigneeSelectionItem = removed
+    ? buildRemovedOption(removed, currentUserId)
+    : ((value ? memberOptions.find((m) => m.value === value) : undefined) ??
+      (value && displayMember?.userId === value && displayMember.userId !== removedPerson?.userId
+        ? buildMemberOption(displayMember, currentUserId)
+        : noAssigneeOption))
 
   // ComboboxGroup's `items` prop renders exactly what it's given rather than
   // pulling from the root's internal filtered list (see base-ui's
@@ -166,7 +194,7 @@ export default function AssigneePicker({
     onValueChange(next && next.type === "member" ? next.value : null)
   }
 
-  return (
+  const picker = (
     <Combobox
       items={allOptions}
       filteredItems={filteredItems}
@@ -178,7 +206,14 @@ export default function AssigneePicker({
       autoHighlight
     >
       <ComboboxTrigger
-        render={<Button type="button" variant="outline" className={cn("justify-between font-normal", triggerClassName)} />}
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            aria-describedby={removed ? markerId : undefined}
+            className={cn("justify-between font-normal", removed && "border-dashed", triggerClassName)}
+          />
+        }
       >
         <ComboboxValue placeholder={placeholder}>
           {(option: AssigneeSelectionItem | null) => (
@@ -216,5 +251,15 @@ export default function AssigneePicker({
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
+  )
+  if (!removed) return picker
+  // The trigger is one short line (a 168 px list column), so the marker gets its own line under it: the word, 12 px.
+  return (
+    <div data-slot="assignee-picker-removed" className="flex min-w-0 flex-col gap-0.5">
+      {picker}
+      <span id={markerId} className="px-2 type-meta font-normal text-muted-foreground">
+        {REMOVED_MARKER[removed.from]}
+      </span>
+    </div>
   )
 }

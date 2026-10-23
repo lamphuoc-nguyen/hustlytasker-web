@@ -72,26 +72,30 @@ export function NavbarSearch({ onOpen }: { onOpen?: () => void } = {}) {
   )
 }
 
+const THEME_OPTIONS: { value: Theme; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+]
+
 /**
  * Light / dark / system as a three-way segmented control. Lives here rather
  * than inside the dashboard's user menu because the portal has no user menu to
  * put it in, and a visitor with no account still gets a theme preference.
+ * The options show only an icon, so each is named (`aria-label`) and says its
+ * name on hover (`title`); a nameless tab is announced as just "tab".
  */
 export function ThemeToggleTabs({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme()
 
   return (
     <Tabs value={theme} onValueChange={(value) => setTheme(value as Theme)} className={className}>
-      <TabsList className="w-full">
-        <TabsTrigger value="light" className="h-6 flex-1">
-          <Sun className="size-4" aria-hidden="true" />
-        </TabsTrigger>
-        <TabsTrigger value="dark" className="h-6 flex-1">
-          <Moon className="size-4" aria-hidden="true" />
-        </TabsTrigger>
-        <TabsTrigger value="system" className="h-6 flex-1">
-          <Monitor className="size-4" aria-hidden="true" />
-        </TabsTrigger>
+      <TabsList className="w-full" aria-label="Theme">
+        {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+          <TabsTrigger key={value} value={value} aria-label={label} title={label} className="h-6 flex-1">
+            <Icon className="size-4" aria-hidden="true" />
+          </TabsTrigger>
+        ))}
       </TabsList>
     </Tabs>
   )

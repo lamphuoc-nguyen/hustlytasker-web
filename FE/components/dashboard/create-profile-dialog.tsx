@@ -1,12 +1,13 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Plus } from "lucide-react"
 
 import { ApiError, createProfile } from "@/lib/api"
 import type { ProfileResponse } from "@/lib/api"
 import { toast } from "@/components/ui/toast"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   Dialog,
   DialogContent,
@@ -15,6 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+
+const WORKSPACE_HELP =
+  "An agency holds your people and folders. You'll be its Owner, and can create your first folder right after."
 
 interface CreateProfileDialogProps {
   open: boolean
@@ -30,6 +34,8 @@ export default function CreateProfileDialog({
   const [name, setName] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The (?) in the header would take the dialog's first focus; the name field is where typing starts.
+  const nameRef = useRef<HTMLInputElement>(null)
 
   function reset() {
     setName("")
@@ -49,11 +55,11 @@ export default function CreateProfileDialog({
       onCreated(profile)
       toast.add({
         type: "success",
-        title: "Workspace created",
+        title: "Agency created",
         description: profile.name,
       })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create workspace.")
+      setError(err instanceof ApiError ? err.message : "Failed to create agency.")
     } finally {
       setSubmitting(false)
     }
@@ -67,21 +73,23 @@ export default function CreateProfileDialog({
         if (!next) reset()
       }}
     >
-      <DialogContent>
+      <DialogContent initialFocus={nameRef}>
         <DialogHeader>
-          <DialogTitle>Create workspace</DialogTitle>
-          <DialogDescription>
-            A workspace holds your team and folders. You&apos;ll be its owner, and can create your
-            first folder right after.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Create agency</DialogTitle>
+            <HelpTip topic="agencies" content={WORKSPACE_HELP} />
+          </div>
+          {/* Kept for aria-describedby: the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{WORKSPACE_HELP}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="team-name" className="text-sm font-medium text-foreground">
-              Workspace name
+              Agency name
             </label>
             <input
+              ref={nameRef}
               id="team-name"
               value={name}
               onChange={(e) => setName(e.target.value)}

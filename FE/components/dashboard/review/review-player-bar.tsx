@@ -328,7 +328,7 @@ export default function ReviewPlayerBar({
               <span aria-hidden className={cn("h-1.5 w-px", marker.client ? "bg-amber-500" : "bg-primary")} />
               <span
                 className={cn(
-                  "flex size-6 items-center justify-center overflow-hidden rounded-full bg-muted text-[9px] font-semibold text-foreground ring-2 transition-transform hover:scale-110",
+                  "flex size-6 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-semibold text-foreground ring-2 transition-transform hover:scale-110",
                   marker.client ? "ring-amber-500" : "ring-primary",
                   activeMarkerId === marker.id && "scale-110 ring-offset-1 ring-offset-background"
                 )}
@@ -398,7 +398,7 @@ export default function ReviewPlayerBar({
                 {REVIEW_SHORTCUTS.map((shortcut) => (
                   <li key={shortcut.keys} className="flex items-center justify-between gap-3 text-xs">
                     <span className="text-muted-foreground">{shortcut.action}</span>
-                    <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                    <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
                       {shortcut.keys}
                     </kbd>
                   </li>

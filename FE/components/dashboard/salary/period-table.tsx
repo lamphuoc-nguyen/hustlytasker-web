@@ -43,6 +43,7 @@ import {
 } from "@/components/dashboard/salary/salary-format"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
@@ -63,6 +64,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 
 type StatusFilter = "ALL" | "PAID" | "UNPAID"
+
+/**
+ * CO-10 (WP3.F): what the Pending column counts, behind its header's (?) (help-tips GUIDELINE "Tables"). The server sums
+ * the editor's tasks of this period in TaskStatusCatalog.PENDING_PAY (Waiting to assign, Assigned, In progress, Revision
+ * and every review step): not yet completed, cancelled tasks left out. Overdue tasks wait outside it (OVERDUE_PAY_NOTE).
+ */
+export const PENDING_COLUMN_HELP = [
+  "Value of this editor's tasks in this period that aren't completed yet. Cancelled tasks aren't counted.",
+  OVERDUE_PAY_NOTE,
+]
 
 /** A row the bulk "Record payments" may pay with the computed base (no override, so no reason needed). */
 export function isBulkPayable(row: PayrollPeriodEditorRow): boolean {
@@ -229,7 +240,7 @@ export default function PeriodTable({
                 <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform", !open && "-rotate-90")} />
               </button>
               <Avatar size="sm">
-                <AvatarFallback className="text-[10px]">{getInitials(name)}</AvatarFallback>
+                <AvatarFallback>{getInitials(name)}</AvatarFallback>
               </Avatar>
               <div className="flex min-w-0 flex-col">
                 <span className="truncate font-medium text-foreground">{name}</span>
@@ -310,12 +321,12 @@ export default function PeriodTable({
                 {formatMoney(shown, "VND")}
               </span>
               {overridden && computed !== null && (
-                <span className="text-[11px] text-muted-foreground tabular-nums">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   recorded · computed {formatMoney(computed, "VND")}
                 </span>
               )}
               {r.adjustmentTotal !== 0 && (
-                <span className="text-[11px] text-muted-foreground tabular-nums">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   incl. {formatMoney(r.adjustmentTotal, "VND")} adjusted
                 </span>
               )}
@@ -335,7 +346,7 @@ export default function PeriodTable({
           return (
             <div className="flex flex-col items-end">
               <span className="font-medium tabular-nums text-foreground">{formatMoney(bonus.amount, "VND")}</span>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 Rank {bonus.rank} · {bonus.percent}%
               </span>
             </div>
@@ -358,11 +369,11 @@ export default function PeriodTable({
                 {formatMoney(paid && r.payment ? r.payment.totalAmount : r.total, "VND")}
               </span>
               {paid && r.payment && r.payment.payoutCurrency && r.payment.payoutCurrency !== "VND" ? (
-                <span className="text-[11px] text-muted-foreground tabular-nums">Paid {paidOutText(r.payment)}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">Paid {paidOutText(r.payment)}</span>
               ) : (
                 !paid &&
                 estimate && (
-                  <span className="text-[11px] text-muted-foreground tabular-nums" title="At today's rate">
+                  <span className="text-xs text-muted-foreground tabular-nums" title="At today's rate">
                     {estimate} today
                   </span>
                 )
@@ -378,17 +389,21 @@ export default function PeriodTable({
         // back into the flow; they're counted under it so the gap is seen, not found.
         accessorFn: (row) => row.pendingRevenue,
         id: "pending",
-        header: ({ column }) => <DataGridColumnHeader title="Pending" visibility column={column} />,
+        // The tip sits beside the header's menu button, never inside it (its "About …" name would join the button's).
+        header: ({ column }) => (
+          <div className="flex h-full items-center gap-0.5">
+            <DataGridColumnHeader title="Pending" visibility column={column} />
+            <HelpTip topic="Pending" content={PENDING_COLUMN_HELP} />
+          </div>
+        ),
         cell: ({ row }: { row: TableRow<DataGridFeatures, PayrollPeriodEditorRow> }) => {
           const r = row.original
           const overdue = overdueNotCountedText(r.overdueExcludedCount, formatMoney(r.overdueExcludedRevenue, "VND"))
           return (
             <div className="flex flex-col items-end">
-              <span className="tabular-nums text-foreground" title="Value of this editor's tasks still in progress or in review">
-                {formatMoney(r.pendingRevenue, "VND")}
-              </span>
+              <span className="tabular-nums text-foreground">{formatMoney(r.pendingRevenue, "VND")}</span>
               {overdue && (
-                <span className="text-right text-[11px] text-destructive tabular-nums" title={OVERDUE_PAY_NOTE}>
+                <span className="text-right text-xs text-destructive tabular-nums" title={OVERDUE_PAY_NOTE}>
                   {overdue}
                 </span>
               )}
@@ -416,7 +431,7 @@ export default function PeriodTable({
                 <Badge variant="warning-outline">Unpaid</Badge>
               )}
               {r.paymentStatus !== "PAID" && reasons.length > 0 && (
-                <span className="text-[11px] text-muted-foreground">{reasons.join(" · ")}</span>
+                <span className="text-xs text-muted-foreground">{reasons.join(" · ")}</span>
               )}
             </div>
           )
@@ -458,8 +473,11 @@ export default function PeriodTable({
             )
           }
           const nothing = r.unpaidReasons.includes("NOTHING_TO_PAY") || (r.total === 0 && r.base === 0)
+          // Outline, enabled or not (WP3.F, E8): one button per row would paint the table lime, and the page's one lime
+          // fill is the period's next step (Calculate bonuses, then Close period).
           return (
             <Button
+              variant="outline"
               size="sm"
               className="w-full"
               disabled={!payable || nothing}
@@ -566,20 +584,33 @@ export default function PeriodTable({
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3"
         >
           <div>
-            <p className="text-sm font-semibold text-foreground">
-              {selected.length} {selected.length === 1 ? "editor" : "editors"} selected
-            </p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-semibold text-foreground">
+                {selected.length} {selected.length === 1 ? "editor" : "editors"} selected
+              </p>
+              <HelpTip
+                topic="paying the selected editors"
+                content={
+                  selectedPayable.length > 0
+                    ? `Record the computed base and bonus for ${selectedPayable.length} unpaid ${
+                        selectedPayable.length === 1 ? "editor" : "editors"
+                      }: ${formatMoney(bulkTotal, "VND")} in all. To change a base, use Record payment on its row.`
+                    : "Nobody selected can be paid in one go: they're paid already, or have nothing or a negative base."
+                }
+              />
+            </div>
+            {/* What one click records stays in view; how it works waits behind the (?). */}
             <p className="text-xs text-muted-foreground">
               {selectedPayable.length > 0
-                ? `Record the computed base and bonus for ${selectedPayable.length} unpaid ${
-                    selectedPayable.length === 1 ? "editor" : "editors"
-                  }: ${formatMoney(bulkTotal, "VND")} in all. To change a base, use Record payment on its row.`
-                : "Nobody selected can be paid in one go: they're paid already, or have nothing or a negative base."}
+                ? `${selectedPayable.length} unpaid ${selectedPayable.length === 1 ? "editor" : "editors"}: ${formatMoney(bulkTotal, "VND")} in all`
+                : "Nobody selected can be paid in one go."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {/* Outline beside the period's lime step; the confirmation it opens holds its own one lime button. */}
             <Button
               ref={bulkButtonRef}
+              variant="outline"
               size="sm"
               onClick={() => setConfirmOpen(true)}
               disabled={selectedPayable.length === 0 || bulkPaying}

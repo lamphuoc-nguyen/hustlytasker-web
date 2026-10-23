@@ -36,10 +36,13 @@ vi.mock("@/lib/hooks/use-active-workspace", () => ({
   }),
 }))
 
-const SETTINGS_LINK = "Change in Agency settings"
+const SETTINGS_LINK = "Change in Folder settings"
 const NOTE_LOCK = "Bonuses were given at lock by task pay only, so a position here can differ from the bonus rank."
 const NOTE_OLD_APP =
   "Bonuses were given by the old app when it locked this period, so a position here can differ from the bonus rank."
+/** The note that stays printed under the table when a position isn't its bonus tier; NOTE_LOCK / NOTE_OLD_APP is its tip. */
+const MISMATCH_LINE = "A position here can differ from the bonus rank."
+const ORDER_TIP = "About the ranking order"
 
 function rankRow(overrides: Partial<PayrollRankingRow> = {}): PayrollRankingRow {
   const baseVnd = overrides.baseVnd ?? 1500000
@@ -265,7 +268,12 @@ describe("MonthlyRankView", () => {
       "href",
       "/dashboard/settings/workspace?tab=general"
     )
-    expect(screen.getByText(/Ranked by base pay \(the completed tasks the bonus calculation counted\)/)).toBeInTheDocument()
+    // How the table is ordered waits behind the (?) after the period's name; it is no longer printed under the table.
+    expect(screen.getByRole("button", { name: ORDER_TIP })).toHaveAccessibleDescription(
+      "Ranked by base pay (the completed tasks the bonus calculation counted), then by number of tasks. The Salary page shows what each editor is paid, adjustments included."
+    )
+    expect(screen.getByText(/Ranked by base pay \(the completed tasks the bonus calculation counted\)/)).not.toBeVisible()
+    expect(screen.queryByText(MISMATCH_LINE)).not.toBeInTheDocument()
     expect(screen.queryByText(NOTE_LOCK)).not.toBeInTheDocument()
     expect(screen.queryByText(NOTE_OLD_APP)).not.toBeInTheDocument()
   })
@@ -296,8 +304,14 @@ describe("MonthlyRankView", () => {
     expect(rows[3]).toHaveTextContent(`+${formatMoney(300000, "VND")}`)
     expect(screen.getByText(new RegExp(`${formatMoney(4310000, "VND")} in all`))).toBeInTheDocument()
 
-    expect(screen.getByText("Ranked by base pay plus adjustments, then by number of tasks.")).toBeInTheDocument()
-    expect(screen.getAllByText(NOTE_LOCK)).toHaveLength(1)
+    expect(screen.getByRole("button", { name: ORDER_TIP })).toHaveAccessibleDescription(
+      "Ranked by base pay plus adjustments, then by number of tasks."
+    )
+    // The moved tiers are seen in the table, so the note stays printed — once — and its reason waits in its tip.
+    expect(screen.getAllByText(MISMATCH_LINE)).toHaveLength(1)
+    expect(screen.getByText(MISMATCH_LINE)).toBeVisible()
+    expect(screen.getByRole("button", { name: "About the bonus rank" })).toHaveAccessibleDescription(NOTE_LOCK)
+    expect(screen.getByText(NOTE_LOCK)).not.toBeVisible()
     expect(screen.queryByText(NOTE_OLD_APP)).not.toBeInTheDocument()
   })
 
@@ -314,6 +328,7 @@ describe("MonthlyRankView", () => {
     render(<MonthlyRankView />)
 
     expect(await screen.findByRole("columnheader", { name: "Adjustments" })).toBeInTheDocument()
+    expect(screen.queryByText(MISMATCH_LINE)).not.toBeInTheDocument()
     expect(screen.queryByText(NOTE_LOCK)).not.toBeInTheDocument()
   })
 
@@ -332,8 +347,10 @@ describe("MonthlyRankView", () => {
     render(<MonthlyRankView />)
 
     expect(await screen.findByRole("table", { name: /Monthly rank of September 2026/ })).toBeInTheDocument()
-    expect(screen.getByText("Locked in the old app")).toBeInTheDocument()
-    expect(screen.getByText(/This period was locked in the old app/)).toBeInTheDocument()
+    expect(screen.getByText("Locked in the old app")).toBeVisible()
+    expect(screen.getByRole("button", { name: ORDER_TIP })).toHaveAccessibleDescription(
+      "This period was locked in the old app: its figures and bonuses come from the old app's data. Ranked by base pay, then by number of tasks. The Salary page shows what each editor is paid, adjustments included."
+    )
     expect(screen.queryByText(/Ranked when bonuses were calculated on/)).not.toBeInTheDocument()
     expect(screen.queryByText(/listed first/)).not.toBeInTheDocument()
     // Every position here is its bonus tier: no note.
@@ -369,6 +386,8 @@ describe("MonthlyRankView", () => {
     const rows = bodyRows()
     expect(rows[0]).toHaveTextContent("Rank 2 · 5%")
     expect(rows[1]).toHaveTextContent("Rank 1 · 10%")
+    expect(screen.getByText(MISMATCH_LINE)).toBeVisible()
+    expect(screen.getByRole("button", { name: "About the bonus rank" })).toHaveAccessibleDescription(NOTE_OLD_APP)
     expect(screen.getAllByText(NOTE_OLD_APP)).toHaveLength(1)
     expect(screen.queryByText(NOTE_LOCK)).not.toBeInTheDocument()
     expect(screen.queryByRole("columnheader", { name: "Adjustments" })).not.toBeInTheDocument()
@@ -418,6 +437,11 @@ describe("MonthlyRankView", () => {
     render(<MonthlyRankView />)
 
     expect(await screen.findByText("No payroll periods yet.")).toBeInTheDocument()
+    // Where periods come from stays; how they are ranked is the title's tip.
+    expect(screen.getByText("Periods are created on the Salary page.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About payroll periods" })).toHaveAccessibleDescription(
+      "Each one is ranked when its bonuses are calculated."
+    )
     expect(vi.mocked(getPayrollPeriodRanking)).not.toHaveBeenCalled()
   })
 
@@ -425,7 +449,12 @@ describe("MonthlyRankView", () => {
     vi.mocked(getPayrollPeriodRanking).mockRejectedValue(new ApiError(403, "QA-backend-text", 1103))
     render(<MonthlyRankView />)
 
-    expect(await screen.findByText("Monthly rank is for the team's owner and admins")).toBeInTheDocument()
+    expect(await screen.findByText("Monthly rank is for the agency's Owners and Admins")).toBeInTheDocument()
+    // What to do stays printed; why it has the Salary page's access is the title's tip.
+    expect(screen.getByText("Ask the agency Owner to make you an agency Admin if you need to see it.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Monthly rank access" })).toHaveAccessibleDescription(
+      "The ranking shows pay, so it has the Salary page's access."
+    )
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
@@ -434,8 +463,8 @@ describe("MonthlyRankView", () => {
     vi.mocked(getPayrollPeriodRanking).mockRejectedValue(new ApiError(403, "QA-backend-text", 1271))
     render(<MonthlyRankView />)
 
-    expect(await screen.findByText("Your team's plan is locked. Renew it to use this again.")).toBeInTheDocument()
-    expect(screen.queryByText("Monthly rank is for the team's owner and admins")).not.toBeInTheDocument()
+    expect(await screen.findByText("Your agency's plan is locked. Renew it to use this again.")).toBeInTheDocument()
+    expect(screen.queryByText("Monthly rank is for the agency's Owners and Admins")).not.toBeInTheDocument()
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
   })
 
@@ -443,14 +472,14 @@ describe("MonthlyRankView", () => {
     vi.mocked(getPayrollPeriodRanking).mockRejectedValue(new ApiError(403, "Forbidden"))
     render(<MonthlyRankView />)
 
-    expect(await screen.findByText("Monthly rank is for the team's owner and admins")).toBeInTheDocument()
+    expect(await screen.findByText("Monthly rank is for the agency's Owners and Admins")).toBeInTheDocument()
   })
 
   it("a known non-admin of the team gets the notice without any call", async () => {
     workspace.profile = { id: "p-1", name: "Velox Studio", role: "MEMBER" }
     render(<MonthlyRankView />)
 
-    expect(screen.getByText("Monthly rank is for the team's owner and admins")).toBeInTheDocument()
+    expect(screen.getByText("Monthly rank is for the agency's Owners and Admins")).toBeInTheDocument()
     expect(vi.mocked(listPayrollPeriods)).not.toHaveBeenCalled()
     expect(vi.mocked(getPayrollPeriodRanking)).not.toHaveBeenCalled()
   })
@@ -460,7 +489,7 @@ describe("MonthlyRankView", () => {
     render(<MonthlyRankView />)
 
     expect(
-      await screen.findByText("This payroll period wasn't found in this workspace. Reload and pick another one.")
+      await screen.findByText("This payroll period wasn't found in this folder. Reload and pick another one.")
     ).toBeInTheDocument()
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
 
@@ -475,7 +504,10 @@ describe("MonthlyRankView", () => {
     render(<MonthlyRankView />)
 
     expect(await screen.findByText("Nobody is ranked in this period.")).toBeInTheDocument()
-    expect(screen.getByText(/Its snapshot holds no completed task with an editor, so there is nothing to rank\. The Salary page shows any adjustments\./)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "About this ranking" })).toHaveAccessibleDescription(
+      "Its snapshot holds no completed task with an editor, so there is nothing to rank. The Salary page shows any adjustments."
+    )
+    expect(screen.getByText(/Its snapshot holds no completed task with an editor/)).not.toBeVisible()
   })
 
   it("an editor listed only for adjustments that net to 0 shows 0 đ in Adjustments, never 'No adjustments'", async () => {
@@ -528,7 +560,9 @@ describe("MonthlyRankView", () => {
     )
     render(<MonthlyRankView />)
 
-    expect(await screen.findByText(/no completed task with an editor and the period has no adjustment/)).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "About this ranking" })).toHaveAccessibleDescription(
+      "Its snapshot holds no completed task with an editor and the period has no adjustment, so there is nothing to rank."
+    )
     expect(screen.getByText(/Adjustments are counted in this ranking\./)).toBeInTheDocument()
   })
 })

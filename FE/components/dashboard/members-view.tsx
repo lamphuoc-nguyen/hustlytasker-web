@@ -43,7 +43,7 @@ import { createFilterQuery, flattenFilterRules } from "@/components/reui/filters
 import type { FilterField, FilterOption, FilterQuery } from "@/components/reui/filters/filters-types"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   InputGroup,
   InputGroupAddon,
@@ -85,10 +86,10 @@ function rowName(row: MemberRow): string {
 // No `border` on any of these — one variant carrying a border while its
 // siblings don't makes that pill render a couple pixels larger than the
 // rest of the column, so all three stay border-free for even sizing.
-const rolePillStyles: Partial<Record<WorkspaceRole, string>> = {
-  OWNER: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-  ADMIN: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-  MEMBER: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+export const rolePillStyles: Partial<Record<WorkspaceRole, string>> = {
+  OWNER: "bg-amber-500/15 text-amber-800 dark:text-amber-400",
+  ADMIN: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
+  MEMBER: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-400",
 }
 
 function RoleTag({ role }: { role: WorkspaceRole }) {
@@ -109,7 +110,7 @@ const roleFilterTones: Record<WorkspaceRole, { dot: string; badge: string }> = {
   OWNER: {
     dot: "bg-amber-500",
     badge:
-      "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
+      "border-amber-500/20 bg-amber-500/10 text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
   },
   ADMIN: {
     dot: "bg-violet-500",
@@ -119,7 +120,7 @@ const roleFilterTones: Record<WorkspaceRole, { dot: string; badge: string }> = {
   MEMBER: {
     dot: "bg-emerald-500",
     badge:
-      "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
+      "border-emerald-500/20 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
   },
 }
 
@@ -443,8 +444,10 @@ export default function MembersView() {
       <div className="flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader>
-            <CardTitle>Team Members</CardTitle>
-            <CardDescription>Manage your team and their permissions.</CardDescription>
+            <div className="flex items-center gap-1.5">
+              <CardTitle>Members</CardTitle>
+              <HelpTip topic="Members" content="Who is in this folder, and their roles." />
+            </div>
           </CardHeader>
           <CardContent>
             <Empty>
@@ -452,8 +455,8 @@ export default function MembersView() {
                 <EmptyMedia variant="icon">
                   <UsersIcon />
                 </EmptyMedia>
-                <EmptyTitle>No team members</EmptyTitle>
-                <EmptyDescription>Invite people to collaborate on this project.</EmptyDescription>
+                <EmptyTitle>No members yet</EmptyTitle>
+                <EmptyDescription>Invite people to work in this folder.</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <InviteDialog workspaceId={workspaceId} onInvited={reload} />
@@ -535,7 +538,7 @@ export default function MembersView() {
 
       <RemoveMemberDialog
         workspaceId={workspaceId}
-        workspaceName={workspaces.find((w) => w.id === workspaceId)?.name ?? "this workspace"}
+        workspaceName={workspaces.find((w) => w.id === workspaceId)?.name ?? "this folder"}
         member={removingRow ? { userId: removingRow.userId, name: rowName(removingRow) } : null}
         onOpenChange={(open) => !open && setRemovingUserId(null)}
         onRemoved={handleRemoved}

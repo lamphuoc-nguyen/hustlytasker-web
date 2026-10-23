@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   useTable,
@@ -44,7 +44,7 @@ import { createFilterQuery, flattenFilterRules } from "@/components/reui/filters
 import type { FilterField, FilterQuery } from "@/components/reui/filters/filters-types"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/dialog"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   InputGroup,
   InputGroupAddon,
@@ -73,7 +74,7 @@ const MAX_PAGES = 20
 const DAY_MS = 1000 * 60 * 60 * 24
 const NO_VALUE = "__none__"
 
-interface RequestRow extends ClientRequestSummaryResponse {
+export interface RequestRow extends ClientRequestSummaryResponse {
   clientName: string | null
   parentClientName: string | null
 }
@@ -95,7 +96,7 @@ function typeKey(row: RequestRow): string {
 // Accept/decline share the tinted-outline look of the dashboard's other
 // approve/deny pairs (guest-requests-card, marketplace-tasks-card).
 const ACCEPT_TONE =
-  "border-emerald-500/40 text-emerald-600 hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-emerald-600 dark:border-emerald-400/40 dark:bg-transparent dark:text-emerald-400 dark:hover:border-emerald-400/60 dark:hover:bg-emerald-400/10 dark:hover:text-emerald-400"
+  "border-emerald-500/40 text-emerald-800 hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-emerald-800 dark:border-emerald-400/40 dark:bg-transparent dark:text-emerald-400 dark:hover:border-emerald-400/60 dark:hover:bg-emerald-400/10 dark:hover:text-emerald-400"
 const DECLINE_TONE =
   "border-destructive/40 text-destructive hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive dark:bg-transparent dark:hover:border-destructive/60 dark:hover:bg-destructive/10"
 
@@ -127,7 +128,7 @@ function DeadlineCell({ iso }: { iso: string | null }) {
           tone === "overdue"
             ? "font-medium text-destructive"
             : tone === "soon"
-              ? "font-medium text-amber-600 dark:text-amber-400"
+              ? "font-medium text-amber-800 dark:text-amber-400"
               : "text-foreground"
         )}
       >
@@ -180,7 +181,8 @@ function RequestActions({
   )
 }
 
-function DeclineRequestsDialog({
+/** Exported for its tests. */
+export function DeclineRequestsDialog({
   targets,
   submitting,
   onClose,
@@ -192,6 +194,8 @@ function DeclineRequestsDialog({
   onConfirm: (note: string) => Promise<void>
 }) {
   const [note, setNote] = useState("")
+  // The reason box takes the focus as the dialog opens — not the (?) beside its label.
+  const noteRef = useRef<HTMLTextAreaElement>(null)
   const count = targets?.length ?? 0
   const single = count === 1 && targets ? targets[0] : null
 
@@ -209,7 +213,7 @@ function DeclineRequestsDialog({
 
   return (
     <Dialog open={targets !== null} onOpenChange={(next) => !next && close()}>
-      <DialogContent>
+      <DialogContent initialFocus={noteRef}>
         <DialogHeader>
           <DialogTitle>{single ? "Decline this request?" : `Decline ${count} requests?`}</DialogTitle>
           <DialogDescription>
@@ -227,14 +231,20 @@ function DeclineRequestsDialog({
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="decline-note" className="text-sm font-medium text-foreground">
-              Reason <span className="font-normal text-muted-foreground">(optional)</span>
-            </label>
-            <p className="-mt-0.5 text-xs text-muted-foreground">
-              Shown to the client on the Requests page of their portal.
-            </p>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="decline-note" className="text-sm font-medium text-foreground">
+                Reason <span className="font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <HelpTip
+                topic="Reason"
+                content="Shown to the client on the Requests page of their portal."
+                descriptionId="decline-note-help"
+              />
+            </div>
             <textarea
+              ref={noteRef}
               id="decline-note"
+              aria-describedby="decline-note-help"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g. Outside our scope this month..."
@@ -471,8 +481,8 @@ export default function TaskRequestsView() {
         title: done === 1 ? "Request accepted" : `${done} requests accepted`,
         description:
           targets.length === 1
-            ? `"${targets[0].title}" is on the Task Board, waiting to be assigned.`
-            : "The new tasks are on the Task Board, waiting to be assigned.",
+            ? `"${targets[0].title}" is in Global View, waiting to be assigned.`
+            : "The new tasks are in Global View, waiting to be assigned.",
       })
     }
     if (failed > 0) {
@@ -555,7 +565,7 @@ export default function TaskRequestsView() {
         cell: ({ row }: { row: TableRow<DataGridFeatures, RequestRow> }) => (
           <div className="flex items-center gap-2.5">
             <Avatar size="sm">
-              <AvatarFallback className="text-[10px]">{getInitials(clientLabel(row.original))}</AvatarFallback>
+              <AvatarFallback>{getInitials(clientLabel(row.original))}</AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-col">
               <span
@@ -667,8 +677,10 @@ export default function TaskRequestsView() {
       <div className="flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader>
-            <CardTitle>Task Requests</CardTitle>
-            <CardDescription>Review the tasks your clients ask for.</CardDescription>
+            <div className="flex items-center gap-1.5">
+              <CardTitle>Task Requests</CardTitle>
+              <HelpTip topic="Task Requests" content="Review the tasks your clients ask for." />
+            </div>
           </CardHeader>
           <CardContent>
             <Empty>
@@ -696,19 +708,19 @@ export default function TaskRequestsView() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <h1 className="font-heading text-2xl font-semibold text-foreground">Task Requests</h1>
-          {!loading && (
-            <Badge variant="secondary" className="rounded-full px-2.5 py-1">
-              {rows.length} pending
-            </Badge>
-          )}
+          <HelpTip
+            topic="Task Requests"
+            content="Requests your clients sent through their share links. Accepting one creates an unassigned task in Global View."
+          />
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Requests your clients sent through their share links. Accepting one creates an unassigned
-          task on the Task Board.
-        </p>
+        {!loading && (
+          <Badge variant="secondary" className="rounded-full px-2.5 py-1">
+            {rows.length} pending
+          </Badge>
+        )}
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}

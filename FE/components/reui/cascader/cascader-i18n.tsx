@@ -22,8 +22,8 @@ export const CASCADER_LABELS: CascaderLabels = {
   search: (parentLabel) =>
     parentLabel ? `Search ${parentLabel}...` : "Search...",
   back: "Back",
-  loading: "Loading...",
-  loadingMore: "Loading more...",
+  loading: "Loading…",
+  loadingMore: "Loading more…",
   loadMore: "Load more",
   error: "Could not load items.",
   retry: "Retry",

@@ -80,7 +80,7 @@ function TimelineBody({ workspaceId, onNavigate }: { workspaceId: string; onNavi
   }
 
   if (loading && rows.length === 0) {
-    return <p className="px-5 py-6 text-sm text-muted-foreground">Loading projects...</p>
+    return <p className="px-5 py-6 text-sm text-muted-foreground">Loading…</p>
   }
 
   return (
@@ -112,14 +112,14 @@ function TimelineBody({ workspaceId, onNavigate }: { workspaceId: string; onNavi
               <span
                 key={t}
                 style={{ left: at(t) }}
-                className="absolute top-2 -translate-x-1/2 text-[10px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase"
+                className="absolute top-2 -translate-x-1/2 text-xs font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase"
               >
                 {tickFormatter.format(new Date(t))}
               </span>
             ))}
             <span
               style={{ left: at(now) }}
-              className="absolute bottom-1 -translate-x-1/2 text-[10px] font-medium text-primary-ink"
+              className="absolute bottom-1 -translate-x-1/2 text-xs font-medium text-primary-ink"
             >
               Today
             </span>
@@ -194,7 +194,7 @@ function BrandGroup({
         <span
           aria-hidden="true"
           className={cn(
-            "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+            "flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
             avatarStyle(brandId)
           )}
         >

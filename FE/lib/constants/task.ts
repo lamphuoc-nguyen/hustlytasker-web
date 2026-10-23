@@ -27,21 +27,27 @@ export const TASK_STATUS_LABELS: Record<TaskStatusValue, string> = {
   "Đã sửa feedback (khách)": "Client feedback fixed",
 }
 
-/** Badge color classes per status — shared between the tasks list and task detail modal. */
+/**
+ * Badge color classes per status, for the places that don't use `StatusChip` yet (the brand sheet's recent tasks).
+ *
+ * E7: light text is -700 on its own 10 % tint, and -800 for amber and emerald (at -600 amber read 2.8:1, emerald 3.2,
+ * sky 3.5 and blue 4.4; amber and emerald at -700 still sat under 4.5:1 over the page). Dark text is -300: at -400,
+ * indigo fell to 4.4:1 over a menu. Pinned by lib/constants/task.contrast.test.ts.
+ */
 export const TASK_STATUS_STYLES: Record<TaskStatusValue, string> = {
   "Đang đợi giao": "bg-muted text-muted-foreground",
-  "Nhận task": "bg-sky-500/10 text-sky-600 dark:text-sky-400",
-  "Đang thực hiện": "bg-violet-500/10 text-violet-600 dark:text-violet-400",
-  Revision: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  "Nhận task": "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  "Đang thực hiện": "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  Revision: "bg-amber-500/10 text-amber-800 dark:text-amber-300",
   "Quá hạn": "bg-destructive/10 text-destructive",
-  "Hoàn tất": "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  "Hoàn tất": "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
   "Đã huỷ": "bg-muted text-muted-foreground line-through",
-  "Đã nộp video (nội bộ)": "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-  "Đang sửa feedback (nội bộ)": "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-  "Đã sửa feedback (nội bộ)": "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-  "Đã gửi video (khách)": "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
-  "Đã nhận feedback (khách)": "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-  "Đã sửa feedback (khách)": "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
+  "Đã nộp video (nội bộ)": "bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  "Đang sửa feedback (nội bộ)": "bg-amber-500/10 text-amber-800 dark:text-amber-300",
+  "Đã sửa feedback (nội bộ)": "bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  "Đã gửi video (khách)": "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+  "Đã nhận feedback (khách)": "bg-amber-500/10 text-amber-800 dark:text-amber-300",
+  "Đã sửa feedback (khách)": "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
 }
 
 /**

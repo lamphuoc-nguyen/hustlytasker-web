@@ -164,7 +164,7 @@ function Board({ profileId, boardId }: { profileId: string; boardId: string }) {
           {/* VX-R14: the scope of THIS board, not of HQ — a members-only board says so where its name is. */}
           <p className="text-xs text-muted-foreground">
             {board.visibility === "MEMBERS"
-              ? `Members only · ${board.memberCount} ${board.memberCount === 1 ? "person" : "people"}, plus agency admins`
+              ? `Members only · ${board.memberCount} ${board.memberCount === 1 ? "person" : "people"}, plus agency Owners and Admins`
               : "Private · team only"}
             {board.description ? ` · ${board.description}` : ""}
           </p>

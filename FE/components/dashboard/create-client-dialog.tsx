@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Label } from "@/components/ui/label"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
@@ -29,6 +30,7 @@ import { DateField } from "@/components/ui/date-field"
 const LOGO_MAX_BYTES = 5 * 1024 * 1024
 const LOGO_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/avif"
 
+/** `description` is what the option means — the tip after its title, and still the radio's accessible description. */
 const KIND_OPTIONS: { kind: BrandKind; title: string; description: string; icon: typeof Users }[] = [
   {
     kind: "CLIENT",
@@ -241,7 +243,7 @@ export default function CreateClientDialog({
       setError(
         apiErrorMessage(
           err,
-          err instanceof ApiError ? err.message : isBrand ? "Failed to create brand." : "Failed to create project."
+          isBrand ? "Failed to create brand." : "Failed to create project."
         )
       )
     } finally {
@@ -426,32 +428,39 @@ export default function CreateClientDialog({
             <div role="radiogroup" aria-label="Brand type" className="flex flex-col gap-2">
               {KIND_OPTIONS.map((o) => {
                 const selected = kind === o.kind
+                const helpId = `${inputId}-kind-${o.kind}-help`
                 return (
-                  <button
+                  // The whole card picks the option: the radio button stretches over it, and the (?) sits above it.
+                  <div
                     key={o.kind}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setKind(o.kind)}
                     className={cn(
-                      "flex items-start gap-3 rounded-lg border p-3 text-left transition-colors",
+                      "relative flex items-center gap-3 rounded-lg border p-3 transition-colors",
                       selected ? "border-primary bg-primary/5" : "border-border hover:bg-muted"
                     )}
                   >
                     <span
                       aria-hidden
                       className={cn(
-                        "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border",
+                        "flex size-4 shrink-0 items-center justify-center rounded border",
                         selected ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       )}
                     >
                       {selected && <span className="size-1.5 rounded-sm bg-current" />}
                     </span>
-                    <span className="flex flex-col gap-0.5">
-                      <span className="text-sm font-medium">{o.title}</span>
-                      <span className="text-xs text-muted-foreground">{o.description}</span>
+                    <span className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        aria-describedby={helpId}
+                        onClick={() => setKind(o.kind)}
+                        className="text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                      >
+                        {o.title}
+                      </button>
+                      <HelpTip topic={o.title} content={o.description} descriptionId={helpId} className="z-10" />
                     </span>
-                  </button>
+                  </div>
                 )
               })}
             </div>
@@ -566,7 +575,7 @@ export default function CreateClientDialog({
             <Button type="submit" className="gap-2" disabled={!name.trim() || submitting}>
               {submitting ? "Creating..." : needsApprover ? "Next" : "Create"}
               {!submitting && !needsApprover && (
-                <kbd className="rounded bg-primary-foreground/15 px-1 font-sans text-[10px]">Ctrl ↵</kbd>
+                <kbd className="rounded bg-primary-foreground/15 px-1 font-sans text-[11px]">Ctrl ↵</kbd>
               )}
             </Button>
           </DialogFooter>

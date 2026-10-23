@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -182,23 +183,26 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
 
   return (
     <section className="flex flex-col gap-4">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h2 className="font-heading text-lg font-semibold">Client portal appearance</h2>
-        <p className="text-xs text-muted-foreground">
-          How your clients see their portal and every review link you send. One setting for all of {settings.name}
-          &mdash; there&apos;s no per-brand override, so nothing has to be configured link by link.
-        </p>
+        <HelpTip
+          topic="Client portal appearance"
+          content={`How your clients see their portal and every review link you send. One setting for all of ${settings.name} — there's no per-brand override, so nothing has to be configured link by link.`}
+        />
       </div>
       {!canEdit && (
         <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          Only the agency owner can change the portal&apos;s appearance.
+          Only the agency Owner can change the portal&apos;s appearance.
         </p>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
         <fieldset disabled={!canEdit || saving} className="flex flex-col gap-5">
           <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium">Brand identity</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-medium">Brand identity</span>
+              <HelpTip topic="Brand identity" content={`Logo: ${UPLOAD_IMAGE_TYPES_LABEL}. Square works best.`} />
+            </div>
             <div className="flex items-center gap-3">
               <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card">
                 {look.logoUrl ? (
@@ -222,7 +226,6 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
                     <X className="size-3" /> Keep the current logo
                   </button>
                 )}
-                <p className="text-[11px] text-muted-foreground">{UPLOAD_IMAGE_TYPES_LABEL}, square works best.</p>
               </div>
               <input
                 ref={logoInputRef}
@@ -235,9 +238,16 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={accentId} className="text-sm font-medium">
-              Accent color
-            </label>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor={accentId} className="text-sm font-medium">
+                Accent color
+              </label>
+              <HelpTip
+                topic="Accent color"
+                content="Buttons and highlights. Leave empty for the default."
+                descriptionId={`${accentId}-help`}
+              />
+            </div>
             <div className="flex items-center gap-2">
               <Input
                 id={accentId}
@@ -245,6 +255,7 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
                 onChange={(e) => set("accent", e.target.value)}
                 placeholder="Default"
                 aria-invalid={accentInvalid || undefined}
+                aria-describedby={accentInvalid ? `${accentId}-help ${accentId}-error` : `${accentId}-help`}
                 className="font-mono"
               />
               <input
@@ -255,13 +266,18 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
                 className="size-9 shrink-0 cursor-pointer rounded-md border border-border bg-transparent p-0.5"
               />
             </div>
-            <p className={cn("text-[11px]", accentInvalid ? "text-destructive" : "text-muted-foreground")}>
-              {accentInvalid ? "Use a hex color like #90a1b9." : "Buttons and highlights. Leave empty for the default."}
-            </p>
+            {accentInvalid && (
+              <p id={`${accentId}-error`} className="text-xs text-destructive">
+                Use a hex color like #90a1b9.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">Default theme</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-medium">Default theme</span>
+              <HelpTip topic="Default theme" content="What a client sees first. They can still switch." />
+            </div>
             <div className="flex gap-2" role="radiogroup" aria-label="Default theme">
               {(["LIGHT", "DARK"] as const).map((t) => (
                 <button
@@ -281,7 +297,6 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
                 </button>
               ))}
             </div>
-            <p className="text-[11px] text-muted-foreground">What a client sees first. They can still switch.</p>
           </div>
 
           <SwitchRow
@@ -299,27 +314,25 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
           />
           <SwitchRow
             label="Show agency branding"
-            description={
+            description={[
               draft.showAgencyBranding
                 ? "Your logo and name in the top bar of the portal and of every review link."
                 : whiteLabel
                   ? "Off — a neutral mark instead. Your plan removes ours, so clients see no HustlyTasker name."
-                  : "Off — clients see the HustlyTasker mark instead of your logo."
-            }
+                  : "Off — clients see the HustlyTasker mark instead of your logo.",
+              whiteLabel
+                ? "White label is on for your plan: no “Powered by HustlyTasker” anywhere a client looks."
+                : "“Powered by HustlyTasker” stays on client pages. Removing it is the White label plan feature.",
+            ]}
             checked={draft.showAgencyBranding}
             onChange={(v) => set("showAgencyBranding", v)}
           />
-          <p className="text-[11px] text-muted-foreground">
-            {whiteLabel
-              ? "White label is on for your plan: no “Powered by HustlyTasker” anywhere a client looks."
-              : "“Powered by HustlyTasker” stays on client pages. Removing it is the White label plan feature."}
-          </p>
         </fieldset>
 
         <Card className="flex flex-col gap-4 p-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">Client preview</h3>
-            <span className="text-[11px] text-muted-foreground">Sample content</span>
+            <span className="text-xs text-muted-foreground">Sample content</span>
           </div>
           <MiniPortal appearance={look} />
           <Button variant="outline" size="sm" className="w-fit gap-1.5" onClick={() => setPreviewOpen(true)}>
@@ -355,21 +368,20 @@ function SwitchRow({
   onChange,
 }: {
   label: string
-  description: string
+  /** What the switch does — shown in the label's help tip, and kept as the switch's accessible description. */
+  description: string | string[]
   checked: boolean
   disabled?: boolean
   onChange: (checked: boolean) => void
 }) {
   const id = useId()
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="flex flex-col gap-0.5">
+    <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center gap-1.5">
         <label htmlFor={id} className="text-sm font-medium">
           {label}
         </label>
-        <p id={`${id}-description`} className="text-[11px] text-muted-foreground">
-          {description}
-        </p>
+        <HelpTip topic={label} content={description} descriptionId={`${id}-description`} />
       </div>
       <Switch
         id={id}
@@ -404,7 +416,7 @@ function MiniPortal({ appearance }: { appearance: PortalAppearance }) {
             </p>
           </div>
         )}
-        <div className="flex w-fit gap-0.5 rounded-full border border-border p-0.5 text-[10px] font-semibold">
+        <div className="flex w-fit gap-0.5 rounded-full border border-border p-0.5 text-xs font-semibold">
           <span className="rounded-full bg-primary px-2 py-0.5 text-primary-foreground">Grid</span>
           <span className="px-2 py-0.5 text-muted-foreground">List</span>
         </div>
@@ -417,7 +429,7 @@ function MiniPortal({ appearance }: { appearance: PortalAppearance }) {
               <p className="truncate text-xs font-semibold">{title}</p>
               <span
                 className={cn(
-                  "w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold",
+                  "w-fit rounded px-1.5 py-0.5 text-xs font-semibold",
                   PORTAL_STATUS_STYLES.AWAITING_REVIEW
                 )}
               >

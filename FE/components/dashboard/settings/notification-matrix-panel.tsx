@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -70,7 +71,7 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
   }, [profileId])
 
   if (error) return <FormAlert variant="error">{error}</FormAlert>
-  if (!cells) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (!cells) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const saved = new Map(cells.map((c) => [key(c.event, c.channel), c]))
   const rows = matrixRows(cells)
@@ -114,17 +115,18 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
   return (
     <section className="flex flex-col gap-3" aria-label="Notification event matrix">
       <div>
-        <h2 className="font-heading text-lg font-semibold">Notification event matrix</h2>
-        {!canEdit && <p className="text-xs text-muted-foreground">Only agency admins can change these.</p>}
-      </div>
-
-      <div className="rounded-xl bg-secondary px-4 py-3 text-sm text-secondary-foreground">
-        <p className="font-medium">Agency defaults · personal settings are kept</p>
-        <p className="mt-1 text-xs">
-          Covers the work events below — comments, invitations and billing notices aren&apos;t in it. Someone who turned
-          their own email off still gets none. Switching a cell off stops that notice for everyone in the agency. Rows
-          marked Always on are part of the workflow and can&apos;t be switched off.
-        </p>
+        <div className="flex items-center gap-1.5">
+          <h2 className="font-heading text-lg font-semibold">Notification event matrix</h2>
+          <HelpTip
+            topic="Notification event matrix"
+            content={[
+              "Agency defaults · personal settings are kept.",
+              "Covers the work events below — comments, invitations and billing notices aren't in it. Someone who turned their own email off still gets none. Switching a cell off stops that notice for everyone in the agency. Rows marked Always on are part of the workflow and can't be switched off.",
+              "Greyed cells have nothing behind them yet: the event doesn't send on that channel, and Slack and WhatsApp need a connected channel — none can be connected yet. Cells with a lock always send.",
+            ]}
+          />
+        </div>
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the agency&apos;s Owners and Admins can change these.</p>}
       </div>
 
       <div className="overflow-x-auto">
@@ -148,7 +150,7 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
                           onCheckedChange={(on) => setColumn(channel, on === true)}
                         />
                       ) : (
-                        <span className="text-[10px] font-normal">{anyAvailable ? "always on" : "not connected"}</span>
+                        <span className="text-xs font-normal">{anyAvailable ? "always on" : "not connected"}</span>
                       )}
                     </span>
                   </th>
@@ -161,19 +163,19 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
               <tr key={row.event} className="border-b border-border">
                 <td className="py-2.5 pr-3">
                   {(i === 0 || rows[i - 1].group !== row.group) && (
-                    <span className="block text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                    <span className="block text-xs font-medium tracking-wide text-muted-foreground uppercase">
                       {row.group}
                     </span>
                   )}
                   <span className="flex flex-wrap items-center gap-1.5">
                     {row.label}
+                    {row.hint && <HelpTip topic={row.label} content={row.hint} />}
                     {row.locked && (
                       <Badge variant="secondary" size="sm">
                         Always on
                       </Badge>
                     )}
                   </span>
-                  {row.hint && <span className="block text-xs text-muted-foreground">{row.hint}</span>}
                 </td>
                 {CHANNELS.map(({ channel, label: channelLabel }) => (
                   <td key={channel} className="py-2.5 text-center">
@@ -193,10 +195,6 @@ export default function NotificationMatrixPanel({ profileId, canEdit }: { profil
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Greyed cells have nothing behind them yet: the event doesn&apos;t send on that channel, and Slack and WhatsApp need a
-        connected channel — none can be connected yet. Cells with a lock always send.
-      </p>
 
       {canEdit && (
         <div className="flex flex-wrap items-center justify-end gap-2">

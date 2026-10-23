@@ -62,3 +62,22 @@ describe("resource field", () => {
     expect(vi.mocked(uploadResourceFile).mock.calls[0][0]).toMatchObject({ workspaceId: "ws", taskId: undefined })
   })
 })
+
+describe("resource card — description behind the title's (?)", () => {
+  it("an editor's empty card shows its state, and how to fill it waits behind the (?)", () => {
+    render(<ResourceSlotEditor slot="BROLLS" label="B-rolls" items={[]} workspaceId="ws" canEdit onAdd={vi.fn()} onRemove={vi.fn()} />)
+    expect(screen.getByRole("heading", { name: "B-rolls" })).toBeVisible()
+    expect(screen.getByText("Nothing added yet.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "About B-rolls" })).toHaveAccessibleDescription("Add text, paste a link or drop files here.")
+    expect(screen.getByText("Add text, paste a link or drop files here.")).not.toBeVisible()
+    // The (?) adds nothing and opens no picker.
+    fireEvent.click(screen.getByRole("button", { name: "About B-rolls" }))
+    expect(screen.getByText("Nothing added yet.")).toBeVisible()
+  })
+
+  it("a reader's card has no (?) — there is nothing for them to fill — and keeps its dash", () => {
+    render(<ResourceSlotEditor slot="BROLLS" label="B-rolls" items={[]} workspaceId="ws" canEdit={false} onAdd={vi.fn()} onRemove={vi.fn()} />)
+    expect(screen.getByText("—")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "About B-rolls" })).not.toBeInTheDocument()
+  })
+})

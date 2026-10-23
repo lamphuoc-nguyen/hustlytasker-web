@@ -1,6 +1,7 @@
 "use client"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { resourceDownloadUrl, type ResourceInput, type ResourceSlot, type TaskResourceItem } from "@/lib/api/task-resources"
 import { uploadResourceFile } from "@/lib/resource-upload"
@@ -72,8 +73,12 @@ export default function ResourceSlotEditor({ slot, label, items, workspaceId, ta
   return <section aria-label={label} className="flex flex-col gap-2 rounded-lg border p-3"
     onDragOver={e => { if (canEdit && e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation() } }}
     onDrop={e => { if (canEdit) { e.preventDefault(); e.stopPropagation(); if (allowFiles) addFiles(Array.from(e.dataTransfer.files)) } }}>
-    <h4 className="text-xs font-semibold">{label}</h4>
-    {items.length === 0 && <p className="text-xs text-muted-foreground">{canEdit ? "Add text, paste a link or drop files here." : "—"}</p>}
+    {/* Each resource card: how to fill it waits behind the (?) after its title; the face keeps only what is in it. */}
+    <div className="flex items-center gap-1.5">
+      <h4 className="text-xs font-semibold">{label}</h4>
+      {canEdit && <HelpTip topic={label} content="Add text, paste a link or drop files here." />}
+    </div>
+    {items.length === 0 && <p className="text-xs text-muted-foreground">{canEdit ? "Nothing added yet." : "—"}</p>}
     <ul className="flex flex-col gap-1 text-xs">{items.map((item, index) => <li key={item.id ?? `${item.resourceFileId ?? item.url ?? item.libraryAssetId ?? item.libraryFolderId}:${index}`} className="flex items-center gap-2">
       <span className="min-w-0 flex-1 truncate">
         {item.available === false ? "Unavailable" : item.kind === "FILE" && item.resourceFileId && taskId ?
@@ -88,7 +93,7 @@ export default function ResourceSlotEditor({ slot, label, items, workspaceId, ta
     </div>)}
     {canEdit && <><div className="flex gap-2"><input aria-label={`${label} text or link`} placeholder="Text or link…" maxLength={10000} className="min-w-0 flex-1 rounded border px-2 py-1 text-xs" value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void addLink() } }} /><Button type="button" size="xs" variant="outline" disabled={busy || !link.trim() || items.length >= 20} onClick={() => void addLink()}>Add</Button></div>
       {allowFiles && <div className="flex flex-wrap gap-2"><Button type="button" size="xs" variant="outline" disabled={items.length + uploads.length >= 20} onClick={() => input.current?.click()}>Upload files</Button>
-        {project && <Button type="button" size="xs" variant="outline" disabled={items.length >= 20} onClick={() => setPicker(true)}>Pick from Storage</Button>}</div>}
+        {project && <Button type="button" size="xs" variant="outline" disabled={items.length >= 20} onClick={() => setPicker(true)}>Pick from Files</Button>}</div>}
       <input ref={input} type="file" multiple className="hidden" aria-label={`Upload ${label}`} onChange={e => { addFiles(Array.from(e.target.files ?? [])); e.target.value = "" }} /></>}
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     {picker && project && allowFiles && <RawFilesPicker workspaceId={workspaceId} project={project} brand={brand ?? null} taskTitle={label} onClose={() => setPicker(false)} onChoose={async url => {

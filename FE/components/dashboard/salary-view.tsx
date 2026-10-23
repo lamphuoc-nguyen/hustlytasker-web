@@ -33,6 +33,7 @@ import { editorName } from "@/components/dashboard/salary/salary-format"
 import TasksWithoutPeriod from "@/components/dashboard/salary/tasks-without-period"
 import { usePeriodDetail } from "@/components/dashboard/salary/use-period-detail"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 
@@ -58,7 +59,7 @@ export default function SalaryView() {
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
   if (!profile) return <NoProfile />
   if (!workspaceId) return <NoWorkspace profileName={profile.name} />
-  if (!canSeeMoney(access)) return <p role="alert" className="p-5 text-sm text-muted-foreground">Workspace money access is required to view payroll. Your own pay remains available from your account.</p>
+  if (!canSeeMoney(access)) return <p role="alert" className="p-5 text-sm text-muted-foreground">Money access on the whole folder is required to view payroll. Your own pay remains available from your account.</p>
 
   const isTeamAdmin = profile.role === "OWNER" || profile.role === "ADMIN"
   // `role` is only unknown outside "my profiles"; then the server decides.
@@ -165,7 +166,11 @@ function SalaryPage({
     for (const e of detail?.editors ?? []) map.set(e.userId, editorName(e))
     return map
   }, [members, detail])
-  const nameOf = useCallback((userId: string | null) => (userId && names.get(userId)) || "an admin", [names])
+  const nameOf = useCallback((userId: string | null) => (userId && names.get(userId)) || "an Owner or Supervisor", [names])
+  // O4: the adjustment dialog says the person will read the reason only when they can (a member of this folder). The
+  // payroll row knows it; for a change after lock the folder's member list does, and before it loads nothing is promised.
+  const memberIds = useMemo(() => new Set(members.map((m) => m.userId)), [members])
+  const isMember = useCallback((userId: string) => (memberIds.has(userId) ? true : undefined), [memberIds])
 
   // After a payment is recorded or reverted the row's button changes: read the period, then focus the new button.
   const afterPayment = useCallback(
@@ -206,7 +211,7 @@ function SalaryPage({
   const addAdjustmentFor = useCallback(
     (row: PayrollPeriodEditorRow) => {
       setAdjustDefault(detail?.period.status === "OPEN" ? detail.period.id : periods.defaultPeriodId)
-      setAdjustTarget({ userId: row.userId, name: editorName(row) })
+      setAdjustTarget({ userId: row.userId, name: editorName(row), member: row.member })
     },
     [detail, periods.defaultPeriodId]
   )
@@ -217,6 +222,7 @@ function SalaryPage({
       setAdjustTarget({
         userId: item.assigneeId,
         name: item.assigneeName ?? "this editor",
+        member: isMember(item.assigneeId),
         source: {
           itemId: item.itemId,
           title: item.title,
@@ -225,7 +231,7 @@ function SalaryPage({
         },
       })
     },
-    [periods.defaultPeriodId]
+    [periods.defaultPeriodId, isMember]
   )
 
   // Review fix (round D): the editor who completed a task after it changed hands is paid with a free adjustment; the
@@ -239,14 +245,16 @@ function SalaryPage({
       setAdjustTarget({
         userId: live.userId,
         name: live.name,
+        member: isMember(live.userId),
         prefill: {
           amount: live.amount,
-          reason: `Completed "${title}" after ${response.periodName} was locked (its snapshot pays ${item.assigneeName ?? "another editor"})`,
+          // The reason is read by the person paid (O4), so it doesn't name the other editor; the description does.
+          reason: `Completed "${title}" after ${response.periodName} was locked`,
           description: `Pays ${live.name} for "${title}", which ${response.periodName}'s snapshot pays to ${item.assigneeName ?? "another editor"}. This adjustment isn't linked to the change: check ${live.name}'s adjustments before adding it again.`,
         },
       })
     },
-    [periods.defaultPeriodId]
+    [periods.defaultPeriodId, isMember]
   )
 
   const removeAdjustment = useCallback((row: PayrollPeriodEditorRow, item: PayrollPeriodItem) => {
@@ -278,10 +286,12 @@ function SalaryPage({
           <span className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <ShieldAlert className="size-5" aria-hidden="true" />
           </span>
-          <h2 className="text-base font-semibold text-foreground">Payroll is for the team&apos;s owner and admins</h2>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-semibold text-foreground">Payroll is for the agency&apos;s Owners and Admins</h2>
+            <HelpTip topic="payroll access" content="Your own pay is on your profile page under My pay." />
+          </div>
           <p className="max-w-sm text-sm text-muted-foreground">
-            Ask the team owner to make you a team admin if you need to see or record pay. Your own pay is on your
-            profile page under My pay.
+            Ask the agency Owner to make you an agency Admin if you need to see or record pay.
           </p>
         </div>
       </div>

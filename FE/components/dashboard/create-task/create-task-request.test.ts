@@ -274,7 +274,7 @@ describe("the create-task wizard → API round trip (QA VQ-16)", () => {
 
     const message = await submitTaskWizard("ws-1", { ...FULL_FORM, videoNames: "QA-one\nQA-two" }, undefined, created)
 
-    expect(message).toBe("The chosen manager isn't an owner or admin of this workspace any more. Pick another manager.")
+    expect(message).toBe("The chosen manager isn't an Owner or Supervisor of this folder any more. Pick another manager.")
     expect(created).not.toHaveBeenCalled()
     expect(bulkUpdateTasks).not.toHaveBeenCalled()
   })
@@ -372,7 +372,7 @@ describe("createTasksInScope — the New Task menu and \"Several tasks\" (QA VQ-
     vi.mocked(createTask).mockRejectedValue(new ApiError(400, "x", 1595))
     const result = await createTasksInScope("ws-1", { clientId: 12 }, { kind: "MEDIA", titles: ["QA-one"], extras })
     expect(result).toEqual({
-      error: "The chosen manager isn't an owner or admin of this workspace any more. Pick another manager.",
+      error: "The chosen manager isn't an Owner or Supervisor of this folder any more. Pick another manager.",
     })
     expect(bulkUpdateTasks).not.toHaveBeenCalled()
   })

@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useId, useRef, useState } from "react"
 
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import { createClientContact, updateClientContact } from "@/lib/api"
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
@@ -45,6 +46,13 @@ const ALL_PROJECTS = "all"
 const SELECT_TRIGGER =
   "h-9 w-full justify-between rounded-lg border-border px-3 text-sm font-normal text-foreground data-placeholder:text-muted-foreground"
 
+/** What the dialog is for — the tip after its title, and still the dialog's accessible description. */
+const CONTACT_DIALOG_HELP =
+  "Someone at the client who reviews your work. HustlyTasker messages them on the channels you turn on."
+const SLACK_WEBHOOK_HELP =
+  "From the Incoming Webhooks app in the client's Slack. It's stored encrypted and never shown again."
+
+/** `on`: what the channel sends (its tip). `needs`: the state line while the channel can't be turned on. */
 const CHANNEL_HINTS: Record<ClientContactChannel, { on: string; needs: string }> = {
   EMAIL: { on: "Updates and their personal link by email.", needs: "Add an email address first." },
   WHATSAPP: { on: "Short updates on WhatsApp.", needs: "Add a phone number first." },
@@ -86,6 +94,8 @@ export function ClientContactDialog({
   onSaved: (contact: ClientContactResponse, isNew: boolean) => void
 }) {
   const id = useId()
+  // The dialog opens on the Name field (the (?) in its header would otherwise take the first focus).
+  const nameRef = useRef<HTMLInputElement>(null)
   const isNew = contact === null
   const savedConfigured = contact?.slackWebhookConfigured ?? false
   const [draft, setDraft] = useState<ContactDraft>(() => draftFromContact(contact, defaultProjectId))
@@ -160,12 +170,14 @@ export function ClientContactDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
-      <DialogContent forceBackdrop className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent forceBackdrop initialFocus={nameRef} className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{isNew ? "Add contact" : "Edit contact"}</DialogTitle>
-          <DialogDescription>
-            Someone at the client who reviews your work. HustlyTasker messages them on the channels you turn on.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>{isNew ? "Add contact" : "Edit contact"}</DialogTitle>
+            <HelpTip label="About client contacts" content={CONTACT_DIALOG_HELP} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{CONTACT_DIALOG_HELP}</DialogDescription>
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -174,6 +186,7 @@ export function ClientContactDialog({
               Name <span className="text-destructive">*</span>
             </FieldLabel>
             <Input
+              ref={nameRef}
               id={`${id}-name`}
               autoFocus
               required
@@ -207,7 +220,14 @@ export function ClientContactDialog({
           </Field>
 
           <Field>
-            <FieldLabel htmlFor={`${id}-phone`}>Phone (WhatsApp)</FieldLabel>
+            <div className="flex items-center gap-1.5">
+              <FieldLabel htmlFor={`${id}-phone`}>Phone (WhatsApp)</FieldLabel>
+              <HelpTip
+                topic="Phone (WhatsApp)"
+                content="International format with the country code, e.g. +84 ..."
+                descriptionId={`${id}-phone-hint`}
+              />
+            </div>
             <Input
               id={`${id}-phone`}
               type="tel"
@@ -220,20 +240,20 @@ export function ClientContactDialog({
               onChange={(e) => update({ phone: e.target.value }, ["phone", "channels"])}
               placeholder="+84 90 123 4567"
             />
-            <FieldDescription id={`${id}-phone-hint`}>
-              International format with the country code, e.g. +84 ...
-            </FieldDescription>
             {errors.phone && <FieldError id={`${id}-phone-error`}>{errors.phone}</FieldError>}
           </Field>
 
           <Field>
-            {webhookInput ? (
-              <FieldLabel htmlFor={`${id}-slack`}>Slack incoming webhook</FieldLabel>
-            ) : (
-              <span id={`${id}-slack-label`} className="text-[13px] font-medium text-foreground">
-                Slack incoming webhook
-              </span>
-            )}
+            <div className="flex items-center gap-1.5">
+              {webhookInput ? (
+                <FieldLabel htmlFor={`${id}-slack`}>Slack incoming webhook</FieldLabel>
+              ) : (
+                <span id={`${id}-slack-label`} className="text-[13px] font-medium text-foreground">
+                  Slack incoming webhook
+                </span>
+              )}
+              <HelpTip topic="Slack incoming webhook" content={SLACK_WEBHOOK_HELP} descriptionId={`${id}-slack-hint`} />
+            </div>
             {webhookInput ? (
               <div className="flex items-center gap-2">
                 <Input
@@ -301,11 +321,9 @@ export function ClientContactDialog({
                 )}
               </div>
             )}
-            <FieldDescription id={`${id}-slack-hint`}>
-              {draft.slackMode === "remove" && savedConfigured
-                ? "The webhook is removed when you save."
-                : "From the Incoming Webhooks app in the client's Slack. It's stored encrypted and never shown again."}
-            </FieldDescription>
+            {draft.slackMode === "remove" && savedConfigured && (
+              <FieldDescription>The webhook is removed when you save.</FieldDescription>
+            )}
             {errors.slack && <FieldError id={`${id}-slack-error`}>{errors.slack}</FieldError>}
           </Field>
 
@@ -317,38 +335,50 @@ export function ClientContactDialog({
                 const canTurnOn = available[channel]
                 const checked = draft[key] && canTurnOn
                 const Icon = CHANNEL_ICONS[channel]
-                const hint =
+                const switchId = `${id}-channel-${channel}`
+                // What the channel sends is in its tip; only a state worth acting on stays printed.
+                const state =
                   channel === "EMAIL" && emailStillUnsubscribed
                     ? "This address unsubscribed from client emails, so nothing is emailed to it."
                     : canTurnOn
-                      ? CHANNEL_HINTS[channel].on
+                      ? null
                       : CHANNEL_HINTS[channel].needs
                 return (
-                  <label
-                    key={channel}
-                    className={cn(
-                      "flex items-center justify-between gap-4 px-3 py-2.5",
-                      canTurnOn ? "cursor-pointer" : "cursor-not-allowed"
-                    )}
-                  >
+                  // The whole row toggles: the label stretches over it, and the (?) sits above the stretch.
+                  <div key={channel} className="relative flex items-center justify-between gap-4 px-3 py-2.5">
                     <span className="flex min-w-0 flex-col gap-0.5">
-                      <span
-                        className={cn(
-                          "flex items-center gap-1.5 text-sm font-medium",
-                          canTurnOn ? "text-foreground" : "text-muted-foreground"
-                        )}
-                      >
-                        <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-                        {CHANNEL_LABELS[channel]}
+                      <span className="flex items-center gap-1.5">
+                        <label
+                          htmlFor={switchId}
+                          className={cn(
+                            "flex items-center gap-1.5 text-sm font-medium after:absolute after:inset-0",
+                            canTurnOn ? "cursor-pointer text-foreground" : "cursor-not-allowed text-muted-foreground"
+                          )}
+                        >
+                          <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                          {CHANNEL_LABELS[channel]}
+                        </label>
+                        <HelpTip
+                          topic={CHANNEL_LABELS[channel]}
+                          content={CHANNEL_HINTS[channel].on}
+                          descriptionId={`${switchId}-help`}
+                          className="z-10"
+                        />
                       </span>
-                      <span className="text-xs text-muted-foreground">{hint}</span>
+                      {state && (
+                        <span id={`${switchId}-state`} className="text-xs text-muted-foreground">
+                          {state}
+                        </span>
+                      )}
                     </span>
                     <Switch
+                      id={switchId}
                       checked={checked}
                       disabled={!canTurnOn}
+                      aria-describedby={state ? `${switchId}-help ${switchId}-state` : `${switchId}-help`}
                       onCheckedChange={(next) => update({ [key]: next } as Partial<ContactDraft>, ["channels"])}
                     />
-                  </label>
+                  </div>
                 )
               })}
             </div>
@@ -357,7 +387,14 @@ export function ClientContactDialog({
 
           {!folderId && projectItems.length > 1 && (
             <Field>
-              <FieldLabel htmlFor={`${id}-project`}>Hears about</FieldLabel>
+              <div className="flex items-center gap-1.5">
+                <FieldLabel htmlFor={`${id}-project`}>Hears about</FieldLabel>
+                <HelpTip
+                  topic="Hears about"
+                  content="Pick a project to keep them to that project's tasks."
+                  descriptionId={`${id}-project-hint`}
+                />
+              </div>
               <Select
                 items={projectItems}
                 value={draft.projectId === null ? ALL_PROJECTS : String(draft.projectId)}
@@ -379,9 +416,6 @@ export function ClientContactDialog({
                   ))}
                 </SelectContent>
               </Select>
-              <FieldDescription id={`${id}-project-hint`}>
-                Pick a project to keep them to that project&apos;s tasks.
-              </FieldDescription>
               {errors.project && <FieldError id={`${id}-project-error`}>{errors.project}</FieldError>}
             </Field>
           )}

@@ -2,7 +2,7 @@
 
 /** The guest review page's dialogs and the email-updates strip — the parts that ask the
  *  guest for something (their name, a decision, an email code) rather than show the video. */
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Check, Mail, Send } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -19,6 +19,7 @@ import type { GuestDecision, ShareContentVersion } from "@/lib/api"
 import type { StoredGuestIdentity } from "@/lib/api/guest-review"
 import { describeGuestError } from "@/components/review-share/guest-review-shared"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -110,21 +111,31 @@ export function EmailUpdatesStrip({
 
   if (subscribed) {
     return (
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Mail className="size-3.5 shrink-0" />
-        You&apos;ll get an email at <span className="font-medium text-foreground">{identity.email}</span> when there&apos;s
-        news about this video.
-      </p>
+        <p>
+          Email updates are on for <span className="font-medium text-foreground">{identity.email}</span>.
+        </p>
+        <HelpTip
+          label="About email updates"
+          content={`You'll get an email at ${identity.email} when there's news about this video.`}
+        />
+      </div>
     )
   }
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs">
       <Mail className="size-3.5 shrink-0 text-muted-foreground" />
+      {/* What to do stays printed; when the code arrives is behind the (?). */}
       <span className="text-muted-foreground">
-        Want emails about new versions? After you approve or request changes we email a code to{" "}
-        <span className="font-medium text-foreground">{identity.email}</span>. Enter it here.
+        Want emails about new versions? Enter the code we send to{" "}
+        <span className="font-medium text-foreground">{identity.email}</span>.
       </span>
+      <HelpTip
+        label="About email updates"
+        content={`After you approve or request changes we email a code to ${identity.email}. Enter it here.`}
+      />
       <form onSubmit={verify} className="flex items-center gap-1.5">
         <Input
           value={code}
@@ -251,9 +262,23 @@ export function DecisionDialog({
   const [note, setNote] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // With a (?) in the header, a dialog would focus it first; the note is where the client starts typing.
+  const noteRef = useRef<HTMLTextAreaElement>(null)
   const approving = decision === "APPROVE"
   // Without comments waiting, the note is the only place the team learns what to change, so it's required there.
   const canSubmit = approving || notesPending || note.trim().length > 0
+  // What the client must know before sending stays printed; the rest waits behind the (?) after the title.
+  // Approving: the title asks it and the field says "Optional note…", so the whole description goes in the tip.
+  const description = approving
+    ? "Let the team know this version is good to go. You can add an optional note."
+    : notesPending
+      ? "Your comments on the video go to the team now. Add anything else below."
+      : "Describe the changes you need."
+  const tip = approving
+    ? description
+    : notesPending
+      ? null
+      : "Timecoded comments on the video help too."
 
   function submit() {
     if (!canSubmit || submitting) return
@@ -291,20 +316,19 @@ export function DecisionDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" initialFocus={noteRef}>
         <DialogHeader>
-          <DialogTitle>
-            {approving ? `Approve version ${version.versionNumber ?? ""}?` : "What should change?"}
-          </DialogTitle>
-          <DialogDescription>
-            {approving
-              ? "Let the team know this version is good to go. You can add an optional note."
-              : notesPending
-                ? "Your comments on the video go to the team now. Add anything else below."
-                : "Describe the changes you need. Timecoded comments on the video help too."}
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>
+              {approving ? `Approve version ${version.versionNumber ?? ""}?` : "What should change?"}
+            </DialogTitle>
+            {tip && <HelpTip label={approving ? "About approving" : "About requesting changes"} content={tip} />}
+          </div>
+          {/* Approving keeps it for aria-describedby only: the dialog is still announced with it. */}
+          <DialogDescription className={approving ? "sr-only" : undefined}>{description}</DialogDescription>
         </DialogHeader>
         <textarea
+          ref={noteRef}
           autoFocus
           value={note}
           onChange={(e) => setNote(e.target.value)}

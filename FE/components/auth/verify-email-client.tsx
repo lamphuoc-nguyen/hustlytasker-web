@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation"
 import { CheckIcon, Loader2Icon, MailIcon, MailWarningIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { ApiError, verifyEmail } from "@/lib/api"
+import { verifyEmail } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Button } from "@/components/ui/button"
 
 type Status = "pending" | "verifying" | "success" | "error"
@@ -30,7 +31,7 @@ export default function VerifyEmailClient() {
       await verifyEmail(token)
       setStatus("success")
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setError(apiErrorMessage(err, "Something went wrong. Please try again."))
       setStatus("error")
     }
   }

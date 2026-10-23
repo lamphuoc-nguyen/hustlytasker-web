@@ -84,3 +84,42 @@ it("also scopes marketplace rows and clears them when the pool closes", async ()
   expect(getTasks).not.toHaveBeenCalled()
   expect(result.current.tasks).toEqual([])
 })
+
+function page(ids: string[], total: number): Awaited<ReturnType<typeof getTasks>> {
+  return { code: 200, message: "OK", data: { content: ids.map(id => ({ id }) as TaskListItemResponse), totalElements: total, totalPages: 2, number: 0, size: ids.length, first: true, last: false, empty: false } }
+}
+
+it("exposes the total behind the page it read, for a pool that shows more than one page (BUG-S3-015)", async () => {
+  vi.mocked(getMarketplaceTasks).mockResolvedValue(page(["a", "b"], 31))
+  const { result } = renderHook(() => useScopedTaskList("ws", money, { size: 2 }, { marketplace: true }))
+  await waitFor(() => expect(result.current.tasks).toHaveLength(2))
+  expect(result.current.total).toBe(31)
+})
+
+it("keeps the cards on screen while a bigger page loads, only when asked to (BUG-S3-015)", async () => {
+  const bigger = pending()
+  vi.mocked(getMarketplaceTasks).mockResolvedValueOnce(page(["a", "b"], 3)).mockReturnValueOnce(bigger.promise)
+  const { result, rerender } = renderHook(
+    ({ size, keep }) => useScopedTaskList("ws", money, { size }, { marketplace: true, keepPrevious: keep }),
+    { initialProps: { size: 2, keep: true } },
+  )
+  await waitFor(() => expect(result.current.tasks).toHaveLength(2))
+  rerender({ size: 4, keep: true })
+  expect(result.current.tasks.map(task => task.id)).toEqual(["a", "b"])
+  expect(result.current.loading).toBe(true)
+  await act(async () => bigger.resolve(page(["a", "b", "c"], 3)))
+  expect(result.current.tasks.map(task => task.id)).toEqual(["a", "b", "c"])
+  expect(result.current.loading).toBe(false)
+})
+
+it("does not keep cards from another folder or another set of permissions, even when asked to", async () => {
+  const next = pending()
+  vi.mocked(getMarketplaceTasks).mockResolvedValueOnce(page(["a"], 1)).mockReturnValueOnce(next.promise)
+  const { result, rerender } = renderHook(
+    ({ workspace }) => useScopedTaskList(workspace, money, { size: 24 }, { marketplace: true, keepPrevious: true }),
+    { initialProps: { workspace: "one" } },
+  )
+  await waitFor(() => expect(result.current.tasks).toHaveLength(1))
+  rerender({ workspace: "two" })
+  expect(result.current.tasks).toEqual([])
+})

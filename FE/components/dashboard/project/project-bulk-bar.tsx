@@ -235,7 +235,7 @@ export default function ProjectBulkBar({
         }
       >
         <SelectTrigger className="h-8 w-44 text-xs" disabled={busy || crossFolderSelection}>
-          <SelectValue placeholder="Move to folder..." />
+          <SelectValue placeholder="Move to sub project..." />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={TOP_LEVEL}>Project top level</SelectItem>
@@ -263,7 +263,7 @@ export default function ProjectBulkBar({
         className="w-auto"
         triggerClassName="h-8 w-44 min-w-0 text-xs"
       />
-      {crossFolderSelection && <p className="text-xs text-muted-foreground">Select tasks from one folder to change their period or subfolder.</p>}
+      {crossFolderSelection && <p className="text-xs text-muted-foreground">Select tasks from one folder to change their period or sub project.</p>}
       {/* VX-TASK-MULTISELECT-001 — "Set deadline". The bulk route already took a deadline; nothing asked for one.
           A date input rather than a menu: there is no list of sensible dates, and each task keeps everything else. */}
       <label className="flex items-center gap-1.5 text-xs text-muted-foreground">

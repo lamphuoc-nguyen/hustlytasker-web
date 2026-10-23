@@ -168,7 +168,7 @@ function TaskCard({
             <CommentUnreadBadge count={unreadComments} />
             <Badge
               variant="default"
-              className="pointer-events-none h-5 shrink-0 rounded-sm px-1.5 text-[11px]"
+              className="pointer-events-none h-5 shrink-0 rounded-sm px-1.5 text-xs"
             >
               {task.type}
             </Badge>
@@ -185,7 +185,7 @@ function TaskCard({
             </div>
           )}
           {task.dueDate && (
-            <time className="text-[10px] whitespace-nowrap tabular-nums">
+            <time className="text-xs whitespace-nowrap tabular-nums">
               {task.dueDate}
             </time>
           )}

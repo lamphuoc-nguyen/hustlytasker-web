@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -329,7 +330,13 @@ export default function RawFilesPicker({
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-3 sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Link raw files</DialogTitle>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Link raw files</DialogTitle>
+            <HelpTip
+              topic="Link raw files"
+              content="One target per task, and nothing is copied or moved: the files stay where they are, and clearing the link later leaves them alone."
+            />
+          </div>
           <DialogDescription>
             {brand ? `${brand.name} / ${project.name}` : project.name} · for “{taskTitle}”
           </DialogDescription>
@@ -440,13 +447,13 @@ export default function RawFilesPicker({
             <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
               <Lock className="size-6 text-muted-foreground" />
               <p className="text-sm font-medium">You do not have access to these files</p>
-              <p className="text-xs text-muted-foreground">Ask your project administrator for access.</p>
+              <p className="text-xs text-muted-foreground">Ask an Owner or Supervisor for access.</p>
             </div>
           ) : !listing ? (
             /* VX-RESOURCE-LOADING-001 — a slow folder never costs you the pick you already made. */
             <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
               <Spinner className="size-5 text-muted-foreground" />
-              <p className="text-sm font-medium">Loading files…</p>
+              <p className="text-sm font-medium">Loading…</p>
               {choice && <p className="text-xs text-muted-foreground">Your existing selection is kept.</p>}
             </div>
           ) : folders.length === 0 && assets.length === 0 ? (
@@ -553,10 +560,6 @@ export default function RawFilesPicker({
           </span>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          One target per task, and nothing is copied or moved: the files stay where they are, and clearing the link
-          later leaves them alone.
-        </p>
       </DialogContent>
     </Dialog>
   )

@@ -38,6 +38,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
+import { SEGMENT_SELECTED_CLASS } from "@/components/ui/segmented-toggle"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -1471,7 +1472,8 @@ function InvoiceEditor({
                 onClick={() => setPhoneTab(tab)}
                 className={cn(
                   "relative h-10 flex-1 rounded-lg text-sm font-semibold transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                  phoneTab === tab ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                  // The shared selected look (D12): never a lime fill, plus an inset ring that isn't colour alone.
+                  phoneTab === tab ? SEGMENT_SELECTED_CLASS : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {text}

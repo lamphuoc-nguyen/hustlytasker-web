@@ -63,3 +63,16 @@ describe("signup (QA VQ-35)", () => {
     expect(signupErrorMessage(new TypeError("Failed to fetch"))).toBe("Couldn't create your account. Please try again.")
   })
 })
+
+describe("signup — the subtitle behind a (?) (help tips)", () => {
+  it("names the form and keeps its sentence in a tip after the heading", () => {
+    render(<SignupPageClient />)
+    const text = "Let's get started. Fill in the details below to create your account."
+
+    expect(screen.getByRole("heading", { name: "Create an account" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Create an account" })).toHaveAccessibleDescription(text)
+    expect(screen.getByText(text)).not.toBeVisible()
+    // Consent and the sign-in prompt stay printed.
+    expect(screen.getByText(/Already have an account\?/)).toBeVisible()
+  })
+})

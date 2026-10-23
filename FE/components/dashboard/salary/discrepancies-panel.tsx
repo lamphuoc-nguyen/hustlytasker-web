@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { Badge } from "@/components/reui/badge"
 import { breakdownPath, discrepancyKindLabels } from "@/components/dashboard/salary/salary-format"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** "+100.000 đ" / "-100.000 đ" / "0 đ". */
@@ -208,18 +209,18 @@ export default function DiscrepanciesPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <GitCompareArrows className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-          <div className="min-w-0">
+          <GitCompareArrows className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+          <div className="flex min-w-0 items-center gap-1.5">
             <h2 id={`${listId}-title`} className="flex items-center gap-2 text-sm font-semibold text-foreground">
               Changes after lock
               <Badge variant="warning-light" size="sm" radius="full">
                 {count}
               </Badge>
             </h2>
-            <p className="text-xs text-muted-foreground">
-              These tasks changed after the period was locked. The snapshot is what gets paid: add an adjustment in an
-              open period to make up for a change.
-            </p>
+            <HelpTip
+              topic="Changes after lock"
+              content="These tasks changed after the period was locked. The snapshot is what gets paid: add an adjustment in an open period to make up for a change."
+            />
           </div>
         </div>
         <Button

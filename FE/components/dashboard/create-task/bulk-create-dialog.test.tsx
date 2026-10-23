@@ -28,7 +28,7 @@ import {
 } from "@/components/dashboard/create-task/draft-data"
 import { createTasksInScope, type TaskScope } from "@/components/dashboard/create-task/new-task-menu"
 
-const session = vi.hoisted(() => ({ userId: "u-1" }))
+const session = vi.hoisted(() => ({ userId: "u-1", usdRate: null as number | null }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -55,7 +55,7 @@ vi.mock("@/lib/hooks/use-client-tree", () => ({
 
 vi.mock("@/lib/hooks/use-exchange-rates", () => ({
   useExchangeRates: () => null,
-  vndPerUnit: () => null,
+  vndPerUnit: () => session.usdRate,
 }))
 
 function ok<T>(data: T): ApiResponse<T> {
@@ -122,9 +122,14 @@ async function openSeveral() {
   return screen.findByRole("dialog")
 }
 
-/** The input under a field label (the labels aren't tied to their inputs). */
+/**
+ * The input under a field label (the labels aren't tied to their inputs): the nearest box around the label that holds
+ * one — a label may share a row with its (?) tip, so the input isn't always in the label's own parent.
+ */
 function field(dialog: HTMLElement, label: string): HTMLInputElement {
-  const input = within(dialog).getByText(label).parentElement?.querySelector("input")
+  let box = within(dialog).getByText(label).parentElement
+  while (box && box !== dialog && !box.querySelector("input")) box = box.parentElement
+  const input = box?.querySelector("input")
   if (!input) throw new Error(`no input under ${label}`)
   return input
 }
@@ -156,6 +161,7 @@ async function waitClosed() {
 beforeEach(() => {
   localStorage.clear()
   session.userId = "u-1"
+  session.usdRate = null
   vi.mocked(getMyTags).mockReset().mockResolvedValue(ok([]))
   vi.mocked(getPriceTemplates).mockReset().mockResolvedValue(ok([]))
   resetPayrollPeriodsCache()
@@ -241,6 +247,20 @@ describe("Several tasks drafts (VQ-20)", () => {
     expect(field(dialog, "Editor reward (VND)")).toHaveValue("750.000")
     expect(within(dialog).getByLabelText("Deadline time")).toHaveValue("09:30")
     expect(within(dialog).getByRole("button", { name: "Create 2 tasks" })).toBeEnabled()
+  })
+
+  it.each([
+    ["warns when the editor reward is more than the job price brings in", "5", 150000, true],
+    ["stays quiet when the job price covers the editor reward", "20", 150000, false],
+    ["stays quiet while no job price is entered yet", "", 150000, false],
+  ])("BUG-S3-002: %s", async (_name, usdText, wage, warns) => {
+    session.usdRate = 25000
+    writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, usdText, wage }, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    const warning = within(dialog).queryByText("The editor is paid more than the client pays for this task.")
+    if (warns) expect(warning).toBeInTheDocument()
+    else expect(warning).not.toBeInTheDocument()
   })
 
   it("ignores and removes the draft once 3 minutes passed since the last edit", async () => {
@@ -482,11 +502,12 @@ describe("Several tasks Period (payroll period round C)", () => {
 
     const dialog = await openSeveral()
     expect(await within(dialog).findByText("No periods yet")).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(
-        "The tasks are created without a period and show under Tasks without a period on the Salary page."
-      )
-    ).toBeInTheDocument()
+    // What it means for the tasks stays in view; where they then show waits behind the (?) on the Period label.
+    expect(within(dialog).getByText("The tasks are created without a period.")).toBeVisible()
+    expect(within(dialog).getByRole("button", { name: "About Period" })).toHaveAccessibleDescription(
+      "They show under Tasks without a period on the Salary page."
+    )
+    expect(within(dialog).getByText("They show under Tasks without a period on the Salary page.")).not.toBeVisible()
     fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Create 1 task" }))
     await waitClosed()
@@ -500,5 +521,37 @@ describe("Several tasks Period (payroll period round C)", () => {
     await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("October 2026"))
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }))
     await waitFor(() => expect(periodTrigger(dialog)).toHaveTextContent("November 2026"))
+  })
+})
+
+describe("Several tasks — what the form does waits behind a (?) (help tips)", () => {
+  it("the dialog's description is the title's tip, and the dialog is still described by it", async () => {
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    const help = "Everything below is shared by every task — one task per name in the list."
+
+    expect(within(dialog).getByRole("button", { name: "About Create several tasks" })).toHaveAccessibleDescription(help)
+    expect(dialog).toHaveAccessibleDescription(help)
+    // Not printed: only the tip's hidden description and the dialog's screen-reader-only description hold it.
+    const copies = within(dialog).getAllByText(help)
+    expect(copies).toHaveLength(2)
+    for (const node of copies) expect(node.hidden || node.classList.contains("sr-only")).toBe(true)
+  })
+
+  it("Resources & notes says it is copied onto every task in its tip; the task list keeps its instruction", async () => {
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+
+    expect(within(dialog).getByRole("button", { name: "About Resources & notes" })).toHaveAccessibleDescription(
+      "Copied onto every task."
+    )
+    expect(within(dialog).getByText("Copied onto every task.")).not.toBeVisible()
+    expect(within(dialog).getByText("Paste the video names — one per line")).toBeVisible()
+  })
+
+  it("the footer's state line stays printed", async () => {
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    expect(within(dialog).getByText("Add at least one name to the task list.")).toBeVisible()
   })
 })

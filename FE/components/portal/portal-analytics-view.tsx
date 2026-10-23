@@ -1,6 +1,7 @@
 "use client"
 
 import type { PortalTask } from "@/lib/api"
+import { HelpTip } from "@/components/ui/help-tip"
 
 /** A project's share of finished work, for the progress bars. */
 interface ProjectProgress {
@@ -9,6 +10,10 @@ interface ProjectProgress {
   decided: number
   sent: number
 }
+
+/** Where every number on this view comes from — it sits behind the first figure's (?), the view has no title of its own. */
+const SCOPE_NOTE =
+  "Counted from the deliveries on this link — their status and dates. Nothing about the team's own work is here: no people, hours or costs."
 
 /** Delivery counted the way the client sees it: a piece that has been sent to them, whatever they did with it next. */
 const isSent = (task: PortalTask) => task.status !== "IN_PROGRESS"
@@ -59,20 +64,23 @@ export default function PortalAnalyticsView({
   return (
     <section className="flex flex-col gap-5" aria-label="Progress">
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Delivered to you" value={String(sent.length)} hint="Pieces sent for your review so far." />
+        <Stat
+          label="Delivered to you"
+          value={String(sent.length)}
+          tip={["Pieces sent for your review so far.", SCOPE_NOTE]}
+        />
         <Stat
           label="Awaiting your review"
           value={String(waiting.length)}
-          hint={waiting.length === 0 ? "Nothing is waiting on you." : "Waiting on your approval or changes."}
+          tip="Waiting on your approval or changes."
+          hint={waiting.length === 0 ? "Nothing is waiting on you." : undefined}
         />
         <Stat
           label="Your average response"
           value={response === null ? "—" : `${response < 1 ? response.toFixed(1) : Math.round(response)} days`}
-          hint={
-            response === null
-              ? "Shown once you've decided on a delivery."
-              : "From a piece reaching you to your decision on it."
-          }
+          tip="From a piece reaching you to your decision on it."
+          // Why there's no figure yet — a state, so it stays printed.
+          hint={response === null ? "Shown once you've decided on a delivery." : undefined}
         />
       </div>
 
@@ -104,21 +112,20 @@ export default function PortalAnalyticsView({
           </ul>
         </div>
       )}
-
-      <p className="text-xs text-muted-foreground">
-        Counted from the deliveries on this link — their status and dates. Nothing about the team&apos;s own work is
-        here: no people, hours or costs.
-      </p>
     </section>
   )
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
+/** One figure: its name with a (?) holding what it counts, the value, and a state line only when there is one. */
+function Stat({ label, value, tip, hint }: { label: string; value: string; tip: string | string[]; hint?: string }) {
   return (
     <div className="flex flex-col gap-1 rounded-xl border border-border p-4">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <div className="flex items-center gap-1.5">
+        <span className="text-xs text-muted-foreground">{label}</span>
+        <HelpTip topic={label} content={tip} />
+      </div>
       <span className="font-heading text-3xl font-bold tracking-tight">{value}</span>
-      <span className="text-xs text-muted-foreground">{hint}</span>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </div>
   )
 }

@@ -1,12 +1,13 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { Plus, X } from "lucide-react"
 
 import { ApiError } from "@/lib/api"
 import type { TaskColumnType, TaskColumnView } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 
@@ -30,6 +31,9 @@ const TYPE_HINTS: Record<TaskColumnType, string> = {
   SELECT: "One of the choices below.",
   CHECKBOX: "Ticked or not.",
 }
+
+/** Said on create, in the type's tip: a column's type never changes. */
+const TYPE_FIXED = "The type is fixed once the column exists: everything stored under it is kept in that type's shape."
 
 /** VX-TASK-COLUMN-CREATE-001 — the Link column is "a resource column" in the design's words; the rest say their type. */
 const CREATE_TITLES: Record<TaskColumnType, string> = {
@@ -69,6 +73,7 @@ export default function TaskColumnDialog({
   onSubmit: (values: { name: string; options?: string[] }) => Promise<void>
 }) {
   const effectiveType = column?.type ?? type
+  const nameId = useId()
   const [name, setName] = useState(column?.name ?? "")
   const [options, setOptions] = useState<string[]>(column?.options.length ? column.options : [""])
   const [busy, setBusy] = useState(false)
@@ -101,23 +106,39 @@ export default function TaskColumnDialog({
             <DialogDescription>This column will be available on this project.</DialogDescription>
           </DialogHeader>
 
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            Column name
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={nameId} className="text-sm font-medium">
+              Column name
+            </label>
             <Input
+              id={nameId}
               autoFocus
               value={name}
               maxLength={40}
               onChange={(e) => setName(e.target.value)}
               placeholder={NAME_PLACEHOLDERS[effectiveType]}
             />
-            <span className="text-xs font-normal text-muted-foreground">
-              {TASK_COLUMN_TYPE_LABELS[effectiveType]} · {TYPE_HINTS[effectiveType]}
-            </span>
-          </label>
+            {/* The type is a value, so it stays; what it holds — and, on create, that it can't change — is its tip. */}
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span>{TASK_COLUMN_TYPE_LABELS[effectiveType]}</span>
+              <HelpTip
+                topic={`the ${TASK_COLUMN_TYPE_LABELS[effectiveType]} type`}
+                content={column ? TYPE_HINTS[effectiveType] : [TYPE_HINTS[effectiveType], TYPE_FIXED]}
+              />
+            </div>
+          </div>
 
           {needsOptions && (
             <div className="flex flex-col gap-1.5 text-sm font-medium">
-              Choices
+              <div className="flex items-center gap-1.5">
+                <span>Choices</span>
+                {column && (
+                  <HelpTip
+                    topic="Choices"
+                    content="Removing a choice leaves the tasks that already hold it alone — the next edit of those cells picks from the new list."
+                  />
+                )}
+              </div>
               {options.map((option, index) => (
                 <span key={index} className="flex gap-2">
                   <Input
@@ -151,20 +172,9 @@ export default function TaskColumnDialog({
                 <Plus className="size-3.5" />
                 Add choice
               </Button>
-              {column && (
-                <span className="text-xs font-normal text-muted-foreground">
-                  Removing a choice leaves the tasks that already hold it alone — the next edit of those cells picks
-                  from the new list.
-                </span>
-              )}
             </div>
           )}
 
-          {!column && (
-            <p className="text-xs text-muted-foreground">
-              The type is fixed once the column exists: everything stored under it is kept in that type&apos;s shape.
-            </p>
-          )}
           {error && <p className="text-sm text-destructive">{error}</p>}
 
           <DialogFooter>

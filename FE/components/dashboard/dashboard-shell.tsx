@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 
-import { canManageWorkspace, canSeeView, hasFullAccess } from "@/lib/access"
+import { canManageWorkspace, hasFullAccess } from "@/lib/access"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePresence } from "@/lib/hooks/use-presence"
 import { ActiveWorkspaceProvider, useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
@@ -16,7 +16,7 @@ import { logout, SESSION_EXPIRED_EVENT } from "@/lib/api"
 import AppShell from "@/components/shell/app-shell"
 import DashboardSidebar from "@/components/dashboard/dashboard-sidebar"
 import DashboardNavbar from "@/components/dashboard/dashboard-navbar"
-import AccountMenu from "@/components/dashboard/account-menu"
+import AccountMenu, { useMenuPages } from "@/components/dashboard/account-menu"
 import CreateWorkspaceDialog from "@/components/dashboard/create-workspace-dialog"
 import CreateProfileDialog from "@/components/dashboard/create-profile-dialog"
 import ImpersonateDialog from "@/components/dashboard/impersonate-dialog"
@@ -36,7 +36,7 @@ export default function DashboardShell({
   children: React.ReactNode
 }) {
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading workspace…</div>}>
+    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading…</div>}>
     <ActiveWorkspaceProvider>
       <MyInvitationsProvider>
         <NotificationsProvider>
@@ -68,6 +68,9 @@ function DashboardShellContent({
     addProfile,
   } = useActiveWorkspace()
   const router = useRouter()
+  // D2 (WP3.B): one decision per page for every menu that lists it — the account menu, the rail and the Browse sheet —
+  // from the same inputs as HQ's tiles.
+  const pages = useMenuPages({ user, userLoading: loading })
 
   useRealtimeNotifications()
 
@@ -109,7 +112,7 @@ function DashboardShellContent({
   }
 
   const currentUser = {
-    name: user?.displayName || user?.username || "Loading...",
+    name: user?.displayName || user?.username || "Loading…",
     email: user?.email ?? "",
     avatarUrl: user?.avatarUrl || undefined,
   }
@@ -151,15 +154,14 @@ function DashboardShellContent({
         }
         sidebar={
           <DashboardSidebar
-            hasFullAccess={user ? hasFullAccess(user.role) : false}
-            canManageWorkspace={canManage}
+            pages={pages}
             account={
               <AccountMenu
                 user={currentUser}
                 onLogout={handleLogout}
                 presenceStatus={presenceStatus}
                 onPresenceStatusChange={setPresenceStatus}
-                canSeeReports={canSeeView(access, "ANALYTICS") || (canManage && access?.permissions.VIEW_MONEY.mode === "WORKSPACE")}
+                pages={pages}
                 canImpersonate={canImpersonate}
                 onImpersonate={() => setImpersonateOpen(true)}
               />

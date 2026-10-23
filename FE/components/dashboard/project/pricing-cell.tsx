@@ -91,7 +91,7 @@ function MoneyField({
           />
         </label>
       </div>
-      {hint && <span className="text-[11px] text-muted-foreground">{hint}</span>}
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </div>
   )
 }
@@ -153,7 +153,7 @@ export default function PricingCell({
           {hasPrice && hasPay && storedShare != null && (
             <span
               className={cn(
-                "rounded px-1 text-[10px] font-semibold",
+                "rounded px-1 text-xs font-semibold",
                 storedShare > 100 ? "bg-destructive/15 text-destructive" : "bg-primary/10 text-primary-ink"
               )}
               title="Editor's share of the client price"
@@ -267,7 +267,7 @@ export default function PricingCell({
       ? `${rateParts.join(" · ")} · ${rates?.live ? "live rate" : "fallback rate"}`
       : rates
         ? null
-        : "Loading today's rate…"
+        : "Loading…"
 
   return (
     <Popover open={open} onOpenChange={openWith}>
@@ -349,12 +349,12 @@ export default function PricingCell({
                 </>
               )}
             </div>
-            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
                 <span className="size-2 rounded-full bg-primary" aria-hidden="true" /> Editor
                 <span className="ml-1.5 size-2 rounded-full bg-emerald-500/70" aria-hidden="true" /> Agency
               </span>
-              <span>{draftRevenueVnd != null ? `Client ≈ ${formatVnd(draftRevenueVnd)}` : "Loading rate…"}</span>
+              <span>{draftRevenueVnd != null ? `Client ≈ ${formatVnd(draftRevenueVnd)}` : "Loading…"}</span>
             </div>
             <div className="flex items-baseline justify-between gap-2 border-t pt-2 text-xs">
               <span className="text-muted-foreground">Profit</span>
@@ -365,18 +365,18 @@ export default function PricingCell({
                     ? "text-muted-foreground"
                     : overBudget
                       ? "text-destructive"
-                      : "text-emerald-600 dark:text-emerald-400"
+                      : "text-emerald-800 dark:text-emerald-400"
                 )}
               >
                 {draftProfit != null ? formatVnd(draftProfit) : "—"}
               </span>
             </div>
             {overBudget && (
-              <p className="text-[11px] text-destructive">The editor is paid more than the client pays for this task.</p>
+              <p className="text-xs text-destructive">The editor is paid more than the client pays for this task.</p>
             )}
           </div>
 
-          {rateLine && <p className="text-[11px] text-muted-foreground">{rateLine}</p>}
+          {rateLine && <p className="text-xs text-muted-foreground">{rateLine}</p>}
 
           {error && (
             <p role="alert" className="text-xs text-destructive">

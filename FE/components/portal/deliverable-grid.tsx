@@ -61,7 +61,7 @@ export default function DeliverableGrid({
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={cn(
-                      "rounded-md px-2 py-0.5 text-[11px] font-semibold",
+                      "rounded-md px-2 py-0.5 text-xs font-semibold",
                       PORTAL_STATUS_STYLES[task.status]
                     )}
                   >

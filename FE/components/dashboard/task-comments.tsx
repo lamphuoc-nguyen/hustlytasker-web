@@ -627,7 +627,7 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin, compac
       {error && <FormAlert variant="error">{error}</FormAlert>}
 
       {loading ? (
-        <p className="py-4 text-center text-sm text-muted-foreground">Loading messages...</p>
+        <p className="py-4 text-center text-sm text-muted-foreground">Loading…</p>
       ) : threads.length === 0 ? (
         <Empty className={cn("flex-1", compact && "border-0 p-4")}>
           <EmptyHeader>

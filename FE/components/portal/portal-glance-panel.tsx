@@ -29,7 +29,7 @@ export default function PortalGlancePanel() {
 
   return (
     <section className="flex flex-col">
-      <h2 className="pb-1 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+      <h2 className="pb-1 text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
         All periods at a glance
       </h2>
       <dl className="flex flex-col">
@@ -46,7 +46,7 @@ export default function PortalGlancePanel() {
 function GlanceRow({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
-      <dt className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+      <dt className="text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
         {label}
       </dt>
       <dd className="text-sm font-semibold text-foreground">{value}</dd>

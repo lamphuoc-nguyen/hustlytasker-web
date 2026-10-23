@@ -21,7 +21,7 @@ describe("describeTaskUploadError", () => {
 
   it("never shows the backend's text for an unlisted code", () => {
     expect(describeTaskUploadError(new ApiError(500, "Lỗi hệ thống", 9999))).toBe("Upload failed. Try again.")
-    expect(describeTaskUploadError(new ApiError(403, "Không có quyền", 1103))).toBe("You don't have access to this workspace.")
+    expect(describeTaskUploadError(new ApiError(403, "Không có quyền", 1103))).toBe("You don't have access to this folder.")
   })
 
   it("keeps this module's own English messages", () => {

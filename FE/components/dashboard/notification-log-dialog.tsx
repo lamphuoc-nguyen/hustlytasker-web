@@ -16,6 +16,7 @@ import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspac
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 
 type Channel = "all" | "inApp" | "email" | "push"
 type Status = "all" | "read" | "unread" | "emailed" | "notEmailed" | "invites"
@@ -151,6 +152,7 @@ export default function NotificationLogDialog({
     notEmailed: (entries ?? []).filter((e) => e.source === "NOTIFICATION" && e.email !== "SENT").length,
   }
   const weekAgo = openedAt - 7 * 86_400_000
+  const about = `What ${workspaceName ?? "your folder"} told the team about its tasks, and the invitations that went out.`
   const groups = [
     { label: "This week", items: shown.filter((e) => Date.parse(e.createdAt) >= weekAgo) },
     { label: "Earlier", items: shown.filter((e) => Date.parse(e.createdAt) < weekAgo) },
@@ -160,13 +162,15 @@ export default function NotificationLogDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-3 sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Mail className="size-4 text-muted-foreground" />
-            Notification Log
-          </DialogTitle>
-          <DialogDescription>
-            What {workspaceName ?? "your workspace"} told the team about its tasks, and the invitations that went out.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle className="flex items-center gap-2">
+              <Mail className="size-4 text-muted-foreground" />
+              Notification Log
+            </DialogTitle>
+            <HelpTip topic="Notification Log" content={about} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{about}</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Channel">
@@ -232,7 +236,7 @@ export default function NotificationLogDialog({
           ) : !entries ? (
             <p className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
-              Loading notifications…
+              Loading…
             </p>
           ) : groups.length === 0 ? (
             <p className="py-12 text-center text-sm text-muted-foreground">
@@ -242,7 +246,7 @@ export default function NotificationLogDialog({
             <div className="flex flex-col gap-4">
               {groups.map((group) => (
                 <section key={group.label} className="flex flex-col gap-1.5">
-                  <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{group.label}</h3>
+                  <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{group.label}</h3>
                   {group.items.map((entry) => (
                     <LogRow
                       key={`${entry.source}:${entry.id}`}
@@ -278,7 +282,7 @@ function Chip({ tone, icon: Icon, children }: { tone: "ok" | "muted" | "info"; i
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium",
         tone === "ok" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         tone === "info" && "bg-sky-500/10 text-sky-700 dark:text-sky-300",
         tone === "muted" && "bg-muted text-muted-foreground"
@@ -293,7 +297,7 @@ function Chip({ tone, icon: Icon, children }: { tone: "ok" | "muted" | "info"; i
 function LogRow({ entry, name, onOpenTask }: { entry: NotificationLogEntry; name: string; onOpenTask?: () => void }) {
   return (
     <article className="flex gap-3 rounded-xl border border-border bg-card p-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
         {getInitials(name)}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -330,7 +334,7 @@ function LogRow({ entry, name, onOpenTask }: { entry: NotificationLogEntry; name
             </>
           )}
         </div>
-        <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{typeLabel(entry.type)}</p>
+        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{typeLabel(entry.type)}</p>
         <p className="text-sm text-foreground">{entry.title}</p>
         {entry.body && entry.body !== entry.title && <p className="line-clamp-2 text-xs text-muted-foreground">{entry.body}</p>}
         {entry.taskTitle && onOpenTask && (

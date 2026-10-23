@@ -18,12 +18,10 @@ import {
   MessagesSquare,
   Store,
   Users,
-  X,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { formatBytes } from "@/lib/format-bytes"
-import { formatUsd } from "@/lib/format-money"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import { canManageWorkspace, canSeeView, canWritePayroll } from "@/lib/access"
@@ -48,9 +46,7 @@ import {
   updateTask,
 } from "@/lib/api"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, UsageResponse } from "@/lib/api"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
@@ -84,6 +80,8 @@ import {
 } from "@/components/dashboard/create-task/new-task-menu"
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
+import { MarketplacePool } from "@/components/dashboard/marketplace-pool"
+import { useCancelTaskConfirm } from "@/components/dashboard/project/cancel-task-confirm"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
 import { ProgressRing } from "@/components/dashboard/project/project-progress"
 import ProjectKanban, {
@@ -111,6 +109,8 @@ import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/comp
 // Fetched in one page — there's no pagination UI yet, so this is the practical
 // ceiling on how many of a workspace's tasks show up here at once.
 const TASKS_PAGE_SIZE = 200
+/** How many cards the marketplace pool adds each time (BUG-S3-015). */
+const POOL_PAGE = 24
 
 const TASKS_PATH = "/dashboard/tasks"
 const GLOBAL_LAYOUT_KEY = "velox-global-task-columns"
@@ -128,7 +128,6 @@ const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-pe
 const CalendarView = dynamic(() => import("@/components/dashboard/calendar-view"))
 const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports-view"))
 
-const dueDateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
 /**
  * Late, as the server says (spec v2 §9.6/§13): status Overdue, or past due while the agency's switch C3 is on — a
@@ -201,7 +200,7 @@ export default function TasksView({
     setFilters(filtersForAnotherWorkspace)
   }
   const [overdueOnly, setOverdueOnly] = useState(false)
-  const { columns, setColumnVisible } = useTaskListColumns(`global:${workspaceId}`, GLOBAL_LIST_COLUMNS)
+  const { columns, setColumnVisible } = useTaskListColumns(`global:${workspaceId}`, GLOBAL_LIST_COLUMNS, undefined, currentUser?.id)
   const [cardFields] = useState<CardField[]>(ALL_CARD_FIELDS)
   // Shared with the project board: whoever reviews by thumbnail keeps comfortable, whoever triages keeps compact.
   const [density, setDensity] = useStoredPreference("velox-board-density", "comfortable", BOARD_DENSITIES)
@@ -269,8 +268,12 @@ export default function TasksView({
     }
   }, [profileId, isWorkspaceAdmin])
 
-  const { tasks: poolTasks, loading: poolLoading, reload: loadPool, removeTask: removePoolTask } = useScopedTaskList(
-    workspaceId, access, { size: 24 }, { marketplace: true, enabled: !isWorkspaceAdmin && marketplaceOpen },
+  // BUG-S3-015: the pool opens on its first 24 cards, newest first (an unordered page can drop a task between pages), and
+  // "Show more" asks for 24 more instead of leaving the rest out of reach.
+  const [poolSize, setPoolSize] = useState(POOL_PAGE)
+  const { tasks: poolTasks, total: poolTotal, loading: poolLoading, reload: loadPool, removeTask: removePoolTask } = useScopedTaskList(
+    workspaceId, access, { size: poolSize, sort: "createdAt,desc" },
+    { marketplace: true, enabled: !isWorkspaceAdmin && marketplaceOpen, keepPrevious: true },
   )
 
   const visiblePoolTasks = useMemo(
@@ -355,6 +358,7 @@ export default function TasksView({
     onChanged: loadTasks,
   })
   const setStatus = statusMove.setStatus
+  const cancelTask = useCancelTaskConfirm((task) => setStatus(task, "Đã huỷ"))
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
@@ -449,7 +453,7 @@ export default function TasksView({
           <Building2 className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">{folderName ? `${profile.name} · Folder` : "Global"}</p>
+          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{folderName ? `${profile.name} · Folder` : "Global"}</p>
           <h1 className="truncate font-heading text-xl font-semibold text-foreground">{folderName ?? profile.name}</h1>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -476,7 +480,7 @@ export default function TasksView({
               onClick={() => setOverdueOnly((on) => !on)}
               title={overdueOnly ? "Show every task" : "Show only overdue tasks"}
               className={cn(
-                "flex h-8 items-center gap-2 rounded-lg px-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase transition-colors hover:bg-muted",
+                "flex h-8 items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase transition-colors hover:bg-muted",
                 overdueOnly && "bg-destructive/10 text-destructive"
               )}
             >
@@ -489,7 +493,7 @@ export default function TasksView({
           {usage && (
             <Link
               href="/dashboard/files"
-              className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted"
+              className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted"
             >
               Storage
               <span className="text-xs font-semibold text-foreground normal-case tabular-nums">
@@ -508,7 +512,7 @@ export default function TasksView({
             <label
               className={cn(
                 "flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium",
-                marketplaceOpen ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400" : "border-border text-muted-foreground"
+                marketplaceOpen ? "border-emerald-500/30 text-emerald-800 dark:text-emerald-400" : "border-border text-muted-foreground"
               )}
               title={marketplaceOpen ? "Open — team members can claim tasks" : "Closed — team members can't claim tasks"}
             >
@@ -521,7 +525,7 @@ export default function TasksView({
               className={cn(
                 "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium",
                 marketplaceOpen
-                  ? "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-600 dark:text-emerald-400"
+                  ? "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-800 dark:text-emerald-400"
                   : "border-border bg-muted/30 text-muted-foreground"
               )}
             >
@@ -549,6 +553,9 @@ export default function TasksView({
         <MarketplacePool
           loading={poolLoading}
           tasks={visiblePoolTasks}
+          total={poolTotal === null ? null : Math.max(poolTotal - (poolTasks.length - visiblePoolTasks.length), visiblePoolTasks.length)}
+          hasMore={poolTotal !== null && poolTasks.length < poolTotal}
+          onShowMore={() => setPoolSize((size) => size + POOL_PAGE)}
           claimingId={claimingId}
           onPass={(id) => setDismissedPoolIds((prev) => new Set(prev).add(id))}
           onClaim={(task) => void claimPoolTask(task)}
@@ -643,14 +650,14 @@ export default function TasksView({
               onClick={() => pickView("list")}
             />
             <ViewIconButton
-              label="Kanban"
+              label="Board"
               icon={KanbanSquare}
               active={!showCancelled && view === "kanban"}
               onClick={() => pickView("kanban")}
             />
             {clientTree.enabled && (
               <ViewIconButton
-                label="Folders"
+                label="Projects"
                 icon={FolderKanban}
                 active={!showCancelled && view === "folders"}
                 onClick={() => pickView("folders")}
@@ -701,7 +708,7 @@ export default function TasksView({
       ) : view === "folders" && clientTree.enabled ? (
         <ProjectsOverview workspaceId={workspaceId} />
       ) : tasksLoading ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">Loading tasks...</p>
+        <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p>
       ) : view === "kanban" ? (
         <ProjectKanban
           tasks={visibleTasks}
@@ -715,7 +722,7 @@ export default function TasksView({
           moveActor={statusMove.actor}
           onOpen={openTask}
           onSetStatus={setStatus}
-          onCancel={(task) => void setStatus(task, "Đã huỷ")}
+          onCancel={cancelTask.ask}
           onStart={(task) => void statusMove.start(task)}
           onSubmit={(task) => void statusMove.submit(task)}
           onAddTask={(column) => setAddToStage({ column })}
@@ -753,7 +760,7 @@ export default function TasksView({
             onStart={(task) => void statusMove.start(task)}
             onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}
-            onCancel={(task) => void setStatus(task, "Đã huỷ")}
+            onCancel={cancelTask.ask}
             onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
             onSetDeadline={setDeadline}
             workspaceId={workspaceId}
@@ -801,6 +808,7 @@ export default function TasksView({
 
       {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
       {statusMove.dialog}
+      {cancelTask.dialog}
 
       {discussionOpen && (
         <DiscussionDock
@@ -816,75 +824,6 @@ export default function TasksView({
           onClose={() => setDiscussionOpen(false)}
           onRead={() => {}}
         />
-      )}
-    </div>
-  )
-}
-
-
-/** A member's view of the marketplace: work posted for anyone to claim. */
-function MarketplacePool({
-  loading,
-  tasks,
-  claimingId,
-  onPass,
-  onClaim,
-}: {
-  loading: boolean
-  tasks: TaskListItemResponse[]
-  claimingId: string | null
-  onPass: (taskId: string) => void
-  onClaim: (task: TaskListItemResponse) => void
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-foreground">Open for claim</h2>
-        <span className="text-xs text-muted-foreground">{loading ? "Loading..." : `${tasks.length} open`}</span>
-      </div>
-      {!loading && tasks.length === 0 ? (
-        <Card className="border-dashed p-6 text-center text-sm text-muted-foreground">
-          Nothing left to claim right now — new tasks show up here as soon as they&apos;re posted.
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {tasks.map((task) => {
-            const claiming = claimingId === task.id
-            return (
-              <Card key={task.id} className="flex flex-col gap-2.5 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Badge variant="outline" className="truncate rounded-full px-2.5 py-1">
-                    {task.type}
-                  </Badge>
-                  {task.deadline && (
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      Due {dueDateFormatter.format(new Date(task.deadline))}
-                    </span>
-                  )}
-                </div>
-                <p className="text-sm leading-snug font-semibold text-foreground">{task.title}</p>
-                <span className="font-heading text-lg font-bold text-foreground tabular-nums">
-                  {task.jobPriceUSD != null && task.jobPriceUSD > 0 ? formatUsd(task.jobPriceUSD) : "—"}
-                </span>
-                <div className="mt-1 flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 gap-1.5"
-                    disabled={claiming}
-                    onClick={() => onPass(task.id)}
-                  >
-                    <X className="size-3.5" />
-                    Pass
-                  </Button>
-                  <Button size="sm" className="flex-1 gap-1.5" disabled={claiming} onClick={() => onClaim(task)}>
-                    {claiming ? "Claiming..." : "Claim"}
-                  </Button>
-                </div>
-              </Card>
-            )
-          })}
-        </div>
       )}
     </div>
   )

@@ -9,6 +9,7 @@ import { useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
 import { cn } from "@/lib/utils"
 import { formatPrecise } from "@/lib/format-timecode"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import VersionSelect, { versionLabel } from "@/components/dashboard/review/version-select"
 import { aspectOf, fitCompare, fitOne, type Box } from "@/components/dashboard/review/compare-layout"
 
@@ -262,8 +263,15 @@ export default function VersionCompare({
           // VX-E13: a placeholder that says what is happening — not an empty player that looks broken.
           <div className="flex flex-col items-center gap-2 px-4 text-center text-white/85">
             <Upload className="size-7" strokeWidth={1.5} />
-            <p className="text-sm font-medium">{v?.pipelineStatus === "PROCESSING" ? "Processing video…" : "Uploading…"}</p>
-            <p className="text-xs text-white/60">You can leave this page. We will update the status.</p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-medium">{v?.pipelineStatus === "PROCESSING" ? "Processing video…" : "Uploading…"}</p>
+              {/* On the black pane the muted (?) would vanish — the inverse tone is the white family of the text around it. */}
+              <HelpTip
+                topic={v ? versionLabel(v) : "this version"}
+                content="You can leave this page. We will update the status."
+                tone="inverse"
+              />
+            </div>
           </div>
         ) : error ? (
           <p className="px-4 text-center text-sm text-white/80">{error}</p>
@@ -273,7 +281,7 @@ export default function VersionCompare({
         {/* "v2 · cut.mp4" — the version names never swap places; the speaker says which side you hear. */}
         <span
           className={cn(
-            "absolute top-2 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white",
+            "absolute top-2 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-xs text-white",
             shownMode === "overlay" && side === "right" ? "right-2" : "left-2"
           )}
         >

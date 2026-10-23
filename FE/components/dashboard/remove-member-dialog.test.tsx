@@ -109,7 +109,7 @@ describe("RemoveMemberDialog — unpaid-pay warning (round C, contract §4.6)", 
     const dialog = await screen.findByRole("dialog")
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Remove member" })).toBeEnabled())
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove member" }))
-    expect(await within(dialog).findByText("That person isn't a member of this workspace.")).toBeInTheDocument()
+    expect(await within(dialog).findByText("That person isn't a member of this folder.")).toBeInTheDocument()
     expect(within(dialog).queryByText("QA-backend-text")).not.toBeInTheDocument()
   })
 })

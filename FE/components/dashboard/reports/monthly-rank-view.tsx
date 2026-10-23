@@ -22,6 +22,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** How many positions get the top marking. */
@@ -70,7 +71,7 @@ export default function MonthlyRankView() {
   const readBlocked = profile?.role != null && profile.role !== "OWNER" && profile.role !== "ADMIN"
 
   if (!workspaceId) {
-    return <p className="text-sm text-muted-foreground">Pick a workspace to see its ranking.</p>
+    return <p className="text-sm text-muted-foreground">Pick a folder to see its ranking.</p>
   }
   if (readBlocked) return <NoPayrollAccess />
   return (
@@ -132,8 +133,12 @@ function RankForWorkspace({ workspaceId, canChangeSetting }: { workspaceId: stri
   }
   if (periods.periods.length === 0) {
     return (
-      <EmptyNote icon={CalendarClock} title="No payroll periods yet.">
-        Periods are created on the Salary page. Each one is ranked when its bonuses are calculated.
+      <EmptyNote
+        icon={CalendarClock}
+        title="No payroll periods yet."
+        tip={{ topic: "payroll periods", content: "Each one is ranked when its bonuses are calculated." }}
+      >
+        Periods are created on the Salary page.
       </EmptyNote>
     )
   }
@@ -176,11 +181,16 @@ function RankForWorkspace({ workspaceId, canChangeSetting }: { workspaceId: stri
           {data.period.name} is still open. Calculate its bonuses on the Salary page to rank its editors.
         </EmptyNote>
       ) : data.rows.length === 0 ? (
-        <EmptyNote icon={Trophy} title="Nobody is ranked in this period.">
-          {data.adjustmentsCounted
-            ? "Its snapshot holds no completed task with an editor and the period has no adjustment, so there is nothing to rank."
-            : "Its snapshot holds no completed task with an editor, so there is nothing to rank. The Salary page shows any adjustments."}
-        </EmptyNote>
+        <EmptyNote
+          icon={Trophy}
+          title="Nobody is ranked in this period."
+          tip={{
+            topic: "this ranking",
+            content: data.adjustmentsCounted
+              ? "Its snapshot holds no completed task with an editor and the period has no adjustment, so there is nothing to rank."
+              : "Its snapshot holds no completed task with an editor, so there is nothing to rank. The Salary page shows any adjustments.",
+          }}
+        />
       ) : (
         <RankTable data={data} />
       )}
@@ -197,12 +207,29 @@ function AdjustmentsMode({ counted, canChange }: { counted: boolean; canChange: 
         <>
           {" "}
           <Link href={PAYROLL_SETTINGS_HREF} className="font-medium text-foreground underline underline-offset-2">
-            Change in Agency settings
+            Change in Folder settings
           </Link>
         </>
       )}
     </p>
   )
+}
+
+/** How the table is ordered (and, for an old-app period, where its figures come from) — the tip on its title. */
+function rankOrderText(data: Pick<PayrollPeriodRanking, "fromOldApp" | "adjustmentsCounted">): string[] {
+  return [
+    ...(data.fromOldApp ? ["This period was locked in the old app: its figures and bonuses come from the old app's data."] : []),
+    data.adjustmentsCounted
+      ? "Ranked by base pay plus adjustments, then by number of tasks."
+      : `Ranked by base pay${data.fromOldApp ? "" : " (the completed tasks the bonus calculation counted)"}, then by number of tasks. The Salary page shows what each editor is paid, adjustments included.`,
+  ]
+}
+
+/** Why a position can differ from the bonus rank — said only when one does. */
+function bonusRankNote(fromOldApp: boolean): string {
+  return fromOldApp
+    ? "Bonuses were given by the old app when it locked this period, so a position here can differ from the bonus rank."
+    : "Bonuses were given at lock by task pay only, so a position here can differ from the bonus rank."
 }
 
 function RankTable({ data }: { data: PayrollPeriodRanking }) {
@@ -212,7 +239,10 @@ function RankTable({ data }: { data: PayrollPeriodRanking }) {
   return (
     <Card className="w-full min-w-0 gap-0 p-0">
       <CardHeader className="gap-1 px-4 py-3">
-        <CardTitle className="text-sm font-medium">{data.period.name}</CardTitle>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <CardTitle className="text-sm font-medium">{data.period.name}</CardTitle>
+          <HelpTip topic="the ranking order" content={rankOrderText(data)} />
+        </div>
         <CardDescription className="text-xs">
           {editors} {editors === 1 ? "editor" : "editors"} ranked · {formatMoney(data.totals.total, "VND")} in all
           {data.totals.bonus > 0 ? `, ${formatMoney(data.totals.bonus, "VND")} of it bonuses` : ""}
@@ -260,21 +290,13 @@ function RankTable({ data }: { data: PayrollPeriodRanking }) {
             </tbody>
           </table>
         </div>
-        <div className="flex flex-col gap-1 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
-          <p>
-            {data.fromOldApp ? "This period was locked in the old app: its figures and bonuses come from the old app's data. " : ""}
-            {withAdjustments
-              ? "Ranked by base pay plus adjustments, then by number of tasks."
-              : `Ranked by base pay${data.fromOldApp ? "" : " (the completed tasks the bonus calculation counted)"}, then by number of tasks. The Salary page shows what each editor is paid, adjustments included.`}
-          </p>
-          {mismatch && (
-            <p className="font-medium text-foreground">
-              {data.fromOldApp
-                ? "Bonuses were given by the old app when it locked this period, so a position here can differ from the bonus rank."
-                : "Bonuses were given at lock by task pay only, so a position here can differ from the bonus rank."}
-            </p>
-          )}
-        </div>
+        {/* Seen in the table (a Rank under Bonus that isn't the row's #), so it is said there; the why is in the tip. */}
+        {mismatch && (
+          <div className="flex items-center gap-1.5 border-t border-border px-4 py-2.5 text-xs">
+            <p className="font-medium text-foreground">A position here can differ from the bonus rank.</p>
+            <HelpTip topic="the bonus rank" content={bonusRankNote(data.fromOldApp)} />
+          </div>
+        )}
       </CardContent>
     </Card>
   )
@@ -322,7 +344,7 @@ function RankRow({ row, withAdjustments }: { row: PayrollRankingRow; withAdjustm
         {row.bonus ? (
           <span className="flex flex-col items-end">
             <span className="font-medium tabular-nums text-foreground">{formatMoney(row.bonus.amount, "VND")}</span>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Rank {row.bonus.rank} · {row.bonus.percent}%
             </span>
           </span>
@@ -357,28 +379,37 @@ function TableSkeleton() {
 function EmptyNote({
   icon: Icon,
   title,
+  tip,
   children,
 }: {
   icon: LucideIcon
   title: string
-  children: React.ReactNode
+  /** The explanation, behind a (?) after the title; the line under it keeps only what to do. */
+  tip?: { topic: string; content: string }
+  children?: React.ReactNode
 }) {
   return (
     <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-6 py-12 text-center">
       <span className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
         <Icon className="size-5" aria-hidden="true" />
       </span>
-      <h2 className="max-w-md text-base font-semibold text-foreground">{title}</h2>
-      <p className="max-w-sm text-sm text-muted-foreground">{children}</p>
+      <div className="flex max-w-md items-center justify-center gap-1.5">
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
+        {tip && <HelpTip topic={tip.topic} content={tip.content} />}
+      </div>
+      {children && <p className="max-w-sm text-sm text-muted-foreground">{children}</p>}
     </div>
   )
 }
 
 function NoPayrollAccess() {
   return (
-    <EmptyNote icon={ShieldAlert} title="Monthly rank is for the team's owner and admins">
-      The ranking shows pay, so it has the Salary page&apos;s access. Ask the team owner to make you a team admin if
-      you need to see it.
+    <EmptyNote
+      icon={ShieldAlert}
+      title="Monthly rank is for the agency's Owners and Admins"
+      tip={{ topic: "Monthly rank access", content: "The ranking shows pay, so it has the Salary page's access." }}
+    >
+      Ask the agency Owner to make you an agency Admin if you need to see it.
     </EmptyNote>
   )
 }

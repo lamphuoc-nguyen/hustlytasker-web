@@ -27,16 +27,16 @@ interface NotificationMeta {
 }
 
 const TASK: NotificationMeta = { icon: CheckCircle2, className: "bg-sky-500/10 text-sky-600 dark:text-sky-400" }
-const DEADLINE: NotificationMeta = { icon: Clock, className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" }
-const COMMENT: NotificationMeta = { icon: MessageSquare, className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" }
+const DEADLINE: NotificationMeta = { icon: Clock, className: "bg-amber-500/10 text-amber-700 dark:text-amber-400" }
+const COMMENT: NotificationMeta = { icon: MessageSquare, className: "bg-amber-500/10 text-amber-700 dark:text-amber-400" }
 const VIDEO: NotificationMeta = { icon: Film, className: "bg-violet-500/10 text-violet-600 dark:text-violet-400" }
-const WORKSPACE: NotificationMeta = { icon: UserPlus, className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" }
+const WORKSPACE: NotificationMeta = { icon: UserPlus, className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" }
 const HQ: NotificationMeta = { icon: Building, className: "bg-slate-500/10 text-slate-600 dark:text-slate-300" }
-const MARKETPLACE: NotificationMeta = { icon: Store, className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" }
+const MARKETPLACE: NotificationMeta = { icon: Store, className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" }
 /** A cut failed to process — the uploader has to act, so it reads as an error. */
 const VIDEO_FAILED: NotificationMeta = { icon: TriangleAlert, className: "bg-destructive/10 text-destructive" }
 /** T5 — a task has sat in one status for days (waiting for a review, a fix or the client). */
-const IDLE: NotificationMeta = { icon: ClockAlert, className: "bg-amber-500/10 text-amber-600 dark:text-amber-400" }
+const IDLE: NotificationMeta = { icon: ClockAlert, className: "bg-amber-500/10 text-amber-700 dark:text-amber-400" }
 
 /**
  * Icon + accent per `NotificationType` — cosmetic only, safe to fall back on

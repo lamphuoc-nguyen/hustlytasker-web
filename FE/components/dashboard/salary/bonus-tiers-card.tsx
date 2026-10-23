@@ -10,6 +10,7 @@ import { payrollErrorMessage } from "@/lib/payroll-errors"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
@@ -124,12 +125,12 @@ export default function BonusTiersCard({ profileId, canEdit }: { profileId: stri
 
   return (
     <Card className="gap-0 overflow-hidden p-0">
-      <div className="border-b border-border px-5 py-3">
+      <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
         <h2 className="text-sm font-semibold text-foreground">Bonus tiers</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier&apos;s percent of their base,
-          rank 2 the next, and so on. Shared by every workspace of the team.
-        </p>
+        <HelpTip
+          topic="Bonus tiers"
+          content="When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier's percent of their base, rank 2 the next, and so on. Shared by every folder of the agency."
+        />
       </div>
 
       {loading ? (
@@ -213,13 +214,14 @@ export default function BonusTiersCard({ profileId, canEdit }: { profileId: stri
                 <Plus aria-hidden="true" />
                 Add tier
               </Button>
-              <Button size="sm" onClick={save} disabled={saving || !touched}>
+              {/* Outline (D12): the Salary page keeps its one lime fill for the period step. */}
+              <Button variant="outline" size="sm" onClick={save} disabled={saving || !touched}>
                 {saving ? "Saving..." : "Save tiers"}
               </Button>
             </div>
           ) : (
             <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
-              Only the team&apos;s owner or admins can change bonus tiers.
+              Only the agency&apos;s Owner or Admins can change bonus tiers.
             </p>
           )}
           {canEdit && draft.length >= max && (

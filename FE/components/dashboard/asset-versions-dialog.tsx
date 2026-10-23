@@ -10,6 +10,7 @@ import { detachReviewVersion, getReviewAssetVersions, getReviewVersionDownloadUr
 import type { ReviewAssetVersionItem, ReviewAssetVersionsResponse, ReviewExplorerAssetResponse } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
@@ -20,6 +21,10 @@ const STATUS_LABELS: Record<string, string> = {
   FAILED: "Failed",
 }
 const IN_FLIGHT = new Set(["UPLOADING", "UPLOADED", "PROCESSING"])
+
+/** How the list reads and what Split off does — behind the (?) after the title. */
+const VERSIONS_HELP =
+  "Newest first. Splitting a version off makes it a separate file in this folder and takes its comments with it."
 
 /** Every version of one file: download any finished one, or split one off into its own file. */
 export default function AssetVersionsDialog({
@@ -95,10 +100,12 @@ export default function AssetVersionsDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Versions of “{data?.asset.name ?? asset.name}”</DialogTitle>
-          <DialogDescription>
-            Newest first. Splitting a version off makes it a separate file in this folder and takes its comments with it.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Versions of “{data?.asset.name ?? asset.name}”</DialogTitle>
+            <HelpTip topic="versions" content={VERSIONS_HELP} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{VERSIONS_HELP}</DialogDescription>
         </DialogHeader>
 
         {loadError ? (
@@ -130,7 +137,7 @@ export default function AssetVersionsDialog({
                         {version.fileName}
                       </span>
                       {version.current && (
-                        <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary-ink">
+                        <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary-ink">
                           Current
                         </span>
                       )}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 
 /** The Files page's dialogs (rename/create/group, move) and the two sections that replace
  *  the grid entirely: Recently Deleted and Share links. */
@@ -37,8 +37,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+
+/** How a restore works — behind the (?) after the Recently Deleted title (files-view), not above the list. */
+export const RECENTLY_DELETED_HELP =
+  "Restoring an item also brings back everything deleted along with it, under its own id — so links and tasks that pointed at it still do."
+
+/** Why copying is cheap — behind the (?) in the Copy dialog's title. */
+const COPY_HELP = "It uses the same media, so nothing is uploaded again."
 
 export function FolderNameDialog({
   title,
@@ -132,6 +140,8 @@ export function MoveDialog({
   const [selected, setSelected] = useState<string | null | undefined>(undefined)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The dialog opens on the first folder it can take, as it did before Copy's title got a (?).
+  const optionsRef = useRef<HTMLDivElement>(null)
 
   // A folder can't go into itself or anything below it.
   const excluded = useMemo(
@@ -166,18 +176,28 @@ export function MoveDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        initialFocus={() => optionsRef.current?.querySelector<HTMLElement>("button:not(:disabled)") ?? true}
+      >
         <DialogHeader>
-          <DialogTitle>
-            {copying ? "Copy" : "Move"} “{item.name}”
-          </DialogTitle>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>
+              {copying ? "Copy" : "Move"} “{item.name}”
+            </DialogTitle>
+            {copying && <HelpTip topic="copying" content={COPY_HELP} />}
+          </div>
           <DialogDescription>
-            {copying
-              ? "Choose where the copy goes. It uses the same media, so nothing is uploaded again."
-              : "Choose a destination folder."}
+            {copying ? (
+              <>
+                Choose where the copy goes.{" "}<span className="sr-only">{COPY_HELP}</span>
+              </>
+            ) : (
+              "Choose a destination folder."
+            )}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex max-h-72 flex-col overflow-y-auto rounded-lg border border-border p-1">
+        <div ref={optionsRef} className="flex max-h-72 flex-col overflow-y-auto rounded-lg border border-border p-1">
           {options.map((option) => (
             <button
               key={option.id ?? ROOT_ALIAS}
@@ -258,10 +278,6 @@ export function RecentlyDeletedList({
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      <p className="text-xs text-muted-foreground">
-        Restoring an item also brings back everything deleted along with it, under its own id — so links and tasks
-        that pointed at it still do.
-      </p>
       <div className="flex flex-col divide-y divide-border overflow-y-auto">
         {items.map((item) => {
           const Icon = item.type === "FOLDER" ? Folder : FileIcon
@@ -344,7 +360,7 @@ export function ShareLinksList({
     return (
       <div className="flex flex-1 items-center justify-center gap-2 px-6 py-12 text-sm text-muted-foreground">
         <Spinner className="size-4" />
-        Loading share links...
+        Loading…
       </div>
     )
   }
@@ -370,7 +386,7 @@ export function ShareLinksList({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-foreground">{link.name || "Untitled link"}</p>
               <p className="truncate font-mono text-xs text-muted-foreground">{link.url}</p>
-              <p className="truncate text-[11px] text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 Created {formatDateLabel(link.createdAt)} · {link.viewCount}{" "}
                 {link.viewCount === 1 ? "view" : "views"}
                 {link.hasPassword ? " · Password protected" : ""}

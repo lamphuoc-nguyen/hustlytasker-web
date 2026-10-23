@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
@@ -75,7 +76,7 @@ export default function MediaWorkflowPanel({
   }, [workspaceId])
 
   if (loadError) return <FormAlert variant="error">{loadError}</FormAlert>
-  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const dirty = automationDirty(saved, draft)
   const valid = automationValid(draft)
@@ -120,28 +121,28 @@ export default function MediaWorkflowPanel({
   return (
     <section className="flex flex-col gap-3" aria-labelledby="media-workflow-heading">
       <div>
-        <h2 id="media-workflow-heading" className="font-heading text-lg font-semibold">
-          Media &amp; workflow
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          Review steps that run by themselves. Every automatic move is recorded in the task&apos;s status history.
-          {!canEdit && " Only workspace admins can change these."}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <h2 id="media-workflow-heading" className="font-heading text-lg font-semibold">
+            Media &amp; workflow
+          </h2>
+          <HelpTip
+            topic="Media & workflow"
+            content={[
+              "Review steps that run by themselves. Every automatic move is recorded in the task's status history.",
+              "Each switch starts off — turn on the ones your agency wants. Changes apply from when you save: tasks already in the folder don't move.",
+            ]}
+          />
+        </div>
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the folder&apos;s Owners and Supervisors can change these.</p>}
       </div>
 
-      <div className="rounded-xl bg-secondary px-4 py-3 text-xs text-secondary-foreground">
-        <p>
-          Each switch starts off — turn on the ones your agency wants. Changes apply from when you save: tasks already
-          on the board don&apos;t move.
-        </p>
-        <p className="mt-1">
-          Always on, no switch: a new cut on a task that&apos;s with the client takes back the client link and returns the
-          task to {S["Đã nộp video (nội bộ)"]} (or {S["Đã sửa feedback (khách)"]} when &ldquo;Submit revised versions
-          automatically&rdquo; is on and the client asked for changes). Closed tasks are never reopened by an automation.
-        </p>
-      </div>
-
-      <GroupHeading title="Core moves" description="What the board does by itself as work comes in." />
+      <GroupHeading
+        title="Core moves"
+        description={[
+          "What the folder does by itself as work comes in.",
+          `Always on, no switch: a new cut on a task that's with the client takes back the client link and returns the task to ${S["Đã nộp video (nội bộ)"]} (or ${S["Đã sửa feedback (khách)"]} when “Submit revised versions automatically” is on and the client asked for changes). Closed tasks are never reopened by an automation.`,
+        ]}
+      />
       <PolicyRow
         title="Move to review when a cut is ready"
         description={`When a new cut finishes processing, the task moves to ${S["Đã nộp video (nội bộ)"]}; tasks in a fix round wait for Confirm fix done. A cut uploaded before the editor pressed Start moves the task to ${S["Quá hạn"]} and tells a manager. Off: the task stays where it is — the uploader is still told the cut is ready.`}
@@ -187,7 +188,7 @@ export default function MediaWorkflowPanel({
       />
       <PolicyRow
         title="Submit revised versions automatically"
-        description={`After changes were requested, a revised cut goes back for review by itself once it has finished processing — never while it is still uploading or processing. It does what "Confirm fix done" does (open notes on the cut are resolved, managers are told), and only for the task's editor or an admin.`}
+        description={`After changes were requested, a revised cut goes back for review by itself once it has finished processing — never while it is still uploading or processing. It does what "Confirm fix done" does (open notes on the cut are resolved, managers are told), and only for the task's editor or an Owner or Supervisor of this folder.`}
         checked={draft.autoSubmitRevisedVersions}
         disabled={locked}
         onChange={(on) => setSwitch("autoSubmitRevisedVersions", on)}
@@ -226,11 +227,14 @@ export default function MediaWorkflowPanel({
       {onOpenTeamPermissions && (
         <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex min-w-0 flex-col gap-1">
-            <p className="text-sm font-semibold">Lock task status for editors</p>
-            <p className="text-xs text-muted-foreground">
-              {saved.lockStatusForEditors ? "On" : "Off"} · Whether editors may move task statuses by hand is set in Team
-              permissions.
-            </p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-semibold">Lock task status for editors</p>
+              <HelpTip
+                topic="Lock task status for editors"
+                content="Whether editors may move task statuses by hand is set in Team permissions."
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">{saved.lockStatusForEditors ? "On" : "Off"}</p>
           </div>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={onOpenTeamPermissions}>
             Open Team permissions
@@ -262,11 +266,11 @@ function disabledFlags(state: { switchDisabled: boolean; daysDisabled: boolean }
   return { switchDisabled: locked || state.switchDisabled, daysDisabled: locked || state.daysDisabled }
 }
 
-function GroupHeading({ title, description }: { title: string; description?: string }) {
+function GroupHeading({ title, description }: { title: string; description?: string | string[] }) {
   return (
-    <div className="mt-2">
+    <div className="mt-2 flex items-center gap-1.5">
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      {description && <p className="text-xs text-muted-foreground">{description}</p>}
+      {description && <HelpTip topic={title} content={description} />}
     </div>
   )
 }
@@ -299,13 +303,11 @@ function IdleWaitRow({
   return (
     <li className="flex flex-col gap-2 p-3">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className={cn("flex min-w-0 flex-1 basis-48 flex-col gap-0.5", switchDisabled && "opacity-70")}>
+        <div className={cn("flex min-w-0 flex-1 basis-48 items-center gap-1.5", switchDisabled && "opacity-70")}>
           <label htmlFor={`${id}-switch`} className="text-sm font-medium text-foreground">
             {title}
           </label>
-          <p id={`${id}-description`} className="text-xs text-muted-foreground">
-            {description}
-          </p>
+          <HelpTip topic={title} content={description} descriptionId={`${id}-description`} />
         </div>
         <div className="flex items-center gap-3">
           <span className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", daysDisabled && "opacity-70")}>

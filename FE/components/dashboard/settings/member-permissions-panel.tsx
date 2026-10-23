@@ -8,12 +8,13 @@ import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 
 const LABELS: Record<AccessPermission, string> = {
   VIEW_WORKLOAD: "Workload", VIEW_CALENDAR: "Calendar", VIEW_ANALYTICS: "Analytics", VIEW_MONEY: "Money",
   EDIT_BRIEF: "Edit Brief", EDIT_LINKS: "Edit Links", EDIT_CONTACTS: "Edit Client contacts",
 }
-const MODES: Record<AccessMode, string> = { OFF: "Off", OWN: "Own tasks", PROJECTS: "Selected projects", WORKSPACE: "Whole workspace" }
+const MODES: Record<AccessMode, string> = { OFF: "Off", OWN: "Own tasks", PROJECTS: "Selected projects", WORKSPACE: "Whole folder" }
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm"
 type Option = { id: number; name: string; parentId?: number | null }
 type Save = (action: () => Promise<{ data: MemberAccessResponse }>) => Promise<void>
@@ -57,7 +58,7 @@ function PermissionRow({ member, permission, current, owner, caller, projects, b
         <option value="OFF">Off</option>
         {ownAllowed && <option value="OWN">Own tasks</option>}
         {(canProjects || mode === "PROJECTS") && <option value="PROJECTS" disabled={!canProjects}>Selected projects</option>}
-        {(canWorkspace || mode === "WORKSPACE") && <option value="WORKSPACE" disabled={!canWorkspace}>Whole workspace</option>}
+        {(canWorkspace || mode === "WORKSPACE") && <option value="WORKSPACE" disabled={!canWorkspace}>Whole folder</option>}
       </select>
       {mode === "PROJECTS" && <ProjectChoices options={available} value={ids} onChange={setIds} disabled={busy} />}
       {!owner && current.ownerRow && <p className="text-xs text-muted-foreground">The Owner&apos;s setting takes priority over your grant.</p>}
@@ -82,14 +83,14 @@ function SupervisorControls({ member, members, projects, workspaceId, save, busy
     && (delegation.maxMode !== "OWN" || delegation.allowedPermissions.every((key) => key.startsWith("VIEW_") && key !== "VIEW_MONEY"))
   return <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
     <div className="flex flex-col gap-2">
-      <h4 className="text-sm font-medium">Managed projects</h4>
-      <p className="text-xs text-muted-foreground">Default views cover these projects. An empty list means own tasks only.</p>
+      <div className="flex items-center gap-1.5"><h4 className="text-sm font-medium">Managed projects</h4>
+        <HelpTip topic="Managed projects" content="Default views cover these projects. An empty list means own tasks only." /></div>
       <ProjectChoices options={projects} value={managed} onChange={setManaged} disabled={busy} />
       <Button variant="outline" size="sm" disabled={busy} onClick={() => void save(() => setManagedProjects(workspaceId, member.userId, managed))}>Save managed projects</Button>
     </div>
     <div className="flex flex-col gap-2">
-      <h4 className="text-sm font-medium">Allow this Supervisor to grant access</h4>
-      <p className="text-xs text-muted-foreground">They can grant only these permissions, to these Editors, within this limit and their own current access.</p>
+      <div className="flex items-center gap-1.5"><h4 className="text-sm font-medium">Allow this Supervisor to grant access</h4>
+        <HelpTip topic="granting access" content="They can grant only these permissions, to these Editors, within this limit and their own current access." /></div>
       <fieldset disabled={busy} className="grid grid-cols-2 gap-2 text-sm">
         {(Object.keys(LABELS) as AccessPermission[]).map((key) => <label key={key} className="flex gap-2">
           <input type="checkbox" checked={delegation.allowedPermissions.includes(key)} onChange={(e) => setDraft({ ...delegation,
@@ -98,7 +99,7 @@ function SupervisorControls({ member, members, projects, workspaceId, save, busy
       </fieldset>
       <select aria-label="Maximum delegated scope" className={selectClass} disabled={busy} value={delegation.maxMode}
         onChange={(e) => setDraft({ ...delegation, maxMode: e.target.value as SetDelegationRequest["maxMode"] })}>
-        <option value="OWN">Own tasks (view permissions only)</option><option value="PROJECTS">Selected projects</option><option value="WORKSPACE">Whole workspace</option>
+        <option value="OWN">Own tasks (view permissions only)</option><option value="PROJECTS">Selected projects</option><option value="WORKSPACE">Whole folder</option>
       </select>
       {delegation.maxMode === "PROJECTS" && <ProjectChoices options={projects} value={delegation.clientIds ?? []} onChange={(clientIds) => setDraft({ ...delegation, clientIds })} disabled={busy} />}
       <label className="flex gap-2 text-sm"><input type="checkbox" disabled={busy} checked={delegation.allEditors}
@@ -150,20 +151,22 @@ function PermissionPanel({ workspaceId }: { workspaceId: string }) {
     finally { setBusy(false) }
   }
   return <section className="flex flex-col gap-3" aria-label="Individual permissions">
-    <div><h2 className="font-heading text-lg font-semibold">Individual permissions</h2>
-      <p className="text-sm text-muted-foreground">Each person can have different access. Viewing data does not grant permission to edit tasks.</p>
-      <p className="text-xs text-muted-foreground">Off is an explicit restriction. Use role default removes the Owner&apos;s override; an active Supervisor grant may still apply.</p>
+    <div className="flex items-center gap-1.5"><h2 className="font-heading text-lg font-semibold">Individual permissions</h2>
+      <HelpTip topic="Individual permissions" content={[
+        "Each person can have different access. Viewing data does not grant permission to edit tasks.",
+        "Off is an explicit restriction. Use role default removes the Owner's override; an active Supervisor grant may still apply.",
+        "Clients use their shared review links. A contact entry alone grants no access.",
+      ]} />
     </div>
     {error && <FormAlert variant="error">{error}</FormAlert>}
-    {!rows && !error && <p role="status">Loading permissions…</p>}
+    {!rows && !error && <p role="status">Loading…</p>}
     {rows?.map((member) => <details key={member.userId} className="rounded-xl border p-4">
       <summary className="cursor-pointer text-sm font-semibold">{member.name ?? member.username ?? "Member"} · {member.businessRole === "OWNER" ? "Owner" : member.businessRole === "SUPERVISOR" ? "Supervisor" : "Editor"}</summary>
-      {member.role === "OWNER" ? <p className="mt-3 text-sm text-muted-foreground">The workspace Owner always has full access.</p> : <>
+      {member.role === "OWNER" ? <p className="mt-3 text-sm text-muted-foreground">The folder&apos;s Owner always has full access.</p> : <>
         {(Object.entries(member.permissions) as [AccessPermission, MemberPermissionView][]).filter(([key]) => owner || access.delegation?.allowedPermissions.includes(key)).map(([permission, current]) =>
           <PermissionRow key={`${permission}:${JSON.stringify(current)}`} {...{ member, permission, current, owner, caller: access, projects, busy, save, workspaceId }} />)}
         {owner && member.role === "ADMIN" && <SupervisorControls key={JSON.stringify([member.managedProjectIds, member.delegation])} {...{ member, members: rows, projects, workspaceId, save, busy }} />}
       </>}
     </details>)}
-    <p className="text-xs text-muted-foreground">Clients use their shared review links. A contact entry alone grants no access.</p>
   </section>
 }

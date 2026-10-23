@@ -47,19 +47,26 @@ describe("ReportsView", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Monthly rank" })).toBeInTheDocument()
     expect(screen.getByText("Monthly rank content")).toBeInTheDocument()
     expect(screen.queryByText("Production content")).not.toBeInTheDocument()
+    // The subtitle's explanation is the title's tip; the workspace name stays printed.
+    expect(screen.getByRole("button", { name: "About Monthly rank" })).toHaveAccessibleDescription(
+      "Editors ranked when a period's bonuses are calculated."
+    )
+    expect(screen.getByText("Editors ranked when a period's bonuses are calculated.")).not.toBeVisible()
+    expect(screen.getByText("Velox Studio")).toBeVisible()
   })
 
   it("the switch moves between the three tabs through the URL", () => {
     const { unmount } = render(<ReportsView tab="production" />)
     expect(screen.getByText("Production content")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Monthly rank" }))
+    // The tab switch is the shared SegmentedToggle, a radio group (WP3.F, D12).
+    fireEvent.click(screen.getByRole("radio", { name: "Monthly rank" }))
     expect(replace).toHaveBeenLastCalledWith("/dashboard/reports?view=rank")
     unmount()
 
     render(<ReportsView tab="rank" />)
-    fireEvent.click(screen.getByRole("button", { name: "Finance" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Finance" }))
     expect(replace).toHaveBeenLastCalledWith("/dashboard/reports?view=finance")
-    fireEvent.click(screen.getByRole("button", { name: "Production" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Production" }))
     expect(replace).toHaveBeenLastCalledWith("/dashboard/reports")
   })
 

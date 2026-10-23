@@ -44,6 +44,8 @@ export interface ClientTableRow {
   paymentRating: number
   depositBalance: number | null
   isSubBrand: boolean
+  /** The ready-made example brand (the project tree marks it too). */
+  sample?: boolean
   subRows?: ClientTableRow[]
 }
 
@@ -58,6 +60,7 @@ export function toTableRow(client: ClientResponse, isSubBrand: boolean): ClientT
     paymentRating: client.paymentRating,
     depositBalance: client.depositBalance,
     isSubBrand,
+    sample: client.sample === true,
     subRows: isSubBrand
       ? undefined
       : (client.subsidiaries ?? []).map((sub) => toTableRow(sub, true)),
@@ -145,7 +148,7 @@ export function ClientNameCell({
       <span
         className={cn(
           "flex shrink-0 items-center justify-center rounded-full font-semibold",
-          client.isSubBrand ? "size-6 text-[11px]" : "size-8 text-xs",
+          client.isSubBrand ? "size-6 text-xs" : "size-8 text-xs",
           avatarStyle(client.clientId)
         )}
       >
@@ -167,6 +170,9 @@ export function ClientNameCell({
       >
         {client.name}
       </button>
+      {!client.isSubBrand && client.sample && (
+        <span className="shrink-0 rounded bg-muted px-1 text-xs font-medium text-muted-foreground">Sample</span>
+      )}
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { withFolderScope } from "@/lib/folder-navigation"
 import { getProjectProgress } from "@/lib/api"
 import type { ProjectProgressResponse, ProjectStage } from "@/lib/api"
 import { useClientTree, type ClientNode } from "@/lib/hooks/use-client-tree"
+import { HelpTip } from "@/components/ui/help-tip"
 
 const MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -160,11 +161,20 @@ export default function ProjectsOverview({
         <div className="grid grid-cols-[2fr_1fr_1fr_1fr] gap-3 bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground">
           <span>Project</span>
           <span>Brand</span>
-          <span>Progress</span>
+          <span className="flex items-center gap-1.5">
+            Progress
+            {/* Only the first projects are measured: the rest show a dash, and the (?) says why. */}
+            {rows.length > PROGRESS_LIMIT && (
+              <HelpTip
+                topic="Progress"
+                content={`Progress is shown for the first ${PROGRESS_LIMIT} projects; open a project to see its own.`}
+              />
+            )}
+          </span>
           <span>Timeline</span>
         </div>
         {loading && rows.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">Loading projects...</p>
+          <p className="px-4 py-6 text-sm text-muted-foreground">Loading…</p>
         ) : rows.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">
             {emptyMessage}
@@ -187,7 +197,7 @@ export default function ProjectsOverview({
                         <span className="truncate text-xs text-muted-foreground">
                           Active
                           {row.subfolders > 0 &&
-                            ` · ${row.subfolders} sub-folder${row.subfolders === 1 ? "" : "s"}`}
+                            ` · ${row.subfolders} sub project${row.subfolders === 1 ? "" : "s"}`}
                         </span>
                       </span>
                     </span>
@@ -223,11 +233,6 @@ export default function ProjectsOverview({
           </ul>
         )}
       </div>
-      {rows.length > PROGRESS_LIMIT && (
-        <p className="text-xs text-muted-foreground">
-          Progress is shown for the first {PROGRESS_LIMIT} projects; open a project to see its own.
-        </p>
-      )}
     </section>
   )
 }

@@ -38,7 +38,7 @@ export const TASK_KIND_OPTIONS: readonly TaskKindOption[] = [
   {
     kind: "PARENT",
     label: "Parent",
-    description: "Group variants or subtasks",
+    description: "One deliverable with several variants",
     icon: FolderKanban,
     namesStep: {
       title: "Deliverable",

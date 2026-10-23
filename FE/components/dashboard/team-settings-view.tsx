@@ -23,6 +23,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import {
   Dialog,
@@ -45,18 +46,18 @@ const inputClass =
 
 // Backend messages are Vietnamese; map the codes these endpoints return.
 const TEAM_ERROR_MESSAGES: Record<number, string> = {
-  1102: "Only the team owner can do that.",
-  1224: "That team isn't in the trash.",
-  1225: "That team's 30 days are up, so it can't be restored.",
-  1226: "You can't delete your only team.",
-  1227: "This team is in the trash.",
+  1102: "Only the agency Owner can do that.",
+  1224: "That agency isn't in the trash.",
+  1225: "That agency's 30 days are up, so it can't be restored.",
+  1226: "You can't delete your only agency.",
+  1227: "This agency is in the trash.",
   1233: "There's nothing to save.",
-  1234: "Enter a team name.",
-  1235: "Team names can be at most 50 characters.",
+  1234: "Enter an agency name.",
+  1235: "Agency names can be at most 50 characters.",
   1242: `That image can't be used. Use a ${UPLOAD_IMAGE_TYPES_LABEL} image within the size limit.`,
   1243: "That image couldn't be processed. Try a different one.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
 }
 
 function teamErrorMessage(err: unknown, fallback: string): string {
@@ -86,7 +87,7 @@ export default function TeamSettingsView() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div>
         {profile && <p className="text-xs text-muted-foreground">{profile.name}</p>}
-        <h1 className="font-heading text-2xl font-semibold text-foreground">Team settings</h1>
+        <h1 className="font-heading text-2xl font-semibold text-foreground">Agency settings</h1>
       </div>
       {profile ? <TeamSettingsPanel key={profile.id} profileId={profile.id} /> : <NoProfile />}
       <DeletedTeamsCard />
@@ -121,7 +122,7 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
         setLoadError(null)
       })
       .catch((err) => {
-        if (!cancelled) setLoadError(teamErrorMessage(err, "Couldn't load team settings."))
+        if (!cancelled) setLoadError(teamErrorMessage(err, "Couldn't load agency settings."))
       })
     return () => {
       cancelled = true
@@ -143,7 +144,7 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
     ) : (
       <Card className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
         <Spinner className="size-4" />
-        Loading team settings...
+        Loading…
       </Card>
     )
   }
@@ -177,7 +178,7 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
       applySettings(data)
       setName(data.name)
       setAccent(data.portalAccent ?? "")
-      toast.add({ type: "success", title: "Team settings saved" })
+      toast.add({ type: "success", title: "Agency settings saved" })
     } catch (err) {
       toast.add({ type: "error", title: "Couldn't save", description: teamErrorMessage(err, "Please try again.") })
     } finally {
@@ -233,14 +234,14 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
       toast.add({
         type: "success",
         title: `"${current.name}" moved to trash`,
-        description: "You can restore it from Deleted teams below for 30 days.",
+        description: "You can restore it from Deleted agencies below for 30 days.",
       })
       // Its workspaces are suspended now — pick up whichever team becomes active.
       reload()
     } catch (err) {
       toast.add({
         type: "error",
-        title: "Couldn't delete the team",
+        title: "Couldn't delete the agency",
         description: teamErrorMessage(err, "Please try again."),
       })
     } finally {
@@ -272,7 +273,7 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
   return (
     <>
       {!isOwner && (
-        <p className="text-xs text-muted-foreground">Only the team owner can change these settings.</p>
+        <p className="text-xs text-muted-foreground">Only the agency Owner can change these settings.</p>
       )}
 
       <Card className="overflow-hidden p-0">
@@ -292,11 +293,9 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
           )}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
-          <div>
+          <div className="flex items-center gap-1.5">
             <h2 className="text-sm font-semibold text-foreground">Banner</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {UPLOAD_IMAGE_TYPES_LABEL}, up to 10 MB. Cropped to 1500 × 500.
-            </p>
+            <HelpTip topic="Banner" content={`${UPLOAD_IMAGE_TYPES_LABEL}, up to 10 MB. Cropped to 1500 × 500.`} />
           </div>
           {imageButtons("banner", Boolean(current.bannerUrl))}
         </div>
@@ -313,11 +312,9 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
               </div>
             )}
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <h2 className="text-sm font-semibold text-foreground">Logo</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {UPLOAD_IMAGE_TYPES_LABEL}, up to 5 MB. Cropped to a square.
-            </p>
+            <HelpTip topic="Logo" content={`${UPLOAD_IMAGE_TYPES_LABEL}, up to 5 MB. Cropped to a square.`} />
           </div>
           {imageButtons("logo", Boolean(current.logoUrl))}
         </div>
@@ -325,7 +322,7 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
         <form onSubmit={save} className="flex flex-col gap-4 px-5 py-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="team-name" className="text-sm font-medium text-foreground">
-              Team name
+              Agency name
             </label>
             <input
               id="team-name"
@@ -335,13 +332,20 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
               readOnly={!isOwner}
               onChange={(e) => setName(e.target.value)}
             />
-            {isOwner && trimmedName.length === 0 && <p className="text-xs text-destructive">Enter a team name.</p>}
+            {isOwner && trimmedName.length === 0 && <p className="text-xs text-destructive">Enter an agency name.</p>}
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="team-accent" className="text-sm font-medium text-foreground">
-              Client portal colour
-            </label>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="team-accent" className="text-sm font-medium text-foreground">
+                Client portal colour
+              </label>
+              <HelpTip
+                topic="Client portal colour"
+                content="Empty means the default colour."
+                descriptionId="team-accent-help"
+              />
+            </div>
             <div className="flex items-center gap-2">
               <input
                 type="color"
@@ -359,6 +363,8 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
                 maxLength={7}
                 readOnly={!isOwner}
                 spellCheck={false}
+                aria-invalid={accentInvalid || undefined}
+                aria-describedby={accentInvalid ? "team-accent-help team-accent-error" : "team-accent-help"}
                 onChange={(e) => setAccent(e.target.value)}
               />
               {isOwner && accent && (
@@ -367,10 +373,10 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
                 </Button>
               )}
             </div>
-            {accentInvalid ? (
-              <p className="text-xs text-destructive">Use a hex colour like #4f46e5.</p>
-            ) : (
-              <p className="text-xs text-muted-foreground">Empty means the default colour.</p>
+            {accentInvalid && (
+              <p id="team-accent-error" className="text-xs text-destructive">
+                Use a hex colour like #4f46e5.
+              </p>
             )}
           </div>
 
@@ -420,11 +426,12 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
             </h2>
           </div>
           <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div>
-              <p className="text-sm font-semibold text-foreground">Delete this team</p>
-              <p className="mt-0.5 max-w-sm text-xs text-muted-foreground">
-                Moves it to trash for 30 days and suspends all of its workspaces. You can restore it until then.
-              </p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-semibold text-foreground">Delete this agency</p>
+              <HelpTip
+                topic="deleting this agency"
+                content="Moves it to trash for 30 days and suspends all of its folders. You can restore it until then."
+              />
             </div>
             <Button
               variant="outline"
@@ -449,7 +456,7 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
           <DialogHeader>
             <DialogTitle>Delete {current.name}?</DialogTitle>
             <DialogDescription>
-              Every workspace in it is suspended. You can restore the team within 30 days.
+              Every folder in it is suspended. You can restore the agency within 30 days.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-1.5">
@@ -473,7 +480,7 @@ function TeamSettingsPanel({ profileId }: { profileId: string }) {
               disabled={deleting || confirmName !== current.name}
               onClick={handleDelete}
             >
-              {deleting ? "Deleting..." : "Delete team"}
+              {deleting ? "Deleting..." : "Delete agency"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -513,12 +520,12 @@ function DeletedTeamsCard() {
     setRestoringId(team.id)
     try {
       await restoreProfile(team.id)
-      toast.add({ type: "success", title: `"${team.name}" restored`, description: "Its workspaces are back too." })
+      toast.add({ type: "success", title: `"${team.name}" restored`, description: "Its folders are back too." })
       reload()
     } catch (err) {
       toast.add({
         type: "error",
-        title: "Couldn't restore the team",
+        title: "Couldn't restore the agency",
         description: teamErrorMessage(err, "Please try again."),
       })
       setRestoringId(null)
@@ -527,20 +534,21 @@ function DeletedTeamsCard() {
 
   return (
     <Card className="overflow-hidden p-0">
-      <div className="border-b border-border px-5 py-3">
-        <h2 className="text-sm font-semibold text-foreground">Deleted teams</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Teams you own stay here after deletion and can be restored for 30 days.
-        </p>
+      <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
+        <h2 className="text-sm font-semibold text-foreground">Deleted agencies</h2>
+        <HelpTip
+          topic="Deleted agencies"
+          content="Agencies you own stay here after deletion and can be restored for 30 days."
+        />
       </div>
       {error ? (
         <p className="px-5 py-6 text-sm text-destructive">{error}</p>
       ) : !teams ? (
-        <p className="px-5 py-6 text-center text-sm text-muted-foreground">Loading...</p>
+        <p className="px-5 py-6 text-center text-sm text-muted-foreground">Loading…</p>
       ) : teams.length === 0 ? (
         <div className="flex flex-col items-center gap-2 px-5 py-8 text-center">
           <Box className="size-6 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">No deleted teams.</p>
+          <p className="text-sm text-muted-foreground">No deleted agencies.</p>
         </div>
       ) : (
         <div className="flex flex-col divide-y divide-border">

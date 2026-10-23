@@ -129,7 +129,7 @@ export default function TaskColumnCell({
           aria-invalid={error ? true : undefined}
           className="h-7 w-full rounded border border-ring bg-background px-1.5 text-xs outline-none"
         />
-        {error && <span className="truncate text-[11px] text-destructive">{error.message}</span>}
+        {error && <span className="truncate text-xs text-destructive">{error.message}</span>}
       </span>
     )
   }

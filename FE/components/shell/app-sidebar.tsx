@@ -126,11 +126,14 @@ export const NavLink = memo(function NavLink({
     <Link
       href={item.href}
       title={expanded ? undefined : item.label}
+      aria-label={hasBadge ? `${item.label} (${item.badge})` : undefined}
+      // The current page is said (aria-current) and shown by more than colour (semibold), as on the rail.
+      aria-current={isActive ? "page" : undefined}
       className={cn(
         "group/nav-link relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
         !expanded && "justify-center px-0",
         isActive
-          ? "bg-primary/10 text-primary-ink"
+          ? "bg-primary/10 font-semibold text-primary-ink"
           : "text-muted-foreground hover:bg-muted hover:text-foreground"
       )}
     >
@@ -138,13 +141,19 @@ export const NavLink = memo(function NavLink({
       <FadeLabel expanded={expanded} className="flex-1 truncate">
         {item.label}
       </FadeLabel>
+      {/* A neutral counter, not a lime fill (WP3.F, E8): lime stays the view's one action, as on HQ's counters. The
+          link's name carries the real count ("Projects (12)"), so the pill and the collapsed dot are decoration. */}
       {hasBadge &&
         (expanded ? (
-          <span className="flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
+          <span
+            aria-hidden="true"
+            data-slot="nav-counter"
+            className="flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-foreground px-1 text-[11px] font-semibold text-background tabular-nums"
+          >
             {item.badge! > 9 ? "9+" : item.badge}
           </span>
         ) : (
-          <span className="absolute top-1 right-1.5 size-2 rounded-full bg-primary" />
+          <span aria-hidden="true" data-slot="nav-counter" className="absolute top-1 right-1.5 size-2 rounded-full bg-foreground" />
         ))}
     </Link>
   )

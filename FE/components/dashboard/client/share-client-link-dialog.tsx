@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { Check, Copy, Inbox, Link2 } from "lucide-react"
 
 import { formatDateLabel } from "@/lib/format-invitation"
@@ -24,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -64,7 +65,7 @@ function ShareLinkList({
       ) : links === null ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner className="size-4" />
-          Loading links...
+          Loading…
         </div>
       ) : links.length === 0 ? (
         <p className="text-sm text-muted-foreground">No links yet.</p>
@@ -148,6 +149,7 @@ export function ShareClientLinkDialog({
   onUpdated?: (updated: ClientResponse) => void
 }) {
   const { isCopied, copyToClipboard } = useCopyToClipboard()
+  const requestsSwitchId = useId()
   // Optimistic value while the PATCH is in flight; the switch falls back to the
   // `client` prop once the caller has applied the updated client.
   const [pendingAcceptsRequests, setPendingAcceptsRequests] = useState<boolean | null>(null)
@@ -397,22 +399,31 @@ export function ShareClientLinkDialog({
 
         <Separator className="my-5" />
 
-        <label className="flex cursor-pointer items-center justify-between gap-4">
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+        {/* The whole row toggles: the label stretches over it, and the (?) sits above the stretch. */}
+        <div className="relative flex items-center justify-between gap-4">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <label
+              htmlFor={requestsSwitchId}
+              className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground after:absolute after:inset-0"
+            >
               <Inbox className="size-4 text-muted-foreground" />
               Receive requests
-            </span>
-            <span className="text-xs text-muted-foreground">
-              Let {client.name} send new task requests from their portal.
-            </span>
+            </label>
+            <HelpTip
+              topic="Receive requests"
+              content={`Let ${client.name} send new task requests from their portal.`}
+              descriptionId={`${requestsSwitchId}-help`}
+              className="z-10"
+            />
           </span>
           <Switch
+            id={requestsSwitchId}
             checked={acceptsRequests}
             onCheckedChange={handleToggleRequests}
             disabled={pendingAcceptsRequests !== null}
+            aria-describedby={`${requestsSwitchId}-help`}
           />
-        </label>
+        </div>
 
         <Separator className="my-5" />
 

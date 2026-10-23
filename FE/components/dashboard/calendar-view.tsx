@@ -24,6 +24,7 @@ import type { ViewLocation } from "@/lib/api/view-scope"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
+import { ViewScopeLine } from "@/components/dashboard/profile/your-access-card"
 import {
   NoProfile,
   NoWorkspace,
@@ -34,6 +35,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Label } from "@/components/ui/label"
 import {
   Popover,
@@ -281,10 +283,12 @@ export default function CalendarView({ clientId, projectFolderId }: ViewLocation
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-heading text-2xl font-semibold text-foreground">Calendar</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Task deadlines within your access, colored by assignee.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-heading text-2xl font-semibold text-foreground">Calendar</h1>
+            <HelpTip topic="Calendar" content="Task deadlines within your access, colored by assignee." />
+          </div>
+          {/* WP3.E: whose tasks this view covers, from the caller's VIEW_CALENDAR scope (AUDIT 2.9). */}
+          <ViewScopeLine access={access} view="CALENDAR" className="mt-1" />
         </div>
       </div>
 

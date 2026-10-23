@@ -13,18 +13,19 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { ApiError, forgotPassword, resetPassword, verifyOtp } from "@/lib/api"
+import { forgotPassword, resetPassword, verifyOtp } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 
@@ -99,7 +100,7 @@ export default function ForgotPasswordClient() {
       setStep("otp")
       setCountdown(RESEND_COOLDOWN_SECONDS)
     } catch (err) {
-      setApiError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setApiError(apiErrorMessage(err, "Something went wrong. Please try again."))
     } finally {
       setIsLoading(false)
     }
@@ -119,7 +120,7 @@ export default function ForgotPasswordClient() {
       setResetToken(res.data.resetToken)
       setStep("password")
     } catch (err) {
-      setApiError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setApiError(apiErrorMessage(err, "Something went wrong. Please try again."))
     } finally {
       setIsLoading(false)
     }
@@ -133,7 +134,7 @@ export default function ForgotPasswordClient() {
       await forgotPassword({ email: email.trim() })
       setCountdown(RESEND_COOLDOWN_SECONDS)
     } catch (err) {
-      setApiError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setApiError(apiErrorMessage(err, "Something went wrong. Please try again."))
     } finally {
       setIsLoading(false)
     }
@@ -163,7 +164,7 @@ export default function ForgotPasswordClient() {
       await resetPassword({ resetToken, newPassword: password })
       setStep("success")
     } catch (err) {
-      setApiError(err instanceof ApiError ? err.message : "An unexpected error occurred. Please try again.")
+      setApiError(apiErrorMessage(err, "Something went wrong. Please try again."))
     } finally {
       setIsLoading(false)
     }
@@ -174,16 +175,19 @@ export default function ForgotPasswordClient() {
       <div className="flex w-full max-w-5xl flex-col items-center gap-10 lg:flex-row lg:items-center lg:gap-16">
         {/* Left side: step overview */}
         <div className="flex flex-col justify-center lg:w-1/2">
-          <h2 className="mb-2 text-3xl font-bold tracking-tight text-foreground font-heading">
-            Account Recovery
-          </h2>
-          <p className="mb-6 text-muted-foreground">
-            Securely reset your password in three simple steps. We&apos;ll send you a one-time code to
-            verify your email, then you can set a new password for your account.
-          </p>
+          <div className="mb-6 flex items-center gap-1.5">
+            <h2 className="text-3xl font-bold tracking-tight text-foreground font-heading">Account Recovery</h2>
+            <HelpTip
+              topic="Account Recovery"
+              content={[
+                "Securely reset your password in three simple steps.",
+                "We'll send you a one-time code to verify your email, then you can set a new password for your account.",
+              ]}
+            />
+          </div>
           <div className="space-y-4">
             {STEPS.map(({ step: n, title, description }) => (
-              <div key={n} className="flex gap-3">
+              <div key={n} className="flex items-center gap-3">
                 <div
                   className={cn(
                     "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-medium",
@@ -192,9 +196,10 @@ export default function ForgotPasswordClient() {
                 >
                   {n < activeStepNumber ? <CheckIcon className="size-3.5" /> : n}
                 </div>
-                <div>
+                {/* Each step by name; what it asks for waits behind its (?) — the form on the right says it again. */}
+                <div className="flex items-center gap-1.5">
                   <h3 className="font-medium text-foreground">{title}</h3>
-                  <p className="text-sm text-muted-foreground">{description}</p>
+                  <HelpTip topic={title} content={description} />
                 </div>
               </div>
             ))}
@@ -206,11 +211,9 @@ export default function ForgotPasswordClient() {
           <Card className="border border-border bg-card">
             <CardHeader className="border-border">
               <div className="flex items-center justify-between">
-                <div>
+                <div className="flex items-center gap-1.5">
                   <CardTitle className="text-2xl text-foreground">Reset Password</CardTitle>
-                  <CardDescription className="text-muted-foreground">
-                    Secure your account with a new password
-                  </CardDescription>
+                  <HelpTip topic="Reset Password" content="Secure your account with a new password." />
                 </div>
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted">
                   <LockIcon className="h-5 w-5 text-foreground" />
@@ -472,9 +475,9 @@ export default function ForgotPasswordClient() {
                   </div>
                   <div>
                     <h3 className="text-xl font-medium text-foreground">Password Reset Successful</h3>
+                    {/* Security news stays printed; "sign in with your new password" is the button below. */}
                     <p className="mt-2 text-muted-foreground">
-                      Your password has been updated. All other sessions have been signed out — you can
-                      now sign in with your new password.
+                      Your password has been updated. All other sessions have been signed out.
                     </p>
                   </div>
                   <Link href="/login" className={cn("flex w-full items-center justify-center rounded-lg py-2 text-sm font-medium", btnPrimary)}>

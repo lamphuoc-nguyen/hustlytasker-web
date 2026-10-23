@@ -119,7 +119,7 @@ export function LetterAvatar({ label, className }: { label: string; className?: 
     <span
       aria-hidden
       className={cn(
-        "flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-[10px] font-semibold text-secondary-foreground",
+        "flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-xs leading-none font-semibold text-secondary-foreground",
         className
       )}
     >

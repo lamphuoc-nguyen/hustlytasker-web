@@ -81,8 +81,8 @@ describe("clientLinkFailure", () => {
     expect(clientLinkFailure(apiError(1563)).message).toMatch(/only be recreated with Approve & send/)
   })
 
-  it("says the link stays with an admin when the team's permissions say so (1402)", () => {
-    expect(clientLinkFailure(apiError(1402, 403)).message).toMatch(/workspace admin/)
+  it("says the link stays with the folder's Owners and Supervisors when its permissions say so (1402)", () => {
+    expect(clientLinkFailure(apiError(1402, 403)).message).toMatch(/stays with an Owner or Supervisor/)
   })
 
   it("falls back to English for anything else", () => {

@@ -20,6 +20,7 @@ import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspac
 import { cn } from "@/lib/utils"
 import { EmptyDiscussionsIllustration } from "@/components/dashboard/empty-discussions-illustration"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
@@ -49,6 +50,22 @@ const KIND_LABELS: Record<DiscussionChannelKind, string> = {
 
 /** The agency-wide team channel. */
 const GLOBAL_KEY = "global"
+
+/** What each feed holds — in the help tip next to its title. Threads and search also cover what their empty states said. */
+const FEED_DESCRIPTIONS: Record<"threads" | "activity" | "search", string | string[]> = {
+  threads: "When a teammate @mentions you, it shows up here. There are no reply threads yet — mentions are what land here.",
+  activity: "The newest messages across every conversation you can see.",
+  search: ["Messages containing this text, newest first.", "Search looks at message text."],
+}
+/**
+ * The conversation header's tip names the feed itself, so it never shares a name with the Threads/Activity row's (?) in
+ * the left column ("About Threads") while both are on screen.
+ */
+const FEED_TIP_LABELS: Record<"threads" | "activity" | "search", string> = {
+  threads: "About the Threads feed",
+  activity: "About the Activity feed",
+  search: "About search results",
+}
 
 function selectionFrom(channel: string | null, view: string | null, q: string): Selection | null {
   if (channel) return { type: "channel", key: channel }
@@ -236,25 +253,25 @@ export default function DiscussionsView({
           </label>
 
           <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-            <ListItem
+            <HintedListItem
               active={shown.type === "threads"}
               icon={<AtSign className="size-4" />}
               title="Threads"
-              subtitle="Messages that mention you"
+              hint="Messages that mention you"
               onClick={() => select({ type: "threads" })}
             />
-            <ListItem
+            <HintedListItem
               active={shown.type === "activity"}
               icon={<Activity className="size-4" />}
               title="Activity"
-              subtitle="Everything new, all channels"
+              hint="Everything new, all channels"
               onClick={() => select({ type: "activity" })}
             />
-            <ListItem
+            <HintedListItem
               active={channelKey === GLOBAL_KEY}
               icon={<Globe className="size-4" />}
               title="Global"
-              subtitle="Everyone on the team"
+              hint="Everyone on the team"
               unread={unreadByKey.get(GLOBAL_KEY) ?? 0}
               onClick={() => select({ type: "channel", key: GLOBAL_KEY })}
             />
@@ -271,7 +288,7 @@ export default function DiscussionsView({
 
             {/* With nothing written anywhere yet, the Brands tree below is where to start — no empty heading above it. */}
             {!(channels?.length === 0 && brandTree.length > 0 && !needle) && (
-              <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+              <p className="mt-2 px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Conversations
               </p>
             )}
@@ -302,7 +319,7 @@ export default function DiscussionsView({
 
             {brandTree.length > 0 && (
               <>
-                <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <p className="mt-2 px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                   Brands
                 </p>
                 {brandTree.map((brand) => {
@@ -343,7 +360,7 @@ export default function DiscussionsView({
 
             {startable.length > 0 && (
               <>
-                <p className="mt-2 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <p className="mt-2 px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                   Start a conversation
                 </p>
                 {startable.map((s) => (
@@ -382,26 +399,21 @@ export default function DiscussionsView({
               <ArrowLeft className="size-4" />
             </Button>
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-base font-semibold">
-                {header
-                  ? header.title
-                  : shown.type === "threads"
-                    ? "Threads"
-                    : shown.type === "activity"
-                      ? "Activity"
-                      : `Search: “${shown.type === "search" ? shown.q : ""}”`}
-              </h2>
-              {header ? (
-                <AudienceChip kind={header.kind} guestsCanSee={header.guestsCanSee} />
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  {shown.type === "threads"
-                    ? "Where teammates mentioned you. There are no reply threads yet — mentions are what land here."
-                    : shown.type === "activity"
-                      ? "The newest messages across every conversation you can see."
-                      : "Messages containing this text, newest first."}
-                </p>
-              )}
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h2 className="truncate text-base font-semibold">
+                  {header
+                    ? header.title
+                    : shown.type === "threads"
+                      ? "Threads"
+                      : shown.type === "activity"
+                        ? "Activity"
+                        : `Search: “${shown.type === "search" ? shown.q : ""}”`}
+                </h2>
+                {shown.type !== "channel" && (
+                  <HelpTip label={FEED_TIP_LABELS[shown.type]} content={FEED_DESCRIPTIONS[shown.type]} align="start" />
+                )}
+              </div>
+              {header && <AudienceChip kind={header.kind} guestsCanSee={header.guestsCanSee} />}
             </div>
           </header>
 
@@ -455,10 +467,13 @@ function ChannelIcon({ kind }: { kind: DiscussionChannelKind }) {
   return <Lock className="size-4" />
 }
 
-/** Who reads the channel — said where people write, so internal talk doesn't land in a client's conversation. */
+/**
+ * Who reads the channel — said where people write, so internal talk doesn't land in a client's conversation. The chip
+ * (the audience) stays in view; the sentence spelling it out is in the tip next to it.
+ */
 function AudienceChip({ kind, guestsCanSee }: { kind: DiscussionChannelKind; guestsCanSee: boolean }) {
   return (
-    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       <span
         className={cn(
           "flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium",
@@ -468,14 +483,20 @@ function AudienceChip({ kind, guestsCanSee }: { kind: DiscussionChannelKind; gue
         {guestsCanSee ? <Eye className="size-3" /> : <Lock className="size-3" />}
         {guestsCanSee ? "Guests can see" : kind === "DIRECT" ? "Private" : "Team only"}
       </span>
-      {guestsCanSee
-        ? "The client reads and replies on their portal."
-        : kind === "DIRECT"
-          ? "Just the two of you."
-          : kind === "GLOBAL"
-            ? "Everyone on the team reads this; clients and guests never do."
-            : "Clients and guests never see this channel."}
-    </p>
+      <HelpTip
+        label="About who reads this conversation"
+        align="start"
+        content={
+          guestsCanSee
+            ? "The client reads and replies on their portal."
+            : kind === "DIRECT"
+              ? "Just the two of you."
+              : kind === "GLOBAL"
+                ? "Everyone on the team reads this; clients and guests never do."
+                : "Clients and guests never see this channel."
+        }
+      />
+    </div>
   )
 }
 
@@ -523,12 +544,67 @@ function ListItem({
         </span>
       </span>
       {unread > 0 && (
-        <span className="mt-0.5 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
+        <span className="mt-0.5 rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground">
           {unread > 99 ? "99+" : unread}
           <span className="sr-only"> unread</span>
         </span>
       )}
     </button>
+  )
+}
+
+/**
+ * One of the fixed rows at the top (Threads, Activity, Global): its name, with the one-line hint of what it holds behind
+ * a (?) after the name. The name's button stretches over the row, and the (?) sits above the stretch, so a press on it
+ * never switches the conversation.
+ */
+function HintedListItem({
+  active,
+  icon,
+  title,
+  hint,
+  unread = 0,
+  onClick,
+}: {
+  active: boolean
+  icon: React.ReactNode
+  title: string
+  hint: string
+  unread?: number
+  onClick: () => void
+}) {
+  return (
+    <div
+      className={cn(
+        "relative flex w-full items-center gap-2.5 rounded-lg px-2 py-2 transition-colors has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-ring/50",
+        active ? "bg-primary/10" : "hover:bg-muted"
+      )}
+    >
+      <span className={cn("shrink-0", active ? "text-primary" : "text-muted-foreground")}>{icon}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onClick}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "truncate text-left text-sm outline-none after:absolute after:inset-0 after:rounded-lg",
+            active || unread > 0 ? "font-semibold" : "font-medium"
+          )}
+        >
+          {title}
+          {unread > 0 && <span className="sr-only">, {unread} unread</span>}
+        </button>
+        <HelpTip topic={title} content={hint} className="z-10" />
+      </span>
+      {unread > 0 && (
+        <span
+          aria-hidden="true"
+          className="rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground"
+        >
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -563,13 +639,13 @@ function TreeRow({
       )}
     >
       {avatar ? (
-        <LetterAvatar label={label} className="size-5 text-[10px]" />
+        <LetterAvatar label={label} className="size-5" />
       ) : (
         <Folder className="size-3.5 shrink-0" aria-hidden="true" />
       )}
       <span className={cn("min-w-0 flex-1 truncate", unread > 0 && "font-semibold text-foreground")}>{label}</span>
       {unread > 0 && (
-        <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
+        <span className="rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground">
           {unread > 99 ? "99+" : unread}
           <span className="sr-only"> unread</span>
         </span>
@@ -646,13 +722,12 @@ function FeedPane({
         <p className="text-base font-semibold">
           {selection.type === "threads" ? "No mentions yet" : selection.type === "activity" ? "No messages yet" : "No matches"}
         </p>
-        <p className="text-xs text-muted-foreground">
-          {selection.type === "threads"
-            ? "When a teammate @mentions you, it shows up here."
-            : selection.type === "activity"
-              ? "Start a conversation from the search box on the left."
-              : "Try other words — search looks at message text."}
-        </p>
+        {/* The headline and, where there is one, what to do next. What the feed holds is in its title's tip. */}
+        {selection.type !== "threads" && (
+          <p className="text-xs text-muted-foreground">
+            {selection.type === "activity" ? "Start a conversation from the search box on the left." : "Try other words."}
+          </p>
+        )}
       </div>
     )
   }
@@ -670,7 +745,7 @@ function FeedPane({
               <ChannelIcon kind={channel.kind} />
               {channel.title}
             </button>
-            {channel.guestsCanSee && <span className="rounded bg-amber-500/15 px-1 text-[10px]">Client</span>}
+            {channel.guestsCanSee && <span className="rounded bg-amber-500/15 px-1 text-xs">Client</span>}
             <span aria-hidden>·</span>
             <span className="font-medium text-foreground/80">{authorName(message)}</span>
             <span aria-hidden>·</span>

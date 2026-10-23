@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Plus, Trash2, Wallet } from "lucide-react"
 
 import { formatInvoiceTotal, formatUsd } from "@/lib/format-money"
@@ -17,6 +17,7 @@ import type { ClientResponse, InvoiceResponse, PaymentResponse, RecordPaymentReq
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import { formatInvoiceStatus } from "@/components/dashboard/client/create-invoice-dialog"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
@@ -29,10 +30,10 @@ const METHODS = ["Bank transfer", "PayPal", "Wise", "Card", "Cash", "Other"]
 // (lib/api-error-messages.ts) doesn't list; 1362 lives here because the backend also uses it for a project's link limit.
 const PAYMENT_ERROR_MESSAGES: Record<number, string> = {
   1206: "Enter an amount above zero.",
-  1207: "This client isn't active in this workspace anymore.",
+  1207: "This client isn't active in this folder anymore.",
   1210: "That payment was already deleted.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
   1362: "That invoice isn't one of this client's. Pick another one.",
 }
 
@@ -100,6 +101,7 @@ export default function ClientPaymentsPanel({
    */
   reloadInvoices: () => Promise<InvoiceResponse[] | null>
 }) {
+  const invoiceFieldId = useId()
   const [payments, setPayments] = useState<PaymentResponse[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -273,9 +275,25 @@ export default function ClientPaymentsPanel({
                 className={inputClass}
               />
             </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              For invoice (optional)
-              <select value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} disabled={saving} className={inputClass}>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-1.5">
+                <label htmlFor={invoiceFieldId} className="text-xs font-medium text-muted-foreground">
+                  For invoice (optional)
+                </label>
+                <HelpTip
+                  topic="For invoice"
+                  content="The invoice is marked paid once its payments cover the total due."
+                  descriptionId={`${invoiceFieldId}-help`}
+                />
+              </div>
+              <select
+                id={invoiceFieldId}
+                value={invoiceId}
+                onChange={(e) => setInvoiceId(e.target.value)}
+                disabled={saving}
+                aria-describedby={`${invoiceFieldId}-help`}
+                className={inputClass}
+              >
                 <option value="">No specific invoice</option>
                 {openInvoices.map((invoice) => (
                   <option key={invoice.id} value={invoice.id}>
@@ -283,7 +301,7 @@ export default function ClientPaymentsPanel({
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
               Method (optional)
               <select value={method} onChange={(e) => setMethod(e.target.value)} disabled={saving} className={inputClass}>
@@ -306,11 +324,6 @@ export default function ClientPaymentsPanel({
               />
             </label>
           </div>
-          {invoiceId && (
-            <p className="text-xs text-muted-foreground">
-              The invoice is marked paid once its payments cover the total due.
-            </p>
-          )}
           {formError && <p className="text-sm text-destructive">{formError}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={resetForm}>
@@ -327,7 +340,7 @@ export default function ClientPaymentsPanel({
       {loadError && !sorted ? (
         <p className="py-4 text-center text-sm text-destructive">{loadError}</p>
       ) : !sorted ? (
-        <p className="py-4 text-center text-sm text-muted-foreground">Loading payments...</p>
+        <p className="py-4 text-center text-sm text-muted-foreground">Loading…</p>
       ) : sorted.length === 0 ? (
         <p className="py-4 text-center text-sm text-muted-foreground">No payments recorded for {client.name} yet.</p>
       ) : (
@@ -347,7 +360,7 @@ export default function ClientPaymentsPanel({
               return (
                 <div key={payment.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                       <Wallet className="size-4" />
                     </span>
                     <div className="min-w-0">

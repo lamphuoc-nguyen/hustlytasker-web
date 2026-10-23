@@ -29,6 +29,7 @@ import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { HelpTip } from "@/components/ui/help-tip"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import {
   Select,
@@ -390,10 +391,16 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
               <DollarSign className="size-5" />
             </span>
-            <h1 className="font-heading text-2xl font-semibold text-foreground">Financial Report</h1>
+            <div className="flex items-center gap-1.5">
+              <h1 className="font-heading text-2xl font-semibold text-foreground">Financial Report</h1>
+              <HelpTip
+                topic="Financial Report"
+                content="Revenue is each task's job price in USD. Wages, profit and trends over time aren't available in reports yet."
+              />
+            </div>
           </div>
           <ReportScopeNote scope={period.scope} className="mt-2 text-xs text-muted-foreground" />
           {current && (
@@ -448,7 +455,7 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
       ) : !current ? (
         <Card className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
           <Spinner className="size-4" />
-          Loading the report...
+          Loading…
         </Card>
       ) : (
         <>
@@ -470,12 +477,14 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
             </StatCard>
           </div>
 
-          <p className="text-xs text-muted-foreground">
-            Revenue is each task&apos;s job price in USD
-            {unpriced > 0 ? ` — ${unpriced} ${unpriced === 1 ? "task has" : "tasks have"} no price yet` : ""}. Wages,
-            profit and trends over time aren&apos;t available in reports yet.
-            {current.truncated ? " Only the first 5,000 tasks are included." : ""}
-          </p>
+          {/* What the figures leave out stays in view; what revenue means waits behind the title's (?). */}
+          {(unpriced > 0 || current.truncated) && (
+            <p className="text-xs text-muted-foreground">
+              {unpriced > 0 ? `${unpriced} ${unpriced === 1 ? "task has" : "tasks have"} no price yet.` : ""}
+              {unpriced > 0 && current.truncated ? " " : ""}
+              {current.truncated ? "Only the first 5,000 tasks are included." : ""}
+            </p>
+          )}
 
           <Card className="overflow-hidden p-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">

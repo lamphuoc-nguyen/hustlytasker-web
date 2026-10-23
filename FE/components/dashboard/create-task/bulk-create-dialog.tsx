@@ -76,6 +76,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "@/components/ui/toast"
@@ -96,6 +97,8 @@ const usdFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 })
 const selectTriggerClassName =
   "h-10 w-full justify-between rounded-lg border-border px-3 text-sm font-normal text-foreground data-placeholder:text-muted-foreground"
 
+/** What the form does — behind the (?) after its title, and still the dialog's description for screen readers. */
+const SEVERAL_TASKS_HELP = "Everything below is shared by every task — one task per name in the list."
 
 interface BulkCreateFormProps extends BulkCreateProps {
   /** VQ-20 — see createTaskDraftKey; null while the user isn't loaded (nothing saved then). */
@@ -150,13 +153,17 @@ function Section({
   icon: Icon,
   title,
   hint,
+  help,
   action,
   children,
   className,
 }: {
   icon: React.ComponentType<{ className?: string }>
   title: string
+  /** A visible instruction under the title ("Paste the video names — one per line"). */
   hint?: string
+  /** What the section does — behind a (?) after the title. */
+  help?: string
   action?: React.ReactNode
   children: React.ReactNode
   className?: string
@@ -169,7 +176,10 @@ function Section({
             <Icon className="size-3.5" />
           </span>
           <div className="min-w-0">
-            <h3 className="text-xs font-semibold tracking-wider text-foreground uppercase">{title}</h3>
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold tracking-wider text-foreground uppercase">{title}</h3>
+              {help && <HelpTip topic={title} content={help} />}
+            </div>
             {hint && <p className="truncate text-xs text-muted-foreground">{hint}</p>}
           </div>
         </div>
@@ -341,6 +351,8 @@ function BulkCreateForm({
   const rate = vndPerUnit(useExchangeRates(), "USD")
   const revenue = usd * (rate ?? 0)
   const editorShare = revenue > 0 && wage > 0 ? (wage / revenue) * 100 : null
+  // Same warning as the Pricing popover on a task: the editor would be paid more than the client pays.
+  const overpaid = editorShare !== null && wage > revenue
 
   const scopeLabel = useMemo(() => {
     if (!scope) return null
@@ -405,11 +417,11 @@ function BulkCreateForm({
   return (
     <>
       <div className="flex items-start justify-between gap-3 p-5 pb-4">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5">
           <DialogTitle>Create several tasks</DialogTitle>
-          <DialogDescription className="mt-0.5 text-xs">
-            Everything below is shared by every task — one task per name in the list.
-          </DialogDescription>
+          <HelpTip topic="Create several tasks" content={SEVERAL_TASKS_HELP} />
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{SEVERAL_TASKS_HELP}</DialogDescription>
         </div>
         <DialogClose
           aria-label="Close"
@@ -553,7 +565,7 @@ function BulkCreateForm({
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">Exchange rate</dt>
                 <dd className="text-foreground tabular-nums">
-                  {rate ? `1 USD = ${formatVnd(rate)}` : "Loading today's rate…"}
+                  {rate ? `1 USD = ${formatVnd(rate)}` : "Loading…"}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
@@ -562,10 +574,11 @@ function BulkCreateForm({
               </div>
               {editorShare !== null && <EditorShareRow share={editorShare} />}
             </dl>
+            {overpaid && <p className="text-xs text-destructive">The editor is paid more than the client pays for this task.</p>}
           </Section>
         </div>
 
-        <Section icon={Link2} title="Resources & notes" hint="Copied onto every task">
+        <Section icon={Link2} title="Resources & notes" help="Copied onto every task.">
           <TagChips workspaceId={workspaceId} selected={tagIds} onChange={setTagIds} />
           <div className="grid gap-3 sm:grid-cols-2">
             {RESOURCE_SLOTS.map(slot => <ResourceSlotEditor key={slot} slot={slot} label={TASK_PROPERTY_LABELS[slot]}
@@ -606,7 +619,7 @@ function BulkCreateForm({
           hint="Paste the video names — one per line"
           action={
             titles.length > 0 && (
-              <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground tabular-nums">
+              <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground tabular-nums">
                 {titles.length} {kind === "DOCUMENT" ? "doc" : "video"}
                 {titles.length === 1 ? "" : "s"}
               </span>

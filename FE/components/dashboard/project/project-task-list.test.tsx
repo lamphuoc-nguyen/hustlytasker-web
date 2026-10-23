@@ -1,14 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
 
 import ProjectTaskList, {
   ALL_LIST_COLUMNS,
   GLOBAL_LIST_COLUMNS,
   LIST_COLUMN_LABELS,
+  openFeedbackText,
   type ProjectTaskListProps,
 } from "@/components/dashboard/project/project-task-list"
-import type { TaskListItemResponse } from "@/lib/api"
-import { ApiError, updateTask, updateTaskPricing } from "@/lib/api"
+import { useTaskListColumns } from "@/components/dashboard/project/use-task-list-columns"
+import type { TaskListItemResponse, TaskMediaSummaryResponse, WorkspaceSettingsResponse } from "@/lib/api"
+import { ApiError, getWorkspaceSettings, updateTask, updateTaskPricing } from "@/lib/api"
+import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { saveTaskPricing } from "@/lib/task-pricing"
 import { getTaskColumns } from "@/lib/api/tasks"
 
@@ -18,8 +21,25 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api")>(),
   updateTaskPricing: vi.fn(),
   updateTask: vi.fn(),
+  getWorkspaceSettings: vi.fn(),
   getExchangeRates: vi.fn(async () => ({ data: { live: false, rates: [{ code: "USD", vnd: 25000 }, { code: "VND", vnd: 1 }] } })),
 }))
+
+// The Details panel itself is WP0.6's (and tested there); here it only has to open in its Sheet and show what the
+// row handed it.
+vi.mock("@/components/dashboard/task-details/task-details-panel", async () => {
+  const { SheetContent, SheetTitle } = await import("@/components/ui/sheet")
+  return {
+    TaskDetailsPanel: (panel: { title: string; shownElsewhere?: readonly string[]; place?: unknown; context: { canManage: boolean; canViewMoney: boolean } }) => (
+      <SheetContent>
+        <SheetTitle>{panel.title}</SheetTitle>
+        <p data-testid="details-shown">{(panel.shownElsewhere ?? []).join(",")}</p>
+        <p data-testid="details-context">{`manage=${panel.context.canManage} money=${panel.context.canViewMoney}`}</p>
+        <p data-testid="details-place">{JSON.stringify(panel.place ?? null)}</p>
+      </SheetContent>
+    ),
+  }
+})
 
 function task(id: string, status: string, title = id): TaskListItemResponse {
   return {
@@ -99,8 +119,17 @@ const toggleFor = (title: string) => screen.getByLabelText(new RegExp(`^(Collaps
 /** The grid — header or row — that `el` sits in. Its children are the cells, one per column track. */
 const gridOf = (el: HTMLElement) => el.closest("[style*='grid-template-columns']") as HTMLElement
 
+/**
+ * The status pill in a cell: the read-only chip (a locked cell also holds its lock and the reason's hidden
+ * description), or the status menu's trigger dressed as the same chip.
+ */
+const chipIn = (cell: HTMLElement) =>
+  (cell.querySelector<HTMLElement>('[data-slot="status-chip"]') ?? cell.querySelector<HTMLElement>('[role="combobox"]'))!
+
 beforeEach(() => {
   vi.mocked(getTaskColumns).mockReset().mockResolvedValue({ data: { columns: [], values: [] } } as never)
+  // Unknown review switches unless a test says otherwise: chips at a review decision then omit the name.
+  vi.mocked(getWorkspaceSettings).mockReset().mockRejectedValue(new Error("not loaded in this test"))
   vi.mocked(updateTask).mockReset().mockResolvedValue({ data: {} } as never)
   vi.mocked(updateTaskPricing).mockReset().mockResolvedValue({ code: 200, message: "OK", data: {} as never })
   localStorage.clear()
@@ -332,6 +361,35 @@ describe("ProjectTaskList", () => {
     expect(getTaskColumns).toHaveBeenCalledWith("other-folder", 10)
   })
 
+  it("reads the columns of its projects again when the page says they changed (BUG-S3-011)", async () => {
+    const stale = { id: "c1", clientId: 10, name: "GPT-QA-Platform", type: "TEXT", options: [], sortOrder: 0 }
+    vi.mocked(getTaskColumns).mockResolvedValue({ data: { columns: [stale], values: [] } } as never)
+    const base = { tasks: [task("first", WAITING)], workspaceId: null,
+      placeOf: () => ({ brand: { id: 1, name: "Jacob" }, project: { id: 10, name: "Project" }, subfolder: null }) }
+    const { rerender } = render(<ProjectTaskList {...props({ ...base, columnsRevision: 0 })} />)
+    await waitFor(() => expect(screen.getByText("GPT-QA-Platform")).toBeInTheDocument())
+
+    // The column is deleted: the page's own copy is empty and its counter moved.
+    vi.mocked(getTaskColumns).mockResolvedValue({ data: { columns: [], values: [] } } as never)
+    rerender(<ProjectTaskList {...props({ ...base, columnsRevision: 1 })} />)
+    await waitFor(() => expect(screen.queryByText("GPT-QA-Platform")).not.toBeInTheDocument())
+  })
+
+  it("offers 'Add a column' only to someone the server lets write columns (BUG-S3-010)", () => {
+    const { rerender } = render(<ProjectTaskList {...props({ onAddColumn: vi.fn(), canEditColumns: true })} />)
+    expect(screen.getByRole("button", { name: "Add a column" })).toBeInTheDocument()
+
+    // A Supervisor who is not an agency Owner/Admin: the server answers 403 to every column write.
+    rerender(<ProjectTaskList {...props({ onAddColumn: vi.fn(), canEditColumns: false })} />)
+    expect(screen.queryByRole("button", { name: "Add a column" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Column options" })).toBeInTheDocument()
+  })
+
+  it("keeps the old rule when the page does not say: a manager may add a column", () => {
+    render(<ProjectTaskList {...props({ onAddColumn: vi.fn() })} />)
+    expect(screen.getByRole("button", { name: "Add a column" })).toBeInTheDocument()
+  })
+
   it("puts every stage of the pipeline on the list, empty ones included", () => {
     render(<ProjectTaskList {...props()} />)
     for (const title of [
@@ -449,6 +507,8 @@ describe("ProjectTaskList", () => {
   it("says so plainly when nothing matches, instead of showing seven empty stages", () => {
     render(<ProjectTaskList {...props({ tasks: [] })} />)
     expect(screen.getByText("No tasks match.")).toBeInTheDocument()
+    // WP3.D: the design system's Empty, not a hand-made line.
+    expect(screen.getByText("No tasks match.").closest('[data-slot="empty"]')).not.toBeNull()
     expect(screen.queryByLabelText(/^(Collapse|Expand) Approved$/)).not.toBeInTheDocument()
   })
 })
@@ -483,6 +543,19 @@ describe("ProjectTaskList — status automation v2 (spec §10)", () => {
     expect(within(statusCell("theirs")).queryByRole("combobox")).not.toBeInTheDocument()
   })
 
+  it("S3B-002: the menu shows the current status first, as the selected entry; picking it sends nothing", async () => {
+    const onSetStatus = vi.fn()
+    render(<ProjectTaskList {...props({ canManage: false, moveActor: editor, onSetStatus, tasks: [mine("mine", IN_PROGRESS)] })} />)
+    fireEvent.click(within(statusCell("mine")).getByRole("combobox"))
+    const options = await screen.findAllByRole("option")
+    expect(options[0]).toHaveTextContent("In progress")
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+    // Only the entry for the status it already has is marked: every other entry is a real move.
+    expect(options.slice(1).some((option) => option.textContent === "In progress")).toBe(false)
+    fireEvent.click(options[0])
+    expect(onSetStatus).not.toHaveBeenCalled()
+  })
+
   it("locks an editor's status menu while T4 is on, and says why", () => {
     render(
       <ProjectTaskList
@@ -490,10 +563,10 @@ describe("ProjectTaskList — status automation v2 (spec §10)", () => {
       />
     )
     expect(within(statusCell("mine")).queryByRole("combobox")).not.toBeInTheDocument()
-    expect(within(statusCell("mine")).getByText("In progress")).toHaveAttribute(
-      "title",
-      "Your agency locked status changes for editors. Use Start, Submit for review or Confirm fix done."
-    )
+    // CO-14: the reason sits behind a lock after the chip (keyboard-reachable), never only in a title=.
+    const reason = "Your agency locked status changes for editors. Use Start, Submit for review or Confirm fix done."
+    expect(within(statusCell("mine")).getByRole("button", { name: "Why the status is locked" })).toHaveAccessibleDescription(reason)
+    expect(statusCell("mine").querySelector("[title]")).toBeNull()
   })
 
   it("leaves an editor's Overdue and with-the-client tasks to a manager", () => {
@@ -504,10 +577,44 @@ describe("ProjectTaskList — status automation v2 (spec §10)", () => {
     )
     expect(within(statusCell("late")).queryByRole("combobox")).not.toBeInTheDocument()
     expect(within(statusCell("sent")).queryByRole("combobox")).not.toBeInTheDocument()
-    expect(within(statusCell("sent")).getByText("Sent to client")).toHaveAttribute(
-      "title",
+    expect(within(statusCell("sent")).getByRole("button", { name: "Why the status is locked" })).toHaveAccessibleDescription(
       "This task is with the client. A manager moves it from here."
     )
+    expect(statusCell("sent").querySelector("[title]")).toBeNull()
+  })
+
+  it("CO-14: the lock opens its reason as a tip (a tap toggles it), and the chip keeps it as its description", async () => {
+    render(
+      <ProjectTaskList
+        {...props({ canManage: false, moveActor: editor, tasks: [mine("sent", SENT)] })}
+      />
+    )
+    const reason = "This task is with the client. A manager moves it from here."
+    const cell = statusCell("sent")
+    // The chip itself says the status; its wrapper carries the reason as the description.
+    expect(chipIn(cell)).toHaveTextContent(/^Sent to client$/)
+    expect(chipIn(cell).parentElement).toHaveAccessibleDescription(reason)
+    // No per-row text: the reason isn't printed until asked for.
+    expect(within(cell).getByText(reason)).not.toBeVisible()
+
+    const lock = within(cell).getByRole("button", { name: "Why the status is locked" })
+    fireEvent.pointerDown(lock, { pointerType: "touch" })
+    fireEvent.click(lock)
+    expect(await screen.findByText(reason, { selector: '[data-slot="tooltip-content"]' })).toBeInTheDocument()
+  })
+
+  it("CO-14: an editable status, or a read-only one with nothing to say, has no lock", () => {
+    render(
+      <ProjectTaskList
+        {...props({
+          canManage: false,
+          moveActor: editor,
+          tasks: [mine("mine", IN_PROGRESS), { ...task("theirs", IN_PROGRESS), assigneeId: "ed-2" }],
+        })}
+      />
+    )
+    expect(within(statusCell("mine")).queryByRole("button", { name: "Why the status is locked" })).toBeNull()
+    expect(within(statusCell("theirs")).queryByRole("button", { name: "Why the status is locked" })).toBeNull()
   })
 
   it("shows the server's overdue flag, not one worked out from the deadline", () => {
@@ -546,7 +653,7 @@ describe("ProjectTaskList — status automation v2 (spec §10)", () => {
 })
 
 describe("ProjectTaskList — Period column (payroll period round C)", () => {
-  it("is offered, hidden by default (not in the project or Global View defaults)", () => {
+  it("is offered, and shows only when the page passes it (it is a D10 default now: use-task-list-columns.test)", () => {
     expect(ALL_LIST_COLUMNS).toContain("period")
     expect(GLOBAL_LIST_COLUMNS).toContain("period")
     expect(LIST_COLUMN_LABELS.period).toBe("Period")
@@ -569,5 +676,392 @@ describe("ProjectTaskList — Period column (payroll period round C)", () => {
     expect(screen.getByLabelText("Resize Period")).toBeInTheDocument()
     expect(stage("In Progress").getByText("October 2026")).toBeInTheDocument()
     expect(stage("In Progress").getByText("No period")).toBeInTheDocument()
+  })
+})
+
+describe("ProjectTaskList — one status language and the D10 columns (WP1.B)", () => {
+  const A3 = "Đang sửa feedback (nội bộ)"
+  const A5 = "Đã gửi video (khách)"
+  const A6 = "Đã nhận feedback (khách)"
+  const A7 = "Đã sửa feedback (khách)"
+  const member = (userId: string, displayName: string, role = "MEMBER"): WorkspaceMemberRow => ({
+    userId, displayName, username: null, avatarUrl: null, role: role as WorkspaceMemberRow["role"],
+  })
+  const roster = [member("ed-1", "Dang"), member("linh", "Linh"), member("mai", "Mai", "ADMIN"), member("owner", "Olivia", "OWNER")]
+  // Every switch the turn words read, as a board member gets them (WorkspaceSettingsServiceImpl: any member may read).
+  const SWITCHES = {
+    workspaceId: "ws-1",
+    extendedEditorPermissions: false,
+    supervisorReviewEveryRound: false,
+    moveOnClientChanges: true,
+    moveToReviewWhenReady: false,
+    autoSubmitRevisedVersions: false,
+  } as WorkspaceSettingsResponse
+  const rows: TaskListItemResponse[] = [
+    { ...task("a6", A6), assigneeId: "ed-1", managerId: "mai", clientChangesOpen: true },
+    { ...task("a3", A3), assigneeId: "linh", managerId: "mai" },
+    { ...task("a7", A7), assigneeId: "ed-1", managerId: "mai" },
+    { ...task("a5", A5), assigneeId: "ed-1", managerId: "mai", clientChangesOpen: false },
+    task("waiting", WAITING),
+  ]
+  const editorActor = { isAdmin: false, userId: "ed-1", editorsLocked: false }
+  const statusCell = (title: string) => {
+    const header = gridOf(screen.getByLabelText("Resize Task"))
+    const statusAt = [...header.children].findIndex((c) => c.textContent?.trim() === "Status")
+    return gridOf(screen.getByText(title)).children[statusAt] as HTMLElement
+  }
+  const summary = (over: Partial<TaskMediaSummaryResponse> = {}): TaskMediaSummaryResponse => ({
+    taskId: "t", outputCount: 1, latestVersion: 3, playbackId: null, thumbnailToken: null, durationMs: null,
+    openFeedbackCount: 2, outputs: [], ...over,
+  })
+
+  describe("status chips say the exact status and who acts next (D9)", () => {
+    // The same rows for an Editor (testeditor), the task's Manager, and an Owner who is not its Manager (testuser).
+    // Turn rules: lib/task-turn.ts (TaskStatusCatalog); A7's name depends on the board's extendedEditorPermissions.
+    it.each([
+      {
+        viewer: "the editor", currentUserId: "ed-1", canManage: false, moveActor: editorActor,
+        a6: "Client requested changes · with you", a7: "Client feedback fixed · with Mai",
+      },
+      {
+        viewer: "the task's Manager", currentUserId: "mai", canManage: true, moveActor: { isAdmin: true, userId: "mai", editorsLocked: false },
+        a6: "Client requested changes · with Dang", a7: "Client feedback fixed · with you",
+      },
+      {
+        viewer: "an Owner who is not its Manager", currentUserId: "owner", canManage: true, moveActor: { isAdmin: true, userId: "owner", editorsLocked: false },
+        a6: "Client requested changes · with Dang", a7: "Client feedback fixed · with Mai",
+      },
+    ])("for $viewer", async ({ currentUserId, canManage, moveActor, a6, a7 }) => {
+      vi.mocked(getWorkspaceSettings).mockResolvedValue({ data: SWITCHES } as never)
+      render(<ProjectTaskList {...props({ tasks: rows, members: roster, currentUserId, canManage, moveActor, columns: ["status", "due"] })} />)
+      await waitFor(() => expect(statusCell("a7")).toHaveTextContent(a7))
+      expect(statusCell("a6")).toHaveTextContent(a6)
+      expect(statusCell("a3")).toHaveTextContent("Fixing internal feedback · with Linh")
+      // No Manager on the task: "a manager", never a guessed name.
+      expect(statusCell("waiting")).toHaveTextContent("Waiting to assign · with a manager")
+      // Sent to client on a server without B1's clientApproved: the list can't tell "waiting" from "approved".
+      expect(chipIn(statusCell("a5"))).toHaveTextContent(/^Sent to client$/)
+    })
+
+    // B1 (CO-17): the server says whether the client approved, so Sent to client names who acts next.
+    it.each([
+      { viewer: "the editor", currentUserId: "ed-1", canManage: false, approved: "Sent to client · with Mai" },
+      { viewer: "the task's Manager", currentUserId: "mai", canManage: true, approved: "Sent to client · with you" },
+      { viewer: "an Owner who is not its Manager", currentUserId: "owner", canManage: true, approved: "Sent to client · with Mai" },
+    ])("B1, for $viewer: approved → a manager's turn; not yet → the client's", ({ currentUserId, canManage, approved }) => {
+      const sent = (id: string, extra: Partial<TaskListItemResponse>) =>
+        ({ ...task(id, A5), assigneeId: "ed-1", managerId: "mai", clientChangesOpen: false, ...extra }) as TaskListItemResponse
+      render(<ProjectTaskList {...props({
+        tasks: [
+          sent("approved", { clientApproved: true }),
+          sent("waiting-client", { clientApproved: false }),
+          sent("no-manager", { clientApproved: true, managerId: null }),
+          sent("changes", { clientApproved: false, clientChangesOpen: true }),
+        ],
+        members: roster, currentUserId, canManage, columns: ["status"],
+      })} />)
+      expect(statusCell("approved")).toHaveTextContent(approved)
+      expect(statusCell("waiting-client")).toHaveTextContent("Sent to client · with the client")
+      expect(statusCell("no-manager")).toHaveTextContent("Sent to client · with a manager")
+      // C2 off: the request is marked and the status stays — the fix is the editor's.
+      expect(statusCell("changes")).toHaveTextContent(currentUserId === "ed-1" ? "Sent to client · with you" : "Sent to client · with Dang")
+    })
+
+    it("omits the name at a review decision while the board's switches are unknown", () => {
+      render(<ProjectTaskList {...props({ tasks: rows, members: roster, currentUserId: "ed-1", canManage: false, moveActor: editorActor, columns: ["status"] })} />)
+      expect(chipIn(statusCell("a7"))).toHaveTextContent(/^Client feedback fixed$/)
+      // Turns that don't depend on the switches still show.
+      expect(statusCell("a6")).toHaveTextContent("Client requested changes · with you")
+    })
+
+    it("paints the chip in its stage's hue — the same stage as the group the row sits in", () => {
+      render(<ProjectTaskList {...props({ tasks: rows, members: roster, currentUserId: "ed-1", canManage: false, moveActor: editorActor, columns: ["status"] })} />)
+      const chip = statusCell("a6").querySelector('[data-slot="status-chip"]') as HTMLElement
+      expect(chip).toHaveAttribute("data-stage", "revisions")
+      expect(chip.className).toContain("text-orange-800")
+      const group = chip.closest("section") as HTMLElement
+      expect(group).toHaveAttribute("aria-label", "In Revisions")
+      expect(group.className).toContain("border-l-orange-500")
+      expect(statusCell("a7").querySelector('[data-slot="status-chip"]')).toHaveAttribute("data-stage", "client")
+    })
+
+    it("dresses an editable status menu as the same chip", () => {
+      render(<ProjectTaskList {...props({
+        tasks: [{ ...task("mine", IN_PROGRESS), assigneeId: "ed-1" }],
+        members: roster, currentUserId: "ed-1", canManage: false, moveActor: editorActor, columns: ["status"],
+      })} />)
+      const trigger = within(statusCell("mine")).getByRole("combobox", { name: "Status: In progress · with you" })
+      expect(trigger).toHaveAttribute("data-stage", "inProgress")
+      expect(trigger).toHaveTextContent("In progress · with you")
+    })
+
+    it("reads each board's switches once, however often the rows change", async () => {
+      vi.mocked(getWorkspaceSettings).mockResolvedValue({ data: SWITCHES } as never)
+      const tasks = [rows[2], { ...rows[0], workspaceId: "ws-2" }]
+      const { rerender } = render(<ProjectTaskList {...props({ tasks, members: roster, columns: ["status"] })} />)
+      await waitFor(() => expect(getWorkspaceSettings).toHaveBeenCalledTimes(2))
+      rerender(<ProjectTaskList {...props({ tasks: [...tasks].reverse(), members: roster, columns: ["status"] })} />)
+      rerender(<ProjectTaskList {...props({ tasks: [{ ...tasks[0], version: 2 }, tasks[1]], members: roster, columns: ["status"] })} />)
+      expect(vi.mocked(getWorkspaceSettings).mock.calls.map(([id]) => id).sort()).toEqual(["ws-1", "ws-2"])
+    })
+  })
+
+  describe("D10 default columns", () => {
+    it("shows the owner's set in the owner's order to a viewer with no saved layout", () => {
+      const { result } = renderHook(() => useTaskListColumns("global:ws-1", GLOBAL_LIST_COLUMNS))
+      render(<ProjectTaskList {...props({ columns: result.current.columns })} />)
+      expect(screen.getAllByRole("separator", { name: /^Resize / }).map((el) => el.getAttribute("aria-label"))).toEqual([
+        "Resize Task", "Resize Status", "Resize Deadline", "Resize Project", "Resize Open feedback", "Resize Chat",
+        "Resize Assignee", "Resize Manager", "Resize Pricing", "Resize Period",
+      ])
+    })
+
+    it("drops a header-hidden list saved under visibility version 1, keeping its widths and order (PLAN-REVIEW #8)", () => {
+      localStorage.setItem("test-columns", JSON.stringify({
+        order: ["task", "assignee", "due", "status"], widths: { due: 150 }, hidden: ["status", "due"], visibilityVersion: 1,
+      }))
+      render(<ProjectTaskList {...props()} />)
+      expect(screen.getAllByRole("separator", { name: /^Resize / }).map((el) => el.getAttribute("aria-label"))).toEqual([
+        "Resize Task", "Resize Assignee", "Resize Deadline", "Resize Status",
+      ])
+      expect(gridOf(screen.getByLabelText("Resize Task")).style.gridTemplateColumns).toContain("150px")
+    })
+
+    it("still hides what the viewer hid from the header under version 2", () => {
+      localStorage.setItem("test-columns", JSON.stringify({ hidden: ["due"], visibilityVersion: 2 }))
+      render(<ProjectTaskList {...props()} />)
+      expect(screen.queryByLabelText("Resize Deadline")).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Resize Status")).toBeInTheDocument()
+    })
+
+    it("renders the same when the browser refuses storage", () => {
+      const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("blocked")
+      })
+      try {
+        render(<ProjectTaskList {...props()} />)
+        expect(screen.getByLabelText("Resize Status")).toBeInTheDocument()
+        expect(screen.getByText("t1")).toBeInTheDocument()
+      } finally {
+        getItem.mockRestore()
+      }
+    })
+
+    it("gives Status a track wide enough for the longest status with its turn, so the name isn't cut", () => {
+      // Measured in Inter 12 px/500: "Client requested changes · with " 185 px + the chip's border/padding/dot/gap 27 px +
+      // the cell's padding and rule 22 px = 234 px before the name; 248 px cut even "· with you" (206 px of text).
+      render(<ProjectTaskList {...props({ columns: ["status", "revisions"] })} />)
+      const header = gridOf(screen.getByLabelText("Resize Task"))
+      const tracks = header.style.gridTemplateColumns.split(" ")
+      const trackOf = (label: string) => parseFloat(tracks[[...header.children].findIndex((c) => c.textContent?.trim() === label)])
+      expect(trackOf("Status")).toBeGreaterThanOrEqual(234 + 62) // room for a name like "Test Editor"
+      // "12 open on current versions" (162 px) + icon and gap (19 px) + cell (22 px).
+      expect(trackOf("Open feedback")).toBeGreaterThanOrEqual(203)
+      // At 1440 px Status and Deadline still sit in the first screen: checkbox + Task + Status + Deadline.
+      render(<ProjectTaskList {...props({ columns: ["status", "due"], layoutKey: "test-columns-1440" })} />)
+      const first = gridOf(screen.getAllByLabelText("Resize Task")[1])
+      expect(first.style.gridTemplateColumns.split(" ").slice(0, 4).reduce((sum, track) => sum + parseFloat(track), 0)).toBeLessThanOrEqual(800)
+    })
+
+    it("names the columns Open feedback and Assignee", () => {
+      expect(LIST_COLUMN_LABELS.revisions).toBe("Open feedback")
+      expect(LIST_COLUMN_LABELS.assignee).toBe("Assignee")
+    })
+  })
+
+  describe("Open feedback cell", () => {
+    it("says the open notes in words: one output names its version, several say where the count comes from", () => {
+      expect(openFeedbackText(summary())).toBe("V3 · 2 open")
+      expect(openFeedbackText(summary({ outputCount: 3, openFeedbackCount: 5 }))).toBe("5 open on current versions")
+      expect(openFeedbackText(summary({ latestVersion: null, openFeedbackCount: 1 }))).toBe("1 open")
+      expect(openFeedbackText(summary({ openFeedbackCount: 0 }))).toBeNull()
+      expect(openFeedbackText(undefined)).toBeNull()
+    })
+
+    it("B6: counts every live version once notes stay open on an older one; the same words while all sit on the current one", () => {
+      // V1's notes still open after V2 landed: they stay in the count.
+      expect(openFeedbackText(summary({ openFeedbackCount: 2, openFeedbackAllVersions: 5 }))).toBe("5 open across versions")
+      expect(openFeedbackText(summary({ openFeedbackCount: 0, openFeedbackAllVersions: 3 }))).toBe("3 open across versions")
+      expect(openFeedbackText(summary({ outputCount: 2, openFeedbackCount: 1, openFeedbackAllVersions: 4 }))).toBe("4 open across versions")
+      // Everything open is on the current version(s): the count says where, as before.
+      expect(openFeedbackText(summary({ openFeedbackCount: 2, openFeedbackAllVersions: 2 }))).toBe("V3 · 2 open")
+      expect(openFeedbackText(summary({ outputCount: 3, openFeedbackCount: 5, openFeedbackAllVersions: 5 }))).toBe("5 open on current versions")
+      expect(openFeedbackText(summary({ openFeedbackCount: 0, openFeedbackAllVersions: 0 }))).toBeNull()
+      // A server before B6 (no field): the current versions' count, as before.
+      expect(openFeedbackText(summary({ openFeedbackCount: 2 }))).toBe("V3 · 2 open")
+    })
+
+    it("shows the words on the row, and a dash when nothing is open", () => {
+      render(<ProjectTaskList {...props({
+        columns: ["revisions"],
+        tasks: [task("one", IN_PROGRESS), task("many", IN_PROGRESS), task("none", IN_PROGRESS)],
+        media: {
+          one: summary({ taskId: "one" }),
+          many: summary({ taskId: "many", outputCount: 2, openFeedbackCount: 4 }),
+          none: summary({ taskId: "none", openFeedbackCount: 0 }),
+        },
+      })} />)
+      expect(gridOf(screen.getByText("one"))).toHaveTextContent("V3 · 2 open")
+      expect(gridOf(screen.getByText("many"))).toHaveTextContent("4 open on current versions")
+      expect(gridOf(screen.getByText("none"))).toHaveTextContent("—")
+    })
+
+    it("B6: a row whose older version still holds notes says so", () => {
+      render(<ProjectTaskList {...props({
+        columns: ["revisions"],
+        tasks: [task("older", IN_PROGRESS)],
+        media: { older: summary({ taskId: "older", openFeedbackCount: 0, openFeedbackAllVersions: 3 }) },
+      })} />)
+      expect(gridOf(screen.getByText("older"))).toHaveTextContent("3 open across versions")
+    })
+  })
+
+  describe("Task cell", () => {
+    it("says what the subtitle's date is: Created", () => {
+      render(<ProjectTaskList {...props({
+        tasks: [{ ...task("cut", IN_PROGRESS, "Cut"), createdAt: "2026-09-17T12:00:00" }],
+        media: { cut: summary({ taskId: "cut", latestVersion: 2, openFeedbackCount: 0 }) },
+      })} />)
+      expect(screen.getByText("Created 09/17 · V2")).toBeInTheDocument()
+    })
+
+    it("gives a phone row its status chip and due date under the title (the columns sit off to the side)", () => {
+      render(<ProjectTaskList {...props({
+        tasks: [
+          { ...task("dated", IN_PROGRESS, "Dated cut"), assigneeId: "ed-1", deadline: "2026-09-22T00:00:00" },
+          task("undated", IN_PROGRESS, "Undated cut"),
+        ],
+        members: roster, currentUserId: "ed-1", canManage: false, moveActor: editorActor,
+      })} />)
+      const line = gridOf(screen.getByText("Dated cut")).querySelector('[data-slot="task-phone-line"]') as HTMLElement
+      // Only below `sm`, where the Status and Deadline columns are off screen.
+      expect(line).toHaveClass("sm:hidden")
+      expect(line).toHaveTextContent("In progress · with you")
+      expect(line).toHaveTextContent("Due Sep 22")
+      // The phone Task cell has ~215 px: the date may drop below, and a long chip takes a second line instead of cutting
+      // off who it is with (Inter 12/500: "Client requested changes · with you" needs 233 px as a chip).
+      expect(line).toHaveClass("flex-wrap")
+      const chip = line.querySelector('[data-slot="status-chip"]') as HTMLElement
+      expect(chip).toHaveClass("whitespace-normal", "h-auto", "[&>span:last-child]:whitespace-normal")
+      expect(chip).not.toHaveClass("whitespace-nowrap")
+      expect(chip).not.toHaveClass("h-6")
+      expect(gridOf(screen.getByText("Undated cut")).querySelector('[data-slot="task-phone-line"]')).toHaveTextContent("No deadline")
+    })
+
+    it("has a Details button that opens the panel, not the task, and keeps the press from the row", async () => {
+      const onOpen = vi.fn()
+      const outer = vi.fn()
+      render(
+        <div onClick={outer} onPointerDown={outer} onKeyDown={outer}>
+          <ProjectTaskList {...props({ onOpen })} />
+        </div>
+      )
+      const button = screen.getByRole("button", { name: "Details: t1" })
+      expect(gridOf(button)).toBe(gridOf(screen.getByText("t1")))
+      // Shown on row hover and focus from `md` up; always there on touch widths.
+      expect(button.className).toContain("md:opacity-0")
+      expect(button.className).toContain("md:group-hover/row:opacity-100")
+      expect(button.className).toContain("md:group-focus-within/row:opacity-100")
+      fireEvent.pointerDown(button)
+      fireEvent.click(button)
+      expect(outer).not.toHaveBeenCalled()
+      expect(onOpen).not.toHaveBeenCalled()
+      expect(await screen.findByRole("dialog")).toHaveTextContent("t1")
+      // The panel leaves out what the row already shows, and edits by the row's own rules.
+      expect(screen.getByTestId("details-shown")).toHaveTextContent("assignee,due,status")
+      expect(screen.getByTestId("details-context")).toHaveTextContent("manage=true money=true")
+    })
+
+    it("hands a reader row's own rules to its Details panel", async () => {
+      render(<ProjectTaskList {...props({
+        tasks: [task("read", IN_PROGRESS)],
+        taskContextOf: () => ({ canManage: false, canViewMoney: false, members: [], moveActor: editorActor }),
+      })} />)
+      fireEvent.click(screen.getByRole("button", { name: "Details: read" }))
+      await screen.findByRole("dialog")
+      expect(screen.getByTestId("details-context")).toHaveTextContent("manage=false money=false")
+    })
+
+    it("keeps every status, person, date and action on a row at 12 px or more", () => {
+      const { container } = render(<ProjectTaskList {...props({
+        tasks: [
+          { ...task("late", "Quá hạn", "Late cut"), assigneeId: "ed-1", overdue: true, deadline: "2026-09-22T00:00:00" },
+          { ...task("own", A6, "Own cut"), assigneeId: "ed-1", clientChangesOpen: true },
+        ],
+        media: { own: summary({ taskId: "own" }) },
+        members: roster, currentUserId: "ed-1", canManage: false, moveActor: editorActor,
+        columns: ["status", "due", "project", "revisions", "chat", "assignee"],
+        placeOf: () => ({ brand: { id: 1, name: "Jacob" }, project: { id: 10, name: "Spring" }, subfolder: null }),
+      })} />)
+      const rowsHtml = [...container.querySelectorAll("[data-task-row]")].map((row) => row.outerHTML).join("")
+      expect(rowsHtml).not.toMatch(/text-\[(?:[0-9]|10|11)px\]/)
+      // "Overdue" is a status: the red flag keeps the 12 px floor too.
+      const overdue = gridOf(screen.getByText("Late cut")).querySelector('[data-slot="task-overdue-badge"]')
+      expect(overdue).toHaveTextContent("Overdue")
+      expect(overdue?.className).toContain("text-xs")
+      // The assignee by name; the viewer reads "You".
+      expect(within(gridOf(screen.getByText("Own cut"))).getByText("You")).toBeInTheDocument()
+    })
+  })
+})
+
+describe("ProjectTaskList — D13 removed members keep their name, with the marker", () => {
+  const member = (userId: string, displayName: string, role = "MEMBER"): WorkspaceMemberRow => ({
+    userId, displayName, username: null, avatarUrl: null, role: role as WorkspaceMemberRow["role"],
+  })
+  // A roster read before the removal still lists Lan; the task's own fields win.
+  const roster = [member("lan", "Lan"), member("minh", "Minh"), member("mai", "Mai", "ADMIN")]
+  const gone: TaskListItemResponse = {
+    ...task("gone", IN_PROGRESS, "Gone cut"), assigneeId: "lan", managerId: "mai",
+    assigneeRemoved: true, assigneeRemovedFrom: "AGENCY", assigneeRemovedName: "Lan Tran",
+  }
+  const readerActor = { isAdmin: false, userId: "minh", editorsLocked: false }
+
+  it("a reader's row names the removed editor with \"Removed from the agency\" on its own line, and no turn for them", () => {
+    render(<ProjectTaskList {...props({
+      tasks: [gone], members: roster, currentUserId: "minh", canManage: false, moveActor: readerActor, columns: ["assignee", "status"],
+    })} />)
+    const row = gridOf(screen.getByText("Gone cut"))
+    const chip = row.querySelector<HTMLElement>('[data-slot="person-chip"]')!
+    expect(chip).toHaveAttribute("data-removed", "AGENCY")
+    expect(chip).toHaveTextContent(/^LTLan Tran$/)
+    const marker = chip.parentElement!.querySelector('[data-slot="person-chip-marker"]')
+    expect(marker).toHaveTextContent(/^Removed from the agency$/)
+    expect(row).not.toHaveTextContent("Unassigned")
+    // They can't act any more: the chip never says it is their turn.
+    expect(row.querySelector('[data-slot="status-chip"]')).toHaveTextContent(/^In progress$/)
+  })
+
+  it("a manager's picker keeps the name with the marker under it and never offers the removed person", async () => {
+    const onSetAssignee = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: [gone], members: roster, currentUserId: "mai", canManage: true, onSetAssignee, columns: ["assignee"] })} />)
+    const row = gridOf(screen.getByText("Gone cut"))
+    const trigger = within(row).getAllByRole("combobox").find((el) => el.textContent?.includes("Lan Tran"))!
+    expect(trigger).toHaveAccessibleDescription("Removed from the agency")
+    fireEvent.click(trigger)
+    const list = await screen.findByRole("listbox")
+    expect(within(list).queryByRole("option", { name: /Lan/ })).not.toBeInTheDocument()
+    fireEvent.click(within(list).getByRole("option", { name: /Minh/ }))
+    expect(onSetAssignee).toHaveBeenCalledWith(gone, "minh")
+  })
+
+  it("someone who only left the folder reads \"No longer in the folder\"", () => {
+    render(<ProjectTaskList {...props({
+      tasks: [{ ...gone, assigneeRemovedFrom: "FOLDER" }], members: roster, currentUserId: "minh", canManage: false,
+      moveActor: readerActor, columns: ["assignee"],
+    })} />)
+    expect(gridOf(screen.getByText("Gone cut"))).toHaveTextContent("Lan TranNo longer in the folder")
+  })
+
+  it("an older API (no fields) behaves as before: the roster decides, and no marker", () => {
+    const old = { ...task("old", IN_PROGRESS, "Old cut"), assigneeId: "lan", managerId: "mai" }
+    render(<ProjectTaskList {...props({
+      tasks: [old], members: roster, currentUserId: "minh", canManage: false, moveActor: readerActor, columns: ["assignee", "status"],
+    })} />)
+    const row = gridOf(screen.getByText("Old cut"))
+    expect(row.querySelector('[data-slot="person-chip"]')).toHaveTextContent("Lan")
+    expect(row.querySelector("[data-removed]")).toBeNull()
+    expect(row).not.toHaveTextContent(/Removed from|No longer in/)
+    expect(row).toHaveTextContent("In progress · with Lan")
   })
 })

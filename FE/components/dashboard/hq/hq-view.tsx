@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
-import { Building, ClipboardList, FolderPlus, LayoutGrid, Lock, Plus } from "lucide-react"
+import { useCallback, useEffect, useId, useState } from "react"
+import { Building, ChevronRight, ClipboardList, FolderPlus, LayoutGrid, Lock, Plus } from "lucide-react"
 
 import {
   ApiError,
@@ -18,6 +18,7 @@ import type { HqBoard, HqFolder, HqOverview } from "@/lib/api"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
@@ -28,8 +29,25 @@ import { BoardTile, FolderChip, NewBoardTile } from "@/components/dashboard/hq/h
 import { ToolbarSearch } from "@/components/dashboard/task-toolbar"
 import Link from "next/link"
 import { canManageWorkspace, hasFullAccess } from "@/lib/access"
+import { cn } from "@/lib/utils"
+import { canReadPayroll } from "@/lib/payroll-access"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
-import { isNavVisible, supportNav, workspaceNav, type NavItem } from "@/lib/dashboard-nav"
+import { usePendingClientRequestCount } from "@/lib/hooks/use-pending-client-request-count"
+import { useStoredPreference } from "@/lib/hooks/use-stored-preference"
+import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
+import {
+  MY_PAY_HINT,
+  MY_PAY_LABEL,
+  TASK_REQUESTS_HREF,
+  allNavItems,
+  lockedSentence,
+  navItemsInGroup,
+  pageAccess,
+  type NavItem,
+  type PageAccess,
+  type PageViewer,
+} from "@/lib/dashboard-nav"
+import { LOCK_BADGE_GROUP, LOCKED_ENTRY_TONE, LockBadge } from "@/components/ui/lock-badge"
 
 /** Folder filter value for "every board". */
 const ALL = "all"
@@ -119,13 +137,19 @@ function Headquarters({ profileId }: { profileId: string }) {
           <Building className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">HQ</p>
-          <h1 className="font-heading text-xl font-semibold text-foreground">Your headquarters.</h1>
+          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">HQ</p>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-heading text-xl font-semibold text-foreground">Your headquarters.</h1>
+            <HelpTip
+              topic="HQ"
+              content="Your agency's back-office. Nothing here is ever visible to clients or guests."
+            />
+          </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* VX-R13: the scope, at the entry point — every HQ read and write asks for an agency team role, so a
               client account or a share link never reaches any of this. */}
-          <span className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+          <span className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             <Lock className="size-3" aria-hidden="true" />
             Private · team only
           </span>
@@ -152,13 +176,10 @@ function Headquarters({ profileId }: { profileId: string }) {
           </Button>
         </div>
       </section>
-      <p className="-mt-1 text-sm text-muted-foreground">
-        Your team&apos;s back-office. Nothing here is ever visible to clients or guests.
-      </p>
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <ToolbarSearch value={query} onChange={setQuery} />
+          <ToolbarSearch value={query} onChange={setQuery} label="Search boards" />
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums" title="Boards shown / in HQ">
             <LayoutGrid className="size-3.5" aria-hidden="true" />
             {boards.length} / {boardCount}
@@ -218,7 +239,14 @@ function Headquarters({ profileId }: { profileId: string }) {
                   ? `Nothing in ${activeFolder.name} yet.`
                   : "No boards yet — start with your handbook or onboarding playbook."}
             </p>
-            <Button size="sm" className="gap-1.5" disabled={boardsFull} onClick={() => setDialog({ kind: "new-board" })}>
+            {/* Outline: the header's "New board" is the view's one lime fill. */}
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              disabled={boardsFull}
+              onClick={() => setDialog({ kind: "new-board" })}
+            >
               <Plus className="size-4" />
               New board
             </Button>
@@ -254,7 +282,7 @@ function Headquarters({ profileId }: { profileId: string }) {
         )}
       </section>
 
-      <BackOffice />
+      <PageGroups profileId={profileId} />
 
       {data && dialog?.kind === "new-board" && (
         <BoardDialog
@@ -355,52 +383,253 @@ function nameTaken(err: unknown) {
     : err
 }
 
+/** The Admin group's remembered state (D5), per agency: the viewer's own toggle, kept in this browser only. */
+const ADMIN_GROUP_STATES = ["open", "closed"] as const
+type AdminGroupState = (typeof ADMIN_GROUP_STATES)[number]
+const adminGroupKey = (profileId: string) => `velox-hq-admin-group:${profileId}`
+
+/** At most this many names after "Ask …" in a locked tip. */
+const MAX_ASK_NAMES = 3
+
+/** A tile still "not known" once nothing is loading: the account or board access read failed (pageAccess "unknown"). */
+const ACCESS_CHECK_FAILED = "Couldn't check your access to this page. Reload to try again."
+
+/** Every page tile: icon, name, (?) and, for Task Requests, the inbox count — one shape, so the tiles line up. */
+const TILE = "relative flex h-full items-center gap-3 rounded-xl border border-border px-3 py-2.5"
+
 /**
- * The workspace's back-office pages — the list the HQ side panel used to hold. Timeliner's HQ has no side panel, so
- * they sit here as tiles, each shown only to who may open it (the same rule the phone's "Browse" sheet uses).
+ * The agency's pages as tiles in two groups (owner decision D5): Production (Global View, Task Requests, Brands,
+ * Files, Calendar), always open, and Admin (everything else), open for the agency's Owner and collapsed for everyone
+ * else until they open it. Every page is on the page for everyone: one the viewer may not open is a locked tile with
+ * a glowing corner lock (D2), the reason behind its (?); a Salary non-reader gets a "My pay" tile instead of a lock.
+ * Who may open what comes only from `pageAccess` (the menu rule, the board access and the payroll reader rule); the
+ * pages still refuse a direct URL and the server is unchanged.
  */
-function BackOffice() {
-  const { user } = useCurrentUser()
-  const { profile, workspaceRole } = useActiveWorkspace()
-  const who = {
-    hasFullAccess: user ? hasFullAccess(user.role) : false,
-    canManageWorkspace: canManageWorkspace(workspaceRole),
-    isTeamAdmin: profile?.role === "OWNER" || profile?.role === "ADMIN",
+function PageGroups({ profileId }: { profileId: string }) {
+  const { user, loading: userLoading } = useCurrentUser()
+  const { profile, workspaceId, workspaceRole, workspaces, access, accessLoading } = useActiveWorkspace()
+  // Nothing is loading any more, yet the account or the board access is missing: that read failed, and a tile that is
+  // still "not known" says so. No board at all is not a failure (there's no access to read).
+  const checkFailed = !userLoading && !accessLoading && (!user || (!!workspaceId && !access))
+  const isManager = canManageWorkspace(workspaceRole)
+  const isTeamAdmin = profile?.role === "OWNER" || profile?.role === "ADMIN"
+  // The same count, and the same gate, as the HQ dot on the rail (components/dashboard/dashboard-sidebar.tsx).
+  const pendingRequests = usePendingClientRequestCount(workspaceId, isManager)
+
+  const base: PageViewer = {
+    // Not loaded (or unreadable) is "unknown": no lock and no link until it's known.
+    hasFullAccess: user ? hasFullAccess(user.role) : "unknown",
+    canManageWorkspace: isManager,
+    isTeamAdmin,
+    access,
+    payrollReader: canReadPayroll({ profileRole: profile?.role, access }),
+    boardName: workspaces?.find((w) => w.id === workspaceId)?.name ?? null,
   }
-  const groups: { heading: string; items: NavItem[] }[] = [
-    { heading: "Workspace", items: workspaceNav.filter((item) => isNavVisible(item, who)) },
-    { heading: "Settings & more", items: supportNav.filter((item) => isNavVisible(item, who)) },
-  ].filter((group) => group.items.length > 0)
+  // The names are only read when something is locked: an Owner who opens everything costs no extra request.
+  const anyLocked = allNavItems.some((item) => pageAccess(item, base).kind === "locked")
+  const { members } = useWorkspaceMembers(anyLocked ? profileId : null, anyLocked ? workspaceId : null)
+  const askNames = members
+    .filter((member) => member.role === "OWNER" && member.userId !== user?.id)
+    .map(memberDisplayName)
+    .slice(0, MAX_ASK_NAMES)
+  const viewer: PageViewer = { ...base, askNames }
+
+  const [adminState, setAdminState] = useStoredPreference<AdminGroupState>(
+    adminGroupKey(profileId),
+    profile?.role === "OWNER" ? "open" : "closed",
+    ADMIN_GROUP_STATES
+  )
+
+  const tiles = (items: NavItem[]) =>
+    items.map((item) => (
+      <PageTile
+        key={item.href}
+        item={item}
+        access={pageAccess(item, viewer)}
+        count={item.href === TASK_REQUESTS_HREF ? pendingRequests : 0}
+        checkFailed={checkFailed}
+      />
+    ))
+  const admin = navItemsInGroup("admin")
 
   return (
-    <section aria-label="Back office" className="flex flex-col gap-3">
-      <h2 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Back office</h2>
-      {groups.map((group) => (
-        <div key={group.heading} className="flex flex-col gap-2">
-          <h3 className="text-xs font-medium text-muted-foreground">{group.heading}</h3>
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {group.items.map((item) => {
-              const Icon = item.icon
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-foreground/20 hover:bg-muted/40"
-                  >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                      {Icon && <Icon className="size-4" />}
-                    </span>
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-sm font-medium">{item.label}</span>
-                      {item.hint && <span className="truncate text-xs text-muted-foreground">{item.hint}</span>}
-                    </span>
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ))}
+    <div className="flex flex-col gap-5">
+      <PageGroup heading="Production">{tiles(navItemsInGroup("production"))}</PageGroup>
+      <PageGroup
+        heading="Admin"
+        count={admin.length}
+        open={adminState === "open"}
+        onToggle={() => setAdminState(adminState === "open" ? "closed" : "open")}
+      >
+        {tiles(admin)}
+      </PageGroup>
+    </div>
+  )
+}
+
+/** One group: a heading (a disclosure button when `onToggle` is given) over a grid of tiles. */
+function PageGroup({
+  heading,
+  count,
+  open = true,
+  onToggle,
+  children,
+}: {
+  heading: string
+  /** Shown beside a collapsible group's heading, so a closed group still says what it holds. */
+  count?: number
+  open?: boolean
+  onToggle?: () => void
+  children: React.ReactNode
+}) {
+  const headingId = useId()
+  const listId = useId()
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <h2 id={headingId} className="type-meta font-semibold tracking-wide uppercase">
+          {onToggle ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={onToggle}
+              className="-mx-1 flex items-center gap-1 rounded-md px-1 py-1 uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <ChevronRight
+                aria-hidden="true"
+                className={cn("size-3.5 transition-transform motion-reduce:transition-none", open && "rotate-90")}
+              />
+              {heading}
+            </button>
+          ) : (
+            heading
+          )}
+        </h2>
+        {count !== undefined && (
+          <span className="type-meta tabular-nums">
+            {count} {count === 1 ? "page" : "pages"}
+          </span>
+        )}
+      </div>
+      <ul id={listId} hidden={!open} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {children}
+      </ul>
     </section>
+  )
+}
+
+/**
+ * One page tile. Open (and My pay): the name's link stretches over the tile and the (?) sits above the stretch, so a
+ * press on it never opens the page. Locked: no link at all — the name is a disabled, focusable entry read as
+ * "<Page>, locked", described by the (?)'s hint and reason; the corner badge is decoration. Not known yet: the name
+ * alone, without a lock or a link; once the read has failed (`checkFailed`), its (?) says so.
+ */
+function PageTile({
+  item,
+  access,
+  count,
+  checkFailed = false,
+}: {
+  item: NavItem
+  access: PageAccess
+  count: number
+  checkFailed?: boolean
+}) {
+  const descriptionId = useId()
+  const myPay = access.kind === "myPay"
+  const label = myPay ? MY_PAY_LABEL : item.label
+  const hint = myPay ? MY_PAY_HINT : item.hint
+  const Icon = item.icon
+  const icon = (
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+      {Icon && <Icon className="size-4" aria-hidden="true" />}
+    </span>
+  )
+
+  if (access.kind === "locked") {
+    const sentence = lockedSentence(item, access)
+    return (
+      <li
+        data-access="locked"
+        className={cn(
+          TILE,
+          LOCK_BADGE_GROUP,
+          LOCKED_ENTRY_TONE.surface,
+          LOCKED_ENTRY_TONE.edge,
+          LOCKED_ENTRY_TONE.cursor,
+          "has-[[data-slot=locked-page]:focus-visible]:ring-3 has-[[data-slot=locked-page]:focus-visible]:ring-ring/50"
+        )}
+      >
+        <LockBadge className="absolute -top-1.5 -right-1.5" />
+        {icon}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            data-slot="locked-page"
+            role="link"
+            aria-disabled="true"
+            tabIndex={0}
+            aria-describedby={descriptionId}
+            className={cn(
+              "truncate text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-xl",
+              LOCKED_ENTRY_TONE.name,
+              LOCKED_ENTRY_TONE.cursor
+            )}
+          >
+            {label}
+            <span className="sr-only">, locked</span>
+          </span>
+          <HelpTip
+            topic={label}
+            content={hint ? [hint, sentence] : sentence}
+            descriptionId={descriptionId}
+            className="z-10"
+          />
+        </span>
+      </li>
+    )
+  }
+
+  if (access.kind === "unknown") {
+    const tip = checkFailed ? (hint ? [hint, ACCESS_CHECK_FAILED] : ACCESS_CHECK_FAILED) : hint
+    return (
+      <li data-access="unknown" className={cn(TILE, "bg-card")}>
+        {icon}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm font-medium text-muted-foreground">{label}</span>
+          {tip && <HelpTip topic={label} content={tip} className="z-10" />}
+        </span>
+      </li>
+    )
+  }
+
+  return (
+    <li
+      data-access={access.kind}
+      className={cn(
+        TILE,
+        "bg-card transition-colors hover:border-foreground/20 hover:bg-muted/40 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50"
+      )}
+    >
+      {icon}
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Link
+          href={item.href}
+          className="truncate text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-xl"
+        >
+          {label}
+        </Link>
+        {hint && <HelpTip topic={label} content={hint} className="z-10" />}
+      </span>
+      {count > 0 && (
+        // A neutral pill, not lime: the page's one lime fill is "New board".
+        <span className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-foreground px-1.5 text-[11px] font-semibold text-background tabular-nums">
+          <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+          <span className="sr-only">
+            {count} {count === 1 ? "request" : "requests"} waiting for a decision
+          </span>
+        </span>
+      )}
+    </li>
   )
 }

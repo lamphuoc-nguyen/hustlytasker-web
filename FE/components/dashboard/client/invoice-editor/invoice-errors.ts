@@ -34,11 +34,11 @@ export const STALE_LIST_CODES: ReadonlySet<number> = new Set([
 const INVOICE_ERROR_MESSAGES: Record<number, string> = {
   1204: "Some of these tasks were already invoiced, so they were taken off the list. Check the total and try again.",
   1205: "Some of these tasks were just invoiced elsewhere, so they were taken off the list. Check the total and try again.",
-  1207: "This client isn't active in this workspace anymore.",
+  1207: "This client isn't active in this folder anymore.",
   1209: "Those bank details were deleted. Pick other bank details.",
   1212: "Some of these tasks don't belong to this client or its sub-clients.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
   1275: "You've reached your plan's invoice limit for this month.",
   [FINANCE_TASK_NOT_BILLABLE]:
     "A task was cancelled or archived since this list loaded, so it was taken off. Check the total and try again.",

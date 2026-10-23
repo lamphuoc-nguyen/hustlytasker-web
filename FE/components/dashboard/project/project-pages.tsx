@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { FileText, Link2, Plus, Trash2, X } from "lucide-react"
 
 import { ApiError, deleteClientPage, updateClientPage } from "@/lib/api"
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import { toast } from "@/components/ui/toast"
@@ -18,6 +19,11 @@ const KINDS: { kind: ClientPageKind; title: string; description: string; icon: t
   { kind: "DOCUMENT", title: "Document", description: "Rich-text page for briefs, scripts, guidelines.", icon: FileText },
   { kind: "LINKS", title: "Links", description: "A list of titled URLs — Drive, review tools, social.", icon: Link2 },
 ]
+
+/** What a page of this kind holds — the (?) beside a page's card on the project header says it too. */
+export function pageKindDescription(kind: ClientPageKind): string {
+  return (KINDS.find((k) => k.kind === kind) ?? KINDS[0]).description
+}
 
 /** "Add a new page — Pick what goes inside this card." */
 export function NewPageDialog({
@@ -29,6 +35,7 @@ export function NewPageDialog({
   onOpenChange: (open: boolean) => void
   onPick: (kind: ClientPageKind) => void
 }) {
+  const id = useId()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
@@ -36,16 +43,24 @@ export function NewPageDialog({
         <DialogDescription>Pick what goes inside this card.</DialogDescription>
         <div className="mt-4 grid grid-cols-2 gap-3">
           {KINDS.map(({ kind, title, description, icon: Icon }) => (
-            <button
+            // The whole card picks the kind: its button stretches over it, and the (?) sits above the stretch.
+            <div
               key={kind}
-              type="button"
-              onClick={() => onPick(kind)}
-              className="flex flex-col items-start gap-2 rounded-xl border border-border p-4 text-left transition-colors hover:border-ring hover:bg-accent/40"
+              className="relative flex flex-col items-start gap-2 rounded-xl border border-border p-4 transition-colors hover:border-ring hover:bg-accent/40"
             >
               <Icon className="size-5 text-muted-foreground" aria-hidden="true" />
-              <span className="text-sm font-semibold">{title}</span>
-              <span className="text-xs text-muted-foreground">{description}</span>
-            </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onPick(kind)}
+                  aria-describedby={`${id}-${kind}-help`}
+                  className="text-left text-sm font-semibold outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                >
+                  {title}
+                </button>
+                <HelpTip topic={title} content={description} descriptionId={`${id}-${kind}-help`} className="z-10" />
+              </div>
+            </div>
           ))}
         </div>
         <div className="mt-4 flex justify-end">

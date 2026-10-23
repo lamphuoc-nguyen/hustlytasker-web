@@ -42,6 +42,7 @@ import {
 import { TERMINAL_PHASES, uploadStatusText, type UploadQueueItem } from "@/components/dashboard/files/upload-queue"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -76,9 +77,13 @@ export function EmptyState({ hasQuery, onUploadClick }: { hasQuery: boolean; onU
       {hasQuery ? (
         <p className="text-sm text-muted-foreground">No files match your search.</p>
       ) : !onUploadClick ? (
-        <p className="max-w-xs text-sm text-muted-foreground">
-          Nothing here yet. Files of your projects and tasks show up here — ask an admin to add or reorganise files.
-        </p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm text-muted-foreground">Nothing here yet.</p>
+          <HelpTip
+            topic="this folder"
+            content="Files of your projects and tasks show up here — ask an Owner or Supervisor to add or reorganise files."
+          />
+        </div>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">Drag images, videos, or folders here to upload.</p>
@@ -489,18 +494,18 @@ export function FileCard({
         {(isProcessing(status) || status === "FAILED" || asset.versionCount > 1) && (
           <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
             {isProcessing(status) && (
-              <span className="flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+              <span className="flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
                 <Spinner className="size-3" />
                 Processing
               </span>
             )}
             {status === "FAILED" && (
-              <span className="rounded-md bg-destructive px-1.5 py-0.5 text-[11px] font-medium text-white shadow-sm">
+              <span className="rounded-md bg-destructive px-1.5 py-0.5 text-xs font-medium text-white shadow-sm">
                 Failed
               </span>
             )}
             {asset.versionCount > 1 && (
-              <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+              <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
                 v{asset.currentVersion?.versionNumber ?? asset.versionCount}
               </span>
             )}

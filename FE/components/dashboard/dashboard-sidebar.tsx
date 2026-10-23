@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
@@ -21,14 +21,16 @@ import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
 import { usePendingClientRequestCount } from "@/lib/hooks/use-pending-client-request-count"
 import { PRODUCT_WORDMARK } from "@/components/brand/product-logo"
-import { BrandMark, NavLink, type ShellNavSection } from "@/components/shell/app-sidebar"
+import { BrandMark, NavLink } from "@/components/shell/app-sidebar"
 import {
   FILES_HREF,
+  MY_PAY_LABEL,
   TASK_REQUESTS_HREF,
-  isNavVisible,
-  supportNav,
-  workspaceNav,
+  lockedSentence,
+  navItemsInGroup,
+  pageAccess,
   type NavItem,
+  type PageAccess,
 } from "@/lib/dashboard-nav"
 import { SIDEBAR_TOGGLE_SHORTCUT, useSidebarMinimized } from "@/lib/hooks/use-sidebar-minimized"
 import { useHoverPeek } from "@/lib/hooks/use-hover-peek"
@@ -37,7 +39,11 @@ import { useLastProject } from "@/lib/hooks/use-last-project"
 import ShellRail, { ShellBottomBar, type RailItem } from "@/components/shell/shell-rail"
 import HqBoardTree from "@/components/dashboard/hq/hq-board-tree"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { HelpTip } from "@/components/ui/help-tip"
+import { LOCK_BADGE_GROUP, LOCKED_ENTRY_TONE, LockBadge } from "@/components/ui/lock-badge"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import ProjectTreePanel from "@/components/dashboard/project-tree-panel"
+import { ACCESS_CHECK_FAILED, useExplainTip, type MenuPages } from "@/components/dashboard/account-menu"
 
 const HQ_HREF = "/dashboard/hq"
 /** Velox Discussions (VX-D30) — project channels, client conversations, direct messages. */
@@ -57,6 +63,20 @@ const MY_INVITATIONS_NAV_ITEM: NavItem = {
 const BRAND = PRODUCT_WORDMARK
 
 const TRASH_HREF = "/dashboard/trash"
+/**
+ * Trash as a page entry, so the rail decides it with the same `pageAccess` as every other page: its route is
+ * `AdminOnlyGate allowWorkspaceManager` (app/(dashboard)/dashboard/trash/page.tsx), the menu rule below, and every tab
+ * reads the same board-manager endpoints as Files.
+ */
+export const TRASH_NAV_ITEM: NavItem = {
+  label: "Trash",
+  href: TRASH_HREF,
+  icon: Trash2,
+  fullAccessOnly: true,
+  workspaceManagerAllowed: true,
+}
+
+const OPEN: PageAccess = { kind: "open" }
 
 const PANEL_ID = "dashboard-side-panel"
 const EXPAND_BUTTON_ID = "dashboard-side-panel-expand"
@@ -100,10 +120,11 @@ function useLocationSearch(): string {
 }
 
 interface DashboardSidebarProps {
-  /** Full-access accounts (UserRole.ADMIN) see every item; everyone else only sees the rest. */
-  hasFullAccess: boolean
-  /** Whether the caller is OWNER/ADMIN of the active workspace — unlocks workspaceManagerAllowed items. */
-  canManageWorkspace: boolean
+  /**
+   * Who may open which page (D2): the shell's `useMenuPages`, the same viewer the account menu and HQ's tiles decide
+   * with. Every page entry here — the Browse sheet's pages and the rail's Trash — is `pageAccess` of it.
+   */
+  pages: MenuPages
   /** The account menu, pinned to the foot of the rail. */
   account: React.ReactNode
 }
@@ -113,17 +134,13 @@ interface DashboardSidebarProps {
  * follows the rail — the client tree under Projects, the workspace pages everywhere else — so every page
  * the old hover rail linked to is still one click away until HQ gets its own design.
  */
-export default function DashboardSidebar({
-  hasFullAccess,
-  canManageWorkspace,
-  account,
-}: DashboardSidebarProps) {
+export default function DashboardSidebar({ pages, account }: DashboardSidebarProps) {
   const pathname = usePathname()
   const { invitations: myInvitations } = useMyInvitations()
   const { workspaceId, profile } = useActiveWorkspace()
-  const isTeamAdmin = profile?.role === "OWNER" || profile?.role === "ADMIN"
+  const { viewer, checkFailed, onAskNamesWanted } = pages
   // The inbox count is workspace ADMIN+ server-side — the same gate the Task Requests page is shown under.
-  const pendingClientRequests = usePendingClientRequestCount(workspaceId, canManageWorkspace)
+  const pendingClientRequests = usePendingClientRequestCount(workspaceId, viewer.canManageWorkspace)
   const [minimized, setMinimized] = useSidebarMinimized()
   // Focus follows a toggle — collapsing lands on the Expand control, expanding on the panel's first control — so a
   // keyboard user never ends up on <body>. Only on a toggle, never on a page load that restores the stored state.
@@ -164,17 +181,15 @@ export default function DashboardSidebar({
     peek.close()
   }
 
-  const isVisible = (item: NavItem) => isNavVisible(item, { hasFullAccess, canManageWorkspace, isTeamAdmin })
-
   const section = sectionFor(pathname, useLocationSearch())
   const lastProject = useLastProject()
   const { byId: clientsById, loading: clientsLoading, enabled: clientsEnabled } = useClientTree()
   // Trust the remembered project only once the tree says it's still there (deleted, moved agency, lost access).
   const lastProjectExists =
     lastProject.projectId != null && clientsEnabled && !clientsLoading && clientsById.has(lastProject.projectId)
-  const canSeeFiles = workspaceNav.some((item) => item.href === FILES_HREF && isVisible(item))
-  // Trash reads the same workspace-manager endpoints as Files (cancelled tasks, client and file trash).
-  const canSeeTrash = canSeeFiles
+  // Trash reads the same workspace-manager endpoints as Files (cancelled tasks, client and file trash). D2: someone who
+  // may not open it sees it locked in its place instead of not at all; while it isn't known, it isn't drawn.
+  const trashAccess = pageAccess(TRASH_NAV_ITEM, viewer)
 
   // VX-D31: Projects reopens the project you were last in (if it still exists), not the task list.
   const railItems: RailItem[] = [
@@ -194,29 +209,51 @@ export default function DashboardSidebar({
       active: section === "discussion",
     },
   ]
-  // Storage is every member's: an editor reads the files of their own projects and tasks (the server cuts the tree).
-  // Trash stays with workspace managers and isn't drawn at all for anyone else.
-  const railBottomItems: RailItem[] = [
-    { key: "storage", label: "Storage", icon: FolderOpen, href: FILES_HREF, active: section === "storage" },
-    ...(canSeeTrash
-      ? [{ key: "trash", label: "Trash", icon: Trash2, href: TRASH_HREF, active: section === "trash" } satisfies RailItem]
-      : []),
-  ]
+  // Files is every member's: an editor reads the files of their own projects and tasks (the server cuts the tree).
+  const storageItem: RailItem = { key: "storage", label: "Files", icon: FolderOpen, href: FILES_HREF, active: section === "storage" }
+  const trashItem: RailItem | null =
+    trashAccess.kind === "open"
+      ? { key: "trash", label: "Trash", icon: Trash2, href: TRASH_HREF, active: section === "trash" }
+      : null
+  const browseItem: RailItem = {
+    key: "browse",
+    label: "Browse",
+    icon: Menu,
+    onClick: () => {
+      setMobilePanelOpen(true)
+      onAskNamesWanted?.()
+    },
+  }
+  // The rail has no slot for a locked entry of its own, so a locked Trash sits at the head of the account slot: on the
+  // rail right under Storage, on the phone bar right before the account — where an open Trash sits for everyone (the
+  // phone bar puts Browse before Trash for every role, so the order never depends on who is looking).
+  const lockedTrash = (placement: "rail" | "bar") =>
+    trashAccess.kind === "locked" ? (
+      <LockedRailEntry
+        item={TRASH_NAV_ITEM}
+        sentence={lockedSentence(TRASH_NAV_ITEM, trashAccess)}
+        placement={placement}
+        onExplain={onAskNamesWanted}
+      />
+    ) : null
 
-  const navSections: ShellNavSection[] = [
-    { items: [HQ_NAV_ITEM] },
+  // D2: the Browse sheet lists the same pages as HQ, in HQ's two groups (D5) and in HQ's order; each one is open,
+  // locked or "My pay" exactly as its HQ tile is.
+  const entriesOf = (items: NavItem[]): PageEntry[] =>
+    items.map((item) => ({
+      item,
+      access: pageAccess(item, viewer),
+      badge: item.href === TASK_REQUESTS_HREF ? pendingClientRequests : undefined,
+    }))
+  const navSections: PageSection[] = [
     {
-      heading: "Workspace",
-      items: workspaceNav
-        .filter(isVisible)
-        .map((item) =>
-          item.href === TASK_REQUESTS_HREF ? { ...item, badge: pendingClientRequests } : item
-        ),
+      entries: [
+        { item: HQ_NAV_ITEM, access: OPEN },
+        { item: MY_INVITATIONS_NAV_ITEM, access: OPEN, badge: myInvitations.length },
+      ],
     },
-    {
-      heading: "Supporting Features",
-      items: [{ ...MY_INVITATIONS_NAV_ITEM, badge: myInvitations.length }, ...supportNav.filter(isVisible)],
-    },
+    { heading: "Production", entries: entriesOf(navItemsInGroup("production")) },
+    { heading: "Admin", entries: entriesOf(navItemsInGroup("admin")) },
   ]
 
   // Discussion (its conversations), Storage (its folders) and Trash bring their own lists where this panel would be,
@@ -232,6 +269,7 @@ export default function DashboardSidebar({
       <NavPanel
         sections={navSections}
         pathname={pathname}
+        checkFailed={checkFailed}
         onMinimize={onMinimize}
         // VX-E20: under HQ, the boards as a tree right below Headquarters.
         boards={section === "hq" && profile ? <HqBoardTree profileId={profile.id} pathname={pathname} /> : null}
@@ -242,12 +280,13 @@ export default function DashboardSidebar({
     <>
       {/* Phone layout (below md): the same sections along the bottom, the panel as a sheet from the left. */}
       <ShellBottomBar
-        items={[
-          ...railItems,
-          ...railBottomItems,
-          { key: "browse", label: "Browse", icon: Menu, onClick: () => setMobilePanelOpen(true) },
-        ]}
-        footer={account}
+        items={[...railItems, storageItem, browseItem, ...(trashItem ? [trashItem] : [])]}
+        footer={
+          <>
+            {lockedTrash("bar")}
+            {account}
+          </>
+        }
       />
       <Sheet open={mobilePanelOpen} onOpenChange={setMobilePanelOpen}>
         <SheetContent side="left" showCloseButton={false} className="w-[246px] p-0 md:hidden">
@@ -268,8 +307,19 @@ export default function DashboardSidebar({
             </Link>
           }
           items={railItems}
-          bottomItems={railBottomItems}
-          footer={account}
+          bottomItems={[storageItem, ...(trashItem ? [trashItem] : [])]}
+          footer={
+            trashAccess.kind === "locked" ? (
+              // The slot's own top margin sits between Storage and the locked Trash; it goes back under Trash, so the
+              // rail reads Storage, Trash, Account with the spacing an open Trash has.
+              <div className="-mt-2 flex flex-col items-center">
+                {lockedTrash("rail")}
+                <div className="mt-3">{account}</div>
+              </div>
+            ) : (
+              account
+            )
+          }
         />
         {!hasPanel ? null : minimized ? (
           <>
@@ -323,15 +373,34 @@ export default function DashboardSidebar({
   )
 }
 
-/** The workspace pages as a plain list — the same items and visibility rules the hover rail had. */
+/** One page in the Browse sheet: its entry, what the viewer gets from it (`pageAccess`) and an optional count. */
+interface PageEntry {
+  item: NavItem
+  access: PageAccess
+  badge?: number
+}
+
+interface PageSection {
+  /** Omit for an unlabelled group. */
+  heading?: string
+  entries: PageEntry[]
+}
+
+/**
+ * The pages as a plain list (the phone's Browse sheet): HQ and invitations, then HQ's Production and Admin groups with
+ * every page in them — open ones as links, a locked one in its place with the corner lock and its reason behind a (?),
+ * Salary as "My pay" for someone who isn't a payroll reader, and an undecided one as its name alone.
+ */
 function NavPanel({
   sections,
   pathname,
+  checkFailed,
   onMinimize,
   boards,
 }: {
-  sections: ShellNavSection[]
+  sections: PageSection[]
   pathname: string
+  checkFailed: boolean
   onMinimize: () => void
   boards?: React.ReactNode
 }) {
@@ -345,12 +414,14 @@ function NavPanel({
       <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-3">
         {sections.map((section, index) => (
           <div key={section.heading ?? index} className="contents">
-            <div className="flex flex-col gap-0.5">
+            <div role={section.heading ? "group" : undefined} aria-label={section.heading} className="flex flex-col gap-0.5">
               {section.heading && (
-                <span className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{section.heading}</span>
+                <span aria-hidden="true" className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
+                  {section.heading}
+                </span>
               )}
-              {section.items.map((item) => (
-                <NavLink key={item.href} item={item} expanded pathname={pathname} />
+              {section.entries.map((entry) => (
+                <PageRow key={entry.item.href} entry={entry} pathname={pathname} checkFailed={checkFailed} />
               ))}
             </div>
             {index === 0 && boards}
@@ -371,5 +442,149 @@ function NavPanel({
         </button>
       </div>
     </div>
+  )
+}
+
+/** NavLink's row (components/shell/app-sidebar.tsx), for the Browse rows that aren't links. */
+const ROW = "relative flex items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium"
+
+/** One page in the Browse sheet: a link (open, or "My pay"), a locked row, or its name alone while undecided. */
+function PageRow({ entry, pathname, checkFailed }: { entry: PageEntry; pathname: string; checkFailed: boolean }) {
+  const { item, access, badge } = entry
+  if (access.kind === "locked") return <LockedPageRow item={item} sentence={lockedSentence(item, access)} />
+  if (access.kind === "unknown") return <PendingPageRow item={item} checkFailed={checkFailed} />
+  const label = access.kind === "myPay" ? MY_PAY_LABEL : item.label
+  return <NavLink item={{ ...item, label, badge }} expanded pathname={pathname} />
+}
+
+/**
+ * A page the viewer may not open, in its place: not a link, `aria-disabled`, focusable and read as "<Page>, locked", on
+ * the locked entry's paper with a dashed edge and the glowing lock; the page's hint and the reason sit behind its (?),
+ * which is also the name's description — the same as the page's HQ tile.
+ */
+function LockedPageRow({ item, sentence }: { item: NavItem; sentence: string }) {
+  const descriptionId = useId()
+  const Icon = item.icon
+  return (
+    <div
+      data-access="locked"
+      className={cn(
+        ROW,
+        // 7 px + the 1 px edge: as tall as a link row.
+        "border border-border py-[7px]",
+        LOCK_BADGE_GROUP,
+        LOCKED_ENTRY_TONE.surface,
+        LOCKED_ENTRY_TONE.edge,
+        LOCKED_ENTRY_TONE.cursor,
+        "has-[[data-slot=locked-page]:focus-visible]:ring-2 has-[[data-slot=locked-page]:focus-visible]:ring-ring/50"
+      )}
+    >
+      <Icon className="size-[18px] shrink-0 text-muted-foreground" />
+      <span
+        data-slot="locked-page"
+        role="link"
+        aria-disabled="true"
+        tabIndex={0}
+        aria-describedby={descriptionId}
+        className={cn("min-w-0 flex-1 truncate outline-none", LOCKED_ENTRY_TONE.name, LOCKED_ENTRY_TONE.cursor)}
+      >
+        {item.label}
+        <span className="sr-only">, locked</span>
+      </span>
+      <HelpTip topic={item.label} content={item.hint ? [item.hint, sentence] : sentence} descriptionId={descriptionId} />
+      <LockBadge />
+    </div>
+  )
+}
+
+/** Not decided yet (account or board access loading, or unreadable): the name alone — no link, no lock. */
+function PendingPageRow({ item, checkFailed }: { item: NavItem; checkFailed: boolean }) {
+  const Icon = item.icon
+  const tip = checkFailed ? (item.hint ? [item.hint, ACCESS_CHECK_FAILED] : ACCESS_CHECK_FAILED) : null
+  return (
+    <div data-access="unknown" className={cn(ROW, "py-2 text-muted-foreground")}>
+      <Icon className="size-[18px] shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {tip && <HelpTip topic={item.label} content={tip} />}
+    </div>
+  )
+}
+
+/** RailButton's look (components/shell/shell-rail.tsx), for the one rail entry that isn't a link or a button. */
+const RAIL_ENTRY = "relative flex flex-col items-center gap-1 rounded-lg py-1.5 text-[11px] leading-[1.15] font-semibold"
+const RAIL_PLACEMENT = { rail: "w-[58px]", bar: "max-w-[64px] min-w-0 flex-1" } as const
+
+/**
+ * A locked rail (or phone bar) entry: the section's icon and label on the locked entry's paper with a dashed edge and
+ * the glowing corner lock — not a link, `aria-disabled`, reachable with Tab and read as "<Page>, locked". The rail has
+ * no room for a (?), so the reason is the entry's description and a tooltip: hover, focus, Enter, a press or a tap.
+ */
+function LockedRailEntry({
+  item,
+  sentence,
+  placement,
+  onExplain,
+}: {
+  item: NavItem
+  sentence: string
+  placement: "rail" | "bar"
+  /** The reason is being shown: the "Ask …" names may be read now. */
+  onExplain?: () => void
+}) {
+  const descriptionId = useId()
+  const tip = useExplainTip(onExplain)
+  const Icon = item.icon
+  return (
+    <>
+      <Tooltip open={tip.open} onOpenChange={tip.onOpenChange}>
+        <TooltipTrigger
+          closeOnClick={false}
+          render={
+            <span
+              data-access="locked"
+              role="link"
+              aria-disabled="true"
+              tabIndex={0}
+              aria-describedby={descriptionId}
+              {...tip.triggerProps}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return
+                event.preventDefault()
+                tip.onOpenChange(true)
+              }}
+              className={cn(
+                RAIL_ENTRY,
+                RAIL_PLACEMENT[placement],
+                "border border-border",
+                LOCK_BADGE_GROUP,
+                LOCKED_ENTRY_TONE.surface,
+                LOCKED_ENTRY_TONE.edge,
+                LOCKED_ENTRY_TONE.name,
+                LOCKED_ENTRY_TONE.cursor,
+                "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              )}
+            />
+          }
+        >
+          <Icon className="size-[18px] shrink-0" />
+          <span data-slot="rail-label" className="line-clamp-2 max-w-full text-center break-words hyphens-auto">
+            {item.label}
+            <span className="sr-only">, locked</span>
+          </span>
+          {/* Inside the 60 px rail's edge (the entry is 58 px), over the icon's corner. */}
+          <LockBadge className="absolute -top-1.5 right-0.5" />
+        </TooltipTrigger>
+        <TooltipContent
+          side={placement === "rail" ? "right" : "top"}
+          className="block max-w-[min(300px,calc(100vw-2rem))] text-pretty"
+        >
+          {sentence}
+        </TooltipContent>
+      </Tooltip>
+      {/* The reason for assistive tech, whether or not the tooltip shows. */}
+      <span id={descriptionId} hidden>
+        {sentence}
+      </span>
+    </>
   )
 }

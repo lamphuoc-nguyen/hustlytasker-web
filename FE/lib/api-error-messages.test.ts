@@ -10,7 +10,7 @@ const LISTED_CODES = [
   1127, 1128, 1129, 1130, 1136, 1158, 1287, // manual status moves
   1520,
   1530, 1531,
-  ...range(1540, 1548),
+  ...range(1540, 1549), // 1549: nothing to review yet (QA S3B-003)
   ...range(1560, 1566),
   ...range(1580, 1592),
   1211, 1593, 1594, // money: void of an invoice with payments, payment on a void invoice, payroll row already paid
@@ -23,6 +23,8 @@ const LISTED_CODES = [
   ...range(1611, 1614), // video review R0: member access and delegation
   1197, 1199, 1200, 1201, 1202, 1203, 1348, 1355, 1357, 1512,
   1102, 1103, 1109, 1117, 1125, 1126, 429,
+  1107, 1214, 1364, 1365, 1395, 1413, 1414, // QA S2: a name already taken, a cap reached, an internal switch refused
+  1003, 1006, 1007, 1008, 1009, 1010, 1194, // sign-in and e-mail links
   1363, 1366, 1412, // video review R1: a task created in a subfolder, a brand created in a brand folder
 ]
 
@@ -105,7 +107,7 @@ describe("impersonation (r3-final)", () => {
 describe("the task Manager code (QA VQ-16)", () => {
   it("explains 1595 (TASK_MANAGER_INVALID) in English, on create and on the task", () => {
     const err = new ApiError(400, "Manager phải là OWNER hoặc ADMIN đang hoạt động của workspace này", 1595)
-    const expected = "The chosen manager isn't an owner or admin of this workspace any more. Pick another manager."
+    const expected = "The chosen manager isn't an Owner or Supervisor of this folder any more. Pick another manager."
     expect(apiErrorMessage(err, "x")).toBe(expected)
     // The create paths read their errors through assigneeErrorMessage.
     expect(assigneeErrorMessage(err, "Failed to create task(s).")).toBe(expected)
@@ -129,7 +131,7 @@ describe("apiErrorCode", () => {
 
 describe("assigneeErrorMessage (lib/task-errors.ts)", () => {
   it("keeps the assignee messages", () => {
-    expect(assigneeErrorMessage(new ApiError(400, "x", 1131), "fallback")).toBe("That person isn't in this workspace.")
+    expect(assigneeErrorMessage(new ApiError(400, "x", 1131), "fallback")).toBe("That person isn't in this folder.")
   })
 
   it("falls back instead of showing the Vietnamese message", () => {
@@ -156,10 +158,10 @@ describe("the payroll period codes (round C)", () => {
   it("words the plan gates the payroll routes check (1270-1272)", () => {
     expect(apiErrorMessage(new ApiError(403, "Gói đang trong thời gian ân hạn", 1270), "x")).toMatch(/grace period/)
     expect(apiErrorMessage(new ApiError(403, "Gói đã bị khoá", 1271), "x")).toBe(
-      "Your team's plan is locked. Renew it to use this again.",
+      "Your agency's plan is locked. Renew it to use this again.",
     )
     expect(apiErrorMessage(new ApiError(403, "Gói không có tính năng", 1272), "x")).toBe(
-      "Your team's plan doesn't include this feature.",
+      "Your agency's plan doesn't include this feature.",
     )
   })
 

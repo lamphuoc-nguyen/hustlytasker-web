@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { createContext, useContext, useState } from "react"
 import { Check, ChevronDown } from "lucide-react"
 
 import { updateTaskStatus } from "@/lib/api"
@@ -8,7 +8,6 @@ import { apiErrorMessage } from "@/lib/api-error-messages"
 import {
   BOARD_COLUMNS,
   COLUMN_ACCENTS,
-  COLUMN_BADGE_STYLES,
   COLUMN_TITLES,
   DROP_COLUMN_TO_STATUS,
   taskColumnOf,
@@ -21,23 +20,33 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { StatusChip, statusChipStyle, statusChipText } from "@/components/ui/status-chip"
 import { toast } from "@/components/ui/toast"
 import NewDeadlineDialog, { type DeadlineTask } from "@/components/dashboard/task-view/new-deadline-dialog"
-import { statusLabel } from "@/components/dashboard/task-view/status-history-format"
 import { STATUS_OVERDUE, needsNewDeadline } from "@/components/dashboard/task-view/task-flow-rules"
 
-/** Why a stage can't be picked here — the review screen's own actions move a task into it. */
-const LOCKED_HINT: Partial<Record<TaskColumn, string>> = {
+/** Why a stage can't be picked here — the review screen's own actions move a task into it. Printed under the stage. */
+export const LOCKED_HINT: Partial<Record<TaskColumn, string>> = {
   supervisor: "Submit the cut for review",
   client: "Send the cut to the client",
   posted: "Not tracked yet",
 }
 
 /**
+ * Who acts next on the task in view, as the status chip's words ("with you", "with Mia", "with the client") — set by
+ * `TaskViewHeader`, which reads the board's members itself (PLAN-REVIEW #10). A stage control rendered in the header's
+ * status slot shows the turn without a new prop from the review views. Undefined outside a header: the status alone.
+ */
+export const TaskTurnContext = createContext<string | null | undefined>(undefined)
+
+/**
  * The task view's status control, in the stages the list and board use (To Do … Posted). An admin picks a plain stage
  * (To Do, In Progress, In Revisions, Approved) here from any status — including taking a task back out of review
  * (spec §10: a manager moves freely). The approval stages only follow the review actions, since those send the share
- * link and notifications — so they're listed, and say how to get there. Everyone else reads the stage.
+ * link and notifications — so they're listed, and say how to get there. Everyone else reads the status.
+ *
+ * D9: the control shows the exact status plus who acts next as visible text ("Client requested changes · with you"),
+ * on the stage's hue; the stage names stay in the menu. Presentation only — which stages may be picked is unchanged.
  *
  * AC26: when a move puts the task (back) into production and its deadline has passed, it asks for a new deadline.
  */
@@ -45,23 +54,24 @@ export default function TaskStageSelect({
   task,
   canEdit,
   onChanged,
+  turn: turnProp,
 }: {
   task: { id: string; status: string; version: number }
   canEdit: boolean
   onChanged: () => void
+  /**
+   * Who acts next ("with you", "with Mia" — lib/task-turn.ts `turnLabel`). Omitted, the header's {@link TaskTurnContext}
+   * is used; null shows the status alone.
+   */
+  turn?: string | null
 }) {
   const [saving, setSaving] = useState(false)
   const [deadlinePrompt, setDeadlinePrompt] = useState<DeadlineTask | null>(null)
+  const turnFromHeader = useContext(TaskTurnContext)
+  const turn = turnProp === undefined ? turnFromHeader ?? null : turnProp
   const column = taskColumnOf(task.status)
-  const exact = statusLabel(task.status)
-  const label = column ? COLUMN_TITLES[column] : exact
-  const pill = cn(
-    "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium",
-    column ? COLUMN_BADGE_STYLES[column] : "border-border bg-muted text-muted-foreground"
-  )
-  const dot = column && <span className={cn("size-2 rounded-full", COLUMN_ACCENTS[column].dot)} aria-hidden="true" />
-  // The stage rolls several statuses up ("In Progress" holds Overdue too) — the exact one is a hover away.
-  const exactHint = exact !== label ? `Status: ${exact}` : undefined
+  const style = statusChipStyle(task.status)
+  const chipText = statusChipText(task.status, turn)
 
   const deadlineDialog = (
     <NewDeadlineDialog
@@ -77,9 +87,9 @@ export default function TaskStageSelect({
   if (!canEdit || !column) {
     return (
       <>
-        <span className={pill} title={exactHint} aria-label={`Status: ${exact}`}>
-          {dot}
-          <span aria-hidden="true">{label}</span>
+        <span className="inline-flex max-w-full min-w-0">
+          <span className="sr-only">Status: </span>
+          <StatusChip status={task.status} turn={turn} size="md" />
         </span>
         {deadlineDialog}
       </>
@@ -111,15 +121,19 @@ export default function TaskStageSelect({
   return (
     <>
       <DropdownMenu>
+        {/* The chip's own look (StatusChip md), as a menu button: the exact status and the turn stay visible text. */}
         <DropdownMenuTrigger
-          className={cn(pill, "hover:opacity-90")}
+          data-stage={style.column ?? "none"}
+          className={cn(
+            "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border px-2.5 text-sm font-medium whitespace-nowrap hover:opacity-90",
+            style.tone
+          )}
           disabled={saving}
-          title={exactHint}
-          aria-label={`Status: ${exact}. Change stage`}
+          aria-label={`Status: ${chipText}. Change stage`}
         >
-          {dot}
-          {saving ? "Saving..." : label}
-          <ChevronDown className="size-3.5 opacity-70" aria-hidden="true" />
+          {style.dot && <span className={cn("size-2 shrink-0 rounded-full", style.dot)} aria-hidden="true" />}
+          <span className="min-w-0 truncate">{saving ? "Saving..." : chipText}</span>
+          <ChevronDown className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {BOARD_COLUMNS.map((stage) => {
@@ -134,9 +148,9 @@ export default function TaskStageSelect({
                 <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", COLUMN_ACCENTS[stage].dot)} aria-hidden="true" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span>{COLUMN_TITLES[stage]}</span>
-                  {!pickable && <span className="text-[11px] text-muted-foreground">{LOCKED_HINT[stage]}</span>}
+                  {!pickable && <span className="text-xs text-muted-foreground">{LOCKED_HINT[stage]}</span>}
                   {stage === "inProgress" && task.status === STATUS_OVERDUE && (
-                    <span className="text-[11px] text-muted-foreground">Back into the flow (In progress)</span>
+                    <span className="text-xs text-muted-foreground">Back into the flow (In progress)</span>
                   )}
                 </span>
                 {stage === column && task.status !== STATUS_OVERDUE && <Check className="mt-0.5 size-3.5" aria-hidden="true" />}

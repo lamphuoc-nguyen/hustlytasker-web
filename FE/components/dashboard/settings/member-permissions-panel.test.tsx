@@ -59,7 +59,7 @@ describe("Individual permissions", () => {
     render(<MemberPermissionsPanel workspaceId="ws" />)
     fireEvent.click(await screen.findByText("Editor A · Editor"))
     const control = screen.getByLabelText("Editor A: Workload")
-    expect(within(control).queryByRole("option", { name: "Whole workspace" })).not.toBeInTheDocument()
+    expect(within(control).queryByRole("option", { name: "Whole folder" })).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Editor A: Money")).not.toBeInTheDocument()
     fireEvent.change(control, { target: { value: "PROJECTS" } })
     expect(row(control).getByLabelText("Allowed")).toBeInTheDocument()

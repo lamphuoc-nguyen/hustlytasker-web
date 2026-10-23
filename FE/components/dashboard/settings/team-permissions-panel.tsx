@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 
@@ -55,7 +56,7 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
   }, [workspaceId])
 
   if (loadError) return <FormAlert variant="error">{loadError}</FormAlert>
-  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (!saved || !draft) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const dirty = POLICY_KEYS.some((k) => draft[k] !== saved[k])
 
@@ -85,15 +86,16 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h2 className="font-heading text-lg font-semibold">Team permissions</h2>
-        <p className="text-xs text-muted-foreground">
-          Applies to everyone in this workspace.{!canEdit && " Only workspace admins can change these."}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <h2 className="font-heading text-lg font-semibold">Team permissions</h2>
+          <HelpTip topic="Team permissions" content="Applies to everyone in this folder." />
+        </div>
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the folder&apos;s Owners and Supervisors can change these.</p>}
       </div>
 
       <PolicyRow
         title="Extended editor permissions"
-        description="Editors stop at internal review when this is off — only workspace admins send work to the client. On: the editor assigned to a task can Approve & send their own cut, and copy its client link."
+        description="Editors stop at internal review when this is off — only the folder's Owners and Supervisors send work to the client. On: the editor assigned to a task can Approve & send their own cut, and copy its client link."
         checked={draft.extendedEditorPermissions}
         disabled={!canEdit || saving}
         onChange={(on) => setDraft({ ...draft, extendedEditorPermissions: on })}
@@ -102,8 +104,8 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
         title="Direct to client after first review"
         description={
           draft.extendedEditorPermissions
-            ? "Let later rounds skip internal approval: once a cut has been with the client, the editor sends revisions themselves. Off: only the first round is theirs — every round after it goes back through an admin."
-            : "Let later rounds skip internal approval. Nothing changes while editors stop at internal review — every send already goes through an admin."
+            ? "Let later rounds skip internal approval: once a cut has been with the client, the editor sends revisions themselves. Off: only the first round is theirs — every round after it goes back through an Owner or Supervisor."
+            : "Let later rounds skip internal approval. Nothing changes while editors stop at internal review — every send already goes through an Owner or Supervisor."
         }
         checked={!draft.supervisorReviewEveryRound}
         disabled={!canEdit || saving}
@@ -118,22 +120,20 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
       />
       <PolicyRow
         title="Require two-factor authentication"
-        description="Agency enforcement is separate from personal security — this would require it of everyone in the workspace."
+        description="Agency enforcement is separate from personal security — this would require it of everyone in the folder."
         checked={false}
         disabled
         locked
         onChange={() => {}}
       />
 
-      <div className="flex items-start gap-3 rounded-xl border border-border bg-muted p-4">
-        <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <div className="flex flex-col gap-0.5">
-          <p className="text-sm font-semibold">This feature is not available for this agency</p>
-          <p className="text-xs text-muted-foreground">
-            Workspace-wide two-factor isn&apos;t part of any plan yet, and accounts can&apos;t set up two-factor sign-in
-            on their own either. Contact your agency administrator to review availability.
-          </p>
-        </div>
+      <div className="flex items-center gap-3 rounded-xl border border-border bg-muted p-4">
+        <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <p className="text-sm font-semibold">This feature is not available for this agency</p>
+        <HelpTip
+          topic="two-factor availability"
+          content="Folder-wide two-factor isn't part of any plan yet, and accounts can't set up two-factor sign-in on their own either. Contact your agency's Owner to review availability."
+        />
       </div>
 
       {canEdit && (
@@ -155,6 +155,11 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
   )
 }
 
+/**
+ * One workspace rule with its switch. The title is the only text on the row; what the rule does sits behind the (?)
+ * next to it, and stays the switch's accessible description. `note` (why the switch can't be used right now) is state,
+ * so it stays visible.
+ */
 export function PolicyRow({
   title,
   description,
@@ -167,14 +172,15 @@ export function PolicyRow({
   onChange,
 }: {
   title: string
+  /** What the rule does — shown in the title's help tip. */
   description: string
   checked: boolean
   disabled: boolean
   /** Not offered at all (plan or product) — shown, with a lock, so people know it exists. */
   locked?: boolean
-  /** Can't be switched until another setting is on: the title and description fade, and `note` says why. */
+  /** Can't be switched until another setting is on: the title fades, and `note` says why. */
   dimmed?: boolean
-  /** A line under the description that never fades — e.g. why the switch can't be used right now. */
+  /** A line under the title that never fades — e.g. why the switch can't be used right now. */
   note?: ReactNode
   /** Further controls under the row (a switch's sub-settings), full width inside the card. */
   children?: ReactNode
@@ -185,16 +191,16 @@ export function PolicyRow({
     <Card className={cn("flex flex-col gap-3 p-4", locked && "opacity-70")}>
       <div className="flex flex-row items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <label
-            htmlFor={id}
-            className={cn("flex items-center gap-1.5 text-sm font-semibold", dimmed && "text-muted-foreground")}
-          >
-            {title}
-            {locked && <Lock className="size-3.5 text-muted-foreground" aria-label="Not available" />}
-          </label>
-          <p className={cn("text-xs text-muted-foreground", dimmed && "opacity-70")} id={`${id}-description`}>
-            {description}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor={id}
+              className={cn("flex items-center gap-1.5 text-sm font-semibold", dimmed && "text-muted-foreground")}
+            >
+              {title}
+              {locked && <Lock className="size-3.5 text-muted-foreground" aria-label="Not available" />}
+            </label>
+            <HelpTip topic={title} content={description} descriptionId={`${id}-description`} />
+          </div>
           {note && (
             <p className="text-xs font-medium text-foreground" id={`${id}-note`}>
               {note}

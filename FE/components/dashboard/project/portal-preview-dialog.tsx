@@ -11,6 +11,7 @@ import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { cn, getInitials } from "@/lib/utils"
 import { ProductLogo } from "@/components/brand/product-logo"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import PortalPreviewReview, { PREVIEW_ROLE_LABEL, type PreviewLinkRole } from "@/components/dashboard/project/portal-preview-review"
@@ -209,20 +210,27 @@ export default function PortalPreviewDialog({
               {device === "desktop" && (
                 <nav className="flex gap-5 text-sm" aria-label="Sample portal navigation">
                   <span className="font-semibold">Projects</span>
-                  <span className="text-muted-foreground">Chat</span>
                   {/* Only where the brand takes requests (its own server-side switch) — no upload the client couldn't use. */}
                   {greeted?.raw.acceptsRequests && <span className="text-muted-foreground">Requests</span>}
+                  <span className="text-muted-foreground">Files</span>
+                  <span className="text-muted-foreground">Billing</span>
+                  <span className="text-muted-foreground">Chat</span>
                 </nav>
               )}
-              <span className="ml-auto flex size-7 items-center justify-center rounded-full bg-secondary text-[10px] font-semibold text-secondary-foreground">
+              <span className="ml-auto flex size-7 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">
                 {getInitials(greeted?.name ?? "Client")}
               </span>
             </header>
 
-            <p className="border-b border-border bg-secondary px-5 py-2 text-xs text-secondary-foreground">
-              Preview · sample content, shown as a {PREVIEW_ROLE_LABEL[role]} link. This is not a live client session —
-              nothing here is sent or saved.
-            </p>
+            <div className="flex items-center gap-1.5 border-b border-border bg-secondary px-5 py-2 text-xs text-secondary-foreground">
+              <p>
+                Preview · sample content, shown as {role === "APPROVER" ? "an" : "a"} {PREVIEW_ROLE_LABEL[role]} link.
+              </p>
+              <HelpTip
+                label="About this preview"
+                content="This is not a live client session — nothing here is sent or saved."
+              />
+            </div>
 
             {openTask ? (
               <PortalPreviewReview
@@ -316,7 +324,7 @@ function SampleList({ tasks, onOpen }: { tasks: PortalTask[]; onOpen: (task: Por
       )}
       {decided.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h3 className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">Already reviewed</h3>
+          <h3 className="text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">Already reviewed</h3>
           <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
             {decided.map((task) => (
               <SampleRow key={task.id} task={task} onOpen={onOpen} />
@@ -369,7 +377,7 @@ function SampleRow({
       {/* One column of badges, so a client can scan for what still wants them. */}
       <span
         className={cn(
-          "w-32 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-semibold",
+          "w-32 shrink-0 rounded-md px-2 py-0.5 text-center text-xs font-semibold",
           PORTAL_STATUS_STYLES[task.status]
         )}
       >

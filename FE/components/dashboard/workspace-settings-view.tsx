@@ -18,12 +18,14 @@ import {
   leaveWorkspace,
   restoreWorkspace,
 } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import type { WorkspaceResponse } from "@/lib/api"
 import { toast } from "@/components/ui/toast"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Dialog,
@@ -35,7 +37,7 @@ import {
 } from "@/components/ui/dialog"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import TeamAccessPanel from "@/components/dashboard/team-access-panel"
-import IntegrationsPanel, { integrationName } from "@/components/dashboard/integrations-panel"
+import IntegrationsPanel, { INTEGRATIONS_SCOPE_NOTE, integrationName } from "@/components/dashboard/integrations-panel"
 import DownloadPolicyPanel from "@/components/dashboard/settings/download-policy-panel"
 import PortalAppearancePanel from "@/components/dashboard/settings/portal-appearance-panel"
 import PlanFeatureRow from "@/components/dashboard/settings/plan-feature-row"
@@ -73,7 +75,7 @@ export default function WorkspaceSettingsView({
   const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const { entitlements, hasFeature } = useEntitlements(profile?.id ?? null)
 
-  const [tab, setTab] = useState<Tab>(initialTab ?? "general")
+  const [requestedTab, setTab] = useState<Tab>(initialTab ?? "general")
   const [error, setError] = useState<string | null>(null)
 
   // Say how the connection went once, then drop the result from the address so a reload doesn't repeat it.
@@ -107,6 +109,8 @@ export default function WorkspaceSettingsView({
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
   // Only the Profile OWNER can see the trash (`getWorkspaceTrash` is OWNER-only server-side).
   const canSeeTrash = profile?.role === "OWNER"
+  // A link to the Trash tab that this person cannot see opens General instead of an empty page (BUG-S1-009).
+  const tab: Tab = requestedTab === "trash" && profile && !canSeeTrash ? "general" : requestedTab
   // Cross-team access: managing it needs ADMIN+ on this team; requesting it needs ADMIN+ on any team.
   const canManageTeamAccess = profile?.role === "OWNER" || profile?.role === "ADMIN"
   const canRequestTeamAccess = profiles.some((p) => p.role === "OWNER" || p.role === "ADMIN")
@@ -114,24 +118,30 @@ export default function WorkspaceSettingsView({
   const owners = useMemo(() => members.filter((m) => m.role === "OWNER"), [members])
   const isSoleOwner = isOwner && owners.length === 1 && owners[0]?.userId === currentUser?.id
 
-  async function loadTrash() {
-    if (!profile) return
-    setTrashLoading(true)
-    try {
-      const res = await getWorkspaceTrash(profile.id)
-      setTrash(res.data)
-      setTrashLoaded(true)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load trash.")
-    } finally {
-      setTrashLoading(false)
-    }
-  }
-
   function openTab(next: Tab) {
     setTab(next)
-    if (next === "trash" && !trashLoaded) loadTrash()
   }
+
+  // `?tab=trash` opens on this tab without a click, so the list loads here (it would sit on "Loading" otherwise).
+  useEffect(() => {
+    if (tab !== "trash" || !canSeeTrash || !profile || trashLoaded) return
+    let cancelled = false
+    getWorkspaceTrash(profile.id)
+      .then((res) => {
+        if (cancelled) return
+        setTrash(res.data)
+        setTrashLoaded(true)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(apiErrorMessage(err, "Failed to load trash."))
+      })
+      .finally(() => {
+        if (!cancelled) setTrashLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tab, canSeeTrash, profile, trashLoaded])
 
   async function handleLeave() {
     if (!workspaceId) return
@@ -139,13 +149,13 @@ export default function WorkspaceSettingsView({
     try {
       await leaveWorkspace(workspaceId)
       setLeaveOpen(false)
-      toast.add({ type: "success", title: "You left the workspace" })
+      toast.add({ type: "success", title: "You left the folder" })
       reloadWorkspace()
       router.push("/dashboard")
     } catch (err) {
       toast.add({
         type: "error",
-        title: "Couldn't leave workspace",
+        title: "Couldn't leave the folder",
         description: err instanceof ApiError ? err.message : "Please try again.",
       })
     } finally {
@@ -162,7 +172,7 @@ export default function WorkspaceSettingsView({
       setDeleteConfirmName("")
       toast.add({
         type: "success",
-        title: "Workspace deleted",
+        title: "Folder deleted",
         description: "It's in trash and recoverable for 30 days.",
       })
       reloadWorkspace()
@@ -170,7 +180,7 @@ export default function WorkspaceSettingsView({
     } catch (err) {
       toast.add({
         type: "error",
-        title: "Couldn't delete workspace",
+        title: "Couldn't delete the folder",
         description: err instanceof ApiError ? err.message : "Please try again.",
       })
     } finally {
@@ -188,7 +198,7 @@ export default function WorkspaceSettingsView({
     } catch (err) {
       toast.add({
         type: "error",
-        title: "Couldn't restore workspace",
+        title: "Couldn't restore the folder",
         description: err instanceof ApiError ? err.message : "Please try again.",
       })
     } finally {
@@ -204,9 +214,15 @@ export default function WorkspaceSettingsView({
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div>
-        <h1 className="font-heading text-2xl font-semibold text-foreground">Agency settings</h1>
-        {/* Scope first: these apply to the whole workspace — personal preferences are labelled where they appear. */}
-        <p className="text-xs text-muted-foreground">{workspace.name} · Settings apply to this workspace</p>
+        <div className="flex items-center gap-1.5">
+          <h1 className="font-heading text-2xl font-semibold text-foreground">Folder settings</h1>
+          {/* Scope first: these apply to this folder — the agency-wide panels and personal preferences say so. */}
+          <HelpTip
+            topic="Folder settings"
+            content="Settings apply to this folder. The portal's look, the notification defaults and access from other agencies apply to the whole agency. Personal preferences are labelled where they appear."
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">{workspace.name}</p>
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
@@ -226,11 +242,9 @@ export default function WorkspaceSettingsView({
       {tab === "general" && (
         <div className="flex flex-col gap-5">
           <Card className="overflow-hidden p-0">
-            <div className="border-b border-border px-5 py-3">
-              <h2 className="text-sm font-semibold text-foreground">Workspace</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Read-only — there&apos;s no rename yet, ask engineering if you need one.
-              </p>
+            <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
+              <h2 className="text-sm font-semibold text-foreground">Folder</h2>
+              <HelpTip topic="Folder" content="Read-only for now." />
             </div>
             <div className="flex items-center justify-between border-b border-border px-5 py-3 text-sm">
               <span className="text-muted-foreground">Name</span>
@@ -245,10 +259,11 @@ export default function WorkspaceSettingsView({
               <span className="font-medium text-foreground">{members.length}</span>
             </div>
             <div className="flex items-center justify-between px-5 py-3 text-sm">
-              <span className="text-muted-foreground">Marketplace</span>
-              <span className="font-medium text-foreground">
-                {workspace.marketplaceOpen ? "Open" : "Closed"} — managed from the Tasks page
+              <span className="flex items-center gap-1.5">
+                <span className="text-muted-foreground">Marketplace</span>
+                <HelpTip topic="Marketplace" content="Managed on the folder's own page." />
               </span>
+              <span className="font-medium text-foreground">{workspace.marketplaceOpen ? "Open" : "Closed"}</span>
             </div>
           </Card>
 
@@ -273,12 +288,21 @@ export default function WorkspaceSettingsView({
 
             <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
               <div>
-                <p className="text-sm font-semibold text-foreground">Leave this workspace</p>
-                <p className="mt-0.5 max-w-sm text-xs text-muted-foreground">
-                  {isSoleOwner
-                    ? "You're the only owner — promote another member or delete the workspace instead."
-                    : "You'll lose access immediately. Another admin can re-invite you later."}
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-sm font-semibold text-foreground">Leave this folder</p>
+                  {!isSoleOwner && (
+                    <HelpTip
+                      topic="leaving this folder"
+                      content="You'll lose access immediately. An Owner or Supervisor of the folder can invite you again later."
+                    />
+                  )}
+                </div>
+                {/* Why Leave is disabled: the one thing to act on here, so it stays in view. */}
+                {isSoleOwner && (
+                  <p className="mt-0.5 max-w-sm text-xs text-muted-foreground">
+                    You&apos;re the only Owner — make another member Owner or delete the folder instead.
+                  </p>
+                )}
               </div>
               <Button
                 variant="outline"
@@ -293,12 +317,12 @@ export default function WorkspaceSettingsView({
 
             {isOwner && (
               <div className="flex items-center justify-between gap-4 px-5 py-4">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">Delete this workspace</p>
-                  <p className="mt-0.5 max-w-sm text-xs text-muted-foreground">
-                    Moves it to trash for 30 days. Tasks, comments, and members go with it — restorable, not
-                    gone for good.
-                  </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-sm font-semibold text-foreground">Delete this folder</p>
+                  <HelpTip
+                    topic="deleting this folder"
+                    content="Moves it to trash for 30 days. Tasks, comments, and members go with it — restorable, not gone for good."
+                  />
                 </div>
                 <Button
                   variant="outline"
@@ -320,9 +344,12 @@ export default function WorkspaceSettingsView({
           <MemberPermissionsPanel key={`member-access:${workspaceId}`} workspaceId={workspaceId} />
           {(canManageTeamAccess || canRequestTeamAccess) && (
             <section className="flex flex-col gap-3">
-              <div>
-                <h2 className="font-heading text-lg font-semibold">Access from other teams</h2>
-                <p className="text-xs text-muted-foreground">Applies to this team&apos;s profile, across its workspaces.</p>
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-heading text-lg font-semibold">Access from other agencies</h2>
+                <HelpTip
+                  topic="Access from other agencies"
+                  content="Applies to the whole agency, across its folders."
+                />
               </div>
               <TeamAccessPanel
                 key={profile.id}
@@ -344,11 +371,12 @@ export default function WorkspaceSettingsView({
               <DownloadPolicyPanel key={workspaceId} workspaceId={workspaceId} canEdit={isWorkspaceAdmin} />
             </div>
           )}
-          <div className="mt-4">
+          <div className="mt-4 flex items-center gap-1.5">
             <h2 className="font-heading text-lg font-semibold">Portal features</h2>
-            <p className="text-xs text-muted-foreground">
-              What clients can see and do. Portal access itself is switched on per client, on the Clients page.
-            </p>
+            <HelpTip
+              topic="Portal features"
+              content="What clients can see and do. Portal access itself is switched on per client, on the Brands page."
+            />
           </div>
           <PlanFeatureRow
             title="Client portal"
@@ -390,9 +418,9 @@ export default function WorkspaceSettingsView({
             onOpenTeamPermissions={() => openTab("team")}
           />
           <section className="flex flex-col gap-3">
-            <div>
+            <div className="flex items-center gap-1.5">
               <h2 className="font-heading text-lg font-semibold">Review</h2>
-              <p className="text-xs text-muted-foreground">How cuts are reviewed on the task review page.</p>
+              <HelpTip topic="Review" content="How cuts are reviewed on the task review page." />
             </div>
             <PlanFeatureRow
               title="Version compare"
@@ -402,9 +430,12 @@ export default function WorkspaceSettingsView({
             <PlanLink />
           </section>
           <section className="flex flex-col gap-3">
-            <div>
+            <div className="flex items-center gap-1.5">
               <h2 className="font-heading text-lg font-semibold">Storage connections</h2>
-              <p className="text-xs text-muted-foreground">Bring footage in from the drives your team already uses.</p>
+              <HelpTip
+                topic="Storage connections"
+                content={["Bring footage in from the drives your team already uses.", INTEGRATIONS_SCOPE_NOTE]}
+              />
             </div>
             <IntegrationsPanel key={workspaceId} workspaceId={workspaceId} />
           </section>
@@ -417,14 +448,16 @@ export default function WorkspaceSettingsView({
 
       {tab === "notifications" && (
         <Card className="flex flex-col gap-2 p-5">
-          <span className="w-fit rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+          <span className="w-fit rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
             Personal · only you
           </span>
-          <h2 className="text-sm font-semibold">Your notifications</h2>
-          <p className="text-xs text-muted-foreground">
-            Notifications are set per person, not for the whole workspace — changing them here doesn&apos;t affect
-            anyone else on the team.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm font-semibold">Your notifications</h2>
+            <HelpTip
+              topic="Your notifications"
+              content="Notifications are set per person, not for the whole folder — changing them here doesn't affect anyone else."
+            />
+          </div>
           <Link
             href="/dashboard/notifications/preferences"
             className="w-fit text-sm font-medium underline underline-offset-2"
@@ -436,12 +469,16 @@ export default function WorkspaceSettingsView({
 
       {tab === "trash" && canSeeTrash && (
         <div className="flex flex-col gap-3">
-          <p className="text-xs text-muted-foreground">
-            Every workspace deleted across {profile.name} — not just this one.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm font-semibold text-foreground">Deleted folders</h2>
+            <HelpTip
+              topic="Deleted folders"
+              content={`Every folder deleted across ${profile.name} — not just this one.`}
+            />
+          </div>
           <Card className="overflow-hidden p-0">
             {trashLoading ? (
-              <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading trash...</p>
+              <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading…</p>
             ) : trash.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
                 <Box className="size-6 text-muted-foreground" />
@@ -489,7 +526,7 @@ export default function WorkspaceSettingsView({
               Cancel
             </Button>
             <Button variant="destructive" onClick={handleLeave} disabled={submitting}>
-              {submitting ? "Leaving..." : "Leave workspace"}
+              {submitting ? "Leaving..." : "Leave folder"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -529,7 +566,7 @@ export default function WorkspaceSettingsView({
               disabled={submitting || deleteConfirmName !== workspace.name}
               onClick={handleDelete}
             >
-              {submitting ? "Deleting..." : "Delete workspace"}
+              {submitting ? "Deleting..." : "Delete folder"}
             </Button>
           </DialogFooter>
         </DialogContent>

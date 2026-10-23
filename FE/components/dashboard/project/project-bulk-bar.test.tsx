@@ -85,7 +85,7 @@ describe("ProjectBulkBar — bulk Waiting to assign returns tasks to the queue (
       { ...task("b", "Nhận task", "ed-1"), workspaceId: "september" },
     ])
     expect(screen.getByRole("combobox", { name: "Move to period: 2 selected tasks" })).toBeDisabled()
-    expect(screen.getByText("Select tasks from one folder to change their period or subfolder.")).toBeInTheDocument()
+    expect(screen.getByText("Select tasks from one folder to change their period or sub project.")).toBeInTheDocument()
     expect(listPayrollPeriods).not.toHaveBeenCalled()
   })
 

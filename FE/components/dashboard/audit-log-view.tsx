@@ -19,12 +19,20 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { NoProfile, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import { DateField } from "@/components/ui/date-field"
 import { describeSettingChange } from "@/components/dashboard/settings/automation-settings"
+
+/** What the log covers — the tip on its title. */
+export function auditScopeText(scope: "team" | "workspace"): string {
+  return scope === "team"
+    ? "Changes across this agency and every folder in it, newest first. Personal account changes, like a password change, aren't part of an agency, so they don't appear here."
+    : "Changes in this folder, newest first. Agency-wide changes — billing profiles, bonus settings, client share links — only appear in the agency's log."
+}
 
 const PAGE_SIZE = 25
 /** Select needs a real value for "no filter". */
@@ -41,8 +49,8 @@ const ACTION_LABELS: Record<string, string> = {
   "billing.override_granted": "Support changed the plan",
   "billing.plan_downgrade_scheduled": "Scheduled a plan downgrade",
   "billing.plan_upgraded": "Upgraded the plan",
-  "billing.pool_member_added": "Added a team to the shared plan",
-  "billing.pool_member_removed": "Removed a team from the shared plan",
+  "billing.pool_member_added": "Added an agency to the shared plan",
+  "billing.pool_member_removed": "Removed an agency from the shared plan",
   "billing.trial_started": "Started a trial",
   "crm.client_contact_archived": "Archived a client contact",
   "crm.client_contact_created": "Added a client contact",
@@ -75,13 +83,17 @@ const ACTION_LABELS: Record<string, string> = {
   "payroll.payment_confirmed": "Recorded a salary payment",
   "payroll.payment_reverted": "Reverted a salary payment",
   "payroll.unlocked": "Unlocked payroll",
-  "profile.restored": "Restored the team",
-  "profile.soft_deleted": "Deleted the team",
-  "profile.updated": "Updated team settings",
+  "profile.restored": "Restored the agency",
+  "profile.soft_deleted": "Deleted the agency",
+  "profile.updated": "Updated agency settings",
   "task.assigned": "Assigned a task",
   "task.client_approved": "Client approved a task",
-  "workspace.hard_deleted": "Workspace permanently deleted",
-  "workspace.setting_changed": "Changed a workspace setting",
+  "workspace.created": "Created a folder",
+  "workspace.hard_deleted": "Folder permanently deleted",
+  "workspace.restored": "Restored a folder",
+  "workspace.setting_changed": "Changed a folder setting",
+  "workspace.soft_deleted": "Deleted a folder",
+  "workspace.updated": "Renamed a folder",
 }
 
 export function actionLabel(action: string): string {
@@ -105,10 +117,10 @@ const TARGET_LABELS: Record<string, string> = {
   Payroll: "Payroll",
   PayrollLock: "Payroll",
   PlanSubscription: "Subscription",
-  Profile: "Team",
+  Profile: "Agency",
   Task: "Task",
-  Workspace: "Workspace",
-  WorkspaceSettings: "Workspace settings",
+  Workspace: "Folder",
+  WorkspaceSettings: "Folder settings",
 }
 
 export function targetLabel(targetType: string): string {
@@ -116,14 +128,14 @@ export function targetLabel(targetType: string): string {
 }
 
 const AUDIT_ERROR_MESSAGES: Record<number, string> = {
-  1102: "Only team owners and admins can see the team's audit log.",
-  1103: "Only this workspace's owners and admins can see its audit log.",
-  1227: "This team is in the trash.",
-  1271: "Your plan has lapsed. Renew it in Billing to see the audit log.",
+  1102: "Only the agency's Owners and Admins can see the agency's activity log.",
+  1103: "Only this folder's Owners and Supervisors can see its activity log.",
+  1227: "This agency is in the trash.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to see the activity log.",
 }
 
 function auditErrorMessage(err: unknown): string {
-  if (!(err instanceof ApiError)) return "Couldn't load the audit log."
+  if (!(err instanceof ApiError)) return "Couldn't load the activity log."
   return (err.code !== undefined && AUDIT_ERROR_MESSAGES[err.code]) || err.message
 }
 
@@ -192,20 +204,18 @@ export default function AuditLogView() {
           <p className="text-xs text-muted-foreground">
             {scope === "workspace" && workspace ? `${profile.name} · ${workspace.name}` : profile.name}
           </p>
-          <h1 className="font-heading text-2xl font-semibold text-foreground">Audit log</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            {scope === "team"
-              ? "Changes across this team and every workspace in it, newest first. Personal account changes, like a password change, aren't part of a team, so they don't appear here."
-              : "Changes in this workspace, newest first. Team-wide changes — billing profiles, bonus settings, client share links — only appear in the team's log."}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-heading text-2xl font-semibold text-foreground">Activity log</h1>
+            <HelpTip topic="Activity log" content={auditScopeText(scope)} />
+          </div>
         </div>
         {isTeamAdmin && isWorkspaceAdmin && workspace && (
           <SegmentedToggle
             value={scope}
             onChange={setScopeChoice}
             options={[
-              { value: "team", label: "Whole team" },
-              { value: "workspace", label: "This workspace" },
+              { value: "team", label: "Whole agency" },
+              { value: "workspace", label: "This folder" },
             ]}
           />
         )}
@@ -396,7 +406,7 @@ function AuditLog({
         !currentError && (
           <div className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-muted-foreground">
             <Spinner className="size-4" />
-            Loading audit log...
+            Loading…
           </div>
         )
       ) : shown.content.length === 0 ? (
@@ -406,8 +416,8 @@ function AuditLog({
             {hasFilters
               ? "No entries match these filters."
               : scope === "team"
-                ? "Nothing has been logged for this team yet."
-                : "Nothing has been logged for this workspace yet."}
+                ? "Nothing has been logged for this agency yet."
+                : "Nothing has been logged for this folder yet."}
           </p>
         </div>
       ) : (

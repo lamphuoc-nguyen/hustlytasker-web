@@ -1,6 +1,7 @@
 "use client"
 
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { hotkeysCoreFeature, syncDataLoaderFeature } from "@headless-tree/core"
@@ -27,11 +28,11 @@ import {
 
 import { cn } from "@/lib/utils"
 import {
-  ApiError,
   createBrandFolder,
   createProjectFolder,
   deleteBrandFolder,
   deleteClient,
+  getProfileMembers,
   renameBrandFolder,
   renameClient,
   setBrandFolder,
@@ -74,11 +75,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import CreateClientDialog from "@/components/dashboard/create-client-dialog"
 import ImportBrandsDialog from "@/components/dashboard/import-brands-dialog"
 import { useStoredString } from "@/lib/hooks/use-stored-preference"
+import { joinWithOr } from "@/lib/dashboard-nav"
+import { LOCK_BADGE_GROUP, LOCKED_ENTRY_TONE, LockBadge } from "@/components/ui/lock-badge"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useExplainTip } from "@/components/dashboard/account-menu"
 
 const EXPANDED_KEY = "velox-project-tree-expanded"
 /** A stored list never grows without bound (ids of deleted clients linger harmlessly until trimmed). */
@@ -125,6 +131,8 @@ type TreeRow =
   | { kind: "folder"; name: string; clientId: number; folderId: string; children?: undefined }
 
 const byName = (a: ClientNode, b: ClientNode) => a.name.localeCompare(b.name)
+
+const RENAME_HELP = "Everything filed under it keeps its place — only the name changes."
 
 /**
  * The Projects panel beside the rail: groups → brands (root clients) → campaigns (sub-clients). A
@@ -366,7 +374,7 @@ export default function ProjectTreePanel({
         const { data } = await createBrandFolder(workspaceId, { name })
         // The new folder is empty, so it would otherwise be a silent line in the tree: open it and say it is there.
         setExpandedItems((prev) => [...prev, GROUP_PREFIX + data.id])
-        toast.add({ type: "success", title: `Folder “${data.name}” created`, description: "Move brands into it from their ... menu." })
+        toast.add({ type: "success", title: `Brand group “${data.name}” created`, description: "Move brands into it from their ... menu." })
       } else {
         await renameBrandFolder(workspaceId, folderDialog.folder.id, { name })
       }
@@ -374,7 +382,7 @@ export default function ProjectTreePanel({
       setFolderDialog(null)
       setFolderName("")
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't save the folder.")
+      setNodeError(apiErrorMessage(err, "Couldn't save the brand group."))
     } finally {
       setBusyNode(false)
     }
@@ -393,7 +401,7 @@ export default function ProjectTreePanel({
       if (openFolderId === folderToDelete.id) router.push("/dashboard/tasks")
       setFolderToDelete(null)
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't delete the folder.")
+      setNodeError(apiErrorMessage(err, "Couldn't delete the brand group."))
     } finally {
       setBusyNode(false)
     }
@@ -409,7 +417,7 @@ export default function ProjectTreePanel({
       toast.add({
         type: "error",
         title: "Couldn't move the brand",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }
@@ -428,7 +436,7 @@ export default function ProjectTreePanel({
       reload()
       setRenaming(null)
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't rename it.")
+      setNodeError(apiErrorMessage(err, "Couldn't rename it."))
     } finally {
       setBusyNode(false)
     }
@@ -448,7 +456,7 @@ export default function ProjectTreePanel({
       setSubfolderName("")
       router.push(withFolderScope(projectFolderHref(target.id, data.id), workspaceId))
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't create the sub-folder.")
+      setNodeError(apiErrorMessage(err, "Couldn't create the sub project."))
     } finally {
       setBusyNode(false)
     }
@@ -465,7 +473,7 @@ export default function ProjectTreePanel({
       setDeleting(null)
       router.push("/dashboard/tasks")
     } catch (err) {
-      setNodeError(err instanceof ApiError ? err.message : "Couldn't delete it.")
+      setNodeError(apiErrorMessage(err, "Couldn't delete it."))
     } finally {
       setBusyNode(false)
     }
@@ -480,10 +488,19 @@ export default function ProjectTreePanel({
       toast.add({
         type: "error",
         title: kind === "INTERNAL" ? "Couldn't make it internal" : "Couldn't make it a client brand",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }
+
+  // What each name dialog does waits behind a (?) after its title (and stays the dialog's description).
+  const folderDialogTitle = folderDialog?.mode === "rename" ? "Rename brand group" : "Create brand group"
+  const folderDialogHelp =
+    folderDialog?.mode === "rename"
+      ? "The brands inside keep their place — only the heading changes."
+      : "Group brands inside this folder."
+  const renameTitle = renaming?.parentId == null ? "Rename brand" : "Rename project"
+  const subfolderHelp = `Group tasks inside “${subfolderFor?.name ?? ""}” with a sub project.`
 
   return (
     <div className="flex h-full w-[246px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
@@ -530,15 +547,21 @@ export default function ProjectTreePanel({
             </button>
           </div>
         )}
-        {/* Editors read the tree: no +, no row menus — the server refuses their writes anyway. */}
-        {(canManage || canCreateFolder) && (
+        {/* D2 (WP3.B): creating anything here — a folder, a brand group, a brand or a project — is the agency's
+            Owners' and Admins' (folders: `canCreateFolder`; every client-tree write is also team ADMIN+ on the server,
+            the same rule as the project page's `canEditProject`). Anyone else sees the + locked, with the reason, instead
+            of a menu the server refuses. Not known yet (no agency loaded): no + at all. */}
+        {profile && !canCreateFolder && <LockedCreateButton profileId={profile.id} />}
+        {canCreateFolder && (
           /* VX-NAV-ADD-001 — the + says what each thing IS before you pick it, because "brand" and "project" are
              two levels of the same tree and the wrong one is only obvious afterwards.
              A root Folder owns a month or collection; a Brand group organizes brands inside it. */
           <DropdownMenu>
             <DropdownMenuTrigger
               title="New brand or project"
-              className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
+              aria-label="New brand or project"
+              // An outline square, not lime: the page beside the tree holds the view's one lime action (D12).
+              className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               <Plus className="size-4" />
             </DropdownMenuTrigger>
@@ -595,7 +618,7 @@ export default function ProjectTreePanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {foldersLoading ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">Loading...</p>
+          <p className="px-2 py-3 text-xs text-muted-foreground">Loading…</p>
         ) : error && inFolder ? (
           <div className="px-2 py-3 text-xs text-muted-foreground">
             {error}{" "}
@@ -604,7 +627,7 @@ export default function ProjectTreePanel({
             </button>
           </div>
         ) : loading && roots.length === 0 && profileFolders.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">Loading...</p>
+          <p className="px-2 py-3 text-xs text-muted-foreground">Loading…</p>
         ) : profileFolders.length === 0 ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">
             {canCreateFolder ? "No folders yet — add one with +." : "No folders available."}
@@ -664,7 +687,7 @@ export default function ProjectTreePanel({
                             {item.getItemName()}
                           </span>
                           {isRoot && node?.raw.sample && (
-                            <span className="shrink-0 rounded bg-muted px-1 text-[10px] font-medium text-muted-foreground">
+                            <span className="shrink-0 rounded bg-muted px-1 text-xs font-medium text-muted-foreground">
                               Sample
                             </span>
                           )}
@@ -704,7 +727,7 @@ export default function ProjectTreePanel({
                         <DropdownMenuContent align="start" className="w-52">
                           <DropdownMenuItem render={<Link href={brandFolderHref(data.folder.id)} />}>
                             <ExternalLink aria-hidden="true" />
-                            Open folder
+                            Open brand group
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
@@ -715,7 +738,7 @@ export default function ProjectTreePanel({
                             }}
                           >
                             <Pencil aria-hidden="true" />
-                            Rename folder
+                            Rename brand group
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => {
@@ -735,7 +758,7 @@ export default function ProjectTreePanel({
                             }}
                           >
                             <Trash2 aria-hidden="true" />
-                            Delete folder
+                            Delete brand group
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -777,7 +800,7 @@ export default function ProjectTreePanel({
                               }}
                             >
                               <FolderPlus aria-hidden="true" />
-                              New sub-folder
+                              New sub project
                             </DropdownMenuItem>
                           )}
                           {isRoot && (
@@ -928,14 +951,12 @@ export default function ProjectTreePanel({
       <Dialog open={folderDialog !== null} onOpenChange={(open) => !open && !busyNode && setFolderDialog(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>
-              {folderDialog?.mode === "rename" ? "Rename brand group" : "Create brand group"}
-            </DialogTitle>
-            <DialogDescription>
-              {folderDialog?.mode === "rename"
-                ? "The brands inside keep their place — only the heading changes."
-                : "Group brands inside this folder."}
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>{folderDialogTitle}</DialogTitle>
+              <HelpTip topic={folderDialogTitle} content={folderDialogHelp} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{folderDialogHelp}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-1.5"
@@ -944,7 +965,7 @@ export default function ProjectTreePanel({
               void submitFolderDialog()
             }}
           >
-            <Label htmlFor="velox-brand-folder-name">Folder Name</Label>
+            <Label htmlFor="velox-brand-folder-name">Brand group name</Label>
             <Input
               id="velox-brand-folder-name"
               autoFocus
@@ -973,7 +994,7 @@ export default function ProjectTreePanel({
       <Dialog open={folderToDelete !== null} onOpenChange={(open) => !open && !busyNode && setFolderToDelete(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Delete folder &ldquo;{folderToDelete?.name}&rdquo;?</DialogTitle>
+            <DialogTitle>Delete brand group &ldquo;{folderToDelete?.name}&rdquo;?</DialogTitle>
             <DialogDescription>
               Only the heading goes. The brands filed under it move back to the top of the tree, with their projects,
               tasks and files untouched.
@@ -985,7 +1006,7 @@ export default function ProjectTreePanel({
               Cancel
             </Button>
             <Button variant="destructive" disabled={busyNode} onClick={() => void submitFolderDelete()}>
-              {busyNode ? "Deleting…" : "Delete folder"}
+              {busyNode ? "Deleting…" : "Delete brand group"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -995,10 +1016,12 @@ export default function ProjectTreePanel({
       <Dialog open={renaming !== null} onOpenChange={(open) => !open && !busyNode && setRenaming(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{renaming?.parentId == null ? "Rename brand" : "Rename project"}</DialogTitle>
-            <DialogDescription>
-              Everything filed under it keeps its place — only the name changes.
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>{renameTitle}</DialogTitle>
+              <HelpTip topic={renameTitle} content={RENAME_HELP} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{RENAME_HELP}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-1.5"
@@ -1035,10 +1058,12 @@ export default function ProjectTreePanel({
       <Dialog open={subfolderFor !== null} onOpenChange={(open) => !open && !busyNode && setSubfolderFor(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Create sub-folder</DialogTitle>
-            <DialogDescription>
-              Group tasks inside &ldquo;{subfolderFor?.name}&rdquo; with a sub-folder.
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>Create sub project</DialogTitle>
+              <HelpTip topic="Create sub project" content={subfolderHelp} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{subfolderHelp}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-1.5"
@@ -1047,7 +1072,7 @@ export default function ProjectTreePanel({
               void submitSubfolder()
             }}
           >
-            <Label htmlFor="velox-subfolder-name">Sub-folder name</Label>
+            <Label htmlFor="velox-subfolder-name">Sub project name</Label>
             <Input
               id="velox-subfolder-name"
               autoFocus
@@ -1080,8 +1105,8 @@ export default function ProjectTreePanel({
               Delete {deleting?.parentId == null ? "brand" : "project"} &ldquo;{deleting?.name}&rdquo;?
             </DialogTitle>
             <DialogDescription>
-              It moves to the Clients trash with everything under it — its
-              {deleting?.parentId == null ? " projects, their tasks" : " tasks"} and their files — across all folders in this workspace.
+              It moves to the Brands tab of Trash with everything under it — its
+              {deleting?.parentId == null ? " projects, their tasks" : " tasks"} and their files — across every folder of the agency.
               It can be restored from there. Nothing is erased today.
             </DialogDescription>
           </DialogHeader>
@@ -1125,5 +1150,94 @@ export default function ProjectTreePanel({
         />
       )}
     </div>
+  )
+}
+
+/** At most this many names after "Ask …". */
+const MAX_ASK_NAMES = 3
+
+/**
+ * Who may create here, and the second rule brands and projects add: every client-tree write is team ADMIN+ AND folder
+ * OWNER/ADMIN on the server (`ClientServiceImpl.createClient` / `requireFolderWriter`); creating a folder is team
+ * ADMIN+ (`canCreateFolder`). Role words are the UI's names for those roles.
+ */
+export const CREATE_LOCKED_REASON =
+  "Locked: open to agency Owners and Admins. Brands and projects also need the Owner or Supervisor role in their folder."
+
+/**
+ * The agency's Owners by name — the people who can make someone an agency Admin. Read once, and only after someone asked
+ * why the + is locked (`profileId` stays null until then). The viewer is never among them: an Owner's + isn't locked.
+ */
+function useAgencyOwnerNames(profileId: string | null): string[] {
+  const [state, setState] = useState<{ profileId: string; names: string[] } | null>(null)
+  useEffect(() => {
+    if (!profileId) return
+    let cancelled = false
+    getProfileMembers(profileId)
+      .then(({ data }) => {
+        if (cancelled) return
+        const names = data
+          .filter((member) => member.role === "OWNER")
+          .map((member) => member.displayName || member.username)
+          .filter((name): name is string => !!name)
+        setState({ profileId, names: names.slice(0, MAX_ASK_NAMES) })
+      })
+      .catch(() => {
+        // No names: the reason still reads in full, without "Ask …".
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [profileId])
+  return state && state.profileId === profileId ? state.names : []
+}
+
+/**
+ * The tree's + for someone who isn't an agency Owner or Admin (D2): in its place, not lime (it opens nothing), on the
+ * locked entry's paper with a dashed edge and the glowing corner lock — `aria-disabled`, reachable with Tab and read as
+ * "New brand or project, locked". The reason is its description and a tooltip (hover, focus, a press or a tap).
+ */
+function LockedCreateButton({ profileId }: { profileId: string }) {
+  const descriptionId = useId()
+  const [askWanted, setAskWanted] = useState(false)
+  const tip = useExplainTip(() => setAskWanted(true))
+  const names = useAgencyOwnerNames(askWanted ? profileId : null)
+  const sentence = names.length > 0 ? `${CREATE_LOCKED_REASON} Ask ${joinWithOr(names)}.` : CREATE_LOCKED_REASON
+  return (
+    <>
+      <Tooltip open={tip.open} onOpenChange={tip.onOpenChange}>
+        <TooltipTrigger
+          closeOnClick={false}
+          render={
+            <button
+              type="button"
+              data-access="locked"
+              aria-label="New brand or project, locked"
+              aria-disabled="true"
+              aria-describedby={descriptionId}
+              {...tip.triggerProps}
+              className={cn(
+                "relative flex size-7 shrink-0 items-center justify-center rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                LOCK_BADGE_GROUP,
+                LOCKED_ENTRY_TONE.surface,
+                LOCKED_ENTRY_TONE.edge,
+                LOCKED_ENTRY_TONE.name,
+                LOCKED_ENTRY_TONE.cursor
+              )}
+            />
+          }
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          <LockBadge className="absolute -top-2 -right-2" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="end" className="block max-w-[min(300px,calc(100vw-2rem))] text-pretty">
+          {sentence}
+        </TooltipContent>
+      </Tooltip>
+      {/* The reason for assistive tech, whether or not the tooltip shows. */}
+      <span id={descriptionId} hidden>
+        {sentence}
+      </span>
+    </>
   )
 }

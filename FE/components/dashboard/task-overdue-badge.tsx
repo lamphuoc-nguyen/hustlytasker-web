@@ -57,7 +57,7 @@ export default function TaskOverdueBadge({
             data-slot="task-overdue-badge"
             className={cn(
               "inline-flex w-fit shrink-0 items-center gap-1 rounded-full border border-destructive/25 bg-destructive/10 font-medium whitespace-nowrap text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-              size === "sm" ? "h-4.5 px-1.5 text-[11px]" : "h-5 px-2 text-xs",
+              size === "sm" ? "h-4.5 px-1.5 text-xs" : "h-5 px-2 text-xs",
               className
             )}
           />

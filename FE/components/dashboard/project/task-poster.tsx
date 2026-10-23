@@ -63,7 +63,7 @@ export default function TaskPoster({
         <Placeholder className={cn("size-4", iconClassName)} />
       )}
       {showDuration && summary?.durationMs != null && (
-        <span className="absolute right-1.5 bottom-1.5 rounded bg-black/70 px-1 py-px text-[10px] font-medium text-white tabular-nums">
+        <span className="absolute right-1.5 bottom-1.5 rounded bg-black/70 px-1 py-px text-xs font-medium text-white tabular-nums">
           {formatDuration(summary.durationMs)}
         </span>
       )}

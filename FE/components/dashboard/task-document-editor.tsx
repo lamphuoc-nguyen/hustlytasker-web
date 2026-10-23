@@ -121,7 +121,7 @@ export default function TaskDocumentEditor({
   ) : (
     <p className={cn("flex items-center gap-1.5 text-sm text-muted-foreground", layout === "page" && "p-6")}>
       <Loader2 className="size-3.5 animate-spin" />
-      Loading document…
+      Loading…
     </p>
   )
   if (bare) return body

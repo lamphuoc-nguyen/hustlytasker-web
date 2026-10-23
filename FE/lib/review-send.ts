@@ -96,7 +96,7 @@ export function clientLinkFailure(err: unknown): ClientLinkFailure {
       }
     case REVIEW_CLIENT_LINK_NOT_ALLOWED:
       return {
-        message: "Your team keeps the client link with an admin. Ask a workspace admin to share it.",
+        message: "In this folder the client link stays with an Owner or Supervisor. Ask one of them to share it.",
         linkGone: false,
       }
     default:

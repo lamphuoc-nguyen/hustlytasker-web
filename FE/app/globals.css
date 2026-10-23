@@ -61,6 +61,57 @@
   --shadow-2xl: var(--shadow-2xl);
 }
 
+/*
+ * Type roles (E1): page 24, section 16, body 14, meta 12.
+ * A Tailwind v4 `--text-*` token carries only size, line height, weight and letter spacing, so the heading font and the
+ * muted colour are separate classes. Recipes:
+ *   page title    = `font-heading text-page`               24/32, 600, Plus Jakarta Sans
+ *   section title = `font-heading text-section`            16/24, 600, Plus Jakarta Sans
+ *   body          = `text-body`                            14/20, 400, Inter
+ *   meta          = `text-meta text-muted-foreground`      12/16, 500, Inter, muted
+ * The same roles as one class each: `type-page`, `type-section`, `type-body`, `type-meta` (the @utility rules below).
+ * Pitfalls:
+ * - Inside `cn()`, prefer the `type-*` class. With its default config tailwind-merge reads every `text-<role>` class as
+ *   a text colour, so a `text-<role>` and a `text-<colour>` (`text-muted-foreground`, `text-foreground`,
+ *   `text-primary-ink`) cancel out: only the later one survives, which drops either the role or the colour. It keeps a
+ *   `text-sm` beside the role.
+ * - Tailwind emits the role rules (`text-<role>` and `type-*`) before the size, line-height, font-weight, font-family
+ *   and colour utilities, so on the same element those utilities win whatever the class order. A role does not replace
+ *   a size the element already has (for example a component's built-in `text-sm`); put it where no size is set.
+ * - Meta's muted colour keeps >= 4.5:1 on background, card, popover, muted, accent and sidebar in light and dark, but
+ *   not on a light `bg-secondary` fill (4.1:1).
+ */
+@theme {
+  --text-page: 1.5rem;
+  --text-page--line-height: 2rem;
+  --text-page--font-weight: 600;
+  --text-section: 1rem;
+  --text-section--line-height: 1.5rem;
+  --text-section--font-weight: 600;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-body--font-weight: 400;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1rem;
+  --text-meta--font-weight: 500;
+}
+
+@utility type-page {
+  @apply font-heading text-page;
+}
+
+@utility type-section {
+  @apply font-heading text-section;
+}
+
+@utility type-body {
+  @apply text-body;
+}
+
+@utility type-meta {
+  @apply text-meta text-muted-foreground;
+}
+
 /* `.light` re-applies the light tokens to a subtree — a light preview framed inside the dark app. */
 :root,
 .light {

@@ -6,6 +6,7 @@ import { getWorkspaceSettings, updateWorkspaceSettings } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { toast } from "@/components/ui/toast"
 import { PolicyRow } from "@/components/dashboard/settings/team-permissions-panel"
 
@@ -43,7 +44,7 @@ export default function PayrollSettingsPanel({ workspaceId, canEdit }: { workspa
   }, [workspaceId])
 
   if (loadError) return <FormAlert variant="error">{loadError}</FormAlert>
-  if (saved === null || draft === null) return <p className="text-sm text-muted-foreground">Loading...</p>
+  if (saved === null || draft === null) return <p className="text-sm text-muted-foreground">Loading…</p>
 
   const dirty = draft !== saved
 
@@ -69,12 +70,13 @@ export default function PayrollSettingsPanel({ workspaceId, canEdit }: { workspa
   return (
     <section className="flex flex-col gap-3" aria-labelledby="payroll-settings-heading">
       <div>
-        <h2 id="payroll-settings-heading" className="font-heading text-lg font-semibold">
-          Payroll
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          How pay is ranked in Reports &amp; Analytics.{!canEdit && " Only workspace admins can change this."}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <h2 id="payroll-settings-heading" className="font-heading text-lg font-semibold">
+            Payroll
+          </h2>
+          <HelpTip topic="Payroll" content="How pay is ranked in Reports & analytics." />
+        </div>
+        {!canEdit && <p className="text-xs text-muted-foreground">Only the folder&apos;s Owners and Supervisors can change this.</p>}
       </div>
 
       <PolicyRow

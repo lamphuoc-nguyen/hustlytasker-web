@@ -123,9 +123,11 @@ function spyOnDraftWrites() {
 function Harness({
   onCreate,
   defaultClient,
+  scopeLabel,
 }: {
   onCreate: (form: CreateTaskFormData) => Promise<string | null>
   defaultClient?: { id: number; name: string }
+  scopeLabel?: string
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -139,6 +141,7 @@ function Harness({
         onCreate={(form) => onCreate(form)}
         members={MEMBERS}
         defaultClient={defaultClient}
+        scopeLabel={scopeLabel}
       />
     </>
   )
@@ -429,7 +432,8 @@ describe("CreateTaskDialog drafts (VQ-20)", () => {
 
 describe("CreateTaskDialog — Period (payroll period round C)", () => {
   function periodSection(dialog: HTMLElement) {
-    return within(dialog).getByText("Period", { selector: "label" }).parentElement as HTMLElement
+    // The label sits in a row with its (?); the field is the box around that row.
+    return within(dialog).getByText("Period", { selector: "label" }).parentElement?.parentElement as HTMLElement
   }
 
   /** Next through steps 2-4 (the seeded form passes every step's rules) to the Preview. */
@@ -513,15 +517,67 @@ describe("CreateTaskDialog — Period (payroll period round C)", () => {
 
     expect(await within(dialog).findByText("No periods yet")).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: "Create your first period" })).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(
-        "The task is created without a period and shows under Tasks without a period on the Salary page."
-      )
-    ).toBeInTheDocument()
+    // What it means for the task stays in view; where it then shows waits behind the (?) on the Period label.
+    expect(within(dialog).getByText("The task is created without a period.")).toBeVisible()
+    expect(within(dialog).getByRole("button", { name: "About Period" })).toHaveAccessibleDescription(
+      "It shows under Tasks without a period on the Salary page."
+    )
+    expect(within(dialog).getByText("It shows under Tasks without a period on the Salary page.")).not.toBeVisible()
 
     goToPreview(dialog)
     expect(within(dialog).getByText("Period", { selector: "span" }).parentElement).toHaveTextContent("No period")
     fireEvent.click(within(dialog).getByRole("button", { name: "Add task" }))
     await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ ...FULL_FORM, payrollPeriodId: "" }))
+  })
+})
+
+describe("CreateTaskDialog — what each step is for waits behind a (?) (help tips)", () => {
+  it("step 1: the step's hint and the Project field's help are in tips, not printed", async () => {
+    render(<Harness onCreate={async () => null} />)
+    const dialog = await openWizard()
+
+    expect(within(dialog).getByText("Step 1. Information:")).toBeVisible()
+    const hint = "Select the project, task type, and deadline."
+    expect(within(dialog).getByRole("button", { name: "About Step 1. Information" })).toHaveAccessibleDescription(hint)
+    expect(within(dialog).getByText(hint)).not.toBeVisible()
+
+    const help = "Choose the project this task belongs to — nothing is picked for you here."
+    expect(within(dialog).getByRole("button", { name: "About Project" })).toHaveAccessibleDescription(help)
+    expect(within(dialog).getByText(help)).not.toBeVisible()
+    expect(within(dialog).getByText("Project (optional)")).toBeVisible()
+  })
+
+  it("inside a project, where the task lands stays in view and the Project field has no (?)", async () => {
+    render(
+      <Harness
+        onCreate={async () => null}
+        defaultClient={{ id: 12, name: "QA-Project" }}
+        scopeLabel="Brands / QA-Client / QA-Project"
+      />
+    )
+    const dialog = await openWizard()
+
+    expect(within(dialog).getByText("Creating in Brands / QA-Client / QA-Project.")).toBeVisible()
+    expect(within(dialog).queryByRole("button", { name: "About Project" })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["Media", "Step 2. Media", "Name each piece for the editor — one task per line."],
+    ["Document", "Step 2. Documents", "Name each document — one task per line, written in the app."],
+    [
+      "Parent",
+      "Step 2. Deliverable",
+      "Name the main deliverable. Each variant is uploaded as its own output with its own versions.",
+    ],
+  ] as const)("step 2 of a %s task: how to name it is the (?) after the step title", async (kind, title, hint) => {
+    seed({ form: FULL_FORM, step: 1 })
+    render(<Harness onCreate={async () => null} />)
+    const dialog = await openWizard()
+    fireEvent.click(within(dialog).getByRole("radio", { name: new RegExp(kind) }))
+    fireEvent.click(within(dialog).getByRole("button", { name: /Next/ }))
+
+    expect(within(dialog).getByText(`${title}:`)).toBeVisible()
+    expect(within(dialog).getByRole("button", { name: `About ${title}` })).toHaveAccessibleDescription(hint)
+    expect(within(dialog).getByText(hint)).not.toBeVisible()
   })
 })

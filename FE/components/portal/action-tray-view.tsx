@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useRef, useState } from "react"
 import {
   CalendarDays,
   ChartNoAxesColumn,
@@ -30,6 +30,7 @@ import { portalPeriodName, usePortal } from "@/lib/hooks/use-portal"
 import { PORTAL_STATUS_LABELS, PORTAL_STATUS_STYLES } from "@/lib/constants/portal"
 import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import Typewriter from "@/components/fancy/text/typewriter"
@@ -290,8 +291,10 @@ export default function ActionTrayView() {
 
         {view === "list" && needsAction.length > 0 && (
           <section className="flex flex-col gap-3">
-            {needsAction.map((task) => (
-              <ActionCard key={task.id} task={task} onDone={refresh} />
+            {/* Lime on the first card only (the next decision); the others' Approve is outlined. The aside's "Get updates"
+                (portal-updates-card.tsx, outside this file) is a second lime fill on this page until its own fix. */}
+            {needsAction.map((task, index) => (
+              <ActionCard key={task.id} task={task} onDone={refresh} primary={index === 0} />
             ))}
           </section>
         )}
@@ -300,11 +303,17 @@ export default function ActionTrayView() {
           && (view === "list" || deliveredTasks.length === 0) && (
           <div className="flex flex-col items-center gap-4 py-6 text-center">
             <EmptyActionTrayIllustration className="h-40 w-auto max-w-[16rem]" />
-            <p className="max-w-sm text-sm text-muted-foreground">
-              {deliveredTasks.length === 0
-                ? "Nothing has been sent to you for review yet — finished work lands here first."
-                : "Every video is decided — the tray clears itself as you act."}
-            </p>
+            <div className="flex max-w-sm items-center gap-1.5">
+              <p className="text-sm text-muted-foreground">
+                {deliveredTasks.length === 0 ? "Nothing has been sent to you for review yet." : "Every video is decided."}
+              </p>
+              <HelpTip
+                label="About your review tray"
+                content={
+                  deliveredTasks.length === 0 ? "Finished work lands here first." : "The tray clears itself as you act."
+                }
+              />
+            </div>
             {/* No workspace means the team has no ACTIVE workspace to file under, which
                 the backend would reject — say so rather than fail on send. */}
             <Button
@@ -322,7 +331,7 @@ export default function ActionTrayView() {
             ) : (
               workspaces.length === 0 && (
                 <p className="text-xs text-muted-foreground">
-                  New requests aren&apos;t available yet — the team has no active workspace to add them to.
+                  New requests aren&apos;t available yet — the team has no active folder to add them to.
                 </p>
               )
             )}
@@ -333,9 +342,7 @@ export default function ActionTrayView() {
 
         {view === "list" && reviewed.length > 0 && (
           <section className="flex flex-col gap-3">
-            <h2 className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-              Already reviewed
-            </h2>
+            <h2 className="text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">Already reviewed</h2>
             <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
               {reviewed.map((task) => (
                 <TaskRow key={task.id} task={task} rated={ratedIds.has(task.id)} onRated={markRated} />
@@ -355,15 +362,21 @@ export default function ActionTrayView() {
 
 function StatusBadge({ task }: { task: PortalTask }) {
   return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-        PORTAL_STATUS_STYLES[task.status]
-      )}
-    >
+    <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold", PORTAL_STATUS_STYLES[task.status])}>
       {PORTAL_STATUS_LABELS[task.status]}
     </span>
   )
+}
+
+/**
+ * WP3.G (B8) — the version the card shows the client, "V3": the snapshot's `deliverable.versionNumber`, the latest output
+ * as sent to them. The decision routes carry no version (they act on the task as it is), so this names what the client
+ * is looking at; the team's side stores it with each Request changes note (B2). Null for a delivery with no media (a
+ * link-only task), where the buttons stay unnamed.
+ */
+function deliveredVersionTag(task: Pick<PortalTask, "deliverable">): string | null {
+  const version = task.deliverable?.versionNumber
+  return version != null ? `V${version}` : null
 }
 
 function DeliveryLink({ task }: { task: PortalTask }) {
@@ -381,13 +394,15 @@ function DeliveryLink({ task }: { task: PortalTask }) {
   )
 }
 
-function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) {
+function ActionCard({ task, onDone, primary }: { task: PortalTask; onDone: () => void; primary: boolean }) {
   const { token, access, periods } = usePortal()
   const [approving, setApproving] = useState(false)
   const [changesOpen, setChangesOpen] = useState(false)
+  const titleId = useId()
 
   const deadline = formatPortalDate(task.deadline)
   const periodName = portalPeriodName(periods, task.payrollPeriodId)
+  const version = deliveredVersionTag(task)
 
   async function handleApprove() {
     setApproving(true)
@@ -395,7 +410,11 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
       await approveDeliverable(token, task.id)
       // Approving records the client's OK; the team still confirms the work on their side (spec v2 §9.5), so nothing
       // here may read as "finished".
-      toast.add({ type: "success", title: `Approved "${task.title}"`, description: "Thanks — the team will finalise it." })
+      toast.add({
+        type: "success",
+        title: version ? `Approved ${version} of "${task.title}"` : `Approved "${task.title}"`,
+        description: "Thanks — the team will finalise it.",
+      })
       onDone()
     } catch (err) {
       toast.add({
@@ -412,7 +431,9 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
     <article className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 className="text-base font-semibold text-foreground">{task.title}</h3>
+          <h3 id={titleId} className="text-base font-semibold text-foreground">
+            {task.title}
+          </h3>
           {deadline && (
             <p className="text-sm text-muted-foreground">Due {deadline}</p>
           )}
@@ -422,25 +443,37 @@ function ActionCard({ task, onDone }: { task: PortalTask; onDone: () => void }) 
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {/* VX-D28: only an Approver link decides; Viewer/Commenter links see the work without the buttons. */}
+        {/* VX-D28: only an Approver link decides; Viewer/Commenter links see the work without the buttons. Each button
+            names the version on the card (B8) and is described by the card's title, so a list of them stays apart. */}
         {access.canApprove ? (
           <>
-            <Button size="sm" className="gap-1.5" disabled={approving} onClick={handleApprove}>
+            <Button
+              size="sm"
+              variant={primary ? "default" : "outline"}
+              className="gap-1.5"
+              disabled={approving}
+              aria-describedby={titleId}
+              onClick={handleApprove}
+            >
               {approving ? <Spinner className="size-4" /> : <CheckCircle2 className="size-4" />}
-              Approve
+              {version ? `Approve ${version}` : "Approve"}
             </Button>
             <Button
               size="sm"
               variant="outline"
               className="gap-1.5"
+              aria-describedby={titleId}
               onClick={() => setChangesOpen(true)}
             >
               <MessageSquareWarning className="size-4" />
-              Request changes
+              {version ? `Request changes on ${version}` : "Request changes"}
             </Button>
           </>
         ) : (
-          <span className="text-xs text-muted-foreground">Your link can view this — approval is up to the team&apos;s approver.</span>
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Your link can view this.
+            <HelpTip label="About view-only links" content="Approval is up to the team's approver." />
+          </span>
         )}
         <span className="ml-auto">
           <DeliveryLink task={task} />
@@ -471,12 +504,18 @@ function RequestChangesDialog({
   const { token } = usePortal()
   const [feedback, setFeedback] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  // The (?) in the header is the first thing a dialog would focus; the note is where the client starts typing.
+  const feedbackRef = useRef<HTMLTextAreaElement>(null)
+  const version = deliveredVersionTag(task)
 
   async function handleSubmit() {
     setSubmitting(true)
     try {
       await requestChanges(token, task.id, { feedback })
-      toast.add({ type: "success", title: "Your notes have been sent" })
+      toast.add({
+        type: "success",
+        title: version ? `Your notes on ${version} have been sent` : "Your notes have been sent",
+      })
       setFeedback("")
       onOpenChange(false)
       onDone()
@@ -493,15 +532,19 @@ function RequestChangesDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" initialFocus={feedbackRef}>
         <DialogHeader>
-          <DialogTitle>Request changes</DialogTitle>
-          <DialogDescription>
-            Tell the team what to adjust on &ldquo;{task.title}&rdquo;. The more specific the
-            better — this goes straight to the people doing the work.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>{version ? `Request changes on ${version}` : "Request changes"}</DialogTitle>
+            <HelpTip
+              topic="Request changes"
+              content="The more specific the better — this goes straight to the people doing the work."
+            />
+          </div>
+          <DialogDescription>Tell the team what to adjust on &ldquo;{task.title}&rdquo;.</DialogDescription>
         </DialogHeader>
         <textarea
+          ref={feedbackRef}
           autoFocus
           rows={6}
           maxLength={10000}
@@ -538,7 +581,13 @@ function TaskRow({
   const [rateOpen, setRateOpen] = useState(false)
   const deadline = formatPortalDate(task.deadline)
   const periodName = portalPeriodName(periods, task.payrollPeriodId)
+  // WP3.G (CO-23): `clientReviewedAt` dates portal decisions only — a send or a review-link decision clears it — while the
+  // portal note is never cleared. So the note is the open request's only while the work is at Changes requested with
+  // that time; otherwise it belongs to an earlier round, or a later decision replaced it, and printing it (under the
+  // approval's date, or with none) would mislead.
   const reviewedAt = formatPortalDateTime(task.clientReviewedAt)
+  const notesOfThisRequest =
+    task.status === "CHANGES_REQUESTED" && reviewedAt && task.clientFeedback ? task.clientFeedback : null
   // The backend lets approved (or completed) work be rated once.
   const canRate = task.status === "APPROVED"
 
@@ -567,12 +616,12 @@ function TaskRow({
           <StatusBadge task={task} />
         </div>
       </div>
-      {task.clientFeedback && (
+      {notesOfThisRequest && (
         <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
           <span className="font-medium text-foreground">Your notes</span>
-          {reviewedAt && <span className="text-xs"> · {reviewedAt}</span>}
+          <span className="text-xs"> · {reviewedAt}</span>
           <br />
-          {task.clientFeedback}
+          {notesOfThisRequest}
         </p>
       )}
       {canRate && !rated && (
@@ -589,6 +638,8 @@ const RATING_QUESTIONS = [
 ] as const
 
 type RatingKey = (typeof RATING_QUESTIONS)[number]["key"]
+
+const RATING_HELP = "Your rating goes to the team. You can rate each piece of work once."
 
 function StarPicker({
   label,
@@ -644,6 +695,8 @@ function RateTaskDialog({
   const [feedback, setFeedback] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The dialog opens on the first question's stars, as it did before its title got a (?).
+  const questionsRef = useRef<HTMLDivElement>(null)
   const complete = RATING_QUESTIONS.every((q) => scores[q.key] > 0)
 
   async function handleSubmit() {
@@ -675,12 +728,19 @@ function RateTaskDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        initialFocus={() => questionsRef.current?.querySelector<HTMLElement>("button:not(:disabled)") ?? true}
+      >
         <DialogHeader>
-          <DialogTitle>Rate &ldquo;{task.title}&rdquo;</DialogTitle>
-          <DialogDescription>Your rating goes to the team. You can rate each piece of work once.</DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Rate &ldquo;{task.title}&rdquo;</DialogTitle>
+            <HelpTip label="About rating this work" content={RATING_HELP} />
+          </div>
+          {/* Kept for aria-describedby: the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{RATING_HELP}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
+        <div ref={questionsRef} className="flex flex-col gap-3">
           {RATING_QUESTIONS.map((question) => (
             <StarPicker
               key={question.key}

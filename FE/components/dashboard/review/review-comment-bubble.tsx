@@ -3,15 +3,14 @@
 /** One comment in a review thread, and the shape of a thread. Split out of video-review-view
  *  because a comment answers to itself: it knows how to render, edit, react and reply, and the
  *  page around it only supplies the callbacks. */
-import { Check, Download, Lock, MessageCircle, Mic, MoreHorizontal, Pencil, PenLine, Trash2 } from "lucide-react"
+import { Check, Download, MessageCircle, Mic, MoreHorizontal, Pencil, PenLine, Trash2 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
-import { formatClock } from "@/lib/format-timecode"
-import { formatRangeLabel } from "@/lib/review-range"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
 import { ApiError, reviewAttachmentSrc } from "@/lib/api"
 import type { ReviewCommentResponse } from "@/lib/api"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -19,6 +18,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { PERSON_CHIP_TONES } from "@/components/ui/person-chip"
+import { SourceChip, TimecodeChip } from "@/components/dashboard/review/feedback-cue-chips"
 
 export interface CommentThread {
   root: ReviewCommentResponse
@@ -53,7 +54,7 @@ const REVIEW_COMMENT_ERRORS: Record<number, string> = {
   1144: "You no longer have access to this review.",
   1152: "This version is still processing.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
   1293: "Only a top-level comment can be resolved.",
   1294: "Write something or attach an image.",
   1295: "That moment is outside the video.",
@@ -63,7 +64,7 @@ const REVIEW_COMMENT_ERRORS: Record<number, string> = {
   1299: "Only JPEG, PNG, WebP and GIF images can be attached.",
   1300: "That image is already on another comment.",
   1301: "Only the person who wrote a comment can edit it.",
-  1302: "Only the author or a workspace admin can delete this comment.",
+  1302: "Only the author or an Owner or Supervisor of this folder can delete this comment.",
   1303: "That reaction isn't a valid emoji.",
 }
 
@@ -150,50 +151,39 @@ export function CommentBubble({
           <AvatarFallback>{getInitials(authorName)}</AvatarFallback>
         </Avatar>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <span className={cn("truncate text-sm font-semibold", resolved && "text-muted-foreground")}>{authorName}</span>
-            {isOwn && <span className="text-[10px] text-muted-foreground">(you)</span>}
-            {isClient && (
-              <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                Client
-              </span>
+            {/* E3/E5: who wrote it, as words at 12 px — "You" in the NavLink tone, the source as icon + word. */}
+            {isOwn && (
+              <Badge variant="outline" data-slot="you-tag" className={cn("h-5.5", PERSON_CHIP_TONES.you.chip)}>
+                You
+              </Badge>
             )}
+            {isClient && <SourceChip source="client" />}
+            {/* VX-E05: the team's QC layer — stored as internal, never returned on the client's review link. */}
+            {!isClient && comment.internal && <SourceChip source="internal" />}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <span title={new Date(comment.createdAt).toLocaleString()}>{shortDate(comment.createdAt)}</span>
             {comment.timecodeMs !== null && (
-              <button
-                type="button"
-                onClick={() => onSeek(comment.timecodeMs as number)}
-                title="Go to this moment"
-                className="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary-ink transition-colors hover:bg-primary/25"
-              >
-                {comment.durationMs
-                  ? formatRangeLabel({ startMs: comment.timecodeMs, endMs: comment.timecodeMs + comment.durationMs })
-                  : formatClock(comment.timecodeMs / 1000)}
-              </button>
+              <TimecodeChip
+                startMs={comment.timecodeMs}
+                endMs={comment.durationMs ? comment.timecodeMs + comment.durationMs : null}
+                onSelect={() => onSeek(comment.timecodeMs as number)}
+              />
             )}
             {comment.pageNumber != null && (
-              <button
-                type="button"
-                onClick={() => onGoToPage?.(comment.pageNumber as number)}
-                className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary-ink transition-colors hover:bg-primary/25"
-              >
-                Page {comment.pageNumber}
-              </button>
-            )}
-            {/* VX-E05: the team's QC layer — stored as internal, never returned on the client's review link. */}
-            {!isClient && comment.internal && (
-              <span title="Internal — only your team can see this" aria-label="Internal" className="inline-flex">
-                <Lock className="size-3" />
-              </span>
+              <TimecodeChip
+                page={comment.pageNumber}
+                onSelect={onGoToPage ? () => onGoToPage(comment.pageNumber as number) : undefined}
+              />
             )}
             {onShowDrawing && (
               <button
                 type="button"
                 onClick={onShowDrawing}
                 title="Show the drawing on the frame"
-                className="inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[11px] font-medium text-primary-ink hover:bg-primary/10"
+                className="inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs font-medium text-primary-ink hover:bg-primary/10"
               >
                 <PenLine className="size-3" />
                 Drawing
@@ -240,7 +230,7 @@ export function CommentBubble({
               className={cn(
                 "ml-0.5 inline-flex size-7 items-center justify-center rounded-md border transition-colors disabled:opacity-50",
                 resolved
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-400"
                   : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground"
               )}
             >
@@ -339,7 +329,7 @@ export function CommentBubble({
             )}
           >
             <span>{reaction.emoji}</span>
-            <span className="text-[11px] text-muted-foreground">{reaction.count}</span>
+            <span className="text-xs text-muted-foreground tabular-nums">{reaction.count}</span>
           </button>
         ))}
         {unusedQuickReactions.map((emoji) => (

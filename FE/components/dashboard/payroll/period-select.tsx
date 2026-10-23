@@ -36,14 +36,14 @@ export function PeriodStatusBadge({
   className?: string
 }) {
   const variant = STATUS_VARIANT[status as PayrollPeriodStatus] ?? "outline"
+  // CO-31: the default size (12 px). A period's status is a state the picker shows, so it keeps the 12 px floor.
   return (
     <Badge
       variant={variant}
-      size="sm"
       radius="full"
       className={cn("gap-0.5 px-1.5", status === "CLOSED" && "text-muted-foreground", className)}
     >
-      {status === "LOCKED" && <Lock aria-hidden="true" className="size-2.5" />}
+      {status === "LOCKED" && <Lock aria-hidden="true" className="size-3" />}
       {periodStatusLabel(status)}
     </Badge>
   )
@@ -96,6 +96,8 @@ export interface PeriodSelectProps {
   ariaLabel?: string
   /** The trigger's id, for an outside `<label htmlFor>`. */
   id?: string
+  /** Id(s) of what describes the picker — e.g. the help tip after its label (`HelpTip descriptionId`). */
+  ariaDescribedBy?: string
   disabled?: boolean
   /** Status pills in the trigger and the options (default true). */
   showStatus?: boolean
@@ -124,6 +126,7 @@ export default function PeriodSelect({
   placeholder = "Select a period",
   ariaLabel,
   id,
+  ariaDescribedBy,
   disabled,
   showStatus = true,
   className,
@@ -182,7 +185,7 @@ export default function PeriodSelect({
   const interactive = !waiting && !failed && !empty
 
   function renderValue(current: string | null) {
-    if (waiting) return <span className="text-muted-foreground">{list.loading ? "Loading periods..." : placeholder}</span>
+    if (waiting) return <span className="text-muted-foreground">{list.loading ? "Loading…" : placeholder}</span>
     if (failed) return <span className="text-muted-foreground">Periods unavailable</span>
     if (empty) return <span className="text-muted-foreground">{emptyText}</span>
     if (current === null || current === undefined || current === "") {
@@ -209,7 +212,7 @@ export default function PeriodSelect({
             size={size === "sm" ? "xs" : "sm"}
             className={cn("gap-1", triggerClassName)}
             disabled={disabled}
-            aria-describedby={emptyId}
+            aria-describedby={ariaDescribedBy ? `${emptyId} ${ariaDescribedBy}` : emptyId}
             onClick={() => setCreateOpen(true)}
           >
             <Plus aria-hidden="true" />
@@ -234,6 +237,7 @@ export default function PeriodSelect({
             ref={triggerRef}
             id={id}
             aria-label={label}
+            aria-describedby={ariaDescribedBy}
             aria-busy={list.loading || undefined}
             size={size}
             className={cn("max-w-full min-w-40 text-foreground", triggerClassName)}

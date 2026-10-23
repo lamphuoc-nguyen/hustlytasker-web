@@ -1,5 +1,17 @@
 import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
+import { extendTailwindMerge } from "tailwind-merge"
+
+/**
+ * The type roles from app/globals.css (`--text-page`, `--text-section`, `--text-body`, `--text-meta`). They are font
+ * sizes (each with its line height and weight), so tailwind-merge must file `text-<role>` with `text-sm`/`text-xs`.
+ * With its default config it reads an unknown `text-*` as a colour, which made `cn("text-meta text-muted-foreground")`
+ * drop the role.
+ */
+export const TYPE_ROLES = ["page", "section", "body", "meta"] as const
+
+const twMerge = extendTailwindMerge({
+  extend: { theme: { text: [...TYPE_ROLES] } },
+})
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))

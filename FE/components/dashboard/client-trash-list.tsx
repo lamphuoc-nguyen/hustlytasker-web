@@ -99,7 +99,7 @@ export default function ClientTrashList({
       {error && <FormAlert variant="error">{error}</FormAlert>}
       <Card className="overflow-hidden p-0">
         {loading ? (
-          <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading trash...</p>
+          <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading…</p>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
             <Box className="size-6 text-muted-foreground" />

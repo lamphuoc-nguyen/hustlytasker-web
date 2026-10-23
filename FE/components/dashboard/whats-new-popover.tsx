@@ -71,7 +71,7 @@ export default function WhatsNewPopover() {
         <ul className="flex max-h-[60vh] flex-col overflow-y-auto">
           {WHATS_NEW.map((entry, index) => (
             <li key={entry.id} className="flex flex-col gap-1 border-b border-border px-4 py-3 last:border-b-0">
-              <div className="flex items-center gap-2 text-[11px]">
+              <div className="flex items-center gap-2 text-xs">
                 <span
                   className={cn(
                     "rounded-md px-1.5 py-0.5 font-semibold",

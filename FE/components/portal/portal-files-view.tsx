@@ -42,6 +42,8 @@ import type {
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatFileSize, formatPortalDate } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   ContextMenu,
@@ -457,7 +459,9 @@ export default function PortalFilesView() {
         <EmptyState
           icon={FolderOpen}
           title="Files aren't available on this link"
-          description="This link doesn't include file downloads. Ask the team if you need access."
+          tip={{ label: "About file access", content: "This link doesn't include file downloads." }}
+          // What to do about it stays printed.
+          description="Ask the team if you need access."
         />
       )
     }
@@ -466,7 +470,10 @@ export default function PortalFilesView() {
         <EmptyState
           icon={ClipboardList}
           title="No requested tasks yet"
-          description="Files for the work you request show up here once the team accepts the request."
+          tip={{
+            label: "About requested tasks",
+            content: "Files for the work you request show up here once the team accepts the request.",
+          }}
           action={
             <Link href={`${base}/requests`} className="text-sm font-medium text-primary-ink hover:underline">
               Go to Requests
@@ -500,13 +507,15 @@ export default function PortalFilesView() {
         <EmptyState
           icon={FolderOpen}
           title="No files yet"
-          description={
-            // VX-R02: an agency may only release files once you approve them, so "nothing here" can also mean
-            // "nothing approved yet" — say both rather than promising an upload is all it takes.
-            view === "task"
-              ? "Deliverables appear here once the team uploads them and they're cleared for download."
-              : "Deliverables for your requested tasks appear here once they're cleared for download."
-          }
+          tip={{
+            label: "About files",
+            content:
+              // VX-R02: an agency may only release files once you approve them, so "nothing here" can also mean
+              // "nothing approved yet" — say both rather than promising an upload is all it takes.
+              view === "task"
+                ? "Deliverables appear here once the team uploads them and they're cleared for download."
+                : "Deliverables for your requested tasks appear here once they're cleared for download.",
+          }}
         />
       )
     }
@@ -696,25 +705,33 @@ function CenteredSpinner() {
 function EmptyState({
   icon: Icon,
   title,
+  tip,
   description,
   action,
 }: {
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>
   title: string
+  /** Why it's empty and when that changes — behind a (?) after the title. */
+  tip?: { label: string; content: string }
+  /** Only what the client can do about it; the explanation goes in `tip`. */
   description?: string
   action?: React.ReactNode
 }) {
+  // WP3.D: built on the design system's Empty (title, one line, one action); the props stay as they were.
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-      <span className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Icon className="size-6" strokeWidth={1.75} />
-      </span>
-      <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium text-foreground">{title}</p>
-        {description && <p className="max-w-sm text-sm text-muted-foreground">{description}</p>}
-      </div>
-      {action}
-    </div>
+    <Empty className="gap-3 px-6 py-12">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icon />
+        </EmptyMedia>
+        <div className="flex items-center gap-1.5">
+          <EmptyTitle>{title}</EmptyTitle>
+          {tip && <HelpTip label={tip.label} content={tip.content} />}
+        </div>
+        {description && <EmptyDescription>{description}</EmptyDescription>}
+      </EmptyHeader>
+      {action && <EmptyContent>{action}</EmptyContent>}
+    </Empty>
   )
 }
 
@@ -760,7 +777,7 @@ function TaskFolderCard({
           <Folder className="size-9 text-muted-foreground" strokeWidth={1.5} />
         )}
         {folder.status && (
-          <span className="absolute bottom-1.5 left-1.5 rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+          <span className="absolute bottom-1.5 left-1.5 rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
             {TASK_STATUS_LABEL[folder.status]}
           </span>
         )}
@@ -898,13 +915,13 @@ function PortalFileCard({
         {(head.versionNumber > 1 || busy) && (
           <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
             {busy && (
-              <span className="flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+              <span className="flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
                 <Spinner className="size-3" />
                 Preparing
               </span>
             )}
             {head.versionNumber > 1 && (
-              <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+              <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm">
                 v{head.versionNumber}
               </span>
             )}

@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
@@ -145,14 +146,14 @@ export default function ProjectFoldersView(props: ProjectFoldersViewProps) {
   return (
     <div className="flex flex-col gap-5">
       {(folderId || openParent) && (
-        <nav aria-label="Folder path" className="flex flex-wrap items-center gap-1 text-sm">
+        <nav aria-label="Sub project path" className="flex flex-wrap items-center gap-1 text-sm">
           <button
             type="button"
             onClick={() => (folderId ? onOpenFolder(null) : setOpenParentId(null))}
             {...dropProps(null)}
             className="rounded-md px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground data-[drop]:bg-primary/10 data-[drop]:ring-2 data-[drop]:ring-primary/40"
           >
-            Project folders
+            Sub projects
           </button>
           {folderId && (
             <>
@@ -179,16 +180,16 @@ export default function ProjectFoldersView(props: ProjectFoldersViewProps) {
       {openParent ? (
         <OutputsGrid task={openParent} summary={media[openParent.id]} onOpenTask={props.onOpenTask} />
       ) : folderId && !currentFolder && !foldersLoaded ? (
-        <p className="text-sm text-muted-foreground">Loading folder...</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
       ) : folderId && !currentFolder ? (
         <p className="text-sm text-muted-foreground">
-          This folder no longer exists — its tasks are back at the project&apos;s top level.
+          This sub project no longer exists — its tasks are back at the project&apos;s top level.
         </p>
       ) : (
         <>
           {(!folderId || parents.length > 0) && (
-            <section aria-label="Project folders" className="flex flex-col gap-3">
-              <h2 className="text-sm font-semibold">{folderId ? "Grouped deliverables" : "Project folders"}</h2>
+            <section aria-label="Sub projects" className="flex flex-col gap-3">
+              <h2 className="text-sm font-semibold">{folderId ? "Grouped deliverables" : "Sub projects"}</h2>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
                 {!folderId &&
                   folders.map((folder) => (
@@ -212,11 +213,11 @@ export default function ProjectFoldersView(props: ProjectFoldersViewProps) {
                     className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-ring hover:text-foreground"
                   >
                     <FolderPlus className="size-5" />
-                    New folder
+                    New sub project
                   </button>
                 )}
                 {!folderId && !canManage && folders.length === 0 && parents.length === 0 && (
-                  <p className="text-xs text-muted-foreground">No folders in this project yet.</p>
+                  <p className="text-xs text-muted-foreground">No sub projects in this project yet.</p>
                 )}
               </div>
             </section>
@@ -228,7 +229,7 @@ export default function ProjectFoldersView(props: ProjectFoldersViewProps) {
               <p className="text-xs text-muted-foreground">
                 {folderId
                   ? canManage
-                    ? "Nothing filed here yet — drag a deliverable onto this folder, or use its menu."
+                    ? "Nothing filed here yet — drag a deliverable onto this sub project, or use its menu."
                     : "Nothing filed here yet."
                   : "No standalone deliverables."}
               </p>
@@ -260,7 +261,7 @@ export default function ProjectFoldersView(props: ProjectFoldersViewProps) {
             <DialogDescription>
               {deleting && deleting.taskCount > 0
                 ? `Its ${deleting.taskCount} deliverable${deleting.taskCount === 1 ? "" : "s"} move back to the project's top level — no task is deleted.`
-                : "The folder is empty. No task is affected."}
+                : "The sub project is empty. No task is affected."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -275,7 +276,7 @@ export default function ProjectFoldersView(props: ProjectFoldersViewProps) {
                 if (folder) void props.onDeleteFolder(folder)
               }}
             >
-              Delete folder
+              Delete sub project
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -327,7 +328,7 @@ function FolderTile({
         <ContextMenuSeparator />
         <ContextMenuItem variant="destructive" onClick={onDelete}>
           <Trash2 />
-          Delete folder
+          Delete sub project
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -400,7 +401,7 @@ function TaskTile({
           />
         )}
         {show("type") && (
-          <span className="absolute top-1.5 left-1.5 rounded bg-background/90 px-1.5 py-px text-[10px] font-medium">
+          <span className="absolute top-1.5 left-1.5 rounded bg-background/90 px-1.5 py-px text-xs font-medium">
             {task.type}
           </span>
         )}
@@ -413,9 +414,9 @@ function TaskTile({
       <div className="flex items-center gap-2 px-1 pb-1">
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{meta}</span>
         {show("assignee") && assigneeName && (
-          <Avatar className="size-5 shrink-0" title={assigneeName}>
+          <Avatar className="size-6 shrink-0" title={assigneeName}>
             <AvatarImage src={assignee?.avatarUrl ?? undefined} />
-            <AvatarFallback className="text-[9px]">{getInitials(assigneeName)}</AvatarFallback>
+            <AvatarFallback className="text-xs">{getInitials(assigneeName)}</AvatarFallback>
           </Avatar>
         )}
       </div>
@@ -434,7 +435,7 @@ function TaskTile({
         <ContextMenuSub>
           <ContextMenuSubTrigger>
             <FolderInput />
-            Move to folder
+            Move to sub project
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="max-h-72 w-48 overflow-y-auto">
             <ContextMenuItem disabled={!task.projectFolderId} onClick={() => void onMoveTasks([task], null)}>
@@ -529,6 +530,9 @@ function OutputsGrid({
   )
 }
 
+/** What a project folder is — behind the (?) in its name dialog. */
+const FOLDER_HELP = "A sub project groups this project's deliverables — by wave or by content. Raw files live in Files, not here."
+
 function FolderNameDialog({
   open,
   folder,
@@ -548,7 +552,7 @@ function FolderNameDialog({
   async function submit() {
     const trimmed = name.trim()
     if (!trimmed) {
-      setError("Give the folder a name")
+      setError("Give the sub project a name")
       return
     }
     setSaving(true)
@@ -565,10 +569,12 @@ function FolderNameDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{folder ? "Rename folder" : "New folder"}</DialogTitle>
-          <DialogDescription>
-            Groups this project&apos;s deliverables — by wave or by content. Raw files live in Storage, not here.
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>{folder ? "Rename sub project" : "New sub project"}</DialogTitle>
+            <HelpTip topic={folder ? "Rename sub project" : "New sub project"} content={FOLDER_HELP} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{FOLDER_HELP}</DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -586,7 +592,7 @@ function FolderNameDialog({
               setError(null)
             }}
             placeholder="e.g. Production"
-            aria-label="Folder name"
+            aria-label="Sub project name"
           />
           {error && <p className="text-xs text-destructive">{error}</p>}
         </form>
@@ -595,7 +601,7 @@ function FolderNameDialog({
             Cancel
           </Button>
           <Button onClick={() => void submit()} disabled={saving}>
-            {folder ? "Save" : "Create folder"}
+            {folder ? "Save" : "Create"}
           </Button>
         </DialogFooter>
       </DialogContent>

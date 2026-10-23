@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatPortalDateTime } from "@/lib/portal-format"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -84,11 +85,9 @@ export default function PortalCorrespondenceView() {
 
 function Header() {
   return (
-    <header className="flex flex-col gap-1">
+    <header className="flex items-center gap-1.5">
       <h1 className="font-heading text-2xl font-semibold text-foreground">Correspondence</h1>
-      <p className="text-sm text-muted-foreground">
-        Questions and notes, kept alongside the work they belong to.
-      </p>
+      <HelpTip topic="Correspondence" content="Questions and notes, kept alongside the work they belong to." />
     </header>
   )
 }
@@ -252,7 +251,7 @@ function Message({
       </div>
 
       <div className="flex items-center gap-1.5">
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {mine ? "You" : "The team"}
           {sentAt && ` · ${sentAt}`}
           {comment.editedAt && " · edited"}

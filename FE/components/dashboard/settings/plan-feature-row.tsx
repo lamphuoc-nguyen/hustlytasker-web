@@ -2,10 +2,12 @@ import Link from "next/link"
 import { Check, Lock } from "lucide-react"
 
 import { Card } from "@/components/ui/card"
+import { HelpTip } from "@/components/ui/help-tip"
 
 /**
  * One capability and whether this agency's plan includes it — shown either way, so a locked feature reads as
- * "not on this plan" rather than simply missing. `href` points to where it's used or set up.
+ * "not on this plan" rather than simply missing. `href` points to where it's used or set up. What the feature does sits
+ * behind the (?) next to its title.
  */
 export default function PlanFeatureRow({
   title,
@@ -16,6 +18,7 @@ export default function PlanFeatureRow({
   hrefLabel,
 }: {
   title: string
+  /** What the feature does — shown in the title's help tip. */
   description: string
   available: boolean
   /** Extra fact when available, e.g. a limit. */
@@ -26,8 +29,10 @@ export default function PlanFeatureRow({
   return (
     <Card className="flex flex-row items-start justify-between gap-4 p-4">
       <div className="flex flex-col gap-1">
-        <p className="text-sm font-semibold">{title}</p>
-        <p className="text-xs text-muted-foreground">{description}</p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm font-semibold">{title}</p>
+          <HelpTip topic={title} content={description} />
+        </div>
         {href && available && (
           <Link href={href} className="w-fit text-xs font-medium underline underline-offset-2">
             {hrefLabel ?? "Open"}

@@ -220,7 +220,15 @@ describe("Compare desktop layout and state", () => {
   it("waits for a processing version, then enables transport without losing the chosen moment", () => {
     const pending = { ...version("right", 2), pipelineStatus: "PROCESSING" as const }
     const { container, props, rerender } = mount([version("left", 1), pending])
-    expect(screen.getByText("Processing video…")).toBeInTheDocument()
+    expect(screen.getByText("Processing video…")).toBeVisible()
+    // The reassurance waits behind the waiting side's (?) — not printed on the pane.
+    const leave = "You can leave this page. We will update the status."
+    expect(screen.getByRole("button", { name: "About Version 2" })).toHaveAccessibleDescription(leave)
+    // On the black pane the (?) takes the inverse tone rather than the muted one that would vanish there.
+    expect(screen.getByRole("button", { name: "About Version 2" })).toHaveAttribute("data-tone", "inverse")
+    expect(screen.getByText(leave)).not.toBeVisible()
+    // Why the transport is off is a state line: it stays printed.
+    expect(screen.getByText("Playback compares once both versions are ready")).toBeVisible()
     expect(screen.getByRole("button", { name: "Play both" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Overlay" })).toBeDisabled()
     rerender(<VersionCompare {...props} versions={[version("left", 1), version("right", 2)]} />)

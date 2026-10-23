@@ -14,9 +14,9 @@ import PeriodSelect from "@/components/dashboard/payroll/period-select"
  * period, else the newest one, else (no period at all) the whole workspace — `reportDefaultPeriodId` of the list.
  */
 
-/** "October 2026 · Open", "All periods", or "Whole workspace (no payroll period yet)". */
+/** "October 2026 · Open", "All periods", or "Whole folder (no payroll period yet)". */
 export function reportScopeLabel(scope: ReportPeriodScope): string {
-  if (!scope.periodId) return scope.periodDefaulted ? "Whole workspace (no payroll period yet)" : "All periods"
+  if (!scope.periodId) return scope.periodDefaulted ? "Whole folder (no payroll period yet)" : "All periods"
   const status = periodStatusLabel(scope.periodStatus)
   return status ? `${scope.periodName ?? "Unknown period"} · ${status}` : (scope.periodName ?? "Unknown period")
 }

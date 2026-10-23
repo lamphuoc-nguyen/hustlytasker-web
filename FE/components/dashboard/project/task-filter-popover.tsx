@@ -234,7 +234,7 @@ export default function TaskFilterPopover({
               )}
             </label>
           ))}
-          {periodList.loading && <p className="px-1 py-1 text-xs text-muted-foreground">Loading periods...</p>}
+          {periodList.loading && <p className="px-1 py-1 text-xs text-muted-foreground">Loading…</p>}
           {periodList.loaded && periodList.periods.length === 0 && (
             <p className="px-1 py-1 text-xs text-muted-foreground">No periods yet</p>
           )}

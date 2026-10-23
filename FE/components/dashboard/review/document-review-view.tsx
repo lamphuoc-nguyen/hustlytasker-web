@@ -45,9 +45,10 @@ import type {
 } from "@/lib/api"
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
 import { cn, getInitials } from "@/lib/utils"
-import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
+import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS } from "@/lib/constants/task"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { guidedReviewAction } from "@/lib/review-send"
+import { limeAction, nextStep, type GuidedAction } from "@/lib/next-step"
 import { withFolderScope } from "@/lib/folder-navigation"
 import { canManageWorkspace } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
@@ -59,23 +60,30 @@ import { sanitizeDocumentHtml } from "@/lib/sanitize-html"
 import { clearHighlight, locateQuote, paintHighlight, quoteFromRange } from "@/lib/text-anchor"
 import type { TextQuote } from "@/lib/text-anchor"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
+import { StatusChip } from "@/components/ui/status-chip"
 import { toast } from "@/components/ui/toast"
 import { WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import TaskDocumentEditor from "@/components/dashboard/task-document-editor"
 import type { DocumentEditorHandle } from "@/components/dashboard/task-document-editor"
-import { managedByLabel } from "@/components/dashboard/task/task-manager-field"
-import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
+import NextStepStrip from "@/components/dashboard/next-step-strip"
+import TaskViewHeader, { TaskResponsibility, taskTurnText } from "@/components/dashboard/task-view/task-view-header"
 import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
 import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
 import { TaskStatusHistorySection } from "@/components/dashboard/task-view/task-status-history"
-import { showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import { guidedActionsFor, showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
+import ConfirmFixDialog, { type ConfirmFixCount } from "@/components/dashboard/review/confirm-fix-dialog"
 
 const REVIEW_A2 = "Đã nộp video (nội bộ)" // submitted for internal review
 const REVIEW_A3 = "Đang sửa feedback (nội bộ)" // reviewer asked for changes
 const REVIEW_A4 = "Đã sửa feedback (nội bộ)" // writer says the changes are made
 const COMPLETED = "Hoàn tất"
+/** The decision row's hover titles, now behind the next-step strip's (?) (the same words as lib/next-step.ts). */
+const DECISION_HELP_APPROVE = "Documents aren't shown on the client portal — approving completes the task for the team."
+const DECISION_HELP_WRITER = "Resolving comments doesn't approve the document."
 
 const HIGHLIGHTS = ["doc-comment", "doc-suggestion", "doc-comment-active"] as const
 // Styles for the marks. Inline rather than in globals.css: the CSS pipeline doesn't know `::highlight()` yet and warns
@@ -126,7 +134,7 @@ export default function DocumentReviewView({
     useActiveWorkspace()
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
   const { user: currentUser } = useCurrentUser()
-  const { members } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
+  const { members, loading: membersLoading, error: membersError } = useWorkspaceMembers(profile?.id ?? null, workspaceId)
   const { byId: clientsById } = useClientTree()
 
   const [task, setTask] = useState<TaskResponse>(initialTask)
@@ -134,6 +142,9 @@ export default function DocumentReviewView({
   const canEdit = doc?.canEdit ?? false
 
   const [versions, setVersions] = useState<DocumentRevisionResponse[]>([])
+  // A versions answer arrived. Until then — or when the list couldn't be read — "no version yet" isn't known, so the
+  // strip waits rather than tell a reviewer there's nothing to decide on.
+  const [versionsKnown, setVersionsKnown] = useState(false)
   // During review a reviewer reads the frozen version; otherwise the live draft.
   const [viewing, setViewing] = useState<Viewing>("draft")
   const [viewChosen, setViewChosen] = useState(false)
@@ -159,6 +170,10 @@ export default function DocumentReviewView({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  // PLAN WP2.A (PLAN-REVIEW #7): "Changes made — review again" asks once, with the open comments it resolves.
+  const [confirmFixOpen, setConfirmFixOpen] = useState(false)
+  // The comments answered at least once — until then the confirmation's counts aren't known.
+  const [commentsKnown, setCommentsKnown] = useState(false)
 
   const surfaceRef = useRef<HTMLDivElement | null>(null)
   const snapshotRef = useRef<HTMLDivElement | null>(null)
@@ -175,6 +190,7 @@ export default function DocumentReviewView({
   const loadVersions = useCallback(async () => {
     const { data } = await getDocumentVersions(taskId)
     setVersions(data)
+    setVersionsKnown(true)
     return data
   }, [taskId])
 
@@ -183,6 +199,7 @@ export default function DocumentReviewView({
       const { data } = await getDocumentComments(taskId)
       setComments(data)
       setCommentsError(null)
+      setCommentsKnown(true)
     } catch (err) {
       setCommentsError(errorMessage(err, "Couldn't load comments."))
     }
@@ -200,7 +217,7 @@ export default function DocumentReviewView({
           setViewing((v) => (v === "draft" ? list[0].number : v))
         }
       } catch {
-        // No versions list — the draft still reads and edits.
+        // No versions list — the draft still reads and edits; the next-step strip stays away.
       }
     }
     void run()
@@ -531,11 +548,48 @@ export default function DocumentReviewView({
   const canSubmit = guidedReviewAction({ status, isAssignee: false, canManage: canEdit, ready: true }) === "submit"
   const canRequestChanges = isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4)
   const canMarkFixed = canEdit && status === REVIEW_A3
+  // The confirmation lives only while its button does: the task moved on under it → it closes, and never pops back up.
+  if (confirmFixOpen && !canMarkFixed) setConfirmFixOpen(false)
   const canApprove = isWorkspaceAdmin && (status === REVIEW_A2 || status === REVIEW_A4)
   const hasDecision = canSubmit || canRequestChanges || canMarkFixed || canApprove
+  const isAssignee = viewer.userId !== null && task.assigneeId === viewer.userId
+  // PLAN §2.5: one lime per view. Submit for review on In progress / Revision; Approve (it completes the task, so it
+  // counts as Mark complete) at Submitted for review / Internal feedback fixed. Request changes and "Changes made" are
+  // never lime. The header's Start is lime only on Assigned, where none of these is offered.
+  const lime = limeAction({ status, isAssignee, offered: { submit: canSubmit, markComplete: canApprove } })
 
   const clientName = task.clientId != null ? clientsById.get(task.clientId)?.name ?? null : null
-  const assignee = task.assigneeId ? members.find((m) => m.userId === task.assigneeId) : undefined
+  const nameOf = (id: string | null | undefined) => {
+    const member = id ? members.find((m) => m.userId === id) : undefined
+    return member ? memberDisplayName(member) : null
+  }
+  // D9: the status chip's "· with …", the same words as the header and the lists.
+  const turn = taskTurnText(task, { viewerId: currentUser?.id, isBoardManager: isWorkspaceAdmin, members })
+  // WP1.C — the next step for this viewer (lib/next-step.ts). The document's Submit for review is this page's own
+  // button (it freezes the draft first); Start is the header's guided button.
+  const guidedAction: GuidedAction = canSubmit ? "submit" : guidedActionsFor(task, viewer).start ? "start" : null
+  const step = nextStep({
+    status,
+    kind: task.kind,
+    assigneeId: task.assigneeId,
+    managerId: task.managerId ?? null,
+    isArchived: task.isArchived,
+    clientReview: task.clientReview ?? null,
+    viewer: { userId: viewer.userId, isBoardManager: isWorkspaceAdmin },
+    names: { assignee: nameOf(task.assigneeId), manager: nameOf(task.managerId) },
+    hasVersion: versions.length > 0,
+    versionNumber: versions[0]?.number ?? null,
+    ready: true,
+    guidedAction,
+  })
+  // The decision row's old hover title stays reachable: it joins the strip's (?) whenever this viewer has a decision
+  // here and the step doesn't say it already.
+  const decisionHelp = canApprove ? DECISION_HELP_APPROVE : DECISION_HELP_WRITER
+  const stripHelp =
+    hasDecision && !(step.help ?? []).includes(decisionHelp) ? [...(step.help ?? []), decisionHelp] : step.help
+  // Unknown means nothing extra: the strip waits for the viewer, the versions and the roster.
+  const strip =
+    currentUser && versionsKnown && !membersLoading ? <NextStepStrip line={step.line} help={stripHelp} /> : null
 
   const topLevel = comments.filter((c) => !c.parentId)
   const repliesOf = (id: string) => comments.filter((c) => c.parentId === id)
@@ -546,6 +600,20 @@ export default function DocumentReviewView({
   const openCount = ofKind.filter((c) => c.status === "OPEN").length
   const resolvedCount = ofKind.length - openCount
   const allOpenCount = topLevel.filter((c) => c.status === "OPEN").length
+  // The confirmation's counts: open root comments (never suggested edits) per version they were left on — 0 is the
+  // live draft, listed last as the newest text.
+  const openByRevision = new Map<number, number>()
+  for (const c of topLevel) {
+    if (c.kind === "SUGGESTION" || c.status !== "OPEN") continue
+    openByRevision.set(c.revision, (openByRevision.get(c.revision) ?? 0) + 1)
+  }
+  const fixCounts: ConfirmFixCount[] = [...openByRevision].map(([revision, open]) => ({
+    key: String(revision),
+    label: revision === 0 ? "Draft" : `V${revision}`,
+    order: revision === 0 ? Number.MAX_SAFE_INTEGER : revision,
+    open,
+  }))
+  const openSuggestions = topLevel.some((c) => c.kind === "SUGGESTION" && c.status === "OPEN")
   const query = search.trim().toLowerCase()
   const shown = ofKind
     .filter((c) => (filter === "all" ? true : filter === "open" ? c.status === "OPEN" : c.status !== "OPEN"))
@@ -585,37 +653,32 @@ export default function DocumentReviewView({
       {viewing === "draft" ? "Draft" : `V${viewing}`}
     </button>
   )
+  // The decisions at the default size (the core action's target). What approving means (no client portal; resolving
+  // isn't approving) is in the next-step strip's (?), not in a hover title (lib/next-step.ts DOC_PORTAL, DOC_RESOLVING).
   const decisionButtons =
     hasDecision ? (
-      <div
-        className="flex items-center gap-1.5"
-        title={
-          canApprove
-            ? "Documents aren't shown on the client portal — approving completes the task for the team."
-            : "Resolving comments doesn't approve the document."
-        }
-      >
+      <div data-slot="document-decisions" className="flex items-center gap-1.5">
         {canRequestChanges && (
-          <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("changes", false, (version) => updateTaskStatus(taskId, { status: REVIEW_A3, version }))}>
-            {actionLoading === "changes" && <Loader2 className="size-3.5 animate-spin" />}
+          <Button variant="outline" disabled={actionLoading !== null} onClick={() => moveTo("changes", false, (version) => updateTaskStatus(taskId, { status: REVIEW_A3, version }))}>
+            {actionLoading === "changes" && <Loader2 className="animate-spin" />}
             Request changes
           </Button>
         )}
         {canMarkFixed && (
-          <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => moveTo("fixed", true, (version) => confirmDocumentFixDone(taskId, version))}>
-            {actionLoading === "fixed" && <Loader2 className="size-3.5 animate-spin" />}
+          <Button variant="outline" disabled={actionLoading !== null} onClick={() => setConfirmFixOpen(true)}>
+            {actionLoading === "fixed" && <Loader2 className="animate-spin" />}
             Changes made — review again
           </Button>
         )}
         {canSubmit && (
-          <Button size="sm" disabled={actionLoading !== null} onClick={() => moveTo("submit", true, (version) => submitTask(taskId, { version }))}>
-            {actionLoading === "submit" && <Loader2 className="size-3.5 animate-spin" />}
+          <Button variant={lime === "submit" ? "default" : "outline"} disabled={actionLoading !== null} onClick={() => moveTo("submit", true, (version) => submitTask(taskId, { version }))}>
+            {actionLoading === "submit" && <Loader2 className="animate-spin" />}
             Submit for review
           </Button>
         )}
         {canApprove && (
-          <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => moveTo("approve", false, (version) => updateTaskStatus(taskId, { status: COMPLETED, version }))}>
-            {actionLoading === "approve" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+          <Button variant={lime === "mark-complete" ? "default" : "outline"} disabled={actionLoading !== null} onClick={() => moveTo("approve", false, (version) => updateTaskStatus(taskId, { status: COMPLETED, version }))}>
+            {actionLoading === "approve" ? <Loader2 className="animate-spin" /> : <Check />}
             Approve
           </Button>
         )}
@@ -685,41 +748,49 @@ export default function DocumentReviewView({
               {[{ number: 0, createdAt: null as string | null }, ...versions].map((v) => {
                 const key: Viewing = v.number === 0 ? "draft" : v.number
                 const selected = viewing === key
+                // Each version card: the title's button stretches over the card (one click target), the draft's (?) sits
+                // above it. The face keeps the state — "Live" or "Frozen …" — and the draft's description is in its tip.
                 return (
-                  <li key={v.number}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setViewing(key)
-                        setViewChosen(true)
-                        setPendingQuote(null)
-                      }}
+                  <li
+                    key={v.number}
+                    className={cn(
+                      "relative flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                      selected ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/60"
+                    )}
+                  >
+                    <span
                       className={cn(
-                        "flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
-                        selected ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/60"
+                        "mt-0.5 rounded-md px-1.5 py-0.5 text-xs font-bold",
+                        v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary-ink"
                       )}
                     >
-                      <span
-                        className={cn(
-                          "mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold",
-                          v.number === 0 ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary-ink"
-                        )}
-                      >
-                        {v.number === 0 ? "Draft" : `V${v.number}`}
-                      </span>
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="text-sm font-medium">
+                      {v.number === 0 ? "Draft" : `V${v.number}`}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewing(key)
+                            setViewChosen(true)
+                            setPendingQuote(null)
+                          }}
+                          className="text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                        >
                           {v.number === 0 ? (canEdit ? "Current draft (editing)" : "Current draft") : `Version ${v.number}`}
                           {v.number !== 0 && v.number === versions[0]?.number && (
                             <span className="font-normal text-muted-foreground"> · Latest</span>
                           )}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {v.createdAt ? `Frozen ${when(v.createdAt)}` : "The live text — saved as you type"}
-                        </span>
+                        </button>
+                        {v.number === 0 && (
+                          <HelpTip topic="the current draft" content="The live text — saved as you type." className="z-10" />
+                        )}
                       </span>
-                      {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
-                    </button>
+                      <span className="text-xs text-muted-foreground">
+                        {v.createdAt ? `Frozen ${when(v.createdAt)}` : "Live"}
+                      </span>
+                    </span>
+                    {selected && <Check className="mt-1 size-3.5 shrink-0 text-primary-ink" />}
                   </li>
                 )
               })}
@@ -834,13 +905,22 @@ export default function DocumentReviewView({
           <ol className="flex min-h-40 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
             {commentsError && <li className="p-2 text-xs text-destructive">{commentsError}</li>}
             {shown.length === 0 && !commentsError && (
-              <li className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-                <MessageSquare className="size-6" strokeWidth={1.5} />
-                {query
-                  ? "No notes match your search."
-                  : topLevel.length === 0
-                    ? "Select words in the document to comment on them."
-                    : "Nothing here."}
+              // WP3.D: the design system's Empty, as on the video review panel; the words are unchanged.
+              <li className="mt-4">
+                <Empty className="flex-none gap-3 p-4">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <MessageSquare aria-hidden="true" />
+                    </EmptyMedia>
+                    <EmptyTitle>
+                      {query
+                        ? "No notes match your search."
+                        : topLevel.length === 0
+                          ? "Select words in the document to comment on them."
+                          : "Nothing here."}
+                    </EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
               </li>
             )}
             {shown.map((c) => (
@@ -886,29 +966,38 @@ export default function DocumentReviewView({
               </p>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Kind of note">
-                  {(
-                    [
-                      ["comment", "Comment"],
-                      ["suggest", "Suggest edit"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={mode === key}
-                      onClick={() => {
-                        setMode(key)
-                        if (key === "suggest" && pendingQuote) setSuggestion(pendingQuote.quote)
-                      }}
-                      className={cn(
-                        "rounded-md py-1 text-xs font-medium transition-colors",
-                        mode === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-1.5">
+                  <div className="grid flex-1 grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Kind of note">
+                    {(
+                      [
+                        ["comment", "Comment"],
+                        ["suggest", "Suggest edit"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={mode === key}
+                        onClick={() => {
+                          setMode(key)
+                          if (key === "suggest" && pendingQuote) setSuggestion(pendingQuote.quote)
+                        }}
+                        className={cn(
+                          "rounded-md py-1 text-xs font-medium transition-colors",
+                          mode === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <HelpTip
+                    label="About Comment and Suggest edit"
+                    content={[
+                      "Comment: select words to anchor the comment, or comment on the whole document.",
+                      "Suggest edit: select the words to replace in the document.",
+                    ]}
+                  />
                 </div>
                 {pendingQuote ? (
                   <div className="flex items-start gap-1.5 rounded-md bg-muted px-2 py-1.5 text-xs">
@@ -919,11 +1008,10 @@ export default function DocumentReviewView({
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {mode === "suggest"
-                      ? "Select the words to replace in the document."
-                      : "Select words to anchor the comment, or comment on the whole document."}
-                  </p>
+                  // A suggestion needs words to replace, so that step stays printed; a comment can do without.
+                  mode === "suggest" && (
+                    <p className="text-xs text-muted-foreground">Select the words to replace in the document.</p>
+                  )
                 )}
                 {suggesting && pendingQuote && (
                   <textarea
@@ -962,18 +1050,28 @@ export default function DocumentReviewView({
                 }}
                 className="min-h-10 flex-1 resize-none rounded-lg border border-border bg-background px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring"
               />
-              <Button type="submit" size="icon-sm" className="mb-1" disabled={!canPost || posting} aria-label={replyTo ? "Reply" : suggesting ? "Suggest" : "Send"}>
+              <Button
+                type="submit"
+                size="icon-sm"
+                // Never lime: the view's one lime is its next step's action (lib/next-step.ts `limeAction`), and typing a
+                // note must not add a second one.
+                variant="outline"
+                className="mb-1"
+                disabled={!canPost || posting}
+                aria-label={replyTo ? "Reply" : suggesting ? "Suggest" : "Send"}
+              >
                 {posting ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
               </Button>
             </div>
-            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>
                 {viewing === "draft" ? "On the current draft" : `On Version ${viewing}`}
                 {!viewChosen && viewing !== "draft" ? " (under review)" : ""}
               </span>
-              <span className="inline-flex items-center gap-1" title="Documents stay with the team — they aren't on the client portal">
-                <Lock className="size-3" />
+              <span className="inline-flex items-center gap-1">
+                <Lock className="size-3" aria-hidden="true" />
                 Internal
+                <HelpTip topic="Internal" content="Documents stay with the team — they aren't on the client portal." />
               </span>
             </div>
           </form>
@@ -1001,7 +1099,10 @@ export default function DocumentReviewView({
       ) : (
         <>
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 text-xs text-muted-foreground">
-            <span>Version {viewing} — frozen text. Select words to comment on them.</span>
+            <span className="flex items-center gap-1.5">
+              Version {viewing} — frozen text
+              <HelpTip topic={`Version ${viewing}`} content="Select words to comment on them." />
+            </span>
             {canEdit && (
               <button type="button" className="font-medium text-foreground hover:underline" onClick={() => setViewing("draft")}>
                 Edit the current draft
@@ -1019,7 +1120,7 @@ export default function DocumentReviewView({
               ) : (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" />
-                  Loading version…
+                  Loading…
                 </p>
               )}
             </div>
@@ -1048,17 +1149,19 @@ export default function DocumentReviewView({
           status={
             <>
               {decisionButtons}
-              <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />
+              <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} turn={turn} onChanged={() => void loadTask()} />
             </>
           }
           rightActions={shareButton}
         />
       )}
+      {/* The same band as the video task view's strip (video-review-view), so both kinds read alike. */}
+      {overlay && strip && <div className="shrink-0 border-b border-border bg-background px-3 py-2">{strip}</div>}
       {!overlay && (
         <div className="flex flex-col gap-2">
           <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <Link href="/dashboard/tasks" className="hover:text-foreground">
-              Task Board
+              Global View
             </Link>
             {task.clientId != null && clientName && (
               <>
@@ -1080,30 +1183,29 @@ export default function DocumentReviewView({
                 {versionBadge}
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
-                    isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-                  )}
-                >
-                  {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
-                </span>
+                <span className="sr-only">Status: </span>
+                <StatusChip status={status} turn={turn} />
                 <TaskOverdueBadge overdue={task.overdue} status={status} focusable />
-                <span>
-                  {[
-                    clientName,
-                    assignee ? `Assigned to ${memberDisplayName(assignee)}` : task.assigneeId ? null : "Unassigned",
-                    managedByLabel(task, members),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
+                <TaskResponsibility
+                  task={task}
+                  projectName={clientName}
+                  members={members}
+                  membersLoading={membersLoading}
+                  membersReady={!!profile?.id && !!workspaceId && !membersLoading && !membersError}
+                  currentUser={currentUser}
+                />
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {/* Spec v2 §10: Start — the overlay has it in TaskViewHeader. Documents submit with the button below. */}
-              <TaskGuidedActions task={task} viewer={viewer} onChanged={setTask} />
+              {/* Its own copy of the viewer: the shared one also feeds the next-step helpers above, and React Compiler
+                  can't keep `loadTask`'s memoization when the two alias (react-hooks/preserve-manual-memoization). */}
+              <TaskGuidedActions
+                task={task}
+                viewer={{ userId: viewer.userId, isAdmin: viewer.isAdmin }}
+                onChanged={setTask}
+              />
               {decisionButtons}
               {shareButton}
             </div>
@@ -1115,6 +1217,7 @@ export default function DocumentReviewView({
               Overdue tasks aren&apos;t counted in pending pay until a manager moves them back into the flow.
             </p>
           )}
+          {strip}
         </div>
       )}
 
@@ -1127,13 +1230,41 @@ export default function DocumentReviewView({
         {documentColumn}
         {panel}
       </div>
+
+      {/* PLAN WP2.A — the document's Confirm fix done (TaskServiceImpl.confirmDocumentFix): it resolves every open root
+          comment of the task, whatever version it was left on, and leaves suggested edits open
+          (resolveOpenDocumentNotes); the move freezes the draft first (moveTo → freeze). Documents have no trash and the
+          fix is the draft itself, so there is no "upload first" check here. */}
+      <ConfirmFixDialog
+        open={confirmFixOpen && canMarkFixed}
+        onOpenChange={setConfirmFixOpen}
+        actionLabel="Changes made — review again"
+        taskTitle={task.title}
+        targetStatus={TASK_STATUS_LABELS[REVIEW_A4]}
+        countsLabel="Open comments"
+        itemNoun="comments"
+        counts={fixCounts}
+        counting={!commentsKnown && !commentsError}
+        incomplete={!!commentsError}
+        notes={[
+          "If the draft changed, it's saved as the next version first.",
+          ...(openSuggestions ? ["Suggested edits stay open."] : []),
+        ]}
+        onConfirm={() =>
+          moveTo("fixed", true, async (version) => {
+            await confirmDocumentFixDone(taskId, version)
+            // The server resolved them: show it now rather than at the next refresh.
+            await loadComments()
+          })
+        }
+      />
     </div>
   )
 }
 
 function Person({ name }: { name: string }) {
   return (
-    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold">
+    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
       {getInitials(name)}
     </span>
   )
@@ -1193,7 +1324,7 @@ function NoteCard({
             <span className={cn("truncate text-sm font-semibold", resolved && "text-muted-foreground")}>{author}</span>
             <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               {when(note.createdAt)}
-              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary-ink">{where}</span>
+              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-xs font-semibold text-primary-ink">{where}</span>
               {isSuggestion && <span>Suggested edit</span>}
               {resolved && (
                 <span>
@@ -1237,7 +1368,7 @@ function NoteCard({
               className={cn(
                 "ml-0.5 inline-flex size-7 items-center justify-center rounded-md border transition-colors disabled:opacity-50",
                 resolved
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-400"
                   : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground"
               )}
             >
@@ -1264,7 +1395,7 @@ function NoteCard({
         </span>
       )}
       {lost && note.quote && note.status === "OPEN" && (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           These words aren&apos;t in the text on screen.
           {note.revision > 0 && viewing !== note.revision && (
             <>
@@ -1283,18 +1414,15 @@ function NoteCard({
       )}
 
       {note.canDecide && (
-        <div className="flex items-center gap-2 text-xs">
-          <Button
-            size="xs"
-            disabled={busy || !canApply || lost}
-            title={!canApply ? "Open the current draft to apply it" : lost ? "The quoted words have changed" : undefined}
-            onClick={onAccept}
-          >
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Button size="xs" variant="outline" disabled={busy || !canApply || lost} onClick={onAccept}>
             Accept
           </Button>
           <Button size="xs" variant="outline" disabled={busy} onClick={() => onStatus("REJECTED")}>
             Reject
           </Button>
+          {/* Why Accept is off, as text (a lost quote already says so above). */}
+          {viewing !== "draft" && <span className="text-muted-foreground">Open the current draft to apply it.</span>}
         </div>
       )}
 

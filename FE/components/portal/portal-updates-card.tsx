@@ -58,7 +58,7 @@ export default function PortalUpdatesCard() {
 
   return (
     <section className="flex flex-col gap-2.5 rounded-xl border border-border p-4">
-      <h2 className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+      <h2 className="text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
         Get updates
       </h2>
 

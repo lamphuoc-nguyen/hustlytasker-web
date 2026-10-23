@@ -1,5 +1,7 @@
 "use client"
 
+import { useId } from "react"
+
 import type { PayrollPeriod } from "@/lib/api"
 import { usePayrollPeriods, type PayrollPeriodsState } from "@/lib/hooks/use-payroll-periods"
 import { Field } from "@/components/dashboard/create-task/field"
@@ -47,9 +49,21 @@ export default function CreateTaskPeriodField({
   const stale = value !== "" && send === ""
   const what = plural ? "The tasks are" : "The task is"
   const noOpen = periods.loaded && periods.openPeriods.length === 0
+  const helpId = `${useId()}-help`
 
   return (
-    <Field label="Period">
+    <Field
+      label="Period"
+      tip={
+        noOpen
+          ? {
+              topic: "Period",
+              content: `${plural ? "They show" : "It shows"} under Tasks without a period on the Salary page.`,
+              descriptionId: helpId,
+            }
+          : undefined
+      }
+    >
       <PeriodSelect
         workspaceId={workspaceId}
         value={shown}
@@ -58,16 +72,15 @@ export default function CreateTaskPeriodField({
         canCreate={canCreate}
         showStatus={false}
         ariaLabel="Period"
+        ariaDescribedBy={noOpen ? helpId : undefined}
         placeholder="Select a period"
         triggerClassName="h-10 w-full rounded-lg"
         className="w-full"
       />
       {noOpen ? (
-        // The select itself says "No periods yet" / "No open period" (with "Create period" for admins).
-        <p className="text-xs text-muted-foreground">
-          {what} created without a period and {plural ? "show" : "shows"} under Tasks without a period on the Salary
-          page.
-        </p>
+        // The select itself says "No periods yet" / "No open period" (with "Create period" for admins). What that
+        // means for the new task stays in view; where it then shows waits behind the (?) on the label.
+        <p className="text-xs text-muted-foreground">{what} created without a period.</p>
       ) : stale ? (
         <p className="text-xs text-muted-foreground">
           The period picked earlier isn&apos;t open any more, so the newest open period is used.

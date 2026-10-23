@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { ApiError, HQ_BOARD_NO_ACCESS, HQ_NOT_EDITOR } from "@/lib/api"
 import type { HqBoard, HqFolder } from "@/lib/api"
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
@@ -21,11 +22,14 @@ import { Spinner } from "@/components/ui/spinner"
 /** Select value for "not in a folder". */
 const NO_FOLDER = "none"
 
+/** Who sees a board — said in the board dialog's help tip (and kept as the dialog's description). */
+const BOARD_SCOPE_NOTE = "Only your agency sees HQ boards — clients never do."
+
 export function hqErrorMessage(err: unknown, fallback: string) {
-  if (err instanceof ApiError && err.code === HQ_NOT_EDITOR) return "Only its creator or an agency admin can change this."
+  if (err instanceof ApiError && err.code === HQ_NOT_EDITOR) return "Only its creator or an agency Owner or Admin can change this."
   // VX-R14 — a members-only board: say that, rather than leaving someone to wonder what broke.
   if (err instanceof ApiError && err.code === HQ_BOARD_NO_ACCESS) {
-    return "This board is open to specific members — ask one of them, or an agency admin, to add you."
+    return "This board is open to specific members — ask one of them, or an agency Owner or Admin, to add you."
   }
   if (err instanceof Error && !(err instanceof ApiError)) return err.message
   return err instanceof ApiError ? err.message : fallback
@@ -86,6 +90,8 @@ export function BoardDialog({
   const [folderId, setFolderId] = useState<string>(board ? (board.folderId ?? NO_FOLDER) : (initialFolderId ?? NO_FOLDER))
   const [startingPoint, setStartingPoint] = useState<StartingPointKey>("BLANK")
   const { busy, error, run } = useSubmit(onClose)
+  // The (?) in the header would otherwise take the dialog's first focus; typing the name starts at once.
+  const nameRef = useRef<HTMLInputElement>(null)
   const folderItems = [
     { value: NO_FOLDER, label: "No folder" },
     ...folders.map((f) => ({ value: f.id, label: f.name })),
@@ -93,7 +99,7 @@ export function BoardDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" initialFocus={nameRef}>
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -110,12 +116,16 @@ export function BoardDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>{board ? "Edit board" : "New board"}</DialogTitle>
-            <DialogDescription>Only your team sees HQ boards — clients never do.</DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>{board ? "Edit board" : "New board"}</DialogTitle>
+              <HelpTip topic={board ? "Edit board" : "New board"} content={BOARD_SCOPE_NOTE} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{BOARD_SCOPE_NOTE}</DialogDescription>
           </DialogHeader>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             Name
-            <Input autoFocus value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="e.g. Production handbook" />
+            <Input ref={nameRef} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="e.g. Production handbook" />
           </label>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             Description <span className="text-xs font-normal text-muted-foreground">Optional</span>
@@ -144,7 +154,13 @@ export function BoardDialog({
           {/* VX-R13: a starting point names the board's columns and nothing else — no cards, no content. */}
           {!board && (
             <div className="flex flex-col gap-1.5 text-sm font-medium">
-              Start with
+              <div className="flex items-center gap-1.5">
+                <span>Start with</span>
+                <HelpTip
+                  label="About starting columns"
+                  content="Column names only — the board starts empty, and every column can be renamed or removed later."
+                />
+              </div>
               <div className="flex flex-col gap-1.5">
                 {STARTING_POINT_KEYS.map((key) => (
                   <label
@@ -170,9 +186,6 @@ export function BoardDialog({
                   </label>
                 ))}
               </div>
-              <span className="text-xs font-normal text-muted-foreground">
-                Column names only — the board starts empty, and every column can be renamed or removed later.
-              </span>
             </div>
           )}
           {error && <p className="text-sm text-destructive">{error}</p>}

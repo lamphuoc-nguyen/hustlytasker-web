@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -32,6 +33,8 @@ import {
   mergeInvites,
   taskClientScope,
 } from "@/components/dashboard/client-invite/invite-helpers"
+
+const INVITE_DIALOG_HELP = "Each person gets their own link. They don't need to type anything."
 
 const STATUS_VARIANTS: Record<ClientInviteResponse["status"], "outline" | "secondary" | "destructive"> = {
   OPENED: "outline",
@@ -53,20 +56,30 @@ function useInviteClientAvailable(clientId: number | null): boolean {
 
 /** The Share menu's "Invite client" row. Renders nothing for editors or internal brands. */
 export function InviteClientMenuItem({ clientId, onSelect }: { clientId: number | null; onSelect: () => void }) {
+  const helpId = useId()
   const available = useInviteClientAvailable(clientId)
   if (!available) return null
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
-    >
+    // The whole row opens the dialog: the button stretches over it, and the (?) sits above the stretch.
+    <div className="relative flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 transition-colors hover:bg-muted">
       <UserPlus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="flex min-w-0 flex-col">
-        <span className="text-sm font-medium">Invite client</span>
-        <span className="text-xs text-muted-foreground">Send people at the client their own review link.</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-describedby={helpId}
+          className="text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+        >
+          Invite client
+        </button>
+        <HelpTip
+          topic="Invite client"
+          content="Send people at the client their own review link."
+          descriptionId={helpId}
+          className="z-10"
+        />
       </span>
-    </button>
+    </div>
   )
 }
 
@@ -216,8 +229,12 @@ export function InviteClientDialog({
     <Dialog open={open} onOpenChange={(next) => !sending && onOpenChange(next)}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-0 sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Invite client</DialogTitle>
-          <DialogDescription>Each person gets their own link. They don&apos;t need to type anything.</DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Invite client</DialogTitle>
+            <HelpTip topic="Invite client" content={INVITE_DIALOG_HELP} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{INVITE_DIALOG_HELP}</DialogDescription>
         </DialogHeader>
 
         <div className="-mx-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-1">
@@ -314,9 +331,15 @@ export function InviteClientDialog({
                 <>
                   <Separator />
                   <section aria-labelledby={`${listId}-invited`} className="flex flex-col gap-2">
-                    <h3 id={`${listId}-invited`} className="text-xs font-medium text-muted-foreground">
-                      Invited
-                    </h3>
+                    <div className="flex items-center gap-1.5">
+                      <h3 id={`${listId}-invited`} className="text-xs font-medium text-muted-foreground">
+                        Invited
+                      </h3>
+                      <HelpTip
+                        label="About revoking an invite"
+                        content="Revoking stops their personal link. If they already opened it, they may still have the task's client review link until a new cut replaces it."
+                      />
+                    </div>
                     <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
                       {inviteList.map((invite) => {
                         const live = isLiveInvite(invite)
@@ -370,10 +393,6 @@ export function InviteClientDialog({
                         )
                       })}
                     </ul>
-                    <p className="text-xs text-muted-foreground">
-                      Revoking stops their personal link. If they already opened it, they may still have the task&apos;s
-                      client review link until a new cut replaces it.
-                    </p>
                   </section>
                 </>
               )}

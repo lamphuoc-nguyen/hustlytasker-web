@@ -7,6 +7,7 @@ import { formatUsd } from "@/lib/format-money"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, isKnownTaskStatus } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
+import { REMOVED_MARKER, removedPerson } from "@/lib/removed-member"
 import { getCancelledTasks, restoreCancelledTask } from "@/lib/api"
 import type { TaskListItemResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
@@ -14,6 +15,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import NewDeadlineDialog, { type DeadlineTask } from "@/components/dashboard/task-view/new-deadline-dialog"
@@ -153,17 +155,18 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
       {deadlineDialog}
       <Card className="overflow-hidden p-0">
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <div>
+          <div className="flex items-center gap-1.5">
             <h2 className="text-sm font-semibold text-foreground">Cancelled tasks</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Restoring puts a task back with its assignee, or on the marketplace if it had none.
-            </p>
+            <HelpTip
+              topic="Cancelled tasks"
+              content="Restoring puts a task back with its assignee, or on the marketplace if it had none."
+            />
           </div>
           {!loading && <Badge variant="secondary">{total}</Badge>}
         </div>
 
         {loading ? (
-          <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading cancelled tasks...</p>
+          <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading…</p>
         ) : tasks.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
             <Ban className="size-6 text-muted-foreground" />
@@ -173,7 +176,9 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
           <>
             <div className="flex flex-col divide-y divide-border">
               {tasks.map((task) => {
-                const assignee = members.find((m) => m.userId === task.assigneeId)
+                // D13: a removed assignee keeps the name the server sent, with the marker (never "Unassigned").
+                const removed = removedPerson(task, "assignee")
+                const assignee = removed ? undefined : members.find((m) => m.userId === task.assigneeId)
                 const restoring = restoringId === task.id
                 return (
                   <div key={task.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
@@ -186,7 +191,12 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
                         {task.title}
                       </button>
                       <p className="truncate text-xs text-muted-foreground">
-                        {assignee ? memberDisplayName(assignee) : "Unassigned"} · {task.type} · Cancelled{" "}
+                        {removed
+                          ? `${removed.name} (${REMOVED_MARKER[removed.from]})`
+                          : assignee
+                            ? memberDisplayName(assignee)
+                            : "Unassigned"}{" "}
+                        · {task.type} · Cancelled{" "}
                         {formatDateLabel(task.updatedAt)}
                       </p>
                     </div>

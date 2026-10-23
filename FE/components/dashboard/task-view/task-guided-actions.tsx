@@ -6,13 +6,19 @@ import { Play, Send } from "lucide-react"
 import { startTask, submitTask } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
+import { limeAction } from "@/lib/next-step"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { guidedActionsFor, type GuidedViewer } from "@/components/dashboard/task-view/task-flow-rules"
+
+/** What submitting does — behind the (?) next to the dialog's title. */
+const SUBMIT_HELP =
+  "The task moves to Submitted for review and your managers are told. A video uploaded on this task needs no link; without one, add a delivery link."
 
 function isHttpUrl(value: string) {
   try {
@@ -27,6 +33,9 @@ function isHttpUrl(value: string) {
  * Spec v2 §10 — the guided buttons of the task view: Start (the assignee, from Assigned) and Submit for review (the
  * assignee or an admin, from In progress / Revision / Internal feedback fixed). Each one IS its move, so switch T4 never
  * locks them. Buttons this person may not use aren't shown. Confirm fix done stays on the review screen.
+ *
+ * Lime follows `limeAction` (lib/next-step.ts): Start always, Submit for review on In progress and Revision only —
+ * outline at Internal feedback fixed. Which buttons show is still `guidedActionsFor`, unchanged.
  */
 export default function TaskGuidedActions({
   task,
@@ -45,12 +54,20 @@ export default function TaskGuidedActions({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const linkId = useId()
   const notesId = useId()
+  const linkHelpId = useId()
   const linkHintId = useId()
   const linkErrorId = useId()
 
   const actions = guidedActionsFor(task, viewer)
   if (!task || (!actions.start && !actions.submit)) return null
   const current = task
+  // PLAN §2.5 / WP1.C: one lime per view. Start is lime whenever it's offered (Assigned); Submit for review is lime on In
+  // progress and Revision, and outline at Internal feedback fixed, where Approve & send is the decision (limeAction).
+  const lime = limeAction({
+    status: current.status,
+    isAssignee: viewer.userId !== null && current.assigneeId === viewer.userId,
+    offered: { start: actions.start, submit: actions.submit },
+  })
 
   async function start() {
     setBusy("start")
@@ -97,28 +114,39 @@ export default function TaskGuidedActions({
 
   return (
     <>
+      {/* Default size (28 px), the core action's target. Start's name stays visible on a phone too (PLAN-REVIEW #28). */}
       {actions.start && (
-        <Button size="sm" className="gap-1.5" disabled={busy !== null} onClick={() => void start()}>
-          {busy === "start" ? <Spinner className="size-3.5" /> : <Play className="size-3.5" aria-hidden="true" />}
-          {/* The header is one row: on a phone the icon carries it, the name stays for screen readers. */}
-          <span className="max-sm:sr-only">Start</span>
+        <Button
+          variant={lime === "start" ? "default" : "outline"}
+          disabled={busy !== null}
+          onClick={() => void start()}
+        >
+          {busy === "start" ? <Spinner className="size-4" /> : <Play aria-hidden="true" />}
+          <span>Start</span>
         </Button>
       )}
       {actions.submit && (
-        <Button size="sm" className="gap-1.5" disabled={busy !== null} onClick={openSubmit}>
-          <Send className="size-3.5" aria-hidden="true" />
+        <Button variant={lime === "submit" ? "default" : "outline"} disabled={busy !== null} onClick={openSubmit}>
+          <Send aria-hidden="true" />
+          {/* On a phone the header's action row is short: the icon carries Submit, the name stays for screen readers. */}
           <span className="max-sm:sr-only">Submit for review</span>
         </Button>
       )}
 
       <Dialog open={submitOpen} onOpenChange={(open) => busy !== "submit" && setSubmitOpen(open)}>
-        <DialogContent className="max-w-md">
+        {/* Typing the link can start at once, as before the (?) joined the header. A touch open keeps Base UI's default
+            (the popup itself — no keyboard popping up). */}
+        <DialogContent
+          className="max-w-md"
+          initialFocus={(openType) => (openType === "touch" ? true : document.getElementById(linkId))}
+        >
           <DialogHeader>
-            <DialogTitle>Submit for review</DialogTitle>
-            <DialogDescription>
-              The task moves to Submitted for review and your managers are told. A video uploaded on this task needs no
-              link.
-            </DialogDescription>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>Submit for review</DialogTitle>
+              <HelpTip label="About submitting for review" content={SUBMIT_HELP} />
+            </div>
+            {/* Kept for aria-describedby — the dialog is still announced with it. */}
+            <DialogDescription className="sr-only">{SUBMIT_HELP}</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-4"
@@ -128,7 +156,10 @@ export default function TaskGuidedActions({
             }}
           >
             <Field>
-              <FieldLabel htmlFor={linkId}>Delivery link (optional)</FieldLabel>
+              <div className="flex items-center gap-1.5">
+                <FieldLabel htmlFor={linkId}>Delivery link</FieldLabel>
+                <HelpTip topic="Delivery link" content="Where your manager can watch the cut." descriptionId={linkHelpId} />
+              </div>
               <Input
                 id={linkId}
                 type="url"
@@ -139,15 +170,22 @@ export default function TaskGuidedActions({
                 maxLength={2000}
                 disabled={busy === "submit"}
                 aria-invalid={linkInvalid || undefined}
-                aria-describedby={linkInvalid ? linkErrorId : linkHintId}
+                aria-describedby={
+                  linkInvalid
+                    ? `${linkHelpId} ${linkErrorId}`
+                    : current.productLink
+                      ? `${linkHelpId} ${linkHintId}`
+                      : linkHelpId
+                }
                 onChange={(e) => setLink(e.target.value)}
               />
+              {/* What the field is for waits in the (?); what an empty field does to an existing link stays printed. */}
               {linkInvalid ? (
                 <FieldError id={linkErrorId}>Enter a link that starts with http:// or https://.</FieldError>
               ) : (
-                <FieldDescription id={linkHintId}>
-                  {current.productLink ? "Leave it empty to keep the current link." : "Where your manager can watch the cut."}
-                </FieldDescription>
+                current.productLink && (
+                  <FieldDescription id={linkHintId}>Leave it empty to keep the current link.</FieldDescription>
+                )
               )}
             </Field>
             <Field>

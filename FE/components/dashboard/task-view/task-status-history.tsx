@@ -1,15 +1,62 @@
 "use client"
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react"
-import { ArrowRight, CircleSlash, History, RotateCcw } from "lucide-react"
+import { ArrowRight, CircleSlash, History, RotateCcw, Send } from "lucide-react"
 
 import { getTaskStatusHistory } from "@/lib/api"
 import type { TaskStatusHistoryResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatStatusHistoryRow, type StatusHistoryRowView } from "@/components/dashboard/task-view/status-history-format"
+import {
+  CLIENT_DECISION_CHANNEL_LABELS,
+  CLIENT_DECISION_ICONS,
+  CLIENT_DECISION_LABELS,
+  SENT_TO_CLIENT,
+  clientDecisionOf,
+  type ClientDecision,
+} from "@/components/dashboard/review/review-history"
+
+/**
+ * Amber for a skipped row (its chip, reason and icon). Light text is -800: -700 read 4.4:1 on its own tint over the card
+ * (E7, the same shade as TASK_STATUS_STYLES); dark stays -300. Pinned by task-status-history.test.tsx.
+ */
+export const SKIPPED_TONE = "text-amber-800 dark:text-amber-300"
+
+/** A formatted row plus the client trace (WP3.G): which client decision it records, and whether it sent the task. */
+export interface TraceRowView extends StatusHistoryRowView {
+  /** Set on a row that records a client's decision (review link or portal); its headline says which. */
+  decision: ClientDecision | null
+  /** A real move into Sent to client. Its move line already names it; the icon marks it in the trace. */
+  sent: boolean
+}
+
+/**
+ * WP3.G — one row in the words of the client trace. A client decision gets a headline ("Approved by client") and its
+ * channel as the source ("Review link" / "Client portal"), because its move line alone can read as a failure: an
+ * approval never moves the task (V8: it stays at Sent to client for a manager), so it is a skipped row. Everything else is
+ * the §14 formatter's view, untouched.
+ */
+export function traceRowView(row: TaskStatusHistoryResponse): TraceRowView {
+  const view = formatStatusHistoryRow(row)
+  const sent = view.changed && row.toStatus === SENT_TO_CLIENT && row.fromStatus !== SENT_TO_CLIENT
+  const trace = clientDecisionOf(row)
+  if (!trace) return { ...view, decision: null, sent }
+  const channel = CLIENT_DECISION_CHANNEL_LABELS[trace.channel]
+  // The formatter's sentence names the trigger as "source: <words>"; the channel takes its place there too.
+  const summary = view.source ? view.summary.replace(`source: ${view.source}`, `source: ${channel}`) : view.summary
+  return {
+    ...view,
+    decision: trace.decision,
+    sent,
+    source: channel,
+    summary: `${CLIENT_DECISION_LABELS[trace.decision]} (${channel}). ${summary}`,
+  }
+}
 
 /**
  * Spec v2 §14 — a task's status history, read from `GET /tasks/{id}/status-history`. `refreshKey` re-reads it (pass
@@ -75,6 +122,7 @@ export default function TaskStatusHistory({
 /**
  * The list itself: newest first (the question is usually "what just happened?"), each line saying from → to, whether
  * it changed or was skipped (and why), who, what set it off, which switch, which version, and when — in Vietnam time.
+ * A client's decision leads its line with what they decided (WP3.G, {@link traceRowView}).
  * `rows` oldest first, as both history endpoints return them (the task's, and the player's lines of one cut).
  */
 export function StatusHistoryList({
@@ -90,7 +138,7 @@ export function StatusHistoryList({
   onRetry: () => void
   className?: string
 }) {
-  const views = useMemo(() => rows.map(formatStatusHistoryRow).reverse(), [rows])
+  const views = useMemo(() => rows.map(traceRowView).reverse(), [rows])
 
   if (loading) {
     return (
@@ -122,13 +170,20 @@ export function StatusHistoryList({
 
   if (views.length === 0) {
     return (
-      <div className={cn("flex flex-col items-center gap-2 py-6 text-center", className)}>
-        <History className="size-6 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-        <p className="text-sm font-medium">No status changes yet</p>
-        <p className="max-w-64 text-xs text-muted-foreground">
-          Every move of this task — by a person or an automation, and every automation that was skipped — shows up here.
-        </p>
-      </div>
+      <Empty className={cn("gap-3 p-4 py-6", className)}>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <History aria-hidden="true" />
+          </EmptyMedia>
+          <div className="flex items-center gap-1.5">
+            <EmptyTitle>No status changes yet</EmptyTitle>
+            <HelpTip
+              topic="status changes"
+              content="Every move of this task — by a person or an automation, and every automation that was skipped — shows up here."
+            />
+          </div>
+        </EmptyHeader>
+      </Empty>
     )
   }
 
@@ -141,22 +196,34 @@ export function StatusHistoryList({
   )
 }
 
-function StatusHistoryRow({ row }: { row: StatusHistoryRowView }) {
-  const Icon = row.changed ? ArrowRight : CircleSlash
+function StatusHistoryRow({ row }: { row: TraceRowView }) {
+  // The client trace first (the decision, or a send), then changed vs skipped.
+  const Icon = row.decision
+    ? CLIENT_DECISION_ICONS[row.decision]
+    : row.sent
+      ? Send
+      : row.changed
+        ? ArrowRight
+        : CircleSlash
   const details = [row.source, row.switchName, row.version].filter(Boolean) as string[]
   return (
-    <li className="flex gap-2.5">
+    <li className="flex gap-2.5" data-client-decision={row.decision ?? undefined}>
       <span
         aria-hidden="true"
         className={cn(
           "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full",
-          row.changed ? "bg-muted text-muted-foreground" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+          row.changed || row.decision ? "bg-muted text-muted-foreground" : ["bg-amber-500/10", SKIPPED_TONE]
         )}
       >
         <Icon className="size-3.5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="sr-only">{row.summary}</span>
+        {row.decision && (
+          <span aria-hidden="true" className="text-sm font-semibold">
+            {CLIENT_DECISION_LABELS[row.decision]}
+          </span>
+        )}
         <span aria-hidden="true" className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
           {row.from ? (
             <>
@@ -171,17 +238,17 @@ function StatusHistoryRow({ row }: { row: StatusHistoryRowView }) {
           </span>
           <span
             className={cn(
-              "rounded-full border px-1.5 text-[11px] leading-4 font-medium",
+              "rounded-full border px-1.5 text-xs leading-4 font-medium",
               row.changed
                 ? "border-border bg-muted text-muted-foreground"
-                : "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                : ["border-amber-500/25 bg-amber-500/10", SKIPPED_TONE]
             )}
           >
             {row.outcome}
           </span>
         </span>
         {row.skipReason && (
-          <span aria-hidden="true" className="text-xs text-amber-700 dark:text-amber-300">
+          <span aria-hidden="true" className={cn("text-xs", SKIPPED_TONE)}>
             {row.skipReason}
           </span>
         )}
@@ -194,7 +261,7 @@ function StatusHistoryRow({ row }: { row: StatusHistoryRowView }) {
           {row.who}
           {details.length > 0 && ` · ${details.join(" · ")}`}
         </span>
-        <time aria-hidden="true" className="text-[11px] text-muted-foreground tabular-nums">
+        <time aria-hidden="true" className="text-xs text-muted-foreground tabular-nums">
           {row.time}
         </time>
       </div>
@@ -236,13 +303,14 @@ function StatusHistoryFrame({ children }: { children: ReactNode }) {
   const headingId = useId()
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3 border-b border-border px-4 py-4">
-      <div className="flex flex-col gap-0.5">
+      <div className="flex items-center gap-1.5">
         <h3 id={headingId} className="text-sm font-semibold">
           Status history
         </h3>
-        <p className="text-xs text-muted-foreground">
-          Every move of the task and every automation that was skipped, newest first. Vietnam time.
-        </p>
+        <HelpTip
+          topic="Status history"
+          content="Every move of the task and every automation that was skipped, newest first. Vietnam time."
+        />
       </div>
       {children}
     </section>

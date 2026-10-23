@@ -16,23 +16,30 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 
 /** Creating caps names at 30; renaming isn't capped server-side, but keeping one limit is less surprising. */
 const TAG_NAME_MAX = 30
 
+/** How tags work — behind the (?) next to the editor's title. */
+const TAGS_HELP = [
+  "Tick the tags for this task. Each Owner and Supervisor has their own tags, up to 15 across all their folders.",
+  "You can only add your own tags.",
+]
+
 // Backend messages are Vietnamese (or terse English); map the codes these endpoints return.
 const TAG_ERROR_MESSAGES: Record<number, string> = {
-  1203: "This workspace isn't part of a team yet, so it can't have tags.",
-  1236: "You already have 15 tags, the most allowed across all your workspaces. Delete one to add another.",
+  1203: "This folder isn't part of an agency yet, so it can't have tags.",
+  1236: "You already have 15 tags, the most allowed across all your folders. Delete one to add another.",
   1237: "You already have a tag with that name.",
   1238: "Enter a tag name.",
   1239: `Tag names can be at most ${TAG_NAME_MAX} characters.`,
   1240: "That tag no longer exists.",
   1241: "Only your own tags can be changed or added to a task.",
   1270: "Your plan is in its grace period, so changes are paused until payment goes through.",
-  1271: "Your plan has lapsed. Renew it in Billing to make changes.",
+  1271: "Your plan has lapsed. Renew it in Plans & Billing to make changes.",
 }
 
 function tagErrorMessage(err: unknown, fallback: string): string {
@@ -95,7 +102,7 @@ export default function TaskTagsSection({
       {loadError ? (
         <p className="text-xs text-destructive">{loadError}</p>
       ) : !tags ? (
-        <p className="text-xs text-muted-foreground">Loading...</p>
+        <p className="text-xs text-muted-foreground">Loading…</p>
       ) : tags.length === 0 ? (
         <p className="text-xs text-muted-foreground">No tags</p>
       ) : (
@@ -109,26 +116,61 @@ export default function TaskTagsSection({
       )}
 
       {editable && (
-        <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-          <DialogContent>
-            {/* Mounted only while open, so every opening starts from the task's current tags. */}
-            {editorOpen && (
-              <TagEditor
-                taskId={taskId}
-                workspaceId={workspaceId}
-                taskTags={tags}
-                onClose={() => setEditorOpen(false)}
-                onSaved={setTags}
-                onTagRenamed={(renamed) =>
-                  setTags((prev) => prev?.map((t) => (t.id === renamed.id ? renamed : t)) ?? null)
-                }
-                onTagDeleted={(tagId) => setTags((prev) => prev?.filter((t) => t.id !== tagId) ?? null)}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
+        <TagEditorDialog
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          taskId={taskId}
+          workspaceId={workspaceId}
+          taskTags={tags}
+          onSaved={setTags}
+          onTagRenamed={(renamed) => setTags((prev) => prev?.map((t) => (t.id === renamed.id ? renamed : t)) ?? null)}
+          onTagDeleted={(tagId) => setTags((prev) => prev?.filter((t) => t.id !== tagId) ?? null)}
+        />
       )}
     </div>
+  )
+}
+
+/**
+ * The tag editor in its dialog: tick this task's tags, and create, rename or delete tags in the person's own library.
+ * Kept apart from the section above so the list's Tags cell can open it too (BUG-S3-008).
+ */
+export function TagEditorDialog({
+  open,
+  onOpenChange,
+  taskId,
+  workspaceId,
+  taskTags,
+  onSaved,
+  onTagRenamed,
+  onTagDeleted,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  taskId: string
+  workspaceId: string
+  taskTags: TagCategoryResponse[]
+  onSaved: (tags: TagCategoryResponse[]) => void
+  onTagRenamed: (tag: TagCategoryResponse) => void
+  onTagDeleted: (tagId: string) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        {/* Mounted only while open, so every opening starts from the task's current tags. */}
+        {open && (
+          <TagEditor
+            taskId={taskId}
+            workspaceId={workspaceId}
+            taskTags={taskTags}
+            onClose={() => onOpenChange(false)}
+            onSaved={onSaved}
+            onTagRenamed={onTagRenamed}
+            onTagDeleted={onTagDeleted}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -261,10 +303,12 @@ function TagEditor({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Tags</DialogTitle>
-        <DialogDescription>
-          Tick the tags for this task. Each admin has their own tags, up to 15 across all their workspaces.
-        </DialogDescription>
+        <div className="flex items-center gap-1.5">
+          <DialogTitle>Tags</DialogTitle>
+          <HelpTip topic="Tags" content={TAGS_HELP} />
+        </div>
+        {/* Kept for aria-describedby — the dialog is still announced with it. */}
+        <DialogDescription className="sr-only">{TAGS_HELP.join(" ")}</DialogDescription>
       </DialogHeader>
 
       {loadError ? (
@@ -391,9 +435,10 @@ function TagEditor({
           </form>
 
           {othersTags.length > 0 && (
+            // What saving will do stays printed; why (only your own tags) is in the (?) next to "Tags".
             <p className="text-xs text-muted-foreground">
               {othersTags.map((t) => `“${t.name}”`).join(", ")} {othersTags.length === 1 ? "was" : "were"} added
-              by another admin and will come off this task when you save, since you can only add your own tags.
+              by another Owner or Supervisor and will come off this task when you save.
             </p>
           )}
         </div>

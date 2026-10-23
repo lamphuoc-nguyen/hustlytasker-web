@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { login, getGoogleOAuthUrl, ApiError } from "@/lib/api";
+import { apiErrorMessage } from "@/lib/api-error-messages";
 import { FormAlert } from "@/components/ui/form-alert";
 
 /* ─────────────────────────────────────────────
@@ -90,11 +91,12 @@ export default function LoginPageClient() {
       // Redirect after successful login
       router.push("/dashboard/tasks");
     } catch (err) {
-      if (err instanceof ApiError) {
-        setApiError(err.message);
-      } else {
-        setApiError("An unexpected error occurred. Please try again.");
-      }
+      // The backend writes its messages in Vietnamese: show the English text for its code instead (BUG-S1-001).
+      setApiError(
+        err instanceof ApiError && err.status === 429
+          ? "Too many attempts. Wait a few minutes and try again."
+          : apiErrorMessage(err, "We couldn't sign you in. Please try again.")
+      );
     } finally {
       setIsLoading(false);
     }
@@ -200,7 +202,7 @@ export default function LoginPageClient() {
                 aria-invalid={!!errors.email}
                 className={`${inputBase} ${errors.email ? inputInvalid : "border-border"}`}
               />
-              {errors.email && <p className="text-[11px] text-destructive">{errors.email}</p>}
+              {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
             </div>
 
             {/* Password */}
@@ -220,7 +222,7 @@ export default function LoginPageClient() {
                 aria-invalid={!!errors.password}
                 className={`${inputBase} ${errors.password ? inputInvalid : "border-border"}`}
               />
-              {errors.password && <p className="text-[11px] text-destructive">{errors.password}</p>}
+              {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
             </div>
 
             {/* Remember / Forgot */}

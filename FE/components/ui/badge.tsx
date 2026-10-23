@@ -14,7 +14,8 @@ const badgeVariants = cva(
       },
       size: {
         default: "h-5 px-2 text-xs [&_svg]:size-3",
-        sm: "h-4.5 px-1.5 text-[11px] [&_svg]:size-2.5",
+        // 12 px like `default`, only tighter (WP3.D: 11 px is for counters and keyboard hints only).
+        sm: "h-4.5 px-1.5 text-xs [&_svg]:size-2.5",
       },
     },
     defaultVariants: {

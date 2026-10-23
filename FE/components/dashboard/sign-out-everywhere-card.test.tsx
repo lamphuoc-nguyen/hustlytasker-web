@@ -32,6 +32,20 @@ beforeEach(() => {
   vi.mocked(logoutAllDevices).mockReset().mockResolvedValue(ok(null))
 })
 
+describe("SignOutEverywhereCard — help tip", () => {
+  it("keeps what the card is for behind the title's (?); the confirmation stays in view", () => {
+    const about = "Signed in somewhere you no longer use? Sign out of every device at once, including this one."
+    render(<SignOutEverywhereCard />)
+
+    expect(screen.getByRole("heading", { name: "Sessions" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "About Sessions" })).toHaveAccessibleDescription(about)
+    expect(screen.getByText(about)).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out of all devices" }))
+    expect(screen.getByText("Sign out of all devices? You'll need to sign in again here too.")).toBeVisible()
+  })
+})
+
 describe("SignOutEverywhereCard (VQ-20)", () => {
   it("clears the signed-in user's create-task drafts on sign-out, and nobody else's", async () => {
     writeCreateTaskDraft(draftKey("u-1", "ws-1"), { names: "QA" }, "global", Date.now())

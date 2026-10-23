@@ -97,7 +97,25 @@ describe("RecordPaymentDialog (VX-PAYROLL-CONFIRM)", () => {
   it("shows today's estimate and rate for a foreign-currency editor", () => {
     const { dialog } = renderRecord(testEditor({ payoutCurrency: "USD", payoutRate: 25000, payoutAmount: 396 }))
     expect(within(dialog).getByText("≈ $396 at 1 USD = 25.000 đ")).toBeInTheDocument()
-    expect(within(dialog).getByText(/converted at the rate of the payment date/)).toBeInTheDocument()
+    // What the editor gets stays printed; how the rate is kept is the tip.
+    expect(within(dialog).getByText("Paid in USD at the rate of the payment date.")).toBeVisible()
+    expect(within(dialog).getByRole("button", { name: "About the exchange rate" })).toHaveAccessibleDescription(
+      "Paid in USD: the dong total is converted at the rate of the payment date, and the rate is saved with the payment. The figure above uses today's rate."
+    )
+    expect(within(dialog).getByText(/converted at the rate of the payment date/)).not.toBeVisible()
+  })
+
+  it("explains Record a different base behind its (?)", () => {
+    const { dialog } = renderRecord(testEditor())
+    const tip = within(dialog).getByRole("button", { name: "About Record a different base" })
+    expect(tip).toHaveAccessibleDescription("Both the computed and the recorded base are kept.")
+    // The checkbox keeps its name: the (?) sits next to its label, not inside it.
+    expect(within(dialog).getByRole("checkbox", { name: "Record a different base" })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Record a different base" }))
+    expect(within(dialog).getByText("Both the computed and the recorded base are kept.")).not.toBeVisible()
+    // Paid in dong: no rate line and no rate tip.
+    expect(within(dialog).queryByRole("button", { name: "About the exchange rate" })).not.toBeInTheDocument()
+    expect(within(dialog).getByText("Record the payment after checking the amounts.")).toBeVisible()
   })
 
   it("shows the server's converted figure, and marks an override's figure as an estimate", () => {
@@ -158,7 +176,7 @@ describe("RecordPaymentDialog (VX-PAYROLL-CONFIRM)", () => {
 
   it("says when the editor left the workspace but is still paid", () => {
     const { dialog } = renderRecord(testEditor({ member: false }))
-    expect(within(dialog).getByText(/no longer a member of this workspace, but is still paid/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/no longer a member of this folder, but is still paid/)).toBeInTheDocument()
   })
 })
 

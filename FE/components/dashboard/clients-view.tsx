@@ -66,6 +66,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   InputGroup,
   InputGroupAddon,
@@ -74,6 +75,8 @@ import {
 } from "@/components/ui/input-group"
 import { useRouter } from "next/navigation"
 import { toast } from "@/components/ui/toast"
+import { apiErrorMessage } from "@/lib/api-error-messages"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import ClientDetailSheet from "@/components/dashboard/client-detail-sheet"
 import CreateClientDialog from "@/components/dashboard/create-client-dialog"
@@ -90,6 +93,8 @@ import {
 } from "@/components/dashboard/client/clients-table-parts"
 import { useOpenTask } from "@/components/dashboard/task-view/task-view-overlay"
 
+/** What Delete does to the selected brands — in the selection bar's tip, and still the Delete button's description. */
+const BULK_DELETE_HELP_ID = "clients-bulk-delete-help"
 
 export default function ClientsView() {
   const { workspaceId, access } = useActiveWorkspace()
@@ -123,6 +128,8 @@ function ClientsContent() {
   const [createOpen, setCreateOpen] = useState(false)
   const [createParent, setCreateParent] = useState<{ id: number; name: string } | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
+  // Deleting moves a brand and everything under it to Trash: the row menu and the selection bar both ask first.
+  const [deleteRequest, setDeleteRequest] = useState<{ ids: number[]; label: string; bulk: boolean } | null>(null)
   const [selectedClient, setSelectedClient] = useState<ClientResponse | null>(null)
 
   const [draggingId, setDraggingId] = useState<string | null>(null)
@@ -202,7 +209,7 @@ function ClientsContent() {
       toast.add({
         type: "error",
         title: "Couldn't delete brand",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
     setRowSelection((prev) => {
@@ -222,7 +229,7 @@ function ClientsContent() {
       toast.add({
         type: "error",
         title: "Couldn't delete some brands",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
     clearSelection()
@@ -270,7 +277,7 @@ function ClientsContent() {
       toast.add({
         type: "error",
         title: "Couldn't promote brand",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }
@@ -338,7 +345,7 @@ function ClientsContent() {
         toast.add({
           type: "error",
           title: "Couldn't reorder brands",
-          description: err instanceof ApiError ? err.message : "Please try again.",
+          description: apiErrorMessage(err, "Please try again."),
         })
         reloadClients()
       }
@@ -359,7 +366,7 @@ function ClientsContent() {
         toast.add({
           type: "error",
           title: "Couldn't swap brands",
-          description: err instanceof ApiError ? err.message : "Please try again.",
+          description: apiErrorMessage(err, "Please try again."),
         })
       }
       return
@@ -372,7 +379,7 @@ function ClientsContent() {
       toast.add({
         type: "error",
         title: "Couldn't move brand",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }
@@ -534,7 +541,7 @@ function ClientsContent() {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     variant="destructive"
-                    onClick={() => removeClient(row.original.clientId)}
+                    onClick={() => setDeleteRequest({ ids: [row.original.clientId], label: `“${row.original.name}”`, bulk: false })}
                   >
                     <Trash2 aria-hidden="true" />
                     Delete
@@ -585,17 +592,17 @@ function ClientsContent() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
+          {/* VX-CLIENTS-001 — the same word the project tree and the breadcrumbs use. A brand holds projects; a
+              sub-brand is a project under it. */}
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-heading text-2xl font-semibold text-foreground">Brands</h1>
+            <div className="flex items-center gap-1.5">
+              <h1 className="font-heading text-2xl font-semibold text-foreground">Brands</h1>
+              <HelpTip topic="Brands" content="Agency brands, projects and shared resources." />
+            </div>
             <Badge variant="secondary" className="rounded-full px-2.5 py-1">
               {clients.length} {clients.length === 1 ? "brand" : "brands"}
             </Badge>
           </div>
-          {/* VX-CLIENTS-001 — the same word the project tree and the breadcrumbs use. A brand holds projects; a
-              sub-brand is a project under it. */}
-          <p className="mt-1 text-sm text-muted-foreground">
-            Agency brands, projects and shared resources
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -660,20 +667,29 @@ function ClientsContent() {
 
             {selectedIds.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/30 px-4 py-3">
-                <div>
+                <div className="flex items-center gap-1.5">
                   <p className="text-sm font-semibold text-foreground">
                     {selectedIds.length} {selectedIds.length === 1 ? "brand" : "brands"} selected
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    Move the selected clients to trash. They can be restored within 30 days.
-                  </p>
+                  <HelpTip
+                    label="About deleting brands"
+                    content="Move the selected clients to trash. They can be restored within 30 days."
+                    descriptionId={BULK_DELETE_HELP_ID}
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
                     className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={removeSelected}
+                    aria-describedby={BULK_DELETE_HELP_ID}
+                    onClick={() =>
+                      setDeleteRequest({
+                        ids: selectedIds.map(Number),
+                        label: selectedIds.length === 1 ? "this brand" : `${selectedIds.length} brands`,
+                        bulk: true,
+                      })
+                    }
                   >
                     <Trash2 className="size-3.5" />
                     Delete
@@ -705,6 +721,34 @@ function ClientsContent() {
         parent={createParent}
         onCreated={reloadClients}
       />
+      <Dialog open={deleteRequest !== null} onOpenChange={(open) => !open && setDeleteRequest(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete {deleteRequest?.label}?</DialogTitle>
+            <DialogDescription>
+              It moves to the Brands tab of Trash with everything under it — its projects, their tasks and their files.
+              It can be restored from there within 30 days.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleteRequest(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                const request = deleteRequest
+                setDeleteRequest(null)
+                if (!request) return
+                if (request.bulk) void removeSelected()
+                else void removeClient(request.ids[0])
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <TrashDialog
         open={trashOpen}
         onOpenChange={setTrashOpen}

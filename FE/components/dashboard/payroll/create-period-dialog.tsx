@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
 
@@ -71,6 +72,7 @@ export default function CreatePeriodDialog({
   const inputRef = useRef<HTMLInputElement>(null)
   const inputId = useId()
   const nameErrorId = `${inputId}-error`
+  const nameHelpId = `${inputId}-help`
 
   // Back to the name once it is taken (1606) — after the request, when the field is no longer disabled (focus() on a
   // disabled input does nothing).
@@ -121,23 +123,41 @@ export default function CreatePeriodDialog({
     }
   }
 
+  const title = isFirst ? "Create your first period" : "Create period"
+  const description = isFirst
+    ? "Pay, bonuses and invoices are grouped by payroll period. New tasks go into the newest open period."
+    : "The new period opens now and becomes the default for new tasks."
+
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent forceBackdrop className="w-[calc(100%-2rem)] sm:max-w-md" finalFocus={finalFocus}>
+      <DialogContent
+        forceBackdrop
+        className="w-[calc(100%-2rem)] sm:max-w-md"
+        finalFocus={finalFocus}
+        // The name first, so typing can start at once (the (?) in the header would otherwise take focus).
+        initialFocus={inputRef}
+      >
         <DialogHeader>
-          <DialogTitle>{isFirst ? "Create your first period" : "Create period"}</DialogTitle>
-          <DialogDescription>
-            {isFirst
-              ? "Pay, bonuses and invoices are grouped by payroll period. New tasks go into the newest open period."
-              : "The new period opens now and becomes the default for new tasks."}
-          </DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>{title}</DialogTitle>
+            <HelpTip topic={title} content={description} />
+          </div>
+          {/* Kept for aria-describedby — the dialog is still announced with it. */}
+          <DialogDescription className="sr-only">{description}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={inputId} className="text-sm font-medium text-foreground">
-              Name
-            </label>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor={inputId} className="text-sm font-medium text-foreground">
+                Name
+              </label>
+              <HelpTip
+                topic="the period name"
+                content="Usually the month it covers. You can rename it later."
+                descriptionId={nameHelpId}
+              />
+            </div>
             <Input
               ref={inputRef}
               id={inputId}
@@ -153,14 +173,12 @@ export default function CreatePeriodDialog({
               required
               autoFocus
               aria-invalid={nameError ? true : undefined}
-              aria-describedby={nameError ? nameErrorId : undefined}
+              aria-describedby={nameError ? `${nameHelpId} ${nameErrorId}` : nameHelpId}
             />
-            {nameError ? (
+            {nameError && (
               <p id={nameErrorId} role="alert" className="text-xs text-destructive">
                 {nameError}
               </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">Usually the month it covers. You can rename it later.</p>
             )}
           </div>
 

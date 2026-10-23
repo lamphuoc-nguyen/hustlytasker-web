@@ -111,7 +111,7 @@ describe("PeriodSelect", () => {
     render(<Harness />)
 
     const trigger = screen.getByRole("combobox", { name: "Payroll period" })
-    expect(trigger).toHaveTextContent("Loading periods...")
+    expect(trigger).toHaveTextContent("Loading…")
     expect(trigger).toHaveAttribute("aria-busy", "true")
     expect(screen.queryByText("No periods yet")).not.toBeInTheDocument()
   })
@@ -267,5 +267,12 @@ describe("PeriodStatusBadge", () => {
     expect(screen.getByText("Open")).toBeInTheDocument()
     expect(screen.getByText("Locked")).toBeInTheDocument()
     expect(screen.getByText("Closed")).toBeInTheDocument()
+  })
+
+  it("reads at 12 px, the Badge's default size (CO-31: it used to be the 10 px `sm`)", () => {
+    render(<PeriodStatusBadge status="LOCKED" />)
+    const badge = screen.getByText("Locked")
+    expect(badge).toHaveClass("text-xs", "h-5")
+    expect(badge.className).not.toMatch(/text-\[/)
   })
 })

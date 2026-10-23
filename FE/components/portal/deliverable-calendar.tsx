@@ -7,6 +7,7 @@ import type { PortalTask } from "@/lib/api"
 import { PORTAL_DELIVERABLE_BADGES, PORTAL_STATUS_STYLES } from "@/lib/constants/portal"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
 
 /** Which date places a piece on the calendar — always spelled out, since "the 18th" alone could mean either. */
@@ -82,7 +83,7 @@ export default function DeliverableCalendar({
         onClick={() => onOpen(task)}
         title={`${task.title} · ${PORTAL_DELIVERABLE_BADGES[task.status]}`}
         className={cn(
-          "w-full truncate rounded-md px-1.5 py-1 text-left text-[11px] font-medium transition-opacity enabled:hover:opacity-80 disabled:cursor-default",
+          "w-full truncate rounded-md px-1.5 py-1 text-left text-xs font-medium transition-opacity enabled:hover:opacity-80 disabled:cursor-default",
           PORTAL_STATUS_STYLES[task.status]
         )}
       >
@@ -108,7 +109,7 @@ export default function DeliverableCalendar({
             Today
           </Button>
         </div>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1.5">
           <SegmentedToggle
             value={by}
             onChange={setBy}
@@ -117,15 +118,21 @@ export default function DeliverableCalendar({
               { value: "sent", label: "Sent to you" },
             ]}
           />
+          <HelpTip
+            label="About calendar dates"
+            content={[
+              "Due date: each piece sits on the day it's due.",
+              "Sent to you: each piece sits on the day its latest version was sent to you.",
+            ]}
+          />
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {by === "due"
-          ? "Each piece sits on the day it's due."
-          : "Each piece sits on the day its latest version was sent to you."}
-        {undated > 0 &&
-          ` ${undated} ${undated === 1 ? "piece has" : "pieces have"} no ${by === "due" ? "due date" : "delivery yet"} and ${undated === 1 ? "isn't" : "aren't"} shown.`}
-      </p>
+      {/* A count of what the grid leaves out is a figure, so it stays printed. */}
+      {undated > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {`${undated} ${undated === 1 ? "piece has" : "pieces have"} no ${by === "due" ? "due date" : "delivery yet"} and ${undated === 1 ? "isn't" : "aren't"} shown.`}
+        </p>
+      )}
 
       {/* Wide: a Mon–Sun month grid. */}
       <div className="hidden @2xl:block">

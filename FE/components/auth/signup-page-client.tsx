@@ -5,6 +5,7 @@ import Link from "next/link";
 import { signup, getGoogleOAuthUrl, ApiError } from "@/lib/api";
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages";
 import { FormAlert } from "@/components/ui/form-alert";
+import { HelpTip } from "@/components/ui/help-tip";
 
 /** The backend's PASSWORD_POLICY_VIOLATION: its own strength rule, which wants a symbol from `@$!%*?&`. */
 const PASSWORD_POLICY_VIOLATION = 1008;
@@ -242,10 +243,13 @@ export default function SignupPageClient() {
       {/* ── Right panel: form ── */}
       <div className="flex flex-1 items-center justify-center overflow-y-auto bg-background px-6 py-12 pt-[88px] md:px-14">
         <div className="w-full max-w-[420px]">
-          <h1 className="mb-2 font-heading text-[26px] font-bold text-foreground">Create an account</h1>
-          <p className="mb-7 text-sm leading-relaxed text-muted-foreground">
-            Let&apos;s get started. Fill in the details below to create your account.
-          </p>
+          <div className="mb-7 flex items-center gap-1.5">
+            <h1 className="font-heading text-[26px] font-bold text-foreground">Create an account</h1>
+            <HelpTip
+              topic="Create an account"
+              content="Let's get started. Fill in the details below to create your account."
+            />
+          </div>
 
           <form id="signup-form" method="post" onSubmit={handleSubmit} noValidate aria-label="Sign up form">
             {/* Name */}
@@ -265,7 +269,7 @@ export default function SignupPageClient() {
                 aria-invalid={!!errors.name}
                 className={`${inputBase} ${errors.name ? inputInvalid : "border-border"}`}
               />
-              {errors.name && <p className="text-[11px] text-destructive">{errors.name}</p>}
+              {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
             </div>
 
             {/* Email */}
@@ -285,7 +289,7 @@ export default function SignupPageClient() {
                 aria-invalid={!!errors.email}
                 className={`${inputBase} ${errors.email ? inputInvalid : "border-border"}`}
               />
-              {errors.email && <p className="text-[11px] text-destructive">{errors.email}</p>}
+              {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
             </div>
 
             {/* Password */}
@@ -317,13 +321,13 @@ export default function SignupPageClient() {
                   ))}
                 </div>
                 {/* Strength label — only when typing */}
-                <p className={`text-[11px] font-semibold transition-all duration-300 ${strength.text}`}>
+                <p className={`text-xs font-semibold transition-all duration-300 ${strength.text}`}>
                   {pwScore > 0 ? strength.label : "Password strength"}
                 </p>
               </div>
 
               {errors.password && (
-                <p className="text-[11px] text-destructive">{errors.password}</p>
+                <p className="text-xs text-destructive">{errors.password}</p>
               )}
             </div>
 
@@ -354,7 +358,7 @@ export default function SignupPageClient() {
               </label>
             </div>
             {errors.agree && (
-              <p className="mb-2.5 text-[11px] text-destructive">{errors.agree}</p>
+              <p className="mb-2.5 text-xs text-destructive">{errors.agree}</p>
             )}
 
             {/* Success / API error banner */}
@@ -388,7 +392,7 @@ export default function SignupPageClient() {
           </form>
 
           {/* Divider */}
-          <div className="my-5 flex w-full items-center gap-3 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+          <div className="my-5 flex w-full items-center gap-3 text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
             <span className="h-px flex-1 bg-border" />
             or continue with
             <span className="h-px flex-1 bg-border" />

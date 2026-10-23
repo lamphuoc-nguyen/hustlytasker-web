@@ -129,7 +129,7 @@ export default function TasksWithoutPeriod({
     >
       <div className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
           <div className="min-w-0">
             <h2 id={`${ids}-title`} className="flex items-center gap-2 text-sm font-semibold text-foreground">
               Tasks without a period
@@ -187,7 +187,8 @@ export default function TasksWithoutPeriod({
                   placeholder="Select an open period"
                   disabled={assigning}
                 />
-                <Button size="sm" onClick={assign} disabled={!target || chosen.length === 0 || assigning}>
+                {/* Outline (D12): the Salary page keeps its one lime fill for the period step. */}
+                <Button variant="outline" size="sm" onClick={assign} disabled={!target || chosen.length === 0 || assigning}>
                   {assigning ? "Assigning..." : "Assign period"}
                 </Button>
               </div>

@@ -102,6 +102,42 @@ describe("CreatePeriodDialog", () => {
     addToast.mockRestore()
   })
 
+  it("keeps the explanations behind (?) tips, and opens on the name", async () => {
+    render(<Harness />)
+
+    const dialog = await openDialog("Create your first period")
+    const name = within(dialog).getByLabelText("Name")
+    // The name takes focus — not the (?) in the header.
+    await waitFor(() => expect(name).toHaveFocus())
+
+    const description =
+      "Pay, bonuses and invoices are grouped by payroll period. New tasks go into the newest open period."
+    expect(within(dialog).getByRole("button", { name: "About Create your first period" })).toHaveAccessibleDescription(
+      description
+    )
+    // The dialog is still announced with it, but it is no longer printed.
+    expect(dialog).toHaveAccessibleDescription(description)
+    expect(within(dialog).getByText(description, { selector: "[data-slot=dialog-description]" })).toHaveClass("sr-only")
+
+    expect(within(dialog).getByRole("button", { name: "About the period name" })).toHaveAccessibleDescription(
+      "Usually the month it covers. You can rename it later."
+    )
+    expect(within(dialog).getByText("Usually the month it covers. You can rename it later.")).not.toBeVisible()
+    expect(name).toHaveAccessibleDescription("Usually the month it covers. You can rename it later.")
+    // A tip never opens on its own, even when focus lands near it.
+    expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull()
+  })
+
+  it("says what a later period does in its tip", async () => {
+    vi.mocked(listPayrollPeriods).mockResolvedValue(ok(list({ periods: [NOV], defaultPeriodId: "pp-nov" })))
+    render(<Harness />)
+
+    const dialog = await openDialog("Create period")
+    expect(within(dialog).getByRole("button", { name: "About Create period" })).toHaveAccessibleDescription(
+      "The new period opens now and becomes the default for new tasks."
+    )
+  })
+
   it("sends the trimmed name the admin typed", async () => {
     vi.mocked(createPayrollPeriod).mockResolvedValue(ok({ ...NOV, name: "Oct 2026 (Ronda)" }))
     render(<Harness suggestedName="Ignored" />)
@@ -128,7 +164,11 @@ describe("CreatePeriodDialog", () => {
 
     const message = await within(dialog).findByText("A payroll period with this name already exists. Pick another name.")
     expect(name).toHaveAttribute("aria-invalid", "true")
-    expect(name).toHaveAttribute("aria-describedby", message.id)
+    // The field keeps its help (now in the tip) and adds the error.
+    expect(name.getAttribute("aria-describedby")?.split(" ")).toContain(message.id)
+    expect(name).toHaveAccessibleDescription(
+      "Usually the month it covers. You can rename it later. A payroll period with this name already exists. Pick another name."
+    )
     // Focus goes back to the field once it is enabled again (it was disabled while the request ran).
     await waitFor(() => expect(name).toHaveFocus())
     expect(screen.getByRole("dialog")).toBeInTheDocument()
@@ -146,7 +186,7 @@ describe("CreatePeriodDialog", () => {
     await waitFor(() => expect(within(dialog).getByLabelText("Name")).toHaveValue("November 2026"))
     fireEvent.click(within(dialog).getByRole("button", { name: "Create period" }))
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Only the team's owner or admins can do this.")
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Only the agency's Owner or Admins can do this.")
   })
 
   it("can't be sent without a name", async () => {

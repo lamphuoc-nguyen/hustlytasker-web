@@ -7,14 +7,9 @@ import { Check, Circle } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ApiError, changePassword } from "@/lib/api"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
@@ -105,10 +100,13 @@ export default function ChangePasswordCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Password</CardTitle>
-        <CardDescription>
-          Changing your password signs you out on every other device. You stay signed in here.
-        </CardDescription>
+        <div className="flex items-center gap-1.5">
+          <CardTitle>Password</CardTitle>
+          <HelpTip
+            topic="Password"
+            content="Changing your password signs you out on every other device. You stay signed in here."
+          />
+        </div>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">

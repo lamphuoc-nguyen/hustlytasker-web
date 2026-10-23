@@ -52,18 +52,19 @@ export default function TrialBanner() {
       role="status"
       className="sticky top-0 z-[60] flex w-full items-center gap-2 bg-amber-400 py-2 pl-4 pr-2 text-sm font-medium text-amber-950"
     >
+      {/* English UI: the Vietnamese copy said the same as the English line. */}
       <p className="flex-1 text-center">
-        Bản dùng thử: mọi thay đổi ở đây sẽ bị xoá lúc 2:00 sáng Chủ nhật hằng tuần. Làm việc thật trên{" "}
+        Trial copy: changes here are wiped every Sunday at 02:00 (GMT+7). Do real work on{" "}
         <a href="https://hustlytasker.xyz" className="underline underline-offset-2">
           hustlytasker.xyz
         </a>
-        . <span className="opacity-80">Trial copy: changes are wiped every Sunday 02:00 (GMT+7).</span>
+        .
       </p>
       <button
         type="button"
         onClick={dismiss}
-        aria-label="Đóng thông báo"
-        title="Đóng"
+        aria-label="Dismiss notice"
+        title="Dismiss"
         className="shrink-0 rounded p-1 hover:bg-amber-500/60 focus-visible:outline-2 focus-visible:outline-amber-950"
       >
         <X className="size-4" />

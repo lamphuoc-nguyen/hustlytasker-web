@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import type { DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core"
 import Link from "next/link"
 import {
@@ -20,19 +20,23 @@ import {
   FolderOpen,
   Link2,
   Loader2,
+  Lock,
   MessageSquare,
+  MessageSquareWarning,
   Pencil,
   Play,
   Plus,
+  SearchX,
   Send,
   Trash2,
   Upload,
 } from "lucide-react"
 
 import { getTaskColumns, setTaskColumnValue } from "@/lib/api/tasks"
+import { getWorkspaceSettings } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { canManageWorkspace } from "@/lib/access"
-import { cn, getInitials } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import type {
   TaskColumnType,
   TaskColumnView,
@@ -41,16 +45,22 @@ import type {
   TaskMediaSummaryResponse,
   TaskStatusChangeVia,
   TaskStatusValue,
+  WorkspaceSettingsResponse,
 } from "@/lib/api"
 import {
   REVIEW_PIPELINE_STATUSES,
   TASK_STATUS_LABELS,
-  TASK_STATUS_STYLES,
   isKnownTaskStatus,
 } from "@/lib/constants/task"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import type { TaskPlace } from "@/lib/hooks/use-client-tree"
 import { COLUMN_ACCENTS, COLUMN_TITLES, LIST_GROUPS, taskColumnOf, type TaskColumn } from "@/lib/task-status"
+import { turnLabel, whoseTurn, type TurnSettings } from "@/lib/task-turn"
+import { StatusChip, statusChipStyle, statusChipText } from "@/components/ui/status-chip"
+import { PersonChip } from "@/components/ui/person-chip"
+import { removedPerson } from "@/lib/removed-member"
+import { TaskDetailsButton } from "@/components/dashboard/task-details/task-details-button"
+import { LIST_LAYOUT_VISIBILITY_VERSION } from "@/components/dashboard/project/task-list-defaults"
 import {
   canCreateEmptyIn,
   canCreateFromFilesIn,
@@ -62,8 +72,8 @@ import {
   statusMenuTargets,
   type TransitionActor,
 } from "@/lib/task-transition-rules"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -71,11 +81,11 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import { avatarStyle } from "@/components/dashboard/client-tier"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
-import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
 import { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
@@ -119,34 +129,40 @@ export const LIST_COLUMN_LABELS: Record<ListColumn, string> = {
   sourceFolder: "Folder",
   brand: "Brand",
   project: "Project",
-  subfolder: "Sub-folder",
+  subfolder: "Sub project",
   type: "Type",
   due: "Deadline",
-  assignee: "Assignees",
+  assignee: "Assignee",
   pricing: "Pricing",
   period: "Period",
   status: "Status",
-  revisions: "Revisions",
+  revisions: "Open feedback",
   raw: "Raw footage",
   manager: "Manager", tags: "Tags", notes: "Notes", delivery: "Delivery folder", brolls: "B-rolls", collect: "Collect files", submission: "Submission folder", references: "References", script: "Script",
 }
 
-/** A project's own list: every task is in this project, so where it sits is only its sub-folder. */
+/**
+ * A project's own list: every task is in this project, so it has no Project column; where a task sits is only its
+ * sub-folder. After Chat, the owner's D10 order (task-list-defaults.ts), then the fields that start in Details.
+ *
+ * Chat stays first in this catalogue because the brand page builds its own from it (`["chat", "project",
+ * ...ALL_LIST_COLUMNS.slice(1)]`, project-view.tsx). The columns still show in D10 order: `useTaskListColumns`
+ * orders them.
+ */
 export const ALL_LIST_COLUMNS: ListColumn[] = [
   "chat",
-  "subfolder",
-  "type",
-  "due",
-  "assignee",
-  "pricing",
-  "period",
-  "status",
-  "revisions",
-  "raw", "manager", "tags", "notes", "brolls", "collect", "submission", "references", "script", "delivery",
+  "status", "due", "revisions", "assignee", "manager", "pricing", "period",
+  "subfolder", "type", "raw", "tags", "notes", "brolls", "collect", "submission", "references", "script", "delivery",
 ]
 
-/** Global View spans every brand and project, so it can also say whose work each task is. */
-export const GLOBAL_LIST_COLUMNS: ListColumn[] = ["chat", "brand", "project", ...ALL_LIST_COLUMNS.slice(1)]
+/**
+ * Global View and a board's task list span every brand and project, so they can also say where each task is. D10
+ * order first; Brand (and Global View's own Folder) start hidden.
+ */
+export const GLOBAL_LIST_COLUMNS: ListColumn[] = [
+  "status", "due", "project", "revisions", "chat", "assignee", "manager", "pricing", "period",
+  "brand", "subfolder", "type", "raw", "tags", "notes", "brolls", "collect", "submission", "references", "script", "delivery",
+]
 
 const COLUMN_WIDTHS: Record<ListColumn, number> = {
   chat: 72,
@@ -159,8 +175,12 @@ const COLUMN_WIDTHS: Record<ListColumn, number> = {
   assignee: 168,
   pricing: 150,
   period: 140,
-  status: 168,
-  revisions: 112,
+  // Wide enough for "<status> · with <name>" (D9) without cutting the turn off. Measured in Inter 12 px/500 (the chip's
+  // face): "Client requested changes · with " is 185 px, the chip's border, padding, dot and gap 27 px, the cell's
+  // padding and rule 22 px — so 304 leaves 70 px for the name ("Test Editor" is 62). 248 cut even "· with you" (206 px).
+  status: 304,
+  // "12 open on current versions" (162 px) after its icon and gap (19 px), inside the cell's 22 px.
+  revisions: 212,
   raw: 180,
   manager: 168, tags: 160, notes: 240, delivery: 180, brolls: 180, collect: 180, submission: 180, references: 180, script: 180,
 }
@@ -173,6 +193,119 @@ const CUSTOM_COLUMN_WIDTH = 140
 function shortDate(iso: string): string {
   const d = new Date(iso)
   return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`
+}
+
+/**
+ * A StatusChip that may take a second line where it sits in a narrow place: a phone row's Task cell (about 215 px) or a
+ * 264 px board card (about 223 px). "Client requested changes · with you" needs 233 px with the chip's own padding
+ * (Inter 12 px/500), and the name after "with" is the point of the chip (D9), so it wraps instead of being cut. The
+ * 12 px radius is a pill on one line (it clamps to half the height) and a soft box on two. Same component, same hue.
+ */
+export const WRAPPING_STATUS_CHIP =
+  "h-auto min-h-6 rounded-[0.75rem] py-px whitespace-normal [&>span:last-child]:whitespace-normal [&>span:last-child]:wrap-anywhere"
+
+/** "Sep 22" — the Deadline cell's own format (deadline-cell.tsx), so the phone line and the column agree. */
+const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
+
+/** "Due Sep 22", or "No deadline": a date always says what it is. */
+export function dueText(deadline: string | null | undefined): string {
+  return deadline ? `Due ${dueFormatter.format(new Date(deadline))}` : "No deadline"
+}
+
+/**
+ * The Open feedback cell (D10): the open review notes, as words. While every open note sits on the current version(s),
+ * one output names its version ("V3 · 2 open") and several say where the count comes from ("2 open on current versions",
+ * PLAN-REVIEW #23). B6: once notes stay open on an older version too, the cell counts every live version ("5 open across
+ * versions"), so the notes left on V1 don't drop out of the count when V2 lands. A server before B6 sends no
+ * `openFeedbackAllVersions`: the current versions' count, as before. Null when nothing is open (the cell shows "—").
+ */
+export function openFeedbackText(summary: TaskMediaSummaryResponse | undefined): string | null {
+  if (!summary) return null
+  const open = summary.openFeedbackCount ?? 0
+  const allVersions = typeof summary.openFeedbackAllVersions === "number" ? summary.openFeedbackAllVersions : null
+  if (allVersions !== null && allVersions > open) return `${allVersions} open across versions`
+  if (open <= 0) return null
+  if ((summary.outputCount ?? 0) > 1) return `${open} open on current versions`
+  return summary.latestVersion ? `V${summary.latestVersion} · ${open} open` : `${open} open`
+}
+
+/** What the list knows about the viewer for one row's turn words. */
+export interface RowTurnContext {
+  /** The signed-in viewer — "with you" is said only to them. */
+  viewerId: string | null | undefined
+  /** The row's own roster (its board's members), for the assignee's and the Manager's names. */
+  membersById: ReadonlyMap<string, WorkspaceMemberRow>
+  /** The row's board's review switches; undefined while they load or when they couldn't be read. */
+  settings: TurnSettings | null | undefined
+  /**
+   * The viewer is a board manager (OWNER/ADMIN, `canManageWorkspace` — the row's `canManage`). The server always lets
+   * one send to the client (ReviewSendPolicy.ADMIN), so the turn may say "with you" to the task's Manager at a review
+   * decision. Display only: it enables nothing.
+   */
+  viewerManagesBoard: boolean
+}
+
+/**
+ * D9 — who acts next on a list row or board card, as the chip's words ("with you", "with Linh", "with the client",
+ * "with a manager", "in review"), from lib/task-turn.ts. Null when there is nothing true to say yet (an unknown turn,
+ * a name not loaded, a Sent to client task on a server that doesn't send B1's `clientApproved`): the chip then shows the
+ * status alone. B1 (CO-17): at Sent to client an approval is a manager's turn (Mark complete), else the client's.
+ * D13: a person the server marks removed is never named as the one to act (they can't), even on a roster read earlier.
+ */
+export function rowTurnLabel(task: TaskListItemResponse, context: RowTurnContext): string | null {
+  const turn = whoseTurn({
+    status: task.status,
+    assigneeId: task.assigneeId,
+    managerId: task.managerId ?? null,
+    isArchived: task.isArchived,
+    // List items carry the "changes open" flag and B1's "approved" flag, never the raw client mark (lib/api/types.ts).
+    clientChangesOpen: task.clientChangesOpen,
+    clientApproved: task.clientApproved,
+    settings: context.settings,
+    callerCanSendToClient: context.viewerManagesBoard ? true : undefined,
+  })
+  const nameOf = (id: string | null | undefined, removed: boolean) => {
+    const member = id && !removed ? context.membersById.get(id) : undefined
+    return member ? memberDisplayName(member) : null
+  }
+  return turnLabel(turn, { userId: context.viewerId }, {
+    assignee: nameOf(task.assigneeId, task.assigneeRemoved === true),
+    manager: nameOf(task.managerId, task.managerRemoved === true),
+  })
+}
+
+/**
+ * Each board's review switches, read once per board shown (any board member may read them — PLAN §1.3.4). The turn
+ * words at Submitted for review, Internal feedback fixed and Client feedback fixed depend on them. A board whose
+ * settings couldn't be read stays unknown: its chips omit the name rather than guess.
+ */
+export function useBoardTurnSettings(workspaceIds: readonly (string | null | undefined)[]): ReadonlyMap<string, TurnSettings> {
+  const key = [...new Set(workspaceIds.filter((id): id is string => !!id))].sort().join("\n")
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, WorkspaceSettingsResponse>>(() => new Map())
+  const requested = useRef(new Set<string>())
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  useEffect(() => {
+    if (!key) return
+    for (const id of key.split("\n")) {
+      if (requested.current.has(id)) continue
+      requested.current.add(id)
+      getWorkspaceSettings(id)
+        .then(({ data }) => {
+          if (mounted.current) setLoaded((previous) => new Map(previous).set(id, data))
+        })
+        .catch(() => {
+          // Unknown stays unknown; a later change of boards may ask again.
+          requested.current.delete(id)
+        })
+    }
+  }, [key])
+  return loaded
 }
 
 /** Each row keeps the permissions and roster of the folder where it was loaded. */
@@ -255,6 +388,17 @@ export interface ProjectTaskListProps {
   onReloadTasks: () => void
   onRenameColumn?: (column: TaskColumnView) => void
   onDeleteColumn?: (column: TaskColumnView) => void
+  /**
+   * BUG-S3-011 — counts up whenever the page created, renamed or deleted a column or saved a value. The list reads the
+   * columns of its tasks' projects itself (Global View has no page to hand them over), so it needs to be told to read again.
+   */
+  columnsRevision?: number
+  /**
+   * BUG-S3-010 — whether this viewer may create, rename or delete custom columns. The server needs a folder Owner or
+   * Supervisor who is also an agency Owner or Admin (TaskColumnServiceImpl.authorizeWrite); without it the list offers
+   * nothing it would refuse. Default: `canManage`.
+   */
+  canEditColumns?: boolean
   /** A stage heading's "+": an Untitled task, unassigned — so To Do only (spec v2 R4). */
   onAddToGroup?: (column: TaskColumn) => void
   /** Files dropped on a stage: one task per file, named after it, in that stage (never Client Approval). */
@@ -325,7 +469,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       setExtraColumns({ key: extraKey, columns: results.flatMap(r => r.data.columns), values, workspaces })
     }).catch(() => { if (active) toast.add({ type: "error", title: "Could not load custom task columns" }) })
     return () => { active = false }
-  }, [projectScopes, extraKey, revision])
+  }, [projectScopes, extraKey, revision, props.columnsRevision])
   const extra = extraColumns?.key === extraKey ? extraColumns : null
   const customColumns = useMemo(() => [...new Map([...(extra?.columns ?? []), ...(props.customColumns ?? NO_CUSTOM_COLUMNS)].map(c => [c.id,c])).values()], [extra, props.customColumns])
   const customValues = useMemo(() => {
@@ -432,9 +576,17 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
     ],
     [canManage, columns, customColumns]
   )
-  // Start the full task-property layout visible, while retaining existing widths and column order.
-  const layout = useColumnLayout(props.layoutKey, specs, 1)
+  // D10: version 2 drops header-hidden lists saved under version 1 (when every field started visible), so they don't
+  // hide part of the default set a second time. Saved widths and order are kept (PLAN-REVIEW #8).
+  const layout = useColumnLayout(props.layoutKey, specs, LIST_LAYOUT_VISIBILITY_VERSION)
   const customById = useMemo(() => new Map(customColumns.map((c) => [`custom:${c.id}`, c])), [customColumns])
+  // What the Details panel must not repeat: every column this list shows right now, custom ones included.
+  const shownColumns = useMemo(
+    () => layout.visible.filter((spec) => !spec.fixed && !spec.spacer && spec.id !== "task").map((spec) => spec.id),
+    [layout.visible]
+  )
+  // Each row's board's review switches, for the turn words on its status chip.
+  const turnSettings = useBoardTurnSettings(tasks.map((task) => task.workspaceId || props.workspaceId))
 
   // VX-E11, widened: every stage of the pipeline gets its own list and stays on it whether or not it
   // holds anything. A stage that only appeared once it had work in it made the list a different shape
@@ -493,7 +645,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
             ) : null
           }
           addColumnMenu={
-            canManage && props.onAddColumn
+            (props.canEditColumns ?? canManage) && props.onAddColumn
               ? TASK_COLUMN_TYPES.map((type) => (
                   <ContextMenuItem key={type} onClick={() => props.onAddColumn?.(type)}>
                     {TASK_COLUMN_TYPE_LABELS[type]}
@@ -503,7 +655,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
           }
           columnMenuExtra={(column) => {
             const custom = customById.get(column.id)
-            if (!custom || !canManage) return null
+            if (!custom || !(props.canEditColumns ?? canManage)) return null
             return (
               <>
                 <ContextMenuSeparator />
@@ -521,7 +673,14 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         />
 
         {tasks.length === 0 && !groups.some((g) => canCreateIn(g.column)) && (
-          <p className="py-10 text-center text-sm text-muted-foreground">No tasks match.</p>
+          <Empty className="py-10">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <SearchX aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>No tasks match.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         )}
 
         <KanbanBoard className="flex-col items-stretch gap-4">
@@ -632,7 +791,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                         disabled={!canDragTask(task, contextOf(task).moveActor)}
                         className="rounded-lg outline-none"
                       >
-                        <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} />
+                        <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} shownColumns={shownColumns} turnSettings={turnSettings.get(task.workspaceId || props.workspaceId || "")} />
                       </KanbanItem>
                     ))}
                 </KanbanColumnContent>
@@ -654,7 +813,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
         {({ value }) => {
           const task = tasks.find((t) => t.id === value)
           return task ? (
-            <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} />
+            <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} shownColumns={shownColumns} turnSettings={turnSettings.get(task.workspaceId || props.workspaceId || "")} />
           ) : null
         }}
       </KanbanOverlay>
@@ -768,6 +927,67 @@ function stopInField(e: React.SyntheticEvent) {
   if ((e.target as HTMLElement).closest("input, textarea, [contenteditable='true']")) e.stopPropagation()
 }
 
+/** Keeps a press on a control from starting a row drag or reaching the row's keyboard handling. */
+function stopRowGesture(e: React.SyntheticEvent) {
+  e.stopPropagation()
+}
+
+/**
+ * CO-14 — why a read-only status cell can't be changed here: a small lock after the chip whose reason opens as a tip
+ * (hover, Tab, Enter; a tap toggles it on touch), inside the cell as GUIDELINE "Tables" has it. A press never starts a
+ * row drag. The reason is also the button's and the chip's accessible description (`descriptionId`, rendered by the
+ * caller). Presentation only: the reason comes from `statusMenuLockedReason`, which no rule here changes.
+ */
+export function StatusLockTip({ reason, descriptionId }: { reason: string; descriptionId: string }) {
+  const [open, setOpen] = useState(false)
+  // The pointer that started the press: a touch or pen tap toggles; a mouse already opened it by hovering.
+  const pointerType = useRef("")
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        type="button"
+        data-slot="status-lock"
+        aria-label="Why the status is locked"
+        aria-describedby={descriptionId}
+        closeOnClick={false}
+        onPointerDown={(event) => {
+          pointerType.current = event.pointerType
+          event.stopPropagation()
+        }}
+        onMouseDown={stopRowGesture}
+        onTouchStart={stopRowGesture}
+        onKeyDown={(event) => {
+          event.stopPropagation()
+          if (event.key === "Escape") setOpen(false)
+        }}
+        onClick={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          const by = pointerType.current
+          pointerType.current = ""
+          if (by === "touch" || by === "pen") setOpen((current) => !current)
+          else setOpen(true)
+        }}
+        className={cn(
+          // A 14 px glyph with a larger invisible hit area for fingers, as HelpTip.
+          "relative inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-full text-muted-foreground transition-colors outline-none",
+          "hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:text-foreground",
+          "after:absolute after:-inset-1.5 after:content-['']"
+        )}
+      >
+        <Lock aria-hidden="true" className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        sideOffset={6}
+        className="block w-max max-w-[min(300px,calc(100vw-2rem))] text-left text-[13px] leading-snug font-normal text-pretty whitespace-normal"
+      >
+        {reason}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** Wraps an inline control so clicking or typing in it doesn't also open the task. */
 function Cell({ children }: { children: React.ReactNode }) {
   return (
@@ -819,6 +1039,8 @@ function TaskRow({
   placeOf,
   membersById,
   actor,
+  shownColumns,
+  turnSettings,
 }: ProjectTaskListProps & {
   task: TaskListItemResponse
   pricingSelection: TaskListItemResponse[]
@@ -826,6 +1048,10 @@ function TaskRow({
   membersById: Map<string, WorkspaceMemberRow>
   actor: TransitionActor
   customWorkspaces?: Map<string, Set<string>>
+  /** Column ids on screen (custom ones as `custom:<id>`) — the Details panel leaves them out. */
+  shownColumns: readonly string[]
+  /** This row's board's review switches; undefined while unknown. */
+  turnSettings?: TurnSettings
 }) {
   const [editing, setEditing] = useState(false)
   // VX-TASK-FOOTAGE-URL-001: the cell owns the address form; the row only says when to open it.
@@ -845,8 +1071,16 @@ function TaskRow({
     ? [status, ...statusTargets].map((value) => ({ value, label: TASK_STATUS_LABELS[value] }))
     : []
   const statusLockedReason = statusEditable ? null : statusMenuLockedReason(task, actor)
+  // CO-14: the read-only cell's reason, shown by a lock tip after the chip (never only in a title=).
+  const statusLockReason = statusLockedReason ?? (inReviewPipeline ? "Changes from the Video Review page" : null)
+  const statusLockId = useId()
+  // D9: the exact status plus who acts next, on the stage's own hue — the same words wherever this task shows.
+  const turn = rowTurnLabel(task, { viewerId: currentUserId, membersById, settings: turnSettings, viewerManagesBoard: canManage })
+  const chipStyle = statusChipStyle(task.status)
   const guided = guidedActions(task, actor.userId)
-  const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
+  // D13: a removed assignee keeps their name (the server's) with the marker; the roster is not asked for them.
+  const removedAssignee = removedPerson(task, "assignee")
+  const assignee = task.assigneeId && !removedAssignee ? membersById.get(task.assigneeId) : undefined
   const assigneeName = assignee ? memberDisplayName(assignee) : null
   const isSelected = canManage && selected.has(task.id)
   const pricingTargets = isSelected ? pricingSelection : [task]
@@ -854,16 +1088,20 @@ function TaskRow({
   const editMembers = pricingTargets.length > 1 ? (selectionMembers ?? members.filter(member => pricingTargets.every(target =>
     (taskContextOf?.(target)?.members ?? members).some(candidate => candidate.userId === member.userId)))) : members
   const canViewMoney = taskContextOf?.(task).canViewMoney !== false
+  // The Details panel's place: this row's own tree (a Global View row comes from another board's). Until the tree knows
+  // the task's brand, the panel waits for the page's tree itself.
+  const rowPlace = placeOf?.(task)
+  const detailsPlace = rowPlace?.brand ? { ...rowPlace, board: folderNameOf?.(task) ?? null } : undefined
   const summary = media[task.id]
   // VX-E10: a parent's outputs, each with its own saved decision. Open by default once the parent is with the client —
   // that's when "which one still needs approval" is the question.
   const [outputsOverride, setOutputsOverride] = useState<boolean | null>(null)
-  // "09/17 · V2" — the day it was made, then the latest delivered cut (not the task's lock counter). A parent counts
-  // its variants instead: "09/17 · 3 variants".
+  // "Created 09/17 · V2" — the day it was made, then the latest delivered cut (not the task's lock counter). A parent
+  // counts its variants instead: "Created 09/17 · 3 variants".
   const outputCount = summary?.outputCount ?? 0
   const isParent = task.kind === "PARENT" || outputCount > 1
   const subtitle = [
-    shortDate(task.createdAt),
+    `Created ${shortDate(task.createdAt)}`,
     isParent ? `${outputCount} variant${outputCount === 1 ? "" : "s"}` : null,
     !isParent && summary?.latestVersion ? `V${summary.latestVersion}` : null,
   ]
@@ -968,7 +1206,7 @@ function TaskRow({
             {column === "brand" && (
               <span
                 className={cn(
-                  "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                  "flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
                   avatarStyle(node.id)
                 )}
                 aria-hidden="true"
@@ -982,11 +1220,12 @@ function TaskRow({
       )
     }
     if (column === "revisions") {
-      // The latest delivered cut and the review notes still open on it — "V3 · ⚠ 2".
-      return summary?.latestVersion ? (
-        <span className="flex items-center gap-1.5 text-xs tabular-nums">
-          V{summary.latestVersion}
-          <FeedbackBadge count={summary.openFeedbackCount} />
+      // Open feedback: the review notes still open, in words — "V3 · 2 open", or "2 open on current versions".
+      const open = openFeedbackText(summary)
+      return open ? (
+        <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium tabular-nums">
+          <MessageSquareWarning className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">{open}</span>
         </span>
       ) : (
         <span className="text-xs text-muted-foreground">—</span>
@@ -1041,6 +1280,7 @@ function TaskRow({
             <AssigneePicker
               members={editMembers}
               displayMember={assignee}
+              removedPerson={removedAssignee}
               value={task.assigneeId}
               onValueChange={(userId) => {
                 if (pricingTargets.length === 1) { onSetAssignee(task, userId); return }
@@ -1053,19 +1293,25 @@ function TaskRow({
           </Cell>
         )
       }
-      return (
-        <span className="flex min-w-0 items-center gap-2" title={assigneeName ?? "Unassigned"}>
-          {assignee ? (
-            <Avatar className="size-7">
-              <AvatarImage src={assignee.avatarUrl ?? undefined} alt={assigneeName ?? ""} />
-              <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground">
-                {getInitials(assigneeName ?? "")}
-              </AvatarFallback>
-            </Avatar>
-          ) : (
-            <span className="text-xs text-muted-foreground">Unassigned</span>
-          )}
-        </span>
+      // The name is on screen, not only in a tooltip; the viewer reads "You".
+      if (removedAssignee) {
+        return (
+          <PersonChip
+            name={removedAssignee.name}
+            removedFrom={removedAssignee.from}
+            markerPlacement="below"
+            isYou={!!currentUserId && task.assigneeId === currentUserId}
+          />
+        )
+      }
+      return assignee && assigneeName ? (
+        <PersonChip
+          name={assigneeName}
+          avatarUrl={assignee.avatarUrl}
+          isYou={!!currentUserId && task.assigneeId === currentUserId}
+        />
+      ) : (
+        <span className="text-xs text-muted-foreground">Unassigned</span>
       )
     }
     if (statusEditable && status) {
@@ -1076,8 +1322,14 @@ function TaskRow({
             value={status}
             onValueChange={(value) => value && value !== status && onSetStatus(task, value as TaskStatusValue, "MENU")}
           >
-            <SelectTrigger className={cn("h-7 w-full truncate border-0 text-xs", TASK_STATUS_STYLES[status])}>
-              <SelectValue />
+            {/* The same pill as the read-only chip — stage hue, dot, "<status> · <turn>" — that opens the menu. */}
+            <SelectTrigger
+              data-stage={chipStyle.column ?? "none"}
+              aria-label={`Status: ${statusChipText(task.status, turn)}`}
+              className={cn("h-7 w-full min-w-0 justify-start gap-1.5 px-2 text-xs", chipStyle.tone)}
+            >
+              {chipStyle.dot && <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", chipStyle.dot)} />}
+              <span className="min-w-0 flex-1 truncate text-left">{statusChipText(task.status, turn)}</span>
             </SelectTrigger>
             <SelectContent>
               {statusItems.map((item) => (
@@ -1090,15 +1342,23 @@ function TaskRow({
         </Cell>
       )
     }
+    if (!statusLockReason) {
+      return (
+        <span className="flex min-w-0">
+          <StatusChip status={task.status} turn={turn} />
+        </span>
+      )
+    }
     return (
-      <span
-        title={statusLockedReason ?? (inReviewPipeline ? "Changes from the Video Review page" : undefined)}
-        className={cn(
-          "truncate rounded-md px-2 py-1 text-xs font-medium",
-          status ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-        )}
-      >
-        {status ? TASK_STATUS_LABELS[status] : task.status}
+      <span data-slot="status-locked" className="flex min-w-0 items-center gap-1">
+        {/* The chip keeps the reason as its description; the lock after it shows it (CO-14). */}
+        <span className="flex min-w-0" aria-describedby={statusLockId}>
+          <StatusChip status={task.status} turn={turn} />
+        </span>
+        <StatusLockTip reason={statusLockReason} descriptionId={statusLockId} />
+        <span id={statusLockId} hidden>
+          {statusLockReason}
+        </span>
       </span>
     )
   }
@@ -1203,8 +1463,9 @@ function TaskRow({
           ) : (
             <span className="truncate text-sm font-semibold">{task.title}</span>
           )}
-          {/* The server's flag (status Overdue, or past due while C3 is on) — never worked out from the date here. */}
-          <TaskOverdueBadge overdue={task.overdue} status={task.status} size="sm" />
+          {/* The server's flag (status Overdue, or past due while C3 is on) — never worked out from the date here.
+              Default size: "Overdue" is a status, so it keeps the 12 px floor. */}
+          <TaskOverdueBadge overdue={task.overdue} status={task.status} />
         </span>
       )}
       <p
@@ -1214,7 +1475,22 @@ function TaskRow({
       >
         {error ?? (saving ? "Saving…" : editing ? "Enter to save · Esc to cancel" : subtitle)}
       </p>
+      {/* Phones: the Status and Deadline columns sit off to the side, so the row says both under the title. */}
+      <div data-slot="task-phone-line" className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:hidden">
+        <StatusChip status={task.status} turn={turn} className={WRAPPING_STATUS_CHIP} />
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{dueText(task.deadline)}</span>
+      </div>
     </div>
+    {/* D10: the fields that aren't columns, in a side panel. Shown on row hover or focus (always on touch widths). */}
+    <TaskDetailsButton
+      taskId={task.id}
+      workspaceId={task.workspaceId || workspaceId || ""}
+      title={task.title}
+      context={{ canManage, canViewMoney, members, currentUserId }}
+      shownElsewhere={shownColumns}
+      place={detailsPlace}
+      className="shrink-0 md:opacity-0 md:group-focus-within/row:opacity-100 md:group-hover/row:opacity-100 md:focus-visible:opacity-100 md:data-[popup-open]:opacity-100"
+    />
   </div>
   )
 
@@ -1366,13 +1642,13 @@ function TaskRow({
                 </span>
                 {nameMismatch && (
                   <span
-                    className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300"
+                    className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-800 dark:text-amber-300"
                     title="The output's name is only a label; this is the frame size measured from its file."
                   >
                     Named {named}, file is {aspect}
                   </span>
                 )}
-                {decision.note && <span className="shrink-0 text-[11px] text-muted-foreground">{decision.note}</span>}
+                {decision.note && <span className="shrink-0 text-xs text-muted-foreground">{decision.note}</span>}
                 <span
                   className={cn("shrink-0 rounded-md px-2 py-0.5 text-xs font-medium", decision.tone)}
                   title={decision.title}
@@ -1399,10 +1675,10 @@ function outputDecision(
   if (output.versionNumber == null) return { label: "No upload yet", tone: "bg-muted text-muted-foreground" }
   if (clientPhase) {
     if (output.reviewState === "APPROVED") {
-      return { label: "Client approved", tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
+      return { label: "Client approved", tone: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" }
     }
     if (output.reviewState === "CHANGES_REQUESTED") {
-      return { label: "Changes requested", tone: "bg-amber-500/10 text-amber-700 dark:text-amber-300" }
+      return { label: "Changes requested", tone: "bg-amber-500/10 text-amber-800 dark:text-amber-300" }
     }
     // VX-E11: the team's approval was for the internal round — not the client's — but it isn't lost either.
     return {
@@ -1414,7 +1690,7 @@ function outputDecision(
     }
   }
   return output.statusId === "Hoàn tất" || output.teamApprovedAt
-    ? { label: "Approved internally", tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
+    ? { label: "Approved internally", tone: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" }
     : { label: "Not approved yet", tone: "bg-muted text-muted-foreground" }
 }
 

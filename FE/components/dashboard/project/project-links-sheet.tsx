@@ -152,7 +152,7 @@ export default function ProjectLinksSheet({
                 </a>
                 <p className="truncate text-xs text-muted-foreground">{link.url}</p>
               </div>
-              <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground">
+              <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
                 {link.access === "EDIT" ? "Can edit" : "View only"}
               </span>
               {canEdit && (

@@ -81,12 +81,16 @@ export default function StepGeneral({
         ))}
       </div>
 
-      <Field label={scopeLabel ? "Project" : "Project (optional)"}>
-        <p className="-mt-1 mb-1.5 text-xs text-muted-foreground">
-          {scopeLabel
-            ? `Creating in ${scopeLabel}.`
-            : "Choose the project this task belongs to — nothing is picked for you here."}
-        </p>
+      <Field
+        label={scopeLabel ? "Project" : "Project (optional)"}
+        tip={
+          scopeLabel
+            ? undefined
+            : { topic: "Project", content: "Choose the project this task belongs to — nothing is picked for you here." }
+        }
+      >
+        {/* Where the task lands, when the dialog was opened inside a project: a value, so it stays in view. */}
+        {scopeLabel && <p className="-mt-1 mb-1.5 text-xs text-muted-foreground">Creating in {scopeLabel}.</p>}
         <ClientPicker
           clients={clients}
           loading={clientsLoading}

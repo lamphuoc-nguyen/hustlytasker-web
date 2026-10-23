@@ -15,6 +15,7 @@ import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
 import { useNotifications } from "@/lib/hooks/use-notifications"
 import { usePendingClientRequestCount } from "@/lib/hooks/use-pending-client-request-count"
 import { buttonVariants } from "@/components/ui/button"
+import { HelpTip } from "@/components/ui/help-tip"
 import TaskRequestsView from "@/components/dashboard/task-requests-view"
 import MyInvitationsView from "@/components/dashboard/my-invitations-view"
 import NotificationsView from "@/components/dashboard/notifications-view"
@@ -39,7 +40,7 @@ export default function ActionItemsView({ section: requested }: { section: Actio
 
   const sections: { key: ActionItemsSection; label: string; icon: typeof Inbox; count: number; shown: boolean }[] = [
     { key: "requests", label: "Client requests", icon: Inbox, count: pendingRequests, shown: isManager },
-    { key: "invitations", label: "Workspace invitations", icon: MailCheck, count: invitations.length, shown: true },
+    { key: "invitations", label: "Folder invitations", icon: MailCheck, count: invitations.length, shown: true },
     { key: "notifications", label: "Notifications", icon: Bell, count: unreadCount, shown: true },
     { key: "billing", label: "Billing & storage", icon: CreditCard, count: 0, shown: isOwner },
   ]
@@ -72,7 +73,7 @@ export default function ActionItemsView({ section: requested }: { section: Actio
             <Icon className="size-4 shrink-0" aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">{label}</span>
             {count > 0 && (
-              <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">
+              <span className="rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground tabular-nums">
                 {count > 99 ? "99+" : count}
               </span>
             )}
@@ -121,17 +122,17 @@ function BillingSection({ profileId }: { profileId: string | null }) {
 
   return (
     <section className="flex flex-col gap-3">
-      <div>
+      <div className="flex items-center gap-1.5">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <CreditCard className="size-4" aria-hidden="true" />
           Billing &amp; storage
         </h2>
-        <p className="text-sm text-muted-foreground">Payment issues and storage warnings.</p>
+        <HelpTip topic="Billing & storage" content="Payment issues and storage warnings." />
       </div>
       {failed ? (
         <p className="text-sm text-muted-foreground">Couldn&apos;t read this plan&apos;s usage.</p>
       ) : !usage ? (
-        <p className="text-sm text-muted-foreground">Loading...</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <div
           className={cn(
@@ -150,13 +151,13 @@ function BillingSection({ profileId }: { profileId: string | null }) {
             </p>
             <p className="text-xs text-muted-foreground">
               {nearlyFull
-                ? "Free up space in Storage or upgrade the plan before uploads stop."
+                ? "Free up space in Files or upgrade the plan before uploads stop."
                 : "Nothing needs your attention."}
             </p>
           </div>
           <div className="flex gap-2">
             <Link href="/dashboard/files" className={buttonVariants({ variant: "outline", size: "sm" })}>
-              Open storage
+              Open Files
             </Link>
             <Link href="/dashboard/settings/billing" className={buttonVariants({ variant: "outline", size: "sm" })}>
               Open billing

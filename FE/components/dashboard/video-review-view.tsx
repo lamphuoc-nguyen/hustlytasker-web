@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import {
   ArrowUpDown,
   Captions,
@@ -8,6 +8,7 @@ import {
   Columns2,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   FolderArchive,
   Globe,
@@ -16,9 +17,11 @@ import {
   Info,
   Link2,
   ListFilter,
+  ListTodo,
   Loader2,
   Lock,
   MessageSquare,
+  MessageSquareText,
   Mic,
   MoreHorizontal,
   PanelRightClose,
@@ -35,7 +38,6 @@ import {
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
 import { cn } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
-import { TASK_STATUS_LABELS, TASK_STATUS_STYLES, isKnownTaskStatus } from "@/lib/constants/task"
 import { canManageWorkspace } from "@/lib/access"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import {
@@ -74,12 +76,21 @@ import {
   ProcessingPanel,
   ProcessingState,
   UploadReceipt,
+  currentPortalNote,
 } from "@/components/dashboard/review/video-review-panels"
+import {
+  OpenFeedbackList,
+  portalNotesFrom,
+  type OpenFeedbackTarget,
+} from "@/components/dashboard/review/open-feedback-list"
+import ConfirmFixDialog, { type ConfirmFixCount } from "@/components/dashboard/review/confirm-fix-dialog"
+import { useOpenFeedback } from "@/lib/hooks/use-open-feedback"
+import { TASK_STATUS_LABELS } from "@/lib/constants/task"
 import { describeTaskUploadError, uploadFileForTaskReview, UploadAbortedError, type UploadProgress } from "@/lib/review-upload"
 import { startBrowserDownload } from "@/lib/review-folder-download"
 import { muxThumbnailUrl } from "@/lib/video-preview"
 import { qualityLevels, setQualityLevel, useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
-import { useClientTree } from "@/lib/hooks/use-client-tree"
+import { taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
 import { useEntitlements } from "@/lib/hooks/use-entitlements"
 import {
   DRAWING_COLORS,
@@ -109,6 +120,7 @@ import {
   createReviewComment,
   deleteReviewComment,
   editReviewComment,
+  getCommentUnreadCounts,
   getReviewAssetForTask,
   getReviewAssetVersions,
   getReviewClientComments,
@@ -125,6 +137,7 @@ import {
   resolveReviewComment,
 } from "@/lib/api"
 import type {
+  ProductLinkSource,
   ReviewAssetVersionItem,
   ReviewCommentResponse,
   TaskReviewAssetResponse,
@@ -133,7 +146,9 @@ import type {
   ReviewShareLinkResponse,
 } from "@/lib/api"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 import {
   Dialog,
   DialogContent,
@@ -157,7 +172,6 @@ import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
 import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
 import { reviewPanelCollapseClass } from "@/components/dashboard/review/review-panel-layout"
 import CompareComments from "@/components/dashboard/review/compare-comments"
-import { managedByLabel } from "@/components/dashboard/task/task-manager-field"
 import { versionLabel } from "@/components/dashboard/review/version-select"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
 import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
@@ -168,9 +182,23 @@ import VersionCompare from "@/components/dashboard/review/version-compare"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
 import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
-import { showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import { guidedActionsFor, showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 import { ReviewPageBreadcrumb } from "@/components/dashboard/review/review-page-breadcrumb"
+import NextStepStrip from "@/components/dashboard/next-step-strip"
+import DeliveryLink, { DELIVERY_LINK_TONE, parseDeliveryLink } from "@/components/dashboard/task-view/delivery-link"
+import StatusChip from "@/components/ui/status-chip"
+import PersonChip from "@/components/ui/person-chip"
+import { removedPeopleHelp, removedPerson, REMOVED_MARKER } from "@/lib/removed-member"
+import {
+  deliveryLinkShown,
+  fixUploadedFrom,
+  limeAction,
+  nextStep,
+  submitNoteShown,
+} from "@/lib/next-step"
+import { formatDateLabel } from "@/lib/format-invitation"
+import { turnLabel, whoseTurn, type TurnInput } from "@/lib/task-turn"
 
 /* ─────────────────────────────────────────────
    Review-pipeline status constants
@@ -182,12 +210,18 @@ const REVIEW_A4 = "Đã sửa feedback (nội bộ)" // editor confirmed interna
 const REVIEW_A5 = "Đã gửi video (khách)" // sent to the client
 const REVIEW_A6 = "Đã nhận feedback (khách)" // client requested changes
 const REVIEW_A7 = "Đã sửa feedback (khách)" // editor confirmed client fix
-const TASK_COMPLETED = "Hoàn tất" // the task is done
 
 const POLL_INTERVAL_MS = 4000
 /** Re-reads of the task after a version turns READY, waiting for the backend's automatic move to A2. */
 const TASK_SYNC_ATTEMPTS = 5
 const TASK_SYNC_INTERVAL_MS = 2000
+
+/**
+ * A Share card's action: the card's title, stretched over the whole card (its parent is `relative`) so the card is still
+ * one click target, with the focus ring drawn round the card. The card's (?) sits above the stretch (`z-10`).
+ */
+const SHARE_CARD_ACTION =
+  "text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50 disabled:cursor-default"
 
 function isInFlight(status: TaskReviewAssetResponse["pipelineStatus"]): boolean {
   return status === "UPLOADING" || status === "UPLOADED" || status === "PROCESSING"
@@ -237,7 +271,126 @@ function rememberPanelCollapsed(collapsed: boolean) {
   }
 }
 
-type PanelTab = "comments" | "instructions" | "history" | "transcript" | "projectFile"
+type PanelTab = "comments" | "openFeedback" | "instructions" | "history" | "transcript" | "projectFile"
+
+const IN_PROGRESS = "Đang thực hiện"
+const REVISION = "Revision"
+
+/** Confirm fix done's target (API TaskTransitionGuard.FIX_TARGET), as the dialog names it. */
+const FIX_TARGET_LABEL: Record<string, string> = {
+  [REVIEW_A3]: TASK_STATUS_LABELS[REVIEW_A4],
+  [REVIEW_A6]: TASK_STATUS_LABELS[REVIEW_A7],
+}
+
+/**
+ * PLAN WP2.A / PLAN-REVIEW #17 — no "Ready for the next review?" prompt after an upload. With "Move to review when a cut
+ * is ready" (C1) known to be off, a finished cut leaves In progress / Revision where it is (Table A, API
+ * TaskSyncServiceImpl.applyReadyTable), so the editor's strip names the submit; the header's Submit for review is the
+ * button. Null when the general step (lib/next-step.ts) stands: C1 on or unknown, someone else, or no finished cut.
+ */
+export function submitAfterUploadStep(input: {
+  status: string | null
+  isAssignee: boolean
+  /** guidedReviewAction(...) for this viewer: "submit" once a cut is ready and no client request is open. */
+  guidedAction: "start" | "submit" | null
+  /** C1 `moveToReviewWhenReady`; undefined/null while the switches aren't known. */
+  moveToReviewWhenReady: boolean | null | undefined
+  /** The finished cut the submit would put up for review (the head). */
+  versionNumber: number | null
+  ready: boolean
+}): { line: string; help: string[] } | null {
+  const { status } = input
+  if (status !== IN_PROGRESS && status !== REVISION) return null
+  if (!input.isAssignee || input.guidedAction !== "submit" || !input.ready) return null
+  if (input.moveToReviewWhenReady !== false || typeof input.versionNumber !== "number") return null
+  return {
+    line: `Your turn: submit V${input.versionNumber} for review.`,
+    help: ["“Move to review when a cut is ready” is off in this folder, so a finished cut doesn't move the task."],
+  }
+}
+
+/**
+ * B4r — what the link row is called, from `TaskResponse.productLinkSource`: "Submitted link" when the editor's own
+ * submission saved it, else the neutral "Delivery link" — a manager typed it (MANAGER), Approve & send wrote the review
+ * link (REVIEW_LINK), a link from before V69 (null) or a server before V101 (undefined), as D11 had it.
+ */
+export function productLinkLabel(source: ProductLinkSource | null | undefined): "Submitted link" | "Delivery link" {
+  return source === "EDITOR" ? "Submitted link" : "Delivery link"
+}
+
+/** B4r — the note of the latest submission as the card shows it: the text, who wrote it ("You" for the viewer), when. */
+export interface SubmissionNoteView {
+  body: string
+  /** "You", a member's name, or null when the writer isn't on the loaded roster (left out, never guessed). */
+  by: string | null
+  /** The day it was written ("Oct 21, 2026"), or null when the time can't be read. */
+  on: string | null
+}
+
+/**
+ * B4r — what the latest submission handed in, under the next step: the link saved on the task, named by who saved it
+ * ("Submitted link" for the editor's own submission, "Delivery link" otherwise — D11's rule decides when it shows), and
+ * the note sent with the latest submission, with who wrote it and the day. Drawn from DeliveryLink's own parts
+ * (`parseDeliveryLink`, `DELIVERY_LINK_TONE`), so the link reads and opens exactly as the D11 row does.
+ */
+export function SubmissionCard({
+  link,
+  linkLabel,
+  note,
+}: {
+  link: string | null
+  linkLabel: string
+  note: SubmissionNoteView | null
+}) {
+  const parsed = link ? parseDeliveryLink(link) : null
+  if (!parsed && !note) return null
+  const meta = note ? [note.by, note.on].filter((part): part is string => !!part) : []
+  return (
+    <div
+      data-slot="submission"
+      className={cn("flex min-w-0 flex-col gap-2 rounded-lg border px-3 py-2", DELIVERY_LINK_TONE.container)}
+    >
+      {parsed && (
+        <div data-slot="delivery-link" className="flex min-w-0 items-center gap-2.5">
+          <Link2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={cn("text-xs font-medium", DELIVERY_LINK_TONE.label)}>{linkLabel}</span>
+            <a
+              href={parsed.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                "inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+                DELIVERY_LINK_TONE.link
+              )}
+            >
+              <span className="min-w-0 truncate">{parsed.display}</span>{" "}
+              <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          </div>
+        </div>
+      )}
+      {note && (
+        <div data-slot="submit-note" className="flex min-w-0 items-start gap-2.5">
+          <MessageSquareText aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={cn("text-xs font-medium", DELIVERY_LINK_TONE.label)}>
+              Submission note
+              {meta.map((part) => (
+                <Fragment key={part}>
+                  <span aria-hidden="true"> · </span>
+                  {part}
+                </Fragment>
+              ))}
+            </span>
+            <p className="text-sm break-words whitespace-pre-wrap text-foreground">{note.body}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function VideoReviewView({
   taskId,
@@ -272,6 +425,12 @@ export default function VideoReviewView({
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Approve & send opens on its Cancel, as it did before a (?) joined its header.
+  const approveCancelRef = useRef<HTMLButtonElement>(null)
+  // The Share cards' actions keep their (?) text as their description, like the Invite client card beside them.
+  const shareHelpId = useId()
+  // CO-05: why Compare versions is off, as visible text under it (a disabled button gets no hover, so no title=).
+  const compareReasonId = useId()
 
   // `null` = not loaded yet (still loading, unless `taskError` is set).
   const [task, setTask] = useState<TaskResponse | null>(null)
@@ -296,6 +455,16 @@ export default function VideoReviewView({
   const [staleHead, setStaleHead] = useState<string | null>(null)
   // Status automation v2 (W5-C) — Share -> Invite client: personal links for the client's contacts.
   const [inviteClientOpen, setInviteClientOpen] = useState(false)
+  // PLAN WP2.A (PLAN-REVIEW #7) — Confirm fix done asks once, with the open notes it resolves on the live versions.
+  const [confirmFixOpen, setConfirmFixOpen] = useState(false)
+  // Bumped when this page changes notes (a note written, resolved, reopened or deleted; Confirm fix done): Open feedback
+  // reads again. `threadsRevision` re-reads the version's threads after Confirm fix done resolved them on the server.
+  const [feedbackRevision, setFeedbackRevision] = useState(0)
+  const [threadsRevision, setThreadsRevision] = useState(0)
+  // The task Chat's unread count, next to Open feedback's "Client messages are in Chat" (null = not read).
+  const [chatUnread, setChatUnread] = useState<number | null>(null)
+  // A note picked in Open feedback on another version: the moment to go to once that version's player is attached.
+  const noteJumpRef = useRef<{ versionId: string; seconds: number } | null>(null)
 
   const [comments, setComments] = useState<ReviewCommentResponse[]>([])
   const [commentError, setCommentError] = useState<string | null>(null)
@@ -588,7 +757,8 @@ export default function VideoReviewView({
     return () => {
       cancelled = true
     }
-  }, [activeVersionId])
+    // threadsRevision: read again after Confirm fix done resolved the notes on the server.
+  }, [activeVersionId, threadsRevision])
 
   /* ---- client comments: fetched on their own so a failure can't take the player down ---- */
 
@@ -609,7 +779,7 @@ export default function VideoReviewView({
     return () => {
       cancelled = true
     }
-  }, [activeVersionId])
+  }, [activeVersionId, threadsRevision])
 
   /* ---- attach the Mux HLS stream once we have a ticket ---- */
 
@@ -647,6 +817,12 @@ export default function VideoReviewView({
           .filter((v) => v.id !== compareRightId)
           .sort((a, b) => b.versionNumber - a.versionNumber)[0]?.id ?? null)
   const compareAvailable = canCompare && compareVersions.length >= 2 && readyVersions.length >= 1 && !!compareLeftId
+  // CO-05: why Compare is off, said under it (the button's old title= lines, in the same order).
+  const compareOffReason = compareAvailable
+    ? null
+    : !canCompare
+      ? "Version compare isn't on this plan."
+      : "Needs a second version."
 
   useEffect(() => {
     const video = videoRef.current
@@ -658,6 +834,12 @@ export default function VideoReviewView({
       if (resumeAtRef.current !== null) {
         const at = Math.min(resumeAtRef.current, video.duration || resumeAtRef.current)
         resumeAtRef.current = null
+        video.currentTime = at
+        setCurrentTime(at)
+      } else if (noteJumpRef.current && noteJumpRef.current.versionId === playerKey) {
+        // WP2.A: a note picked in Open feedback on another version — its moment, once that version is attached.
+        const at = Math.min(noteJumpRef.current.seconds, video.duration || noteJumpRef.current.seconds)
+        noteJumpRef.current = null
         video.currentTime = at
         setCurrentTime(at)
       }
@@ -775,6 +957,25 @@ export default function VideoReviewView({
   // The head's number — what the client receives.
   const sendVersionNumber = reviewAsset ? (reviewAsset.headVersionNumber ?? reviewAsset.versionNumber) : null
 
+  // D11 / PLAN-REVIEW #12 — what is rendered, never wider than the can* above (those stay as they are). Request changes
+  // and Confirm fix done are the version's own endpoints (markReviewFeedbackDone / confirmReviewFixDone take its asset):
+  // with no version they would do nothing, so they aren't offered. A link-only task goes back through the stage menu,
+  // and the next-step strip says so.
+  // On Submitted for review / Internal feedback fixed / Client feedback fixed the decision acts on a finished cut — the one
+  // on screen, else the head the server sends (sendTarget; the head is the newest READY version). With none finished yet
+  // (the first upload still processing) the strip says the decision opens once it's ready, so the decisions wait for it
+  // instead of sitting beside that line (Approve & send would only answer 1562 then).
+  const decisionStatus = status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7
+  const decisionWaitsForCut = decisionStatus && !!reviewAsset && sendVersionId === null
+  const showRequestChanges = canRequestChanges && !!reviewAsset && !decisionWaitsForCut
+  const showConfirmFix = canConfirmFix && !!reviewAsset
+  // The Confirm fix done dialog lives only while the button does: when the task moves on under it (another manager
+  // confirmed, T3, a stage-menu move), it closes — never a confirmation of a step that's gone, nor one that pops back
+  // up when the task returns to a fix round later. (Adjusted during render, as the version switch above.)
+  if (confirmFixOpen && task && !showConfirmFix) setConfirmFixOpen(false)
+  const showApproveAndSend = canApproveAndSend && !decisionWaitsForCut
+  const showConfirmComplete = canConfirmComplete && !decisionWaitsForCut
+
   // At Sent to client, someone who may send asks once whether the client's link still works: copying only SHOWS a live
   // link (it never mints one), so a 1564 here just means "offer Approve & send again".
   const probeLink = status === REVIEW_A5 && !!reviewAsset?.callerCanSendToClient ? linkProbeKey : null
@@ -877,7 +1078,13 @@ export default function VideoReviewView({
     if (!reviewAsset) return
     runAction(
       "confirm-fix",
-      () => confirmReviewFixDone(reviewAsset.assetId),
+      async () => {
+        await confirmReviewFixDone(reviewAsset.assetId)
+        // The server resolved the output's open notes on every version (TaskSyncServiceImpl.onReviewFixConfirmed, after
+        // its commit, before it answered): read the threads and Open feedback again.
+        setThreadsRevision((n) => n + 1)
+        setFeedbackRevision((n) => n + 1)
+      },
       "Failed to confirm the fix."
     )
   }
@@ -1112,6 +1319,12 @@ export default function VideoReviewView({
     setViewVersionId(next)
   }
 
+  /** The draft stays: no switch, and no moment from Open feedback waits for a version that isn't coming. */
+  function keepDraftVersion() {
+    setPendingVersionSwitch(null)
+    noteJumpRef.current = null
+  }
+
   function discardDraftAndSwitch() {
     if (!pendingVersionSwitch) return
     setDraft("")
@@ -1332,6 +1545,7 @@ export default function VideoReviewView({
       setSection(null)
       setDrawing(null)
       setActiveCommentId(res.data.parentId ?? res.data.id)
+      setFeedbackRevision((n) => n + 1)
     } catch (err) {
       setComposerError(reviewCommentErrorMessage(err, "Failed to post comment."))
     } finally {
@@ -1421,6 +1635,7 @@ export default function VideoReviewView({
             const { data } = await editReviewComment(comment.id, body)
             updateComment(comment.id, () => data)
             setEditingId(null)
+            setFeedbackRevision((n) => n + 1)
           },
           "Couldn't save your edit"
         )
@@ -1442,6 +1657,7 @@ export default function VideoReviewView({
             setClientComments(drop)
             setConfirmDeleteId(null)
             if (replyTo === comment.id) setReplyTo(null)
+            setFeedbackRevision((n) => n + 1)
           },
           "Couldn't delete the comment"
         ),
@@ -1453,6 +1669,8 @@ export default function VideoReviewView({
               ? await reopenReviewComment(comment.id)
               : await resolveReviewComment(comment.id)
             updateComment(comment.id, () => data)
+            // Open feedback lists open notes only: read it again the next time it shows.
+            setFeedbackRevision((n) => n + 1)
           },
           comment.resolvedAt ? "Couldn't reopen the comment" : "Couldn't resolve the comment"
         ),
@@ -1471,10 +1689,142 @@ export default function VideoReviewView({
   }
 
   const replyTarget = replyTo ? [...comments, ...clientComments].find((c) => c.id === replyTo) : null
-  const sidebarTab: PanelTab = chosenTab ?? (reviewAsset === null ? "instructions" : "comments")
-  const { byId: clientsById } = useClientTree()
+
+  /* ---- Open feedback (PLAN WP2.A): every open note on every live version of this output, in the review panel ----
+   * The portal note comes first, only while the client's request is open and dated (currentPortalNote, PLAN-REVIEW #3).
+   * The list covers the output on screen: Confirm fix done resolves that output's notes (resolveAllOpenRootCommentsOfAsset
+   * takes its asset), and a click can switch to any of its versions here. */
+  const portalNoteBody = task ? currentPortalNote(task) : null
+  const portalNote = portalNoteBody && task?.clientReviewedAt ? { body: portalNoteBody, at: task.clientReviewedAt } : null
+  const reviewAssetId = reviewAsset?.assetId ?? null
+  const openFeedbackOffered = !!reviewAsset || !!portalNote
+  // CO-13: in a fix round with T3 known off the cut doesn't move the task, so the assignee's strip and lime depend on
+  // whether the fix is up — the fact Confirm fix done's dialog reads from the open notes per live version. Only then is
+  // the list read without being shown (one output's versions and their notes).
+  // At Client requested changes only with no client mark (as nextStep reads it): while the client holds one, a cut that
+  // finished since would already have moved the task (V7), so a newer head there is the cut the client saw.
+  const needsFixFact =
+    (status === REVIEW_A3 || (status === REVIEW_A6 && task?.clientReview === null)) &&
+    showConfirmFix &&
+    isAssignee &&
+    reviewRules?.autoSubmitRevisedVersions === false
+  const sidebarTab: PanelTab =
+    chosenTab === "openFeedback" && !openFeedbackOffered
+      ? reviewAsset === null
+        ? "instructions"
+        : "comments"
+      : (chosenTab ?? (reviewAsset === null ? "instructions" : "comments"))
+  const feedbackShown = sidebarTab === "openFeedback"
+  // Loads only while the list shows, or while Confirm fix done counts what it resolves (PLAN-REVIEW #23). Read again
+  // once the notes may have moved on: a note changed on this page, a new version, a status the server moved (T3).
+  const openFeedback = useOpenFeedback({
+    assetIds: reviewAssetId ? [reviewAssetId] : [],
+    enabled: feedbackShown || confirmFixOpen || needsFixFact,
+    refreshKey: `${feedbackRevision}|${reviewAsset?.versionId ?? ""}|${reviewAsset?.pipelineStatus ?? ""}|${status ?? ""}`,
+    // B2: the client's portal notes come with it (null on a server before V101: the task's own note shows instead).
+    taskId,
+  })
+  // B2: every stored portal note, with the version the portal showed ("V2 · Current" when it's the head on screen).
+  const portalNotes = openFeedback.clientNotes
+    ? portalNotesFrom(
+        openFeedback.clientNotes,
+        reviewAsset ? { assetId: reviewAsset.assetId, versionId: reviewAsset.headVersionId ?? reviewAsset.versionId } : null
+      )
+    : null
+  // "Client messages are in Chat" — where this view has a Chat to open and the task belongs to a brand (a client can
+  // only write on a brand's task: the portal's ClientCommentServiceImpl.postComment writes to the task's thread, which
+  // is the Chat). Its unread count is the Chat's: getCommentUnreadCounts counts every live message of that thread, the
+  // portal client's included, so the list labels it as Chat's, team and client together.
+  const openChatForClient = onOpenChat && task?.clientId != null ? onOpenChat : undefined
+  const hasChat = !!openChatForClient
+  const chatWorkspaceId = task?.workspaceId ?? workspaceId
+  useEffect(() => {
+    if (!feedbackShown || !hasChat || !chatWorkspaceId) return
+    let cancelled = false
+    getCommentUnreadCounts(chatWorkspaceId, [taskId])
+      .then(({ data }) => {
+        if (!cancelled) setChatUnread(typeof data?.[taskId] === "number" ? data[taskId] : null)
+      })
+      .catch(() => {
+        // No count is shown rather than a wrong one; the link still opens Chat.
+        if (!cancelled) setChatUnread(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [feedbackShown, hasChat, chatWorkspaceId, taskId])
+
+  /** The client banner's "See open feedback": the list in the panel (shown if hidden), its title focused. */
+  function showOpenFeedback() {
+    setSidebarTab("openFeedback")
+    if (panelCollapsed) {
+      setPanelCollapsed(false)
+      rememberPanelCollapsed(false)
+    }
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-slot="open-feedback"] h3')?.focus())
+  }
+
+  /** A note picked in Open feedback: its version, at its moment (or page), paused there — the list stays open. */
+  function selectOpenNote(versionId: string, timecodeMs: number | null, target: OpenFeedbackTarget) {
+    if (videoRef.current && !videoRef.current.paused) pause()
+    const wasComparing = compareOn
+    if (wasComparing) {
+      setCompareOn(false)
+      setCompareSides(null)
+      setCompareEntry(null)
+    }
+    setActiveCommentId(target.commentId)
+    if (target.page != null) setPdfPage(target.page)
+    if (versionId === activeVersionId && !wasComparing) {
+      if (timecodeMs !== null) seekTo(timecodeMs / 1000)
+      const note = openFeedback.notes.find((n) => n.comment.id === target.commentId)
+      const shapes = note ? parseDrawing(note.comment.annotation)?.items : undefined
+      setShownDrawing(shapes && note ? { commentId: note.comment.id, shapes } : null)
+      return
+    }
+    // Another version (or the player coming back from Compare): its moment once that version's stream is attached.
+    noteJumpRef.current = timecodeMs !== null ? { versionId, seconds: timecodeMs / 1000 } : null
+    requestVersion(versionId === readyVersionId ? null : versionId)
+  }
+
+  // Confirm fix done's counts: the open notes per ready live version of this output (the hook skips versions that
+  // aren't READY — a note needs a ready cut — and trashed versions aren't returned at all).
+  const confirmFixCounts: ConfirmFixCount[] = openFeedback.counts
+    .filter((c) => c.assetId === reviewAssetId)
+    .map((c) => ({ key: c.versionId, label: `V${c.versionNumber}`, order: c.versionNumber, open: c.open }))
+  // The newest live version that didn't fail, a processing one included: a fix still processing is a fix uploaded.
+  const liveNumbers = [
+    ...versions.filter((v) => v.pipelineStatus !== "FAILED").map((v) => v.versionNumber),
+    ...(reviewAsset && reviewAsset.pipelineStatus !== "FAILED" ? [reviewAsset.versionNumber] : []),
+  ]
+  const newestLiveVersionNumber = liveNumbers.length > 0 ? Math.max(...liveNumbers) : null
+  // CO-13: the fix is up once a FINISHED version is newer than the newest one holding open notes (fixUploadedFrom). A
+  // fix still processing isn't one yet for the strip: it says the version is processing until it's ready.
+  const readyNumbers = [
+    ...versions.filter((v) => v.pipelineStatus === "READY").map((v) => v.versionNumber),
+    ...(reviewAsset?.pipelineStatus === "READY" ? [reviewAsset.versionNumber] : []),
+    ...(typeof reviewAsset?.headVersionNumber === "number" ? [reviewAsset.headVersionNumber] : []),
+  ]
+  const fixUploaded =
+    needsFixFact && openFeedback.loaded && openFeedback.complete
+      ? fixUploadedFrom(confirmFixCounts, readyNumbers.length > 0 ? Math.max(...readyNumbers) : null) === true
+      : false
+
+  const { byId: clientsById, foldersByClient } = useClientTree()
   const clientName = task?.clientId != null ? clientsById.get(task.clientId)?.name ?? null : null
-  const assigneeMember = task?.assigneeId ? members.find((m) => m.userId === task.assigneeId) : undefined
+  // The page's "Brand › Project" (a campaign under its brand), else the brand alone, else the name the task carries.
+  const place = task ? taskPlace(clientsById, foldersByClient, task.clientId, null) : null
+  const placeText = place?.brand
+    ? place.project
+      ? `${place.brand.name} › ${place.project.name}`
+      : place.brand.name
+    : clientName
+  // D13: a person the server marks removed keeps their name (the server's) with the marker; the roster isn't asked for
+  // them, so they are never named as the one to act either.
+  const removedAssignee = removedPerson(task, "assignee")
+  const removedManager = removedPerson(task, "manager")
+  const assigneeMember =
+    task?.assigneeId && !removedAssignee ? members.find((m) => m.userId === task.assigneeId) : undefined
 
   // Timeliner keeps one list: the team's notes (locked — the client never sees them) and the client's, together.
   const allThreads = [
@@ -1529,32 +1879,111 @@ export default function VideoReviewView({
           }
         })
 
-  const hasDecision = canRequestChanges || canConfirmFix || canApproveAndSend || canConfirmComplete
-  // VX-R12: what you may do here is role AND status together, never one admin flag. When that combination leaves
-  // nothing to press, say which half of it is the reason instead of showing an empty space.
-  function emptyDecisionNote(): string | null {
-    if (hasDecision) return null
-    if (!reviewAsset) return "Upload a version — there's nothing to decide on yet."
-    if (!isReady) return "This version is still processing. The decision opens once it's ready to watch."
-    if (!canManage) return "Decisions on this cut belong to the task's editor and the workspace's admins."
-    // Start and Submit for review are the header's guided buttons.
-    if (guidedAction === "start") return "Press Start first — then submit this cut for review."
-    if (guidedAction === "submit") return "Submit for review when this cut is ready for a reviewer."
-    if (status === REVIEW_A5) {
-      return "It's with the client now. It comes back when they approve or ask for changes — or when a new version is uploaded."
-    }
-    if (status === TASK_COMPLETED) {
-      return "This task is complete. New comments and versions don't reopen it — an admin can, from the status menu."
-    }
-    const label = status && isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : (status ?? "unknown")
-    return `Nothing to decide while the task is "${label}".`
+  // PLAN-REVIEW #12: from the buttons actually rendered, so an empty decision area is never a group of nothing.
+  const hasDecision = showRequestChanges || showConfirmFix || showApproveAndSend || showConfirmComplete
+
+  /* ---- next step (PLAN WP1.D): one state line, its explanation behind the strip's (?) ----
+   * VX-R12: what you may do here is role AND status together, never one admin flag. The strip says whose move it is
+   * and what that move is, from lib/next-step.ts — the notes that used to sit in title= on the decision group and the
+   * stage menu (emptyDecisionNote, sendIsWithAnAdmin, the link-gone / older-cut / "resolving isn't approving" lines)
+   * moved there, split into a state line and its (?), with "a manager" for "an admin". Every permission fact is an
+   * input from data the page already has: callerCanSendToClient, the board role, the assignee and Manager links. */
+  const managerMember = task?.managerId && !removedManager ? members.find((m) => m.userId === task.managerId) : undefined
+  const turnNames = {
+    assignee: assigneeMember ? memberDisplayName(assigneeMember) : null,
+    manager: managerMember ? memberDisplayName(managerMember) : null,
   }
-  const decisionNote = emptyDecisionNote()
-  // The assignee sees the round's own buttons but not the send, because the workspace keeps that with an admin.
-  const sendIsWithAnAdmin =
-    !canApproveAndSend &&
-    reviewAsset?.callerCanSendToClient === false &&
-    (status === REVIEW_A2 || status === REVIEW_A4 || status === REVIEW_A7)
+  const turnInput: TurnInput | null = task
+    ? {
+        status: task.status,
+        assigneeId: task.assigneeId,
+        managerId: task.managerId ?? null,
+        isArchived: task.isArchived,
+        clientReview: task.clientReview,
+        settings: reviewRules,
+        // The server's answer for this viewer once a version exists. Before that, a board manager always may
+        // (ReviewSendPolicy.ADMIN) — words only: the chip's "with you", never a button.
+        callerCanSendToClient: reviewAsset ? reviewAsset.callerCanSendToClient : isWorkspaceAdmin ? true : undefined,
+      }
+    : null
+  // The cut on screen finished processing: a picked older cut, else the latest upload.
+  const onScreenReady = viewVersionId !== null ? activeVersion?.pipelineStatus === "READY" : isReady
+  // "Ready" as the strip means it: on a decision status, that the cut the decision acts on is finished (it waits above
+  // otherwise); elsewhere, the cut on screen.
+  const stepReady = decisionStatus ? !decisionWaitsForCut : onScreenReady
+  // A failed upload isn't "still processing": with no finished cut to speak of, the stage's failure notice speaks alone.
+  const cutFailed = reviewAsset?.pipelineStatus === "FAILED" && !stepReady
+  // PLAN WP2.A / #17: with C1 known to be off, a finished cut leaves In progress / Revision where it is, so the
+  // assignee's line names the submit (the header's Submit for review is the button). Null: the general step stands.
+  const afterUploadStep =
+    task && currentUser && !cutFailed
+      ? submitAfterUploadStep({
+          status,
+          isAssignee,
+          guidedAction,
+          moveToReviewWhenReady: reviewRules?.moveToReviewWhenReady,
+          versionNumber: sendVersionNumber,
+          ready: isReady,
+        })
+      : null
+  // Unknown means nothing extra (PLAN §2.3): no line until the task, its version answer and the viewer are known.
+  const step = afterUploadStep
+    ? afterUploadStep
+    : task && turnInput && reviewAsset !== undefined && currentUser && !cutFailed
+      ? nextStep({
+          ...turnInput,
+          kind: task.kind,
+          viewer: { userId: currentUser.id, isBoardManager: isWorkspaceAdmin },
+          names: turnNames,
+          hasVersion: !!reviewAsset,
+          versionNumber: sendVersionNumber,
+          ready: stepReady,
+          clientLinkGone,
+          sendingOlderCut,
+          guidedAction,
+          fixUploaded,
+        })
+      : null
+  const turn = turnInput ? turnLabel(whoseTurn(turnInput), { userId: currentUser?.id ?? null }, turnNames) : null
+  // D11: a task waiting for review with no version shows the link saved on it, neutrally (WP0.2 rule, WP0.3 row).
+  const showDeliveryLink =
+    !!task &&
+    reviewAsset !== undefined &&
+    deliveryLinkShown({ status, hasVersion: !!reviewAsset, productLink: task.productLink })
+  // B4r: the same row named by who saved the link ("Submitted link" for the editor's own submission), and the note of
+  // the latest submission while the task waits for a decision. A server before V101 sends neither field: D11's row as is.
+  const submitNote: SubmissionNoteView | null =
+    task && submitNoteShown({ status, isArchived: task.isArchived, submitNote: task.submitNote })
+      ? {
+          body: task.submitNote!.trim(),
+          by: (() => {
+            const id = task.submitNoteById
+            if (!id) return null
+            if (currentUser && id === currentUser.id) return "You"
+            const member = members.find((m) => m.userId === id)
+            return member ? memberDisplayName(member) : null
+          })(),
+          on: task.submitNoteAt && !Number.isNaN(new Date(task.submitNoteAt).getTime()) ? formatDateLabel(task.submitNoteAt) : null,
+        }
+      : null
+  const submissionKnown = task?.productLinkSource !== undefined || submitNote !== null
+  // The one lime button of the view (PLAN §2.5, lib/next-step.ts limeAction). The header's Start / Submit for review
+  // (TaskGuidedActions, the same guidedActionsFor) count too, so a decision here is never lime beside them.
+  const headerGuided = guidedActionsFor(task, { userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin })
+  const lime = limeAction({
+    status,
+    isAssignee,
+    // CO-13: once the fix is up and finished (the strip says "press Confirm fix done"), the lime leaves Upload for it.
+    fixUploaded: fixUploaded && stepReady,
+    offered: {
+      start: headerGuided.start,
+      submit: headerGuided.submit,
+      approveSend: showApproveAndSend,
+      markComplete: showConfirmComplete,
+      upload: canUpload,
+      confirmFix: showConfirmFix,
+    },
+  })
   const composerPlaceholder = replyTarget
     ? "Write a reply..."
     : section?.endMs != null
@@ -1606,23 +2035,25 @@ export default function VideoReviewView({
               </div>
             )}
             {!isPdf && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                disabled={!compareAvailable}
-                title={
-                  !canCompare
-                    ? "Version compare isn't on this plan"
-                    : readyVersions.length < 2
-                      ? "Needs a second version"
-                      : "Play two versions side by side"
-                }
-                onClick={openCompare}
-              >
-                <Columns2 className="size-3.5" />
-                Compare versions
-              </Button>
+              <div className="flex flex-col gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 self-start"
+                  disabled={!compareAvailable}
+                  aria-describedby={compareOffReason ? compareReasonId : undefined}
+                  onClick={openCompare}
+                >
+                  <Columns2 className="size-3.5" />
+                  Compare versions
+                </Button>
+                {/* CO-05: why it's off, as text — a disabled button never shows a title=. */}
+                {compareOffReason && (
+                  <p id={compareReasonId} className="text-xs text-muted-foreground">
+                    {compareOffReason}
+                  </p>
+                )}
+              </div>
             )}
           </>
         ) : null
@@ -1639,70 +2070,103 @@ export default function VideoReviewView({
         className="size-8 shrink-0 rounded-md bg-muted object-cover"
       />
     ) : null
+  // Default size; lime only for the assignee's fix round (limeAction "upload"), outline otherwise.
   const uploadButton = canUpload ? (
     // The backend decides whether a new cut is allowed now (assignee only, review state) — this only offers it.
-    <Button size="sm" variant="outline" className="gap-1.5" onClick={pickUploadFile}>
-      {reviewAsset ? <Plus className="size-3.5" /> : <Upload className="size-3.5" />}
+    <Button variant={lime === "upload" ? "default" : "outline"} onClick={pickUploadFile}>
+      {reviewAsset ? <Plus aria-hidden="true" /> : <Upload aria-hidden="true" />}
       {reviewAsset ? "New Version" : "Upload file"}
     </Button>
   ) : null
-  // The decision for the whole cut — separate from resolving single notes, and next to the stage it moves.
+  // The decision for the whole cut — separate from resolving single notes, and next to the stage it moves. Default size;
+  // Approve & send (or Mark complete when it isn't offered) is the lime one; Request changes never is, and Confirm fix
+  // done only once the assignee's fix is up (CO-13). What the decision means is in the next-step strip, never in a
+  // title= on this group.
   const decisionButtons = hasDecision ? (
-    <div
-      className="flex items-center gap-1.5"
-      title={
-        sendIsWithAnAdmin
-          ? "Approve & send isn't yours here — the workspace keeps sending to the client with an admin."
-          : clientLinkGone
-            ? "The client link expired or was revoked. Approve & send gives the client a new one."
-            : sendingOlderCut && reviewAsset
-              ? `Applies to the latest cut (Version ${sendVersionNumber ?? reviewAsset.versionNumber}), not the one on screen. Switch to it to approve & send.`
-              : "Resolving comments doesn't approve the cut."
-      }
-    >
-      {canRequestChanges && (
-        <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={() => setConfirmDecision("request-changes")}>
-          {actionLoading === "request-changes" && <Loader2 className="size-3.5 animate-spin" />}
+    <div role="group" aria-label="Review decision" className="flex items-center gap-1.5">
+      {showRequestChanges && (
+        <Button variant="outline" disabled={actionLoading !== null} onClick={() => setConfirmDecision("request-changes")}>
+          {actionLoading === "request-changes" && <Loader2 className="animate-spin" aria-hidden="true" />}
           Request changes
         </Button>
       )}
-      {canConfirmFix && (
-        <Button variant="outline" size="sm" disabled={actionLoading !== null} onClick={confirmFix}>
-          {actionLoading === "confirm-fix" && <Loader2 className="size-3.5 animate-spin" />}
+      {showConfirmFix && (
+        // PLAN-REVIEW #7: asks once, with the open notes it resolves per live version (ConfirmFixDialog), read afresh
+        // as it opens — someone may have resolved or added notes since the list was last read.
+        <Button
+          variant={lime === "confirm-fix" ? "default" : "outline"}
+          disabled={actionLoading !== null}
+          onClick={() => {
+            openFeedback.reload()
+            setConfirmFixOpen(true)
+          }}
+        >
+          {actionLoading === "confirm-fix" && <Loader2 className="animate-spin" aria-hidden="true" />}
           Confirm fix done
         </Button>
       )}
-      {canApproveAndSend && (
-        <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={() => setConfirmDecision("approve-send")}>
-          {actionLoading === "approve-send" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+      {showApproveAndSend && (
+        <Button
+          variant={lime === "approve-send" ? "default" : "outline"}
+          disabled={actionLoading !== null}
+          onClick={() => setConfirmDecision("approve-send")}
+        >
+          {actionLoading === "approve-send" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
           Approve &amp; send
         </Button>
       )}
-      {canConfirmComplete && (
-        <Button size="sm" className="gap-1.5" disabled={actionLoading !== null} onClick={confirmComplete}>
-          {actionLoading === "confirm-complete" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+      {showConfirmComplete && (
+        <Button
+          variant={lime === "mark-complete" ? "default" : "outline"}
+          disabled={actionLoading !== null}
+          onClick={confirmComplete}
+        >
+          {actionLoading === "confirm-complete" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
           Mark complete
         </Button>
       )}
     </div>
   ) : null
+  // CO-04: on the page the stage menu takes the status chip's place for a board manager, so it carries the same turn
+  // (the overlay's header gives it the turn through TaskTurnContext). canEdit is unchanged.
   const stageSelect = task ? (
-    <span title={decisionNote ?? undefined} className="inline-flex">
-      <TaskStageSelect task={task} canEdit={isWorkspaceAdmin} onChanged={() => void loadTask()} />
-    </span>
+    <TaskStageSelect
+      task={task}
+      canEdit={isWorkspaceAdmin}
+      onChanged={() => void loadTask()}
+      {...(overlay ? {} : { turn })}
+    />
   ) : null
-  const downloadButton = (
+  // Under the header (overlay) or the title (page): the state line, and D11's link while there's no version.
+  const nextStepArea = step ? (
+    <div className="flex flex-col gap-2">
+      <NextStepStrip line={step.line} help={step.help} />
+      {task &&
+        (submissionKnown ? (
+          <SubmissionCard
+            link={showDeliveryLink ? task.productLink : null}
+            linkLabel={productLinkLabel(task.productLinkSource)}
+            note={submitNote}
+          />
+        ) : (
+          showDeliveryLink && <DeliveryLink url={task.productLink} />
+        ))}
+    </div>
+  ) : null
+  // CO-05: offered once a version on screen is processed (there's nothing to download before — the stage says it is
+  // processing), so it never sits disabled with its reason in a title= nobody sees.
+  const downloadButton = activeVersionId ? (
     <Button
       variant="ghost"
       size="icon-sm"
       aria-label="Download this version"
-      title={isReady ? "Download this version" : "Ready to download once it's processed"}
-      disabled={!activeVersionId || downloading}
+      title="Download this version"
+      disabled={downloading}
       onClick={() => void downloadVersion()}
     >
       {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
     </Button>
-  )
+  ) : null
   const shareButton = (
     <Popover>
       <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Share" title="Share" />}>
@@ -1710,39 +2174,63 @@ export default function VideoReviewView({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 gap-3">
         <p className="text-sm font-semibold">Share</p>
-        <button
-          type="button"
-          onClick={() => void copyTaskLink()}
-          className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
-        >
+        {/* Each card's description waits behind its (?). The button stretches over the card; the (?) sits above it, so
+            pressing it never copies or opens anything. */}
+        <div className="relative flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 transition-colors hover:bg-muted">
           <Link2 className="size-4 shrink-0 text-muted-foreground" />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium">Copy link to this task</span>
-            <span className="text-xs text-muted-foreground">For your team — it opens this view.</span>
-          </span>
-        </button>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void copyTaskLink()}
+              aria-describedby={`${shareHelpId}-task`}
+              className={SHARE_CARD_ACTION}
+            >
+              Copy link to this task
+            </button>
+            <HelpTip
+              label="About the task link"
+              content="For your team — it opens this view."
+              descriptionId={`${shareHelpId}-task`}
+              className="z-10"
+            />
+          </div>
+        </div>
         {clientLinkGone ? (
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             The client link expired or was revoked.{" "}
             {canApproveAndSend ? "Send it again with Approve & send." : "Someone who can send to the client needs to send it again."}
           </p>
         ) : canShowClientLink ? (
-          <button
-            type="button"
-            disabled={clientLinkLoading}
-            onClick={() => void showClientLink()}
-            className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
+          <div
+            className={cn(
+              "relative flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 transition-colors hover:bg-muted",
+              clientLinkLoading && "opacity-60"
+            )}
           >
             {clientLinkLoading ? (
               <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
             ) : (
               <Globe className="size-4 shrink-0 text-muted-foreground" />
             )}
-            <span className="flex min-w-0 flex-col">
-              <span className="text-sm font-medium">Client review link</span>
-              <span className="text-xs text-muted-foreground">Where your client watches, comments and approves.</span>
-            </span>
-          </button>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={clientLinkLoading}
+                onClick={() => void showClientLink()}
+                aria-describedby={`${shareHelpId}-client`}
+                className={SHARE_CARD_ACTION}
+              >
+                Client review link
+              </button>
+              {/* The same (?) as the Invite client card below it: named after the card, the action described by it. */}
+              <HelpTip
+                topic="Client review link"
+                content="Where your client watches, comments and approves."
+                descriptionId={`${shareHelpId}-client`}
+                className="z-10"
+              />
+            </div>
+          </div>
         ) : (
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             This version hasn&apos;t been sent to the client yet. The client link opens once it&apos;s approved and sent
@@ -1941,7 +2429,14 @@ export default function VideoReviewView({
           </button>
         </FormAlert>
       )}
-      {task && <ClientReviewBanner task={task} canUpload={isAssignee} compact />}
+      {task && (
+        <ClientReviewBanner
+          task={task}
+          canUpload={isAssignee}
+          compact
+          onShowOpenFeedback={openFeedbackOffered ? showOpenFeedback : undefined}
+        />
+      )}
       {showPendingReopen && <PendingReopenNotice reopensAt={reopensAt} />}
       {receipt && !uploadingFileName && (
         <UploadReceipt
@@ -1990,7 +2485,12 @@ export default function VideoReviewView({
       <EmptyState
         fill
         canUpload={isAssignee}
-        hasAssignee={task?.assigneeId != null}
+        // PLAN WP2.A [#4]: "Press Start first" while the assignee's Start is due; the E1 warning in its (?) only when
+        // C1 is known to be on (Table A: a cut finished before Start → Overdue, the managers told).
+        startDue={headerGuided.start}
+        earlyUploadMovesToOverdue={reviewRules?.moveToReviewWhenReady === true}
+        // D13: a removed assignee can't open the task any more, so only a new assignee can submit — the zone says so.
+        hasAssignee={task?.assigneeId != null && !removedAssignee}
         assigneeName={assigneeMember ? memberDisplayName(assigneeMember) : task?.assigneeId ? "the assignee" : null}
         onPick={() => fileInputRef.current?.click()}
         onDropFile={(file) => void handleFileSelected(file)}
@@ -2040,6 +2540,22 @@ export default function VideoReviewView({
 
   const panelTabs: { key: PanelTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { key: "comments", label: "Review", icon: MessageSquare, count: allOpenCount },
+    // PLAN WP2.A: every version's open notes; its count once read (the list loads only while it shows).
+    ...(openFeedbackOffered
+      ? [
+          {
+            key: "openFeedback" as const,
+            label: "Open feedback",
+            icon: ListTodo,
+            // With no output there are no review notes to wait for: the portal notes alone are the count. The count is
+            // the list's own entries: every stored portal note once B2 sent them, else the task's own note as before.
+            count:
+              openFeedback.loaded || !reviewAssetId
+                ? openFeedback.total + (portalNotes ? portalNotes.length : portalNote ? 1 : 0)
+                : undefined,
+          },
+        ]
+      : []),
     { key: "instructions", label: "Instructions", icon: FileText },
     // VX-R12 — the workflow, apart from the conversation.
     { key: "history", label: "History", icon: History },
@@ -2106,7 +2622,16 @@ export default function VideoReviewView({
           ) : (
             <TaskStatusHistorySection taskId={taskId} refreshKey={taskHistoryKey} />
           )}
-          <h3 className="px-4 pt-4 text-sm font-semibold">Versions and review</h3>
+          <div className="flex items-center gap-1.5 px-4 pt-4">
+            <h3 className="text-sm font-semibold">Versions and review</h3>
+            <HelpTip
+              topic="Versions and review"
+              content={[
+                "Only what changed the work's state.",
+                "Comments are in their own tab — writing one never moves the task.",
+              ]}
+            />
+          </div>
           <ReviewHistory
             entries={history.entries}
             versions={versions}
@@ -2118,14 +2643,33 @@ export default function VideoReviewView({
         </div>
       ) : sidebarTab === "projectFile" ? (
         <ProjectFilePanel taskId={taskId} taskTitle={task?.title ?? "task"} members={members} />
-      ) : sidebarTab === "transcript" ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
-          <Captions className="size-8 text-muted-foreground" strokeWidth={1.5} />
-          <p className="text-sm font-semibold">No transcript yet</p>
-          <p className="text-xs text-muted-foreground">
-            Timecoded transcripts need a speech-to-text service, which isn&apos;t connected to this workspace.
-          </p>
+      ) : sidebarTab === "openFeedback" ? (
+        <div className="flex-1 overflow-y-auto p-3">
+          <OpenFeedbackList
+            feedback={openFeedback}
+            authorName={(c) => commentAuthor(c).name}
+            onSelect={selectOpenNote}
+            onOpenChat={openChatForClient}
+            chatUnread={chatUnread}
+            portalNote={portalNote}
+            portalNotes={portalNotes}
+          />
         </div>
+      ) : sidebarTab === "transcript" ? (
+        <Empty className="px-8">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Captions aria-hidden="true" />
+            </EmptyMedia>
+            <div className="flex items-center gap-1.5">
+              <EmptyTitle>No transcript yet</EmptyTitle>
+              <HelpTip
+                topic="transcripts"
+                content="Timecoded transcripts need a speech-to-text service, which isn't connected to this folder."
+              />
+            </div>
+          </EmptyHeader>
+        </Empty>
       ) : compareOn && compareSides ? (
         // R6 (V13): one comment area while comparing — the panel's own list, scoped Left / Right / Both.
         <CompareComments
@@ -2199,29 +2743,34 @@ export default function VideoReviewView({
                       ["client", "Client", "From the client's review link"],
                     ] as const
                   ).map(([key, label, hint]) => (
-                    <button
+                    // The option's hint waits behind its (?); the button stretches over the row, the (?) sits above it.
+                    <div
                       key={key}
-                      type="button"
-                      aria-pressed={audience === key}
-                      onClick={() => setAudience(key)}
                       className={cn(
-                        "flex items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted",
+                        "relative flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-muted",
                         audience === key && "bg-muted"
                       )}
                     >
                       {key === "internal" ? (
-                        <Lock className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <Lock className="size-3.5 shrink-0 text-muted-foreground" />
                       ) : key === "client" ? (
-                        <Globe className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <Globe className="size-3.5 shrink-0 text-muted-foreground" />
                       ) : (
-                        <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
                       )}
-                      <span className="flex flex-col">
-                        <span className="text-sm">{label}</span>
-                        <span className="text-[11px] text-muted-foreground">{hint}</span>
-                      </span>
-                      {audience === key && <Check className="mt-0.5 ml-auto size-3.5 shrink-0 text-primary-ink" />}
-                    </button>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={audience === key}
+                          onClick={() => setAudience(key)}
+                          className="text-left text-sm outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                        >
+                          {label}
+                        </button>
+                        <HelpTip topic={label} content={hint} className="z-10" />
+                      </div>
+                      {audience === key && <Check className="ml-auto size-3.5 shrink-0 text-primary-ink" />}
+                    </div>
                   ))}
                 </PopoverContent>
               </Popover>
@@ -2303,31 +2852,53 @@ export default function VideoReviewView({
                     : "No resolved notes yet."}
               </p>
             ) : visibleThreads.length === 0 ? (
-              <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-                <MessageSquare className="size-6" strokeWidth={1.5} />
-                <p>
-                  {!reviewAsset
-                    ? "Comments appear here once there's a version to review."
-                    : audience === "client"
-                      ? "No client comments yet. They show up here once the client reviews the link you sent."
-                      : activeVersion && activeVersion.versionNumber > 1
-                        ? `No comments on ${versionLabel(activeVersion)} yet — it starts clean.`
-                        : isPdf
-                          ? "No comments yet. Press Comment to leave the first note on this page."
-                          : "No comments yet. Play the video and press Comment to leave the first note."}
-                </p>
+              // WP3.D: the design system's Empty (title, one line, one action) instead of a hand-made block.
+              <Empty className="mt-4 flex-none gap-3 p-4">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <MessageSquare aria-hidden="true" />
+                  </EmptyMedia>
+                  {reviewAsset && audience === "client" ? (
+                    <div className="flex items-center gap-1.5">
+                      <EmptyTitle>No client comments yet.</EmptyTitle>
+                      <HelpTip
+                        topic="client comments"
+                        content="Client comments show up here once the client reviews the link you sent."
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <EmptyTitle>
+                        {reviewAsset && activeVersion && activeVersion.versionNumber > 1
+                          ? `No comments on ${versionLabel(activeVersion)} yet`
+                          : "No comments yet"}
+                      </EmptyTitle>
+                      <EmptyDescription>
+                        {!reviewAsset
+                          ? "Comments appear here once there's a version to review."
+                          : activeVersion && activeVersion.versionNumber > 1
+                            ? "It starts clean."
+                            : isPdf
+                              ? "Press Comment to leave the first note on this page."
+                              : "Play the video and press Comment to leave the first note."}
+                      </EmptyDescription>
+                    </>
+                  )}
+                </EmptyHeader>
                 {/* VX-E14: earlier feedback stays on the version it was about, one click away. */}
                 {audience !== "client" && previousWithNotes && (
-                  <button
-                    type="button"
-                    onClick={() => requestVersion(previousWithNotes.id)}
-                    className="text-xs font-medium text-foreground underline underline-offset-2"
-                  >
-                    {versionLabel(previousWithNotes)}&apos;s {previousWithNotes.commentCount}{" "}
-                    {previousWithNotes.commentCount === 1 ? "comment" : "comments"} — view them
-                  </button>
+                  <EmptyContent>
+                    <button
+                      type="button"
+                      onClick={() => requestVersion(previousWithNotes.id)}
+                      className="text-xs font-medium text-foreground underline underline-offset-2"
+                    >
+                      {versionLabel(previousWithNotes)}&apos;s {previousWithNotes.commentCount}{" "}
+                      {previousWithNotes.commentCount === 1 ? "comment" : "comments"} — view them
+                    </button>
+                  </EmptyContent>
                 )}
-              </div>
+              </Empty>
             ) : (
               visibleThreads.map(({ root, replies, client }) => {
                 const rootAuthor = commentAuthor(root)
@@ -2578,6 +3149,12 @@ export default function VideoReviewView({
           onRenamed={(next) => setTask(next)}
           onOpenChat={onOpenChat}
           onVersionHistory={reviewAsset ? () => setSidebarTab("history") : undefined}
+          // CO-15 / CO-16: the chip's turn from what this page already read — the server's send answer for this viewer
+          // and the board's switches — so the header neither guesses "in review" nor reads the switches a second time.
+          turnFacts={{
+            callerCanSendToClient: reviewAsset ? reviewAsset.callerCanSendToClient : undefined,
+            settings: reviewRules,
+          }}
           thumbnail={thumbnail}
           version={versionControl}
           leftActions={uploadButton}
@@ -2590,11 +3167,14 @@ export default function VideoReviewView({
           rightActions={
             <>
               {needsHeaderPanelToggle && panelToggleButton}
-              {reviewAsset && downloadButton}
+              {downloadButton}
               {shareButton}
             </>
           }
         />
+      )}
+      {overlay && nextStepArea && (
+        <div className="shrink-0 border-b border-border bg-background px-3 py-2">{nextStepArea}</div>
       )}
 
       {/* Page variant: where this is, what it is, which cut */}
@@ -2611,31 +3191,81 @@ export default function VideoReviewView({
                   <span className="truncate">{taskLoading ? "Loading…" : task?.title ?? "Task not found"}</span>
                   {versionControl}
                 </h1>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  {status && (
-                    <span
-                      className={cn(
-                        "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
-                        isKnownTaskStatus(status) ? TASK_STATUS_STYLES[status] : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {isKnownTaskStatus(status) ? TASK_STATUS_LABELS[status] : status}
-                    </span>
-                  )}
+                {/* The exact status and whose move it is (D9), then where the task sits and who holds it — people as
+                    chips, the viewer as "You". A person whose name hasn't loaded yet is left out, not guessed. */}
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+                  {/* CO-04: one status with its turn — a board manager's is the stage menu itself (the control the strip
+                      points them to), everyone else's the chip. */}
+                  {isWorkspaceAdmin
+                    ? stageSelect
+                    : status && <StatusChip status={status} turn={turn} className="shrink-0" />}
                   {task && <TaskOverdueBadge overdue={task.overdue} status={task.status} focusable />}
-                  <span>
-                    {[
-                      clientName,
-                      assigneeMember
-                        ? `Assigned to ${memberDisplayName(assigneeMember)}`
-                        : task && !task.assigneeId
-                          ? "Unassigned"
-                          : null,
-                      managedByLabel(task, members),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
+                  {[
+                    placeText ? <span>{placeText}</span> : null,
+                    removedAssignee ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        Assigned to
+                        <PersonChip
+                          name={removedAssignee.name}
+                          removedFrom={removedAssignee.from}
+                          isYou={!!currentUser && removedAssignee.userId === currentUser.id}
+                        />
+                        {!removedManager && (
+                          <HelpTip
+                            topic={REMOVED_MARKER[removedAssignee.from]}
+                            content={removedPeopleHelp({ assignee: removedAssignee, manager: null }, { status, isArchived: task?.isArchived })}
+                          />
+                        )}
+                      </span>
+                    ) : assigneeMember ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        Assigned to
+                        <PersonChip
+                          name={memberDisplayName(assigneeMember)}
+                          avatarUrl={assigneeMember.avatarUrl}
+                          isYou={!!currentUser && assigneeMember.userId === currentUser.id}
+                        />
+                      </span>
+                    ) : task && !task.assigneeId ? (
+                      <span>Unassigned</span>
+                    ) : null,
+                    removedManager ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        Managed by
+                        <PersonChip
+                          name={removedManager.name}
+                          removedFrom={removedManager.from}
+                          isYou={!!currentUser && removedManager.userId === currentUser.id}
+                        />
+                        {/* One (?) for the line, after the last removed person. */}
+                        <HelpTip
+                          topic={REMOVED_MARKER[removedManager.from]}
+                          content={removedPeopleHelp(
+                            { assignee: removedAssignee, manager: removedManager },
+                            { status, isArchived: task?.isArchived }
+                          )}
+                        />
+                      </span>
+                    ) : managerMember ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        Managed by
+                        <PersonChip
+                          name={memberDisplayName(managerMember)}
+                          avatarUrl={managerMember.avatarUrl}
+                          isYou={!!currentUser && managerMember.userId === currentUser.id}
+                        />
+                      </span>
+                    ) : task && !task.managerId ? (
+                      <span>No manager</span>
+                    ) : null,
+                  ]
+                    .filter((part) => part !== null)
+                    .map((part, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && <span aria-hidden="true">·</span>}
+                        {part}
+                      </Fragment>
+                    ))}
                 </div>
               </div>
             </div>
@@ -2650,10 +3280,12 @@ export default function VideoReviewView({
               {decisionButtons}
               {uploadButton}
               {needsHeaderPanelToggle && panelToggleButton}
-              {reviewAsset && downloadButton}
+              {downloadButton}
               {shareButton}
             </div>
           </div>
+
+          {nextStepArea}
 
           {showsPendingPayNote(task, { userId: currentUser?.id ?? null, isAdmin: isWorkspaceAdmin }) && (
             <p role="note" className="flex items-start gap-2 text-xs text-muted-foreground">
@@ -2778,15 +3410,26 @@ export default function VideoReviewView({
 
       {/* VX-REVIEW-APPROVE-001 — the one action on this page that reaches outside the agency. */}
       <Dialog open={confirmDecision === "approve-send"} onOpenChange={(open) => !open && setConfirmDecision(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className="sm:max-w-md"
+          initialFocus={(openType) => (openType === "touch" ? true : approveCancelRef.current)}
+        >
           <DialogHeader>
-            <DialogTitle>
-              {sendingOlderCut
-                ? "Review the latest version first"
-                : clientLinkGone
-                  ? "Send to the client again?"
-                  : "Approve and send to client?"}
-            </DialogTitle>
+            <div className="flex items-center gap-1.5">
+              <DialogTitle>
+                {sendingOlderCut
+                  ? "Review the latest version first"
+                  : clientLinkGone
+                    ? "Send to the client again?"
+                    : "Approve and send to client?"}
+              </DialogTitle>
+              {!sendingOlderCut && (
+                <HelpTip
+                  label="About sending to the client"
+                  content="Client contacts invited to this task get a message with their link."
+                />
+              )}
+            </div>
             <DialogDescription>
               {task?.title ?? "This task"}
               {sendVersionNumber != null ? ` · Version ${sendVersionNumber}` : ""}
@@ -2806,14 +3449,13 @@ export default function VideoReviewView({
                   ? "The client's link expired or was revoked. This sends the version again on a new link."
                   : "The client will receive access to this version."}
               </p>
-              <p className="text-muted-foreground">Client contacts invited to this task get a message with their link.</p>
               {/* True by construction: a staff comment is stored internal and the client's review link never returns
                   one — only replies to their own comments reach them. */}
               <p className="text-muted-foreground">Internal comments remain private.</p>
             </div>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirmDecision(null)}>
+            <Button ref={approveCancelRef} variant="ghost" onClick={() => setConfirmDecision(null)}>
               Cancel
             </Button>
             {sendingOlderCut ? (
@@ -2843,8 +3485,27 @@ export default function VideoReviewView({
         </DialogContent>
       </Dialog>
 
+      {/* PLAN WP2.A (PLAN-REVIEW #7) — Confirm fix done asks once: what it resolves, per live version, and that the task
+          moves on. Its counts come from Open feedback (read while it is open). */}
+      {task && (
+        <ConfirmFixDialog
+          open={confirmFixOpen && showConfirmFix}
+          onOpenChange={setConfirmFixOpen}
+          actionLabel="Confirm fix done"
+          taskTitle={task.title}
+          targetStatus={status ? (FIX_TARGET_LABEL[status] ?? null) : null}
+          counts={confirmFixCounts}
+          counting={openFeedback.loading || !openFeedback.loaded}
+          incomplete={!openFeedback.complete}
+          trashedResolvedToo
+          newestVersionNumber={newestLiveVersionNumber}
+          onUpload={canUpload ? pickUploadFile : undefined}
+          onConfirm={confirmFix}
+        />
+      )}
+
       {/* R6 (spec §5.1): a note being written belongs to its version — switching asks, never re-targets it silently. */}
-      <Dialog open={pendingVersionSwitch !== null} onOpenChange={(open) => !open && setPendingVersionSwitch(null)}>
+      <Dialog open={pendingVersionSwitch !== null} onOpenChange={(open) => !open && keepDraftVersion()}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Switch version?</DialogTitle>
@@ -2854,7 +3515,7 @@ export default function VideoReviewView({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setPendingVersionSwitch(null)}>
+            <Button variant="ghost" onClick={keepDraftVersion}>
               Keep draft on {activeVersion ? `v${activeVersion.versionNumber}` : "this version"}
             </Button>
             <Button variant="destructive" onClick={discardDraftAndSwitch}>

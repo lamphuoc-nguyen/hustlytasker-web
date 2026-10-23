@@ -9,6 +9,7 @@ import { apiErrorMessage } from "@/lib/api-error-messages"
 import { getReviewClientComments, getReviewComments } from "@/lib/api"
 import type { ReviewAssetVersionItem, ReviewCommentResponse } from "@/lib/api"
 import { FormAlert } from "@/components/ui/form-alert"
+import { HelpTip } from "@/components/ui/help-tip"
 
 export type CompareScope = "left" | "right" | "both"
 
@@ -83,7 +84,16 @@ export default function CompareComments({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-        <span className="text-xs font-semibold text-muted-foreground">Comparing</span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-muted-foreground">Comparing</span>
+          <HelpTip
+            label="About comparing versions"
+            content={[
+              "Approximate sync — within about a tenth of a second, not frame-exact.",
+              "Picking whose comments to see changes no approval.",
+            ]}
+          />
+        </div>
         <div className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Whose comments">
           {(
             [
@@ -134,7 +144,7 @@ export default function CompareComments({
                     comment.resolvedAt && "opacity-70"
                   )}
                 >
-                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold">
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-semibold">
                     {v ? `v${v.versionNumber}` : "v?"}
                   </span>
                   {at !== null && (
@@ -149,16 +159,13 @@ export default function CompareComments({
                     </span>
                     {comment.body || "Drawing / attachment"}
                   </span>
-                  {comment.resolvedAt && <span className="shrink-0 text-[11px] text-muted-foreground">Resolved</span>}
+                  {comment.resolvedAt && <span className="shrink-0 text-xs text-muted-foreground">Resolved</span>}
                 </button>
               </li>
             )
           })
         )}
       </ul>
-      <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
-        Approximate sync — within about a tenth of a second, not frame-exact. Picking whose comments to see changes no approval.
-      </p>
     </div>
   )
 }

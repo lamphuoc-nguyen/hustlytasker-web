@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-import type { AnalyticsEntryResponse, ApiResponse } from "@/lib/api"
+import type { AccessPermissionView, AnalyticsEntryResponse, ApiResponse, MyAccessResponse } from "@/lib/api"
 import { ApiError, BILLING_FEATURE_NOT_IN_PLAN, getTeamAnalytics, listPayrollPeriods } from "@/lib/api"
 import * as analyticsClient from "@/lib/api/analytics"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
@@ -13,12 +13,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, getTeamAnalytics: vi.fn(), listPayrollPeriods: vi.fn() }
 })
 
+/** The caller's resolved access (WP3.E scope line); unknown unless a test sets it. */
+const viewer = { access: null as MyAccessResponse | null }
+
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => ({
     profile: { id: "p-1", name: "Velox Studio" },
     workspaceId: "ws-1",
     workspaceRole: "OWNER",
     workspaces: [],
+    access: viewer.access,
     selectWorkspace: () => {},
     switchToWorkspace: async () => {},
     loading: false,
@@ -27,11 +31,22 @@ vi.mock("@/lib/hooks/use-active-workspace", () => ({
   }),
 }))
 
+function workloadAccess(role: MyAccessResponse["role"], workload: AccessPermissionView): MyAccessResponse {
+  return {
+    role,
+    businessRole: role === "OWNER" ? "OWNER" : role === "ADMIN" ? "SUPERVISOR" : "EDITOR",
+    permissions: { VIEW_WORKLOAD: workload } as MyAccessResponse["permissions"],
+    managedProjectIds: [],
+    delegation: null,
+  }
+}
+
 function ok<T>(data: T): ApiResponse<T> {
   return { code: 200, message: "OK", data }
 }
 
 beforeEach(() => {
+  viewer.access = null
   vi.mocked(getTeamAnalytics).mockReset()
   resetPayrollPeriodsCache()
   vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(testPeriodList()))
@@ -57,9 +72,20 @@ describe("TeamPerformanceView — round A2 (penalty points, error logs and grade
     expect(screen.getByText(/6 completed tasks across 2 people/)).toBeInTheDocument()
     expect(getTeamAnalytics).toHaveBeenCalledWith("ws-1", undefined, { clientId: undefined, projectFolderId: undefined })
 
-    // Nothing to expand any more: the rows are not buttons and nothing mentions penalties, errors or ranks.
-    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+    // Nothing to expand any more: the rows are not buttons and nothing mentions penalties, errors or ranks. The one
+    // button is the title's (?).
+    expect(within(list).queryByRole("button")).not.toBeInTheDocument()
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["About Workload"])
     expect(document.body.textContent ?? "").not.toMatch(/penalt|error|rank|grade/i)
+  })
+
+  it("explains the page behind the title's (?)", async () => {
+    vi.mocked(getTeamAnalytics).mockResolvedValue(ok([]))
+    render(<TeamPerformanceView />)
+
+    const tip = await screen.findByRole("button", { name: "About Workload" })
+    expect(tip).toHaveAccessibleDescription("Completed tasks within your access and the selected project or sub project.")
+    expect(screen.getByText("Completed tasks within your access and the selected project or sub project.")).not.toBeVisible()
   })
 
   it("shows the empty state when nobody has completed a task", async () => {
@@ -69,6 +95,30 @@ describe("TeamPerformanceView — round A2 (penalty points, error logs and grade
 
     // Round C: the default scope is the newest open period.
     expect(await screen.findByText("No completed tasks in this period yet.")).toBeInTheDocument()
+  })
+
+  it("WP3.E: a Supervisor with no managed project reads why the list is short (one visible scope line)", async () => {
+    viewer.access = workloadAccess("ADMIN", { mode: "OWN", clientIds: [], source: "ROLE_DEFAULT" })
+    vi.mocked(getTeamAnalytics).mockResolvedValue(ok([]))
+    render(<TeamPerformanceView />)
+    expect(screen.getByText("Showing only your own tasks: no managed projects set")).toBeVisible()
+    expect(await screen.findByText("No completed tasks in this period yet.")).toBeInTheDocument()
+  })
+
+  it("WP3.E: the scope line follows the caller's Workload scope, and is absent while it isn't known", async () => {
+    vi.mocked(getTeamAnalytics).mockResolvedValue(ok([]))
+    viewer.access = workloadAccess("OWNER", { mode: "WORKSPACE", clientIds: [], source: "ROLE_DEFAULT" })
+    const { rerender } = render(<TeamPerformanceView />)
+    expect(screen.getByText("Your access covers the whole folder")).toBeInTheDocument()
+
+    viewer.access = workloadAccess("ADMIN", { mode: "PROJECTS", clientIds: [10], source: "ROLE_DEFAULT" })
+    rerender(<TeamPerformanceView />)
+    expect(screen.getByText("Showing only your managed projects")).toBeInTheDocument()
+
+    viewer.access = null
+    rerender(<TeamPerformanceView />)
+    expect(screen.queryByText(/^Showing only|^Your access covers/)).not.toBeInTheDocument()
+    await screen.findByText("No completed tasks in this period yet.")
   })
 
   it("points to the plans when team analytics are not in the plan", async () => {
@@ -126,15 +176,15 @@ describe("TeamPerformanceView — by payroll period (round C)", () => {
     await pick("All periods")
     await waitFor(() => expect(getTeamAnalytics).toHaveBeenLastCalledWith("ws-1", "all", { clientId: undefined, projectFolderId: undefined }))
     expect(await screen.findByText("Showing All periods")).toBeInTheDocument()
-    expect(await screen.findByRole("heading", { name: "This workspace" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "This folder" })).toBeInTheDocument()
   })
 
   it("covers the whole workspace while there is no period, and says so", async () => {
     vi.mocked(listPayrollPeriods).mockResolvedValue(okResponse(emptyPeriodList()))
     vi.mocked(getTeamAnalytics).mockResolvedValue(ok([]))
     render(<TeamPerformanceView />)
-    expect(await screen.findByText("Showing Whole workspace (no payroll period yet)")).toBeInTheDocument()
-    expect(await screen.findByText("No completed tasks in this workspace yet.")).toBeInTheDocument()
+    expect(await screen.findByText("Showing Whole folder (no payroll period yet)")).toBeInTheDocument()
+    expect(await screen.findByText("No completed tasks in this folder yet.")).toBeInTheDocument()
   })
 
   it("words a refused period (1603) in English", async () => {
@@ -146,7 +196,7 @@ describe("TeamPerformanceView — by payroll period (round C)", () => {
     await screen.findByText("Showing October 2026 · Open (default)")
     await pick(/August 2026/)
     expect(
-      await screen.findByText("This payroll period wasn't found in this workspace. Reload and pick another one.")
+      await screen.findByText("This payroll period wasn't found in this folder. Reload and pick another one.")
     ).toBeInTheDocument()
     expect(screen.queryByText("QA-backend-text")).not.toBeInTheDocument()
   })
