@@ -38,6 +38,38 @@ beforeEach(() => {
 })
 
 describe("workspace/team and source folder context", () => {
+  it("reports a missing folder endpoint instead of treating an existing team as absent, and recovers on retry", async () => {
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([teams[0]]))
+    vi.mocked(getProfileFolders).mockRejectedValue(new ApiError(404, "Not found", 404))
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.error).toMatch(/couldn't be loaded/)
+    expect(result.current.workspaces).toEqual([])
+    vi.mocked(getProfileFolders).mockResolvedValue(ok(folders.filter(folder => folder.profileId === "team-a")))
+    act(() => result.current.reload())
+    await waitFor(() => expect(result.current.profile?.id).toBe("team-a"))
+    expect(result.current.error).toBeNull()
+    expect(result.current.profileFolders.map(folder => folder.id)).toEqual(["oct", "sep"])
+  })
+  it("reports an access failure when every listed staff team is denied, without retaining cached folders", async () => {
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([teams[0]]))
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.workspaceId).toBe("oct"))
+    vi.mocked(getProfileFolders).mockRejectedValue(new ApiError(403, "Access denied"))
+    act(() => result.current.reload())
+    await waitFor(() => expect(result.current.workspaces).toEqual([]))
+    expect(result.current.error).toMatch(/couldn't be verified/)
+    expect(result.current.workspaceId).toBeNull()
+  })
+  it("keeps the genuine empty account state distinct from a folder loading failure", async () => {
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([]))
+    vi.mocked(getProfileFolders).mockClear()
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.error).toBeNull()
+    expect(result.current.profile).toBeNull()
+    expect(getProfileFolders).not.toHaveBeenCalled()
+  })
   it("Global View keeps only the selected team's folders and reads membership role from the server", async () => {
     const { result } = renderHook(useActiveWorkspace, { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
