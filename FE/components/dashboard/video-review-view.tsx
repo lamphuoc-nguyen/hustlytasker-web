@@ -3299,8 +3299,9 @@ export default function VideoReviewView({
       <input
         ref={fileInputRef}
         type="file"
-        // VX-E07: the first file may be a video or a PDF; a new version must be the same kind (the server says 1328).
-        accept={isPdf ? "application/pdf" : reviewAsset ? "video/*" : "video/*,application/pdf"}
+        // Only a video can be submitted here (uploadFileForTaskReview refuses anything else before a byte moves), so the
+        // picker no longer offers PDFs for a first file. An asset that is already a PDF keeps its own filter (VX-E07).
+        accept={isPdf ? "application/pdf" : "video/*"}
         className="hidden"
         onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
       />

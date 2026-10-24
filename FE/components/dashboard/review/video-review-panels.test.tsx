@@ -25,8 +25,8 @@ describe("EmptyState — the review page with nothing uploaded", () => {
 
     expect(screen.getByText("Drop your file here, or click to browse")).toBeVisible()
     const tip = screen.getByRole("button", { name: "About uploading for review" })
-    expect(tip).toHaveAccessibleDescription("Upload a video or PDF for review.")
-    expectOnlyInTip("Upload a video or PDF for review.")
+    expect(tip).toHaveAccessibleDescription("Upload a video for review.")
+    expectOnlyInTip("Upload a video for review.")
 
     // The zone opens the picker on a click; its (?) is a request to read, not to upload.
     fireEvent.click(tip)
@@ -38,11 +38,11 @@ describe("EmptyState — the review page with nothing uploaded", () => {
   it("keeps who may submit printed for everyone else — a permission line, not a description", () => {
     const { rerender } = render(<EmptyState canUpload={false} hasAssignee assigneeName="Mia" onPick={vi.fn()} />)
     expect(screen.getByText("Nothing submitted yet")).toBeVisible()
-    expect(screen.getByText("Only Mia can submit a video or PDF for this task.")).toBeVisible()
+    expect(screen.getByText("Only Mia can submit a video for this task.")).toBeVisible()
     expect(screen.queryByRole("button", { name: /About/ })).not.toBeInTheDocument()
 
     rerender(<EmptyState canUpload={false} hasAssignee={false} assigneeName={null} onPick={vi.fn()} />)
-    expect(screen.getByText("Assign this task to someone before a video or PDF can be submitted.")).toBeVisible()
+    expect(screen.getByText("Assign this task to someone before a video can be submitted.")).toBeVisible()
   })
 })
 
@@ -55,7 +55,7 @@ describe("EmptyState — Start still due (PLAN WP2.A, PLAN-REVIEW #4)", () => {
     expect(screen.getByText("Then drop your file here, or click to browse.")).toBeVisible()
     expect(screen.queryByText("Drop your file here, or click to browse")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
-      "Upload a video or PDF for review."
+      "Upload a video for review."
     )
     // Stated, not enforced: the server takes a file before Start.
     fireEvent.click(screen.getByRole("button", { name: "Browse files" }))
@@ -66,7 +66,7 @@ describe("EmptyState — Start still due (PLAN WP2.A, PLAN-REVIEW #4)", () => {
     render(<EmptyState canUpload hasAssignee assigneeName="Mia" onPick={vi.fn()} startDue earlyUploadMovesToOverdue />)
     expect(screen.getByText("Press Start first")).toBeVisible()
     expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
-      `Upload a video or PDF for review. ${EARLY_UPLOAD_HELP}`
+      `Upload a video for review. ${EARLY_UPLOAD_HELP}`
     )
     expectOnlyInTip(EARLY_UPLOAD_HELP)
   })
@@ -75,7 +75,7 @@ describe("EmptyState — Start still due (PLAN WP2.A, PLAN-REVIEW #4)", () => {
     render(<EmptyState canUpload hasAssignee assigneeName="Mia" onPick={vi.fn()} earlyUploadMovesToOverdue />)
     expect(screen.getByText("Drop your file here, or click to browse")).toBeVisible()
     expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
-      "Upload a video or PDF for review."
+      "Upload a video for review."
     )
   })
 

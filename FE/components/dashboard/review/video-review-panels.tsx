@@ -55,7 +55,7 @@ import { toast } from "@/components/ui/toast"
  * Assigned → Overdue, managers told. Uploading alone doesn't move it: Start pressed while the cut processes wins.
  */
 export const EARLY_UPLOAD_HELP = "A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
-const UPLOAD_KIND_HELP = "Upload a video or PDF for review."
+const UPLOAD_KIND_HELP = "Upload a video for review."
 
 export function EmptyState({
   canUpload,
@@ -126,8 +126,8 @@ export function EmptyState({
           {!canUpload && (
             <p className="mt-1 text-xs text-muted-foreground">
               {hasAssignee
-                ? `Only ${assigneeName ?? "the assignee"} can submit a video or PDF for this task.`
-                : "Assign this task to someone before a video or PDF can be submitted."}
+                ? `Only ${assigneeName ?? "the assignee"} can submit a video for this task.`
+                : "Assign this task to someone before a video can be submitted."}
             </p>
           )}
         </div>
