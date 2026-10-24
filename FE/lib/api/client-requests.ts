@@ -4,8 +4,9 @@
  * "submit a request" form: clients send requests through their share link,
  * the team accepts (creates a Task) or rejects them here.
  *
- * Every route requires ADMIN+ on the workspace. The list only ever returns
- * unresolved requests (NEW/REVIEWING) — accepted and rejected ones drop out.
+ * Every route requires ADMIN+ on the workspace. The list returns unresolved
+ * requests (NEW/REVIEWING) unless a `status` is asked for — `REJECTED` brings
+ * back the declined ones, which can still be accepted.
  * Accept/reject share one per-user hourly rate limit server-side.
  */
 
@@ -14,6 +15,7 @@ import type {
   ApiResponse,
   ClientRequestAcceptResponse,
   ClientRequestDetailResponse,
+  ClientRequestStatus,
   ClientRequestSummaryResponse,
   PageResponse,
   RejectClientRequestRequest,
@@ -23,12 +25,13 @@ function requestsPath(workspaceId: string): string {
   return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/client-requests`;
 }
 
-/** List a Workspace's unresolved client requests, paginated. */
+/** List a Workspace's unresolved client requests (or, with `status: "REJECTED"`, its declined ones), paginated. */
 export async function getClientRequests(
   workspaceId: string,
-  params: { page?: number; size?: number } = {},
+  params: { page?: number; size?: number; status?: ClientRequestStatus } = {},
 ): Promise<ApiResponse<PageResponse<ClientRequestSummaryResponse>>> {
   const search = new URLSearchParams();
+  if (params.status !== undefined) search.set("status", params.status);
   if (params.page !== undefined) search.set("page", String(params.page));
   if (params.size !== undefined) search.set("size", String(params.size));
   const qs = search.toString();

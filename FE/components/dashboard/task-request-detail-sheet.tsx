@@ -80,6 +80,8 @@ interface TaskRequestDetailSheetProps {
   clientName: string
   parentClientName: string | null
   busy: boolean
+  /** Off for a declined request: it can only be accepted from here. */
+  canDecline?: boolean
   onOpenChange: (open: boolean) => void
   onAccept: () => void
   onDecline: () => void
@@ -96,6 +98,7 @@ export default function TaskRequestDetailSheet({
   clientName,
   parentClientName,
   busy,
+  canDecline = true,
   onOpenChange,
   onAccept,
   onDecline,
@@ -210,10 +213,12 @@ export default function TaskRequestDetailSheet({
                       </TabsTrigger>
                     </TabsList>
                     <div className="flex items-center gap-1.5">
-                      <Button size="sm" variant="outline" disabled={busy} onClick={onDecline} className="gap-1">
-                        <X aria-hidden="true" />
-                        Decline
-                      </Button>
+                      {canDecline && (
+                        <Button size="sm" variant="outline" disabled={busy} onClick={onDecline} className="gap-1">
+                          <X aria-hidden="true" />
+                          Decline
+                        </Button>
+                      )}
                       <Button size="sm" disabled={busy} onClick={onAccept} className="gap-1">
                         <Check aria-hidden="true" />
                         Accept
@@ -251,6 +256,16 @@ export default function TaskRequestDetailSheet({
                       </div>
                     </EditableCard>
                   </div>
+
+                  {status === "REJECTED" && (
+                    <EditableCard title="Decline note">
+                      <LongText
+                        value={current?.rejectionNote}
+                        loading={loadingDetail}
+                        emptyLabel="No reason was given."
+                      />
+                    </EditableCard>
+                  )}
 
                   <EditableCard title="Notes">
                     <LongText value={current?.notes} loading={loadingDetail} emptyLabel="No notes." />
