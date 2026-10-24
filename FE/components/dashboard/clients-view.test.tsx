@@ -24,6 +24,12 @@ vi.mock("@/lib/hooks/use-active-workspace", () => ({
   }),
 }))
 
+const treeReload = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/hooks/use-client-tree", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/hooks/use-client-tree")>()),
+  useClientTree: () => ({ reload: treeReload }),
+}))
+
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return { ...actual, getClients: vi.fn(), deleteClient: vi.fn() }
@@ -52,6 +58,7 @@ const DELETE_HELP = "Move the selected clients to trash. They can be restored wi
 
 beforeEach(() => {
   vi.mocked(getClients).mockReset().mockResolvedValue(ok([NORTHWIND]))
+  treeReload.mockReset()
 })
 
 describe("ClientsView — help tips", () => {
@@ -92,5 +99,19 @@ describe("ClientsView — help tips", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }))
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }))
     await waitFor(() => expect(deleteClient).toHaveBeenCalledWith("ws-1", 7))
+  })
+
+  // BUG-S4-001: the Brands page's changes must reach the shared tree, or a new brand's own page says "Project not found".
+  it("reloads the shared client tree after a change made on this page", async () => {
+    vi.mocked(deleteClient).mockReset().mockResolvedValue(ok(null as never))
+    render(<ClientsView />)
+    await screen.findByText("Northwind")
+    expect(treeReload).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Select row" })[0])
+    await screen.findByText("1 brand selected")
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }))
+    await waitFor(() => expect(deleteClient).toHaveBeenCalledWith("ws-1", 7))
+    await waitFor(() => expect(treeReload).toHaveBeenCalled())
   })
 })
