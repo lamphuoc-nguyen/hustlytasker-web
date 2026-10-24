@@ -44,9 +44,10 @@ import ProjectLevelBoard from "@/components/dashboard/project-level-board"
 import FirstBrandCard from "@/components/dashboard/first-brand-card"
 import GettingStartedCard, { gettingStartedBoardId } from "@/components/dashboard/getting-started-card"
 
-const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"))
-const CalendarView = dynamic(() => import("@/components/dashboard/calendar-view"))
-const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports-view"))
+// A local boundary for the lazy views: without one, the first open suspends to the dashboard shell and blanks the whole page.
+const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"), { loading: () => <WorkspaceLoading /> })
+const CalendarView = dynamic(() => import("@/components/dashboard/calendar-view"), { loading: () => <WorkspaceLoading /> })
+const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports-view"), { loading: () => <WorkspaceLoading /> })
 const COLUMNS: ListColumn[] = ["sourceFolder", ...GLOBAL_LIST_COLUMNS]
 const VIEW_KEYS = { workload: "WORKLOAD", calendar: "CALENDAR", analytics: "ANALYTICS" } as const
 type View = "list" | "kanban" | "folders" | keyof typeof VIEW_KEYS
