@@ -658,6 +658,25 @@ describe("Several tasks pricing: the currency of the price and of the editor's p
     expect(storedDraft()?.data).toMatchObject({ clientCurrency: "USD", editorCurrency: "USD", wage: 0, usdText: "" })
   })
 
+  it("keeps a pay still being typed in the draft: a dangling separator is dropped, not the whole amount", async () => {
+    render(<Harness scope={PROJECT_12} />)
+
+    let dialog = await openSeveral()
+    fireEvent.change(amount(dialog, "Editor pay"), { target: { value: "750000," } })
+    expect(amount(dialog, "Editor pay")).toHaveValue("750.000,")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(storedDraft()?.data).toMatchObject({ editorCurrency: "VND", wage: 750000 })
+
+    dialog = await openSeveral()
+    expect(amount(dialog, "Editor pay")).toHaveValue("750.000")
+    await pickCurrency(dialog, "Editor pay currency", /US Dollar/)
+    fireEvent.change(amount(dialog, "Editor pay"), { target: { value: "40." } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(storedDraft()?.data).toMatchObject({ editorCurrency: "USD", wage: 40 })
+  })
+
   it("creates with the price and the pay in other currencies: the four fields the server converts, none of the old", async () => {
     writeCreateTaskDraft(
       severalKey(),

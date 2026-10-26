@@ -207,6 +207,15 @@ function pricingFromDraft(draft: SeveralTasksDraft): PricingValue {
   }
 }
 
+/**
+ * The pay as a draft keeps it (a number, in editorCurrency). A separator still being typed — "750.000," before the
+ * dong's decimals, "40." before the cents — is dropped rather than the whole amount: read as is, it isn't an amount
+ * yet, and the draft would keep 0. (Creating stays strict: `pricingRequest` refuses it, as the Pricing cell does.)
+ */
+function draftPay(pricing: PricingValue): number {
+  return readPricingAmount(pricing.editorPayText.replace(/[.,]$/, ""), pricing.editorCurrency) ?? 0
+}
+
 function plainText(html: string): string {
   if (typeof window === "undefined") return html
   const doc = new DOMParser().parseFromString(html, "text/html")
@@ -286,7 +295,7 @@ function BulkCreateForm({
       payrollPeriodId,
       assigneeId,
       usdText: pricing.clientPriceText,
-      wage: readPricingAmount(pricing.editorPayText, pricing.editorCurrency) ?? 0,
+      wage: draftPay(pricing),
       clientCurrency: pricing.clientCurrency,
       editorCurrency: pricing.editorCurrency,
       resourceItems,
