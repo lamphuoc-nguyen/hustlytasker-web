@@ -2,6 +2,7 @@ import { ApiError, createClient } from "@/lib/api"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { createTasks, type SharedTaskFields } from "@/components/dashboard/create-task/create-task-request"
+import { INVALID_AMOUNT, pricingRequest, wizardPricing } from "@/components/dashboard/create-task/pricing-values"
 import {
   getVideoNames,
   type CreateTaskFormData,
@@ -13,7 +14,9 @@ import {
  * Manager → `managerId`, Period → `payrollPeriodId`, Editor → `assigneeId`, Notes → `notesEn`, Collect file →
  * `collectFilesLink`, and the links inside the create call — Raw footage → `links.linkRaw`, B-rolls →
  * `links.linkBroll`, Submit file → `links.submissionFolder`, References → `links.referenceLink`, Script →
- * `links.scriptLink`. Nothing goes to `fileLink`: that is the Delivery folder, empty at creation ([ADD-02] b).
+ * `links.scriptLink`. Nothing goes to `fileLink`: that is the Delivery folder, empty at creation ([ADD-02] b). The price
+ * and the pay go as "Create several tasks" sends them (`pricingRequest`): `jobPriceUSD` / `wageVND` for dollars and dong,
+ * the four currency fields for any other pair.
  */
 export function wizardTaskFields(form: CreateTaskFormData, clientId: number | undefined): SharedTaskFields {
   return {
@@ -24,8 +27,7 @@ export function wizardTaskFields(form: CreateTaskFormData, clientId: number | un
     deadline: form.deadline ? `${form.deadline}T00:00:00` : undefined,
     type: form.taskType,
     kind: form.kind,
-    jobPriceUSD: form.jobPriceUsd ? Number(form.jobPriceUsd) : undefined,
-    wageVND: form.editorRewardVnd ? Number(form.editorRewardVnd) : undefined,
+    ...pricingRequest(wizardPricing(form)),
     notesEn: form.notes ? sanitizeNotesHtml(form.notes) : undefined,
     collectFilesLink: form.collectedFile,
     links: {
@@ -65,6 +67,8 @@ export async function submitTaskWizard(
   if (!workspaceId) return "No active folder."
   const videoNames = getVideoNames(form.videoNames, form.kind)
   if (videoNames.length === 0) return form.kind === "PARENT" ? "Name the deliverable." : "Add at least one name."
+  // An amount that can't be read stops the create before anything (a new client included) is made.
+  if (!pricingRequest(wizardPricing(form))) return INVALID_AMOUNT
 
   let clientId: number | undefined
   if (form.client?.kind === "existing") {

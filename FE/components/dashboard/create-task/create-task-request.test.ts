@@ -1,12 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/lib/api/client"
-import { bulkUpdateTasks, createTask, createTaskBatch, setTaskTags } from "@/lib/api"
-import type { ApiResponse, BulkTaskLinks, CreateTaskRequest } from "@/lib/api"
+import { bulkUpdateTasks, createClient, createTask, createTaskBatch, setTaskTags } from "@/lib/api"
+import type { ApiResponse, BulkTaskLinks, CreateTaskRequest, ExchangeRates } from "@/lib/api"
+import { formatMoney } from "@/lib/currency"
+import { displayAmount, payVnd, quoteVnd, readPricingAmount } from "@/lib/pricing-amount"
 import { parseTaskReferences, parseTaskResources } from "@/lib/task-resources"
 import { createTaskRequest, createTasks } from "@/components/dashboard/create-task/create-task-request"
 import { createTasksInScope } from "@/components/dashboard/create-task/new-task-menu"
 import { submitTaskWizard, wizardTaskFields } from "@/components/dashboard/create-task/submit-wizard"
+import {
+  DEFAULT_PRICING,
+  INVALID_AMOUNT,
+  pricingRequest,
+  type PricingValue,
+} from "@/components/dashboard/create-task/pricing-values"
 import { emptyCreateTaskForm, type CreateTaskFormData } from "@/components/dashboard/create-task/types"
 
 // QA VQ-16 — the web half of the create round trip: wizard / "Several tasks" fields → the ONE create request → a fake
@@ -170,6 +178,7 @@ function leaves(value: unknown): unknown[] {
 beforeEach(() => {
   vi.mocked(createTask).mockReset()
   vi.mocked(createTaskBatch).mockReset()
+  vi.mocked(createClient).mockReset()
   vi.mocked(bulkUpdateTasks).mockReset()
   vi.mocked(setTaskTags).mockReset()
 })
@@ -384,5 +393,135 @@ describe("payroll period on create (round C)", () => {
     expect(fields.payrollPeriodId).toBe("pp-oct")
     expect(createTaskRequest("QA-one", fields).payrollPeriodId).toBe("pp-oct")
     expect(createTaskRequest("QA-one", { payrollPeriodId: "  " }).payrollPeriodId).toBeUndefined()
+  })
+})
+
+describe("the currency of the price and the pay on create (bulk-create currency)", () => {
+  const CURRENCY_PRICING = { clientCurrency: "EUR", clientPrice: 1250.5, editorCurrency: "AUD", editorAmount: 40.5 }
+  const OLD_KEYS = ["jobPriceUSD", "wageVND", "value", "exchangeRate"]
+
+  it("\"Several tasks\": the four fields go on the single call and on every batch row, and none of the old ones", async () => {
+    fakeServer()
+    await createTasksInScope("ws-1", { clientId: 12 }, { kind: "MEDIA", titles: ["QA-one"], extras: CURRENCY_PRICING })
+    const single = vi.mocked(createTask).mock.calls[0][1]
+    expect(single).toMatchObject({ title: "QA-one", ...CURRENCY_PRICING })
+    for (const key of OLD_KEYS) expect(single[key as keyof CreateTaskRequest]).toBeUndefined()
+
+    await createTasksInScope("ws-1", { clientId: 12 }, { kind: "MEDIA", titles: ["QA-one", "QA-two"], extras: CURRENCY_PRICING })
+    const { rows } = vi.mocked(createTaskBatch).mock.calls[0][1]
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(row).toMatchObject(CURRENCY_PRICING)
+      for (const key of OLD_KEYS) expect(row[key as keyof CreateTaskRequest]).toBeUndefined()
+    }
+  })
+
+  it("dollars and dong keep the old body: no currency key is even in the JSON", () => {
+    const body = createTaskRequest("QA-one", { ...pricingRequest({ ...DEFAULT_PRICING, clientPriceText: "150", editorPayText: "900.000" }) })
+    const json = JSON.parse(JSON.stringify(body))
+    expect(json).toEqual({ title: "QA-one", jobPriceUSD: 150, wageVND: 900000 })
+  })
+
+  it("the wizard sends the currencies picked in its Finance step", async () => {
+    fakeServer()
+    const form = { ...FULL_FORM, clientCurrency: "EUR", jobPriceUsd: "1,250.5", editorCurrency: "AUD", editorRewardVnd: "40.5" }
+    expect(await submitTaskWizard("ws-1", form)).toBeNull()
+    const body = vi.mocked(createTask).mock.calls[0][1]
+    expect(body).toEqual({ title: "QA-one", ...EXPECTED_REQUEST, jobPriceUSD: undefined, wageVND: undefined, ...CURRENCY_PRICING })
+    expect(body.jobPriceUSD).toBeUndefined()
+    expect(body.wageVND).toBeUndefined()
+  })
+
+  it("the wizard refuses an amount it can't read before it creates anything — a new client included", async () => {
+    const message = await submitTaskWizard("ws-1", {
+      ...FULL_FORM,
+      client: { kind: "new", name: "QA-New-Client" },
+      jobPriceUsd: "150.",
+    })
+    expect(message).toBe(INVALID_AMOUNT)
+    expect(createClient).not.toHaveBeenCalled()
+    expect(createTask).not.toHaveBeenCalled()
+    expect(createTaskBatch).not.toHaveBeenCalled()
+  })
+
+  it("a currency the server refuses (1511) is explained in English", async () => {
+    vi.mocked(createTask).mockRejectedValue(new ApiError(400, "Đơn vị tiền tệ không được hỗ trợ", 1511))
+    const result = await createTasksInScope("ws-1", { clientId: 12 }, { kind: "MEDIA", titles: ["QA-one"], extras: CURRENCY_PRICING })
+    expect(result).toEqual({
+      error: "This currency isn't supported. Pick VND, USD, AUD, CAD, SGD, HKD, NZD, EUR, GBP or CNY.",
+    })
+  })
+})
+
+describe("pricing round trip: what the form previews is what is stored, and what the Pricing cell then shows", () => {
+  const VND_PER: Record<string, number> = { VND: 1, USD: 26000, AUD: 17000, EUR: 28000, GBP: 33000 }
+  const RATES: ExchangeRates = {
+    rates: Object.entries(VND_PER).map(([code, vnd]) => ({ code, name: code, symbol: code, vnd })),
+    asOf: "2026-10-26T00:00:00Z",
+    live: true,
+  }
+  const round = (x: number, dp: number) => Math.round(x * 10 ** dp) / 10 ** dp
+
+  /** The money columns a created task holds, the way the API stores them (TaskCreateMapper / TaskPricingConversion). */
+  interface StoredMoney {
+    clientCurrency: string
+    clientPrice: number
+    jobPriceUSD: number
+    exchangeRate: number
+    editorCurrency: string
+    editorAmount: number
+    wageVND: number
+  }
+
+  function storeMoney(row: CreateTaskRequest): StoredMoney {
+    const exchangeRate = VND_PER.USD
+    const currencyPricing = [row.clientCurrency, row.clientPrice, row.editorCurrency, row.editorAmount].some((v) => v != null)
+    if (!currencyPricing) {
+      // The old path: dollars and dong as sent.
+      const jobPriceUSD = row.jobPriceUSD ?? 0
+      const wageVND = row.wageVND ?? 0
+      return { clientCurrency: "USD", clientPrice: jobPriceUSD, jobPriceUSD, exchangeRate, editorCurrency: "VND", editorAmount: wageVND, wageVND }
+    }
+    const clientCurrency = row.clientCurrency ?? "USD"
+    const clientPrice = round(row.clientPrice ?? 0, 2)
+    const editorCurrency = row.editorCurrency ?? "VND"
+    const editorAmount = round(row.editorAmount ?? 0, 2)
+    const jobPriceUSD = clientCurrency === "USD" ? clientPrice : round((clientPrice * VND_PER[clientCurrency]) / exchangeRate, 2)
+    const wageVND = round(editorCurrency === "VND" ? editorAmount : editorAmount * VND_PER[editorCurrency], 0)
+    return { clientCurrency, clientPrice, jobPriceUSD, exchangeRate, editorCurrency, editorAmount, wageVND }
+  }
+
+  it.each<[string, PricingValue]>([
+    ["dollars and dong (the old body)", { clientCurrency: "USD", clientPriceText: "1,250.5", editorCurrency: "VND", editorPayText: "750.000" }],
+    ["euros and Australian dollars", { clientCurrency: "EUR", clientPriceText: "1,250.5", editorCurrency: "AUD", editorPayText: "40.5" }],
+    ["a dong price and a dollar pay", { clientCurrency: "VND", clientPriceText: "2.600.000,5", editorCurrency: "USD", editorPayText: "40" }],
+    ["pounds and dong", { clientCurrency: "GBP", clientPriceText: "99.99", editorCurrency: "VND", editorPayText: "1.500.000" }],
+  ])("%s", async (_name, typed) => {
+    const stored: StoredMoney[] = []
+    vi.mocked(createTaskBatch).mockImplementation(async (_ws, body) => {
+      body.rows.forEach((row) => stored.push(storeMoney(row)))
+      return ok({ count: body.rows.length, taskIds: body.rows.map((_, i) => `task-${i + 1}`), skipped: null }) as never
+    })
+
+    const price = pricingRequest(typed)
+    expect(price).not.toBeNull()
+    await createTasksInScope("ws-1", { clientId: 12 }, { kind: "MEDIA", titles: ["QA-one", "QA-two"], extras: { ...price } })
+
+    expect(stored).toHaveLength(2)
+    const clientPrice = readPricingAmount(typed.clientPriceText, typed.clientCurrency) ?? NaN
+    const editorAmount = readPricingAmount(typed.editorPayText, typed.editorCurrency) ?? NaN
+    for (const task of stored) {
+      // The amounts and currencies come back as typed, so the cell's popover opens on exactly what was typed.
+      expect(task.clientCurrency).toBe(typed.clientCurrency)
+      expect(task.editorCurrency).toBe(typed.editorCurrency)
+      expect(displayAmount(task.clientPrice, task.clientCurrency)).toBe(typed.clientPriceText)
+      expect(displayAmount(task.editorAmount, task.editorCurrency)).toBe(typed.editorPayText)
+      // What the form previewed as Revenue and as the pay in dong is what is stored.
+      expect(task.jobPriceUSD * task.exchangeRate).toBeCloseTo(quoteVnd(clientPrice, typed.clientCurrency, RATES) ?? NaN, 6)
+      expect(task.wageVND).toBe(Math.round(payVnd(editorAmount, typed.editorCurrency, RATES) ?? NaN))
+      // And the cell's summary reads in the currencies picked at create, the dong as "1.500.000 đ".
+      expect(formatMoney(task.clientPrice, task.clientCurrency)).not.toContain("₫")
+      expect(formatMoney(task.editorAmount, task.editorCurrency)).not.toContain("₫")
+    }
   })
 })
