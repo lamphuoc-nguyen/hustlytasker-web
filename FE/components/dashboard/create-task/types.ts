@@ -24,8 +24,14 @@ export interface CreateTaskFormData {
   deadline: string
   assigneeId: string
   videoNames: string
+  /** The client price as typed, in clientCurrency (the name is kept so older drafts still restore). */
   jobPriceUsd: string
+  /** The editor pay as typed, in editorCurrency (the name is kept so older drafts still restore). */
   editorRewardVnd: string
+  /** A billing currency code — what the client price is in. */
+  clientCurrency: string
+  /** A billing currency code — what the editor pay is in. */
+  editorCurrency: string
   rawFootage: string
   collectedFile: string
   bRolls: string
@@ -46,6 +52,8 @@ export const emptyCreateTaskForm: CreateTaskFormData = {
   videoNames: "",
   jobPriceUsd: "",
   editorRewardVnd: "",
+  clientCurrency: "USD",
+  editorCurrency: "VND",
   rawFootage: "",
   collectedFile: "",
   bRolls: "",

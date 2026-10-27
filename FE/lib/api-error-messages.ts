@@ -120,6 +120,8 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1355: "Calculate bonuses first. That locks the period.",
   1357: "This period has recorded payments, or another period's adjustment points at it. Revert those first.",
   1512: "Payouts can't be made in this currency. Pick VND, USD, AUD, CAD, SGD, HKD, NZD, EUR, GBP or CNY.",
+  // A task's price or pay in a currency the server doesn't bill in (the Pricing cell, and pricing at create)
+  1511: "This currency isn't supported. Pick VND, USD, AUD, CAD, SGD, HKD, NZD, EUR, GBP or CNY.",
 
   // Access and limits the payroll and task-period screens can now meet
   1102: "Only the agency's Owner or Admins can do this.",

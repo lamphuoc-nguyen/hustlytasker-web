@@ -718,6 +718,16 @@ export interface CreateTaskRequest {
   jobPriceUSD?: number;
   wageVND?: number;
   exchangeRate?: number;
+  /**
+   * The client price and the editor pay in their own billing currencies (VND, USD, AUD, CAD, SGD, HKD, NZD, EUR, GBP or
+   * CNY; else 1511) — the fields of `UpdateTaskPricingRequest`, converted by the server at its current rate as the
+   * Pricing cell's are. Never with jobPriceUSD/wageVND/value/exchangeRate (the server refuses the mix). Absent currency =
+   * USD (client) / VND (editor), absent amount = 0.
+   */
+  clientCurrency?: string;
+  clientPrice?: number;
+  editorCurrency?: string;
+  editorAmount?: number;
   references?: string;
   resources?: string;
   notesVi?: string;

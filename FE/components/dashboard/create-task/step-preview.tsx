@@ -4,9 +4,10 @@ import { useState } from "react"
 import { ChevronDown } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { formatVnd } from "@/lib/currency"
+import { formatMoney, formatVnd } from "@/lib/currency"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
-import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
+import { useExchangeRates } from "@/lib/hooks/use-exchange-rates"
+import { quoteVnd, readPricingAmount } from "@/lib/pricing-amount"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { getVideoNames, type CreateTaskFormData } from "@/components/dashboard/create-task/types"
 import { taskKindOption } from "@/components/dashboard/create-task/task-kinds"
@@ -17,8 +18,6 @@ interface StepPreviewProps {
   /** Payroll period round C — the period the task(s) will be created in ("No period" when none is open). */
   periodLabel?: string
 }
-
-const usdFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 })
 
 export function Pill({ children }: { children: React.ReactNode }) {
   return (
@@ -73,10 +72,12 @@ export default function StepPreview({ form, members, periodLabel }: StepPreviewP
   const manager = form.managerId ? members.find((m) => m.userId === form.managerId) : undefined
   const videoNames = getVideoNames(form.videoNames, form.kind)
   const kind = taskKindOption(form.kind)
-  const jobPriceUsd = Number(form.jobPriceUsd) || 0
-  const editorRewardVnd = Number(form.editorRewardVnd) || 0
-  const usdRate = vndPerUnit(useExchangeRates(), "USD")
-  const revenueVnd = jobPriceUsd * (usdRate ?? 0) - editorRewardVnd
+  // The amounts as typed in step 3 (grouped the way their currency is written); "—" for one that can't be read.
+  const clientPrice = readPricingAmount(form.jobPriceUsd, form.clientCurrency)
+  const editorPay = readPricingAmount(form.editorRewardVnd, form.editorCurrency)
+  // Revenue is what the client pays, in dong at today's rates — the same figure as step 3 and "Create several tasks".
+  const rates = useExchangeRates()
+  const revenueVnd = clientPrice != null ? quoteVnd(clientPrice, form.clientCurrency, rates) : null
 
   return (
     <div className="flex flex-col gap-3">
@@ -110,10 +111,10 @@ export default function StepPreview({ form, members, periodLabel }: StepPreviewP
 
       <Section title="Finance" defaultOpen>
         <div className="grid grid-cols-2 gap-3">
-          <PreviewRow label="Task price" value={`$ ${usdFormatter.format(jobPriceUsd)}`} />
-          <PreviewRow label="Editor reward" value={formatVnd(editorRewardVnd)} />
+          <PreviewRow label="Client price" value={clientPrice != null ? formatMoney(clientPrice, form.clientCurrency) : ""} />
+          <PreviewRow label="Editor pay" value={editorPay != null ? formatMoney(editorPay, form.editorCurrency) : ""} />
         </div>
-        <PreviewRow label="Revenue" value={formatVnd(revenueVnd)} />
+        <PreviewRow label="Revenue" value={revenueVnd != null ? formatVnd(revenueVnd) : ""} />
       </Section>
 
       <Section title="Assets" defaultOpen>

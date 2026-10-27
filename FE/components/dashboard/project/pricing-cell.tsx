@@ -4,8 +4,9 @@ import { useState } from "react"
 import { Loader2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { billingCurrency, formatMoney, formatVnd, formatVndRate, groupAmount, parseAmount } from "@/lib/currency"
+import { billingCurrency, formatMoney, formatVnd, formatVndRate } from "@/lib/currency"
 import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
+import { displayAmount, groupPricingAmount, payVnd, quoteVnd, readPricingAmount } from "@/lib/pricing-amount"
 import { CurrencySelect } from "@/components/dashboard/currency-select"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -32,23 +33,6 @@ interface PricingCellProps {
 }
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null)
-
-// A currency-only edit must preserve the numeric amount, including cents when switching to dong.
-// Dong uses dots for grouping and a comma for decimals; the other billing currencies use the reverse.
-function displayAmount(amount: number, code: string): string {
-  if (!amount || !Number.isFinite(amount)) return ""
-  return new Intl.NumberFormat(code === "VND" ? "vi-VN" : "en-US", { maximumFractionDigits: 2 }).format(amount)
-}
-
-function groupPricingAmount(text: string, code: string): string {
-  if (code !== "VND") return groupAmount(text, code)
-  return groupAmount(text.replaceAll(".", "").replace(",", "."), "USD")
-    .replaceAll(",", "_").replace(".", ",").replaceAll("_", ".")
-}
-
-function readPricingAmount(text: string, code: string): number | null {
-  return code === "VND" ? parseAmount(text.replaceAll(".", "").replace(",", "."), "USD") : parseAmount(text, code)
-}
 
 /** One amount with its currency: the picker (dong, dollars, the rest) and the field, grouped as you type. */
 function MoneyField({
@@ -173,19 +157,15 @@ export default function PricingCell({
   // ---- the edit popover: the same arithmetic the server does, so the preview is what gets saved ----
   const draftPrice = priceValue
   const draftPay = payValue
-  const usdLive = vndPerUnit(rates, "USD")
-  const clientRate = vndPerUnit(rates, currency)
-  const payRate = vndPerUnit(rates, payCurrency)
-  // An unchanged quote keeps the rate it was converted at; a new one converts at today's rate.
+  // An unchanged quote keeps the rate it was converted at; a new one converts at today's rate (lib/pricing-amount —
+  // the same arithmetic the create forms preview with).
   const sameQuote = hasPrice && currency === clientCurrency && draftPrice === clientPrice
   const draftRevenueVnd =
     draftPrice == null
       ? null
       : sameQuote && storedRevenueVnd != null
         ? storedRevenueVnd
-        : clientRate != null && usdLive != null
-          ? (currency === "USD" ? draftPrice : Math.round((draftPrice * clientRate * 100) / usdLive) / 100) * usdLive
-          : null
+        : quoteVnd(draftPrice, currency, rates)
   const samePay = hasPay && payCurrency === editorCurrency && draftPay === editorAmount
   const draftPayVnd =
     draftPay == null
@@ -194,9 +174,7 @@ export default function PricingCell({
         ? draftPay
         : samePay && editorVND != null
           ? editorVND
-          : payRate != null
-            ? Math.round(draftPay * payRate)
-            : null
+          : payVnd(draftPay, payCurrency, rates)
   const draftProfit = draftRevenueVnd != null && draftPayVnd != null ? draftRevenueVnd - draftPayVnd : null
   const share = draftRevenueVnd != null && draftPayVnd != null ? percent(draftPayVnd, draftRevenueVnd) : null
   const overBudget = draftProfit != null && draftProfit < 0
