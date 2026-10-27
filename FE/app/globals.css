@@ -179,11 +179,11 @@
      every surface and its text stand out from the page. */
   --background: #000000;
   /* Owner 2026-10-27: text a step brighter on the darker surfaces so it reads clearly. */
-  --foreground: #e2dfd6;
+  --foreground: #f2f0ea;
   /* Owner 2026-10-27: task rows and cards sit just above the sidebar (#0e0e0d), well below the old #171816, so they no
      longer stand out harshly from the black page. */
   --card: #131312;
-  --card-foreground: #e2dfd6;
+  --card-foreground: #f2f0ea;
   --popover: #262624;
   --popover-foreground: #e5e5e2;
   --primary: #b7f34a;
@@ -194,7 +194,7 @@
   --secondary: #3a3935;
   --secondary-foreground: #e5e5e2;
   --muted: #262624;
-  --muted-foreground: #b7b5a9;
+  --muted-foreground: #cfccc2;
   --accent: #30302e;
   --accent-foreground: #f5f4ee;
   /* red-400, not red-500: red text on its own 20% tint (destructive buttons) was 3.8:1; #f87171 is 4.7:1. */
@@ -213,11 +213,11 @@
   /* Owner 2026-10-27: the sidebar is black too, a few steps above the #000 page so the two levels still read apart; the
      selected/hover row is lifted to the card-and-up greys so it shows on the near-black. */
   --sidebar: #0e0e0d;
-  --sidebar-foreground: #e2dfd6;
+  --sidebar-foreground: #f2f0ea;
   --sidebar-primary: #343434;
   --sidebar-primary-foreground: #fbfbfb;
   --sidebar-accent: #262624;
-  --sidebar-accent-foreground: #e2dfd6;
+  --sidebar-accent-foreground: #f2f0ea;
   --sidebar-border: #55544c;
   --sidebar-ring: #b7f34a;
   --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);

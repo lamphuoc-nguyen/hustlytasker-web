@@ -57,13 +57,13 @@ const PALETTE: Record<string, string> = {
 
 const TOKENS: Record<string, { light: string; dark: string }> = {
   background: { light: "#f2f1eb", dark: "#000000" },
-  foreground: { light: "#191a17", dark: "#e2dfd6" },
+  foreground: { light: "#191a17", dark: "#f2f0ea" },
   card: { light: "#faf9f4", dark: "#131312" },
   popover: { light: "#ffffff", dark: "#262624" },
   primary: { light: "#b7f34a", dark: "#b7f34a" },
   "primary-ink": { light: "#3f6212", dark: "#b7f34a" },
   muted: { light: "#e7e5e4", dark: "#262624" },
-  "muted-foreground": { light: "#656760", dark: "#b7b5a9" },
+  "muted-foreground": { light: "#656760", dark: "#cfccc2" },
 }
 
 type Theme = "light" | "dark"

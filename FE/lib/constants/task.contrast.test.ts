@@ -91,7 +91,7 @@ const TOKENS: Record<string, { light: string; dark: string }> = {
   secondary: { light: "#dedbd0", dark: "#3a3935" },
   "secondary-foreground": { light: "#171816", dark: "#e5e5e2" },
   muted: { light: "#e7e5e4", dark: "#262624" },
-  "muted-foreground": { light: "#656760", dark: "#b7b5a9" },
+  "muted-foreground": { light: "#656760", dark: "#cfccc2" },
   destructive: { light: "#b91c1c", dark: "#f87171" },
   "destructive-foreground": { light: "#ffffff", dark: "#171816" },
   input: { light: "#e5e5e5", dark: "#52514a" },
