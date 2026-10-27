@@ -37,7 +37,7 @@ export default function AppShell({
 }) {
   if (sidebarPlacement === "below-navbar") {
     return (
-      <div className="flex min-h-dvh flex-col bg-muted/30">
+      <div className="flex min-h-dvh flex-col bg-muted/30 dark:bg-background">
         {banner}
         {navbar}
         <div className="flex min-w-0 flex-1">
@@ -50,7 +50,7 @@ export default function AppShell({
   }
 
   return (
-    <div className="flex min-h-dvh bg-muted/30">
+    <div className="flex min-h-dvh bg-muted/30 dark:bg-background">
       {sidebar}
       <div className="flex min-w-0 flex-1 flex-col">
         {banner}

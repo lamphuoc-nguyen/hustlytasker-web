@@ -18,7 +18,7 @@ import { Spinner } from "@/components/ui/spinner"
 export function GuestFrame({ brand, children }: { brand?: ShareContentBrand | null; children: React.ReactNode }) {
   const branded = !!brand?.showAgencyBranding && !!brand.agencyName
   return (
-    <div className="flex min-h-dvh flex-col bg-muted/30" style={accentVariables(brand?.accent) ?? undefined}>
+    <div className="flex min-h-dvh flex-col bg-muted/30 dark:bg-background" style={accentVariables(brand?.accent) ?? undefined}>
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-4 sm:px-6">
         {branded ? (
           <span className="flex min-w-0 items-center gap-2">

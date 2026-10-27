@@ -23,7 +23,7 @@ export default function PortalGate() {
 
   if (!locked) {
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-muted/30 p-6">
+      <main className="flex min-h-dvh items-center justify-center bg-muted/30 p-6 dark:bg-background">
         <div className="flex w-full max-w-md flex-col items-center gap-3 rounded-xl border border-border bg-card p-8 text-center">
           <span className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <LinkIcon className="size-5" />
@@ -38,7 +38,7 @@ export default function PortalGate() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-muted/30 p-6">
+    <main className="flex min-h-dvh items-center justify-center bg-muted/30 p-6 dark:bg-background">
       <form
         onSubmit={(e) => {
           e.preventDefault()
