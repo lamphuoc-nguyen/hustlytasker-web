@@ -65,7 +65,7 @@ export default function DashboardNavbar({
   // Timeliner's "Notification log": what went out to the team (admins).
   const [logOpen, setLogOpen] = useState(false)
   // VX-E02: the getting-started chip is for people who can do the steps (agency owners/admins).
-  const { profile, workspaceId, workspaceRole } = useActiveWorkspace()
+  const { profile, profileFolders, workspaceId, workspaceRole } = useActiveWorkspace()
   const roleView = useTopBarRole()
   const canSetUp = profile?.role === "OWNER" || profile?.role === "ADMIN"
   const isManager = canManageWorkspace(workspaceRole)
@@ -179,7 +179,10 @@ export default function DashboardNavbar({
               open={logOpen}
               onOpenChange={setLogOpen}
               workspaceId={workspaceId}
-              workspaceName={profile?.name ?? null}
+              // QA S6 (BUG-S6-007): the FOLDER's name. The log is folder-scoped
+              // (/workspaces/{id}/notification-log) but the AGENCY's name was passed here, so its description read
+              // "What Velox Agency told the team…" over one folder's entries.
+              workspaceName={profileFolders.find((f) => f.id === workspaceId)?.name ?? null}
               profileId={profile?.id ?? null}
             />
           )}

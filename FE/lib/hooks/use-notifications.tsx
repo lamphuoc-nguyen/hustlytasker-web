@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 
 import {
-  ApiError,
   archiveNotification,
   getNotifications,
   getUnreadNotificationCount,
@@ -11,6 +10,9 @@ import {
   markNotificationRead,
 } from "@/lib/api"
 import type { NotificationResponse } from "@/lib/api"
+// QA S5 (BUG-S5-007 family): English only — the backend's own text is Vietnamese ("Không có quyền truy cập"),
+// which reached the bell's toasts straight from `err.message`.
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { toast } from "@/components/ui/toast"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePolling } from "@/lib/hooks/use-polling"
@@ -80,7 +82,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
           items: [],
           unreadCount: 0,
           loading: false,
-          error: err instanceof ApiError ? err.message : "Failed to load notifications.",
+          error: apiErrorMessage(err, "Failed to load notifications."),
         })
       }
     }
@@ -123,7 +125,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       toast.add({
         type: "error",
         title: "Couldn't mark that as read",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }, [])
@@ -140,7 +142,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       toast.add({
         type: "error",
         title: "Couldn't mark everything as read",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }, [])
@@ -162,7 +164,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       toast.add({
         type: "error",
         title: "Couldn't archive that",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
     }
   }, [])

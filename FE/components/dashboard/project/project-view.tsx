@@ -24,7 +24,7 @@ import {
   UsersRound,
 } from "lucide-react"
 
-import { canEdit, canManageWorkspace, canSeeView, canWritePayroll } from "@/lib/access"
+import { canEdit, canManageWorkspace, canSeeMoney, canSeeView, canWritePayroll } from "@/lib/access"
 import {
   ApiError,
   assignTask,
@@ -75,7 +75,7 @@ import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { useLastProject } from "@/lib/hooks/use-last-project"
 import { useStoredPreference } from "@/lib/hooks/use-stored-preference"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
-import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { htmlToPlainText } from "@/lib/rich-text"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import type { TaskColumn } from "@/lib/task-status"
@@ -185,8 +185,7 @@ type View = ProjectViewName
 /** First ~140 characters of the brief as plain text, for the card. */
 function briefPreview(html: string | null) {
   if (!html) return null
-  const doc = new DOMParser().parseFromString(sanitizeNotesHtml(html), "text/html")
-  const text = (doc.body.textContent ?? "").replace(/\s+/g, " ").trim()
+  const text = htmlToPlainText(html, { singleLine: true })
   return text.length > 140 ? `${text.slice(0, 140)}…` : text || null
 }
 
@@ -1351,6 +1350,7 @@ export default function ProjectView({
             media={media}
             columns={columns}
             canManage={isWorkspaceAdmin}
+            canViewMoneyOf={(task) => canSeeMoney(access, task.clientId ?? undefined)}
             selected={selected}
             onSelectedChange={setSelected}
             onOpen={openTask}

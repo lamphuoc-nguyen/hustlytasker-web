@@ -5,6 +5,7 @@ import { Check, Folder, LayoutGrid, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { ApiError, getClientRequest } from "@/lib/api"
+import { decodePortalText } from "@/lib/portal-text"
 import type { ClientRequestDetailResponse, ClientRequestStatus, ClientRequestSummaryResponse } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -40,7 +41,8 @@ const URL_PATTERN = /^https?:\/\/\S+$/i
 
 /** A single http(s) link opens in a new tab; anything else the client typed is shown as-is. */
 function IntakeRow({ label, value }: { label: string; value: string | null | undefined }) {
-  const text = value?.trim()
+  // The API stores what the client typed HTML-escaped; show their "&", not "&amp;".
+  const text = decodePortalText(value)?.trim()
   if (!text) return null
   if (URL_PATTERN.test(text)) return <LinkRow label={label} href={text} />
   return (
@@ -75,11 +77,16 @@ function LongText({
 
 interface TaskRequestDetailSheetProps {
   workspaceId: string
-  /** The inbox row to show; `null` closes the sheet. */
+  /**
+   * The inbox row to show; `null` closes the sheet. Its title/video list/type are display-ready (the inbox decodes
+   * the API's HTML-escaping); the full intake form loaded here is decoded by this sheet.
+   */
   request: ClientRequestSummaryResponse | null
   clientName: string
   parentClientName: string | null
   busy: boolean
+  /** Off for a declined request: it can only be accepted from here. */
+  canDecline?: boolean
   onOpenChange: (open: boolean) => void
   onAccept: () => void
   onDecline: () => void
@@ -96,6 +103,7 @@ export default function TaskRequestDetailSheet({
   clientName,
   parentClientName,
   busy,
+  canDecline = true,
   onOpenChange,
   onAccept,
   onDecline,
@@ -210,10 +218,12 @@ export default function TaskRequestDetailSheet({
                       </TabsTrigger>
                     </TabsList>
                     <div className="flex items-center gap-1.5">
-                      <Button size="sm" variant="outline" disabled={busy} onClick={onDecline} className="gap-1">
-                        <X aria-hidden="true" />
-                        Decline
-                      </Button>
+                      {canDecline && (
+                        <Button size="sm" variant="outline" disabled={busy} onClick={onDecline} className="gap-1">
+                          <X aria-hidden="true" />
+                          Decline
+                        </Button>
+                      )}
                       <Button size="sm" disabled={busy} onClick={onAccept} className="gap-1">
                         <Check aria-hidden="true" />
                         Accept
@@ -252,13 +262,23 @@ export default function TaskRequestDetailSheet({
                     </EditableCard>
                   </div>
 
+                  {status === "REJECTED" && (
+                    <EditableCard title="Decline note">
+                      <LongText
+                        value={decodePortalText(current?.rejectionNote)}
+                        loading={loadingDetail}
+                        emptyLabel="No reason was given."
+                      />
+                    </EditableCard>
+                  )}
+
                   <EditableCard title="Notes">
-                    <LongText value={current?.notes} loading={loadingDetail} emptyLabel="No notes." />
+                    <LongText value={decodePortalText(current?.notes)} loading={loadingDetail} emptyLabel="No notes." />
                   </EditableCard>
 
                   {(loadingDetail || current?.script?.trim()) && (
                     <EditableCard title="Script">
-                      <LongText value={current?.script} loading={loadingDetail} emptyLabel="No script." />
+                      <LongText value={decodePortalText(current?.script)} loading={loadingDetail} emptyLabel="No script." />
                     </EditableCard>
                   )}
                 </TabsContent>

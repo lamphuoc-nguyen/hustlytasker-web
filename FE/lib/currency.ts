@@ -49,6 +49,20 @@ export function formatVnd(amount: number): string {
   return `${DONG.format(Math.round(amount))} đ`
 }
 
+const DONG_RATE = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
+
+/**
+ * An exchange rate in dong per unit: "25.822,18 đ" — the dong format, but with the rate's own decimals.
+ *
+ * QA S5 (BUG-S5-006): rates ran through {@link formatVnd}, which rounds to whole dong, so the screen said
+ * "1 USD = 25.822 đ" beside a revenue of 2.582.218 đ for $100 — a reader checking the arithmetic lands 18 đ out and
+ * cannot tell whether the rate or the total is wrong. The figures were right all along; only the rate was shown too
+ * coarsely to check them with. Amounts are unaffected: they keep the whole-dong format (owner decision 2026-10-20).
+ */
+export function formatVndRate(rate: number): string {
+  return `${DONG_RATE.format(rate)} đ`
+}
+
 /** The ways a dong is written in a billing profile or on an invoice: the code and the symbols (đ, ₫, VNĐ), any case. */
 const DONG_MARKS = new Set(["VND", "₫", "Đ", "VNĐ"])
 
@@ -99,6 +113,20 @@ export function groupDong(raw: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".")
 }
 
+/**
+ * What a dong field keeps while it is being typed in: a dong amount is grouped ("1250000" → "1.250.000",
+ * "1.250.000" → itself), and anything else is kept exactly as typed, bounded.
+ *
+ * QA S5 (BUG-S5-013, BUG-S5-024): {@link groupDong} alone deletes everything that is not a digit, which turns "abc"
+ * into a blank field read back as 0, and "1500000.5" into "15.000.005". A field that keeps what was typed can be told
+ * it is not an amount; one that quietly rewrites it cannot.
+ */
+export function groupDongTyped(raw: string): string {
+  const compact = raw.replace(/[\s,]/g, "")
+  const groupable = /^\d*$/.test(compact) || /^\d{1,3}(\.\d{3})+$/.test(compact)
+  return groupable ? groupDong(compact) : raw.slice(0, 24)
+}
+
 /** While typing any other currency: "1250.5" → "1,250.5" — commas every three, at most two decimals. */
 export function groupDecimal(raw: string): string {
   const cleaned = raw.replace(/[^\d.]/g, "")
@@ -112,12 +140,20 @@ export function groupAmount(raw: string, code: string): string {
   return billingCurrency(code).code === "VND" ? groupDong(raw) : groupDecimal(raw)
 }
 
-/** Reads a grouped amount back: blank is 0, null when it isn't a valid amount for `code`. */
+/**
+ * Reads a grouped amount back: blank is 0, null when it isn't a valid amount for `code`.
+ *
+ * QA S5 (BUG-S5-013, BUG-S5-024): in a dong amount a dot GROUPS — it is never a decimal point, the dong having no
+ * minor unit. Every separator used to be stripped before the digits were read, so "1500000.5" came back as
+ * **15000005** (a dong rate typed with a decimal silently became ten times the amount) and the fields that show
+ * "Enter a whole number of dong" for a null never got one.
+ */
 export function parseAmount(raw: string, code: string): number | null {
   if (billingCurrency(code).code === "VND") {
-    const cleaned = raw.replace(/[\s,.₫đ]/g, "")
+    const cleaned = raw.replace(/[\s,₫đ]/g, "")
     if (cleaned === "") return 0
-    return /^\d+$/.test(cleaned) ? Number(cleaned) : null
+    if (/^\d+$/.test(cleaned)) return Number(cleaned)
+    return /^\d{1,3}(\.\d{3})+$/.test(cleaned) ? Number(cleaned.replaceAll(".", "")) : null
   }
   const cleaned = raw.replace(/[\s,]/g, "")
   if (cleaned === "") return 0

@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 import type { ApiResponse, WorkspaceSettingsResponse } from "@/lib/api"
-import { getProfileSettings, getTeamAvailability, getWorkspaceSettings } from "@/lib/api"
+import { ApiError } from "@/lib/api/client"
+import { getProfileSettings, getTeamAvailability, getWorkspaceSettings, renameWorkspace } from "@/lib/api"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
-import WorkspaceSettingsView from "./workspace-settings-view"
+import WorkspaceSettingsView, { renameErrorMessage } from "./workspace-settings-view"
 
 /**
  * The help-tips pilot (QA-OUTPUT/help-tips/GUIDELINE.md): Folder settings prints titles, values and states; the sentence
@@ -13,7 +14,8 @@ import WorkspaceSettingsView from "./workspace-settings-view"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
 
-const state = vi.hoisted(() => ({ members: [] as WorkspaceMemberRow[], profileRole: "OWNER" as "OWNER" | "MEMBER" }))
+const state = vi.hoisted(() => ({ members: [] as WorkspaceMemberRow[], profileRole: "OWNER" as "OWNER" | "MEMBER",
+  workspaceRole: "OWNER" as "OWNER" | "ADMIN" | "MEMBER" }))
 
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => ({
@@ -33,7 +35,7 @@ vi.mock("@/lib/hooks/use-active-workspace", () => ({
       },
     ],
     workspaceId: "ws-1",
-    workspaceRole: "OWNER",
+    workspaceRole: state.workspaceRole,
     access: null,
     loading: false,
     error: null,
@@ -55,6 +57,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getWorkspaceSettings: vi.fn(),
     getTeamAvailability: vi.fn(),
     getProfileSettings: vi.fn(),
+    renameWorkspace: vi.fn(),
   }
 })
 
@@ -98,7 +101,11 @@ function tip(topic: string) {
 }
 
 beforeEach(() => {
+  // Without this, a call recorded by one test is still on the mock in the next one — which is exactly what made the
+  // "no request when the name is unchanged" case pass for the wrong reason while it was being written.
+  vi.clearAllMocks()
   state.profileRole = "OWNER"
+  state.workspaceRole = "OWNER"
   state.members = [member("u-owner", "OWNER"), member("u-owner-2", "OWNER"), member("u-ed", "MEMBER")]
   vi.mocked(getWorkspaceSettings).mockResolvedValue(ok(SETTINGS))
   vi.mocked(getTeamAvailability).mockResolvedValue(ok({ rules: [], exceptions: [], dailyRecords: [] }))
@@ -121,7 +128,8 @@ describe("Folder settings › General", () => {
 
     // Folder card: values stay; where the marketplace is managed is now the Marketplace row's tip.
     // UX WP0.5: a state, not a referral to a team the customer can't reach.
-    expect(tip("Folder")).toHaveAccessibleDescription("Read-only for now.")
+    // QA S6 (BUG-S6-009): the folder card is no longer read-only — the name is editable for ADMIN+.
+    expect(tip("Folder")).toHaveAccessibleDescription("Only the name can be changed here.")
     expect(screen.queryByText(/Ask engineering/)).not.toBeInTheDocument()
     expect(screen.getByText("Open")).toBeVisible()
     expect(tip("Marketplace")).toHaveAccessibleDescription("Managed on the folder's own page.")
@@ -187,5 +195,58 @@ describe("Folder settings › Trash tab link", () => {
     render(<WorkspaceSettingsView initialTab="trash" />)
 
     expect(await screen.findByRole("tab", { name: "Trash" })).toHaveAttribute("aria-selected", "true")
+  })
+})
+
+/**
+ * QA S6 (BUG-S6-009). The server has always been able to rename a folder — `WorkspaceServiceImpl.renameWorkspace`,
+ * ADMIN+, with a partial unique index deciding duplicates — but the web side never called it and said so in a tooltip
+ * ("Read-only for now."). These pin the wiring, the gate, and the two refusals worth telling apart.
+ */
+describe("Folder rename (BUG-S6-009)", () => {
+  it("lets an Admin rename, and sends the trimmed name", async () => {
+    vi.mocked(renameWorkspace).mockResolvedValue(ok(null) as never)
+    render(<WorkspaceSettingsView initialTab="general" />)
+
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }))
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder name" }), { target: { value: "  Second floor  " } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(renameWorkspace).toHaveBeenCalledWith("ws-1", "Second floor"))
+  })
+
+  it("spends no request when the name comes back unchanged", async () => {
+    render(<WorkspaceSettingsView initialTab="general" />)
+
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Folder name" })).not.toBeInTheDocument())
+    expect(renameWorkspace).not.toHaveBeenCalled()
+  })
+
+  it("does not offer it to someone below Admin, and says who can", async () => {
+    state.workspaceRole = "MEMBER"
+    render(<WorkspaceSettingsView initialTab="general" />)
+
+    await screen.findByRole("heading", { name: "Folder settings" })
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument()
+    expect(tip("Folder")).toHaveAccessibleDescription("Read-only — ask an Admin to rename this folder.")
+  })
+})
+
+describe("renameErrorMessage", () => {
+  const code = (c: number) => new ApiError(400, "Yêu cầu không hợp lệ", c)
+
+  it("tells a taken name apart from a folder in the trash", () => {
+    expect(renameErrorMessage(code(1107), "Main")).toMatch(/already called “Main”/)
+    expect(renameErrorMessage(code(1109), "Main")).toMatch(/in the trash/)
+    expect(renameErrorMessage(code(1107), "Main")).not.toBe(renameErrorMessage(code(1109), "Main"))
+  })
+
+  it("falls back to English — never the server's Vietnamese", () => {
+    const message = renameErrorMessage(code(9999), "Main")
+    expect(message).toBe("Couldn't rename the folder. Please try again.")
+    expect(message).not.toMatch(/Yêu cầu/)
   })
 })

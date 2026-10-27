@@ -2,8 +2,8 @@ import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-import type { ApiResponse } from "@/lib/api"
-import { getMyTags, getPriceTemplates, listPayrollPeriods } from "@/lib/api"
+import type { ApiResponse, PriceTemplateResponse } from "@/lib/api"
+import { createPriceTemplate, getMyTags, getPriceTemplates, listPayrollPeriods } from "@/lib/api"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import {
   emptyPeriodList,
@@ -27,12 +27,18 @@ import {
   type SeveralTasksDraft,
 } from "@/components/dashboard/create-task/draft-data"
 import { createTasksInScope, type TaskScope } from "@/components/dashboard/create-task/new-task-menu"
+import { INVALID_AMOUNT } from "@/components/dashboard/create-task/pricing-values"
 
-const session = vi.hoisted(() => ({ userId: "u-1", usdRate: null as number | null }))
+const session = vi.hoisted(() => ({
+  userId: "u-1",
+  usdRate: null as number | null,
+  /** VND per unit of the other billing currencies (the dong is 1). */
+  rates: {} as Record<string, number>,
+}))
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, getMyTags: vi.fn(), getPriceTemplates: vi.fn(), listPayrollPeriods: vi.fn() }
+  return { ...actual, getMyTags: vi.fn(), getPriceTemplates: vi.fn(), listPayrollPeriods: vi.fn(), createPriceTemplate: vi.fn() }
 })
 
 vi.mock("@/components/dashboard/create-task/new-task-menu", async (importOriginal) => {
@@ -55,7 +61,8 @@ vi.mock("@/lib/hooks/use-client-tree", () => ({
 
 vi.mock("@/lib/hooks/use-exchange-rates", () => ({
   useExchangeRates: () => null,
-  vndPerUnit: () => session.usdRate,
+  vndPerUnit: (_rates: unknown, code: string) =>
+    code === "VND" ? 1 : code === "USD" ? session.usdRate : (session.rates[code] ?? null),
 }))
 
 function ok<T>(data: T): ApiResponse<T> {
@@ -134,6 +141,24 @@ function field(dialog: HTMLElement, label: string): HTMLInputElement {
   return input
 }
 
+/** The price and pay fields (the currency picker sits under the same label, so these go by their own names). */
+function amount(dialog: HTMLElement, name: "Client price" | "Editor pay"): HTMLInputElement {
+  return within(dialog).getByRole("textbox", { name }) as HTMLInputElement
+}
+
+function currencyPicker(dialog: HTMLElement, name: "Client price currency" | "Editor pay currency") {
+  return within(dialog).getByRole("combobox", { name })
+}
+
+async function pickCurrency(dialog: HTMLElement, name: "Client price currency" | "Editor pay currency", currency: RegExp) {
+  fireEvent.click(currencyPicker(dialog, name))
+  const list = await screen.findByRole("listbox")
+  const option = within(list).getByRole("option", { name: currency })
+  fireEvent.pointerDown(option)
+  fireEvent.click(option)
+  await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument())
+}
+
 function namesBox(dialog: HTMLElement) {
   return within(dialog).getByPlaceholderText(/Intro video/) as HTMLTextAreaElement
 }
@@ -162,8 +187,10 @@ beforeEach(() => {
   localStorage.clear()
   session.userId = "u-1"
   session.usdRate = null
+  session.rates = {}
   vi.mocked(getMyTags).mockReset().mockResolvedValue(ok([]))
   vi.mocked(getPriceTemplates).mockReset().mockResolvedValue(ok([]))
+  vi.mocked(createPriceTemplate).mockReset()
   resetPayrollPeriodsCache()
   vi.mocked(listPayrollPeriods)
     .mockReset()
@@ -243,8 +270,8 @@ describe("Several tasks drafts (VQ-20)", () => {
     expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-collect" })).toHaveAttribute("href", "https://example.invalid/QA-collect")
     expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-submit" })).toHaveAttribute("href", "https://example.invalid/QA-submit")
     expect(within(dialog).getByRole("link", { name: "https://example.invalid/QA-ref" })).toHaveAttribute("href", "https://example.invalid/QA-ref")
-    expect(field(dialog, "Job price (USD)")).toHaveValue("120.5")
-    expect(field(dialog, "Editor reward (VND)")).toHaveValue("750.000")
+    expect(amount(dialog, "Client price")).toHaveValue("120.5")
+    expect(amount(dialog, "Editor pay")).toHaveValue("750.000")
     expect(within(dialog).getByLabelText("Deadline time")).toHaveValue("09:30")
     expect(within(dialog).getByRole("button", { name: "Create 2 tasks" })).toBeEnabled()
   })
@@ -553,5 +580,292 @@ describe("Several tasks — what the form does waits behind a (?) (help tips)", 
     render(<Harness scope={PROJECT_12} />)
     const dialog = await openSeveral()
     expect(within(dialog).getByText("Add at least one name to the task list.")).toBeVisible()
+  })
+})
+
+describe("Several tasks pricing: the currency of the price and of the editor's pay", () => {
+  const OVERPAID = "The editor is paid more than the client pays for this task."
+  const NEW_KEYS = ["clientCurrency", "clientPrice", "editorCurrency", "editorAmount"]
+
+  function createdExtras() {
+    return vi.mocked(createTasksInScope).mock.calls[0][2].extras ?? {}
+  }
+
+  it("restores a draft from before currencies as dollars and dong, and creates with exactly the old fields", async () => {
+    const older: Record<string, unknown> = { ...FULL_DRAFT }
+    delete older.clientCurrency
+    delete older.editorCurrency
+    writeCreateTaskDraft(severalKey(), older, "project:12", Date.now())
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
+    expect(currencyPicker(dialog, "Client price currency")).toHaveTextContent("$ USD")
+    expect(amount(dialog, "Client price")).toHaveValue("120.5")
+    expect(currencyPicker(dialog, "Editor pay currency")).toHaveTextContent("đ VND")
+    expect(amount(dialog, "Editor pay")).toHaveValue("750.000")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    const extras = createdExtras()
+    expect(extras).toMatchObject({ jobPriceUSD: 120.5, wageVND: 750000 })
+    for (const key of NEW_KEYS) expect(extras).not.toHaveProperty(key)
+  })
+
+  it("restores the currencies a newer draft was typed in", async () => {
+    writeCreateTaskDraft(
+      severalKey(),
+      { ...FULL_DRAFT, clientCurrency: "EUR", usdText: "1,250.5", editorCurrency: "USD", wage: 40.5 },
+      "project:12",
+      Date.now(),
+    )
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    expect(currencyPicker(dialog, "Client price currency")).toHaveTextContent("€ EUR")
+    expect(amount(dialog, "Client price")).toHaveValue("1,250.5")
+    expect(currencyPicker(dialog, "Editor pay currency")).toHaveTextContent("$ USD")
+    expect(amount(dialog, "Editor pay")).toHaveValue("40.5")
+  })
+
+  it("keeps a picked currency in the draft when closed, and brings it back", async () => {
+    render(<Harness scope={PROJECT_12} />)
+
+    let dialog = await openSeveral()
+    await pickCurrency(dialog, "Client price currency", /Euro/)
+    fireEvent.change(amount(dialog, "Client price"), { target: { value: "1250.5" } })
+    await pickCurrency(dialog, "Editor pay currency", /US Dollar/)
+    fireEvent.change(amount(dialog, "Editor pay"), { target: { value: "40" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(storedDraft()?.data).toMatchObject({ clientCurrency: "EUR", usdText: "1,250.5", editorCurrency: "USD", wage: 40 })
+
+    dialog = await openSeveral()
+    expect(within(dialog).getByText("Draft restored")).toBeInTheDocument()
+    expect(currencyPicker(dialog, "Client price currency")).toHaveTextContent("€ EUR")
+    expect(amount(dialog, "Client price")).toHaveValue("1,250.5")
+    expect(currencyPicker(dialog, "Editor pay currency")).toHaveTextContent("$ USD")
+    expect(amount(dialog, "Editor pay")).toHaveValue("40")
+  })
+
+  it("only a currency changed is still a draft", async () => {
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+    await pickCurrency(dialog, "Editor pay currency", /US Dollar/)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(storedDraft()?.data).toMatchObject({ clientCurrency: "USD", editorCurrency: "USD", wage: 0, usdText: "" })
+  })
+
+  it("keeps a pay still being typed in the draft: a dangling separator is dropped, not the whole amount", async () => {
+    render(<Harness scope={PROJECT_12} />)
+
+    let dialog = await openSeveral()
+    fireEvent.change(amount(dialog, "Editor pay"), { target: { value: "750000," } })
+    expect(amount(dialog, "Editor pay")).toHaveValue("750.000,")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(storedDraft()?.data).toMatchObject({ editorCurrency: "VND", wage: 750000 })
+
+    dialog = await openSeveral()
+    expect(amount(dialog, "Editor pay")).toHaveValue("750.000")
+    await pickCurrency(dialog, "Editor pay currency", /US Dollar/)
+    fireEvent.change(amount(dialog, "Editor pay"), { target: { value: "40." } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitClosed()
+    expect(storedDraft()?.data).toMatchObject({ editorCurrency: "USD", wage: 40 })
+  })
+
+  it("creates with the price and the pay in other currencies: the four fields the server converts, none of the old", async () => {
+    writeCreateTaskDraft(
+      severalKey(),
+      { ...FULL_DRAFT, clientCurrency: "EUR", usdText: "100", editorCurrency: "USD", wage: 40 },
+      "project:12",
+      Date.now(),
+    )
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1", "t-2"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    await waitClosed()
+    const extras = createdExtras()
+    expect(extras).toMatchObject({ clientCurrency: "EUR", clientPrice: 100, editorCurrency: "USD", editorAmount: 40 })
+    for (const key of ["jobPriceUSD", "wageVND", "value", "exchangeRate"]) expect(extras).not.toHaveProperty(key)
+    expect(localStorage.getItem(severalKey())).toBeNull()
+  })
+
+  it("a dong price with cents goes as typed, in dong", async () => {
+    vi.mocked(createTasksInScope).mockResolvedValue({ ids: ["t-1"] })
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    fireEvent.change(namesBox(dialog), { target: { value: "QA-one" } })
+    await pickCurrency(dialog, "Client price currency", /Vietnamese Dong/)
+    fireEvent.change(amount(dialog, "Client price"), { target: { value: "2600000,5" } })
+    expect(amount(dialog, "Client price")).toHaveValue("2.600.000,5")
+    fireEvent.change(amount(dialog, "Editor pay"), { target: { value: "500000" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 1 task" }))
+    await waitClosed()
+    expect(createdExtras()).toMatchObject({ clientCurrency: "VND", clientPrice: 2600000.5, editorCurrency: "VND", editorAmount: 500000 })
+  })
+
+  it("an amount it can't read stops the create with the Pricing cell's message, and nothing is sent", async () => {
+    writeCreateTaskDraft(severalKey(), FULL_DRAFT, "project:12", Date.now())
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    fireEvent.change(amount(dialog, "Client price"), { target: { value: "120." } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create 2 tasks" }))
+    expect(await within(dialog).findByText(INVALID_AMOUNT)).toBeInTheDocument()
+    expect(createTasksInScope).not.toHaveBeenCalled()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    fireEvent.change(amount(dialog, "Client price"), { target: { value: "120.5" } })
+    expect(within(dialog).queryByText(INVALID_AMOUNT)).not.toBeInTheDocument()
+  })
+
+  it("previews revenue and the editor's share across currencies, and warns when the pay is more", async () => {
+    session.usdRate = 26000
+    session.rates = { AUD: 17000, EUR: 28000 }
+    writeCreateTaskDraft(
+      severalKey(),
+      { ...FULL_DRAFT, clientCurrency: "AUD", usdText: "10", editorCurrency: "USD", wage: 10 },
+      "project:12",
+      Date.now(),
+    )
+    render(<Harness scope={PROJECT_12} />)
+
+    const dialog = await openSeveral()
+    expect(within(dialog).getByText("1 AUD = 17.000 đ · 1 USD = 26.000 đ")).toBeInTheDocument()
+    // 10 AUD → 6,54 USD → 170.040 đ; 10 USD → 260.000 đ
+    expect(within(dialog).getByText("170.040 đ")).toBeInTheDocument()
+    expect(within(dialog).getByText("152.9%")).toBeInTheDocument()
+    expect(within(dialog).getByText(OVERPAID)).toBeInTheDocument()
+
+    fireEvent.change(amount(dialog, "Client price"), { target: { value: "100" } })
+    // 100 AUD → 65,38 USD → 1.699.880 đ
+    expect(within(dialog).getByText("1.699.880 đ")).toBeInTheDocument()
+    expect(within(dialog).queryByText(OVERPAID)).not.toBeInTheDocument()
+  })
+
+  describe("price templates (USD and VND only)", () => {
+    const TEMPLATE: PriceTemplateResponse = {
+      id: "pt-1",
+      name: "QA-Standard",
+      priceUSD: 120,
+      wageVND: 750000,
+      sortOrder: 0,
+      createdAt: "2026-10-01T00:00:00Z",
+    }
+
+    async function openTemplates(dialog: HTMLElement) {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Templates" }))
+      return screen.findByRole("menu")
+    }
+
+    it("can't save another currency as a template, and says why", async () => {
+      writeCreateTaskDraft(severalKey(), { ...FULL_DRAFT, clientCurrency: "EUR", usdText: "100" }, "project:12", Date.now())
+      render(<Harness scope={PROJECT_12} />)
+
+      const dialog = await openSeveral()
+      const menu = await openTemplates(dialog)
+      expect(within(menu).getByText("Templates save USD and VND prices only.")).toBeInTheDocument()
+      fireEvent.change(within(menu).getByPlaceholderText("Save current prices as…"), { target: { value: "QA-Euro" } })
+      expect(within(menu).getByRole("button", { name: "Save" })).toBeDisabled()
+      expect(createPriceTemplate).not.toHaveBeenCalled()
+    })
+
+    it("picking a template fills both amounts and switches them back to USD and VND", async () => {
+      vi.mocked(getPriceTemplates).mockResolvedValue(ok([TEMPLATE]))
+      writeCreateTaskDraft(
+        severalKey(),
+        { ...FULL_DRAFT, clientCurrency: "EUR", usdText: "100", editorCurrency: "AUD", wage: 50 },
+        "project:12",
+        Date.now(),
+      )
+      render(<Harness scope={PROJECT_12} />)
+
+      const dialog = await openSeveral()
+      const menu = await openTemplates(dialog)
+      // The row still reads in dollars and dong.
+      const row = await within(menu).findByRole("menuitem", { name: /QA-Standard/ })
+      expect(row).toHaveTextContent("$120 · 750.000 đ")
+      fireEvent.click(row)
+
+      await waitFor(() => expect(currencyPicker(dialog, "Client price currency")).toHaveTextContent("$ USD"))
+      expect(amount(dialog, "Client price")).toHaveValue("120")
+      expect(currencyPicker(dialog, "Editor pay currency")).toHaveTextContent("đ VND")
+      expect(amount(dialog, "Editor pay")).toHaveValue("750.000")
+    })
+
+    it("a template without a pay keeps the editor's currency and amount", async () => {
+      vi.mocked(getPriceTemplates).mockResolvedValue(ok([{ ...TEMPLATE, wageVND: null }]))
+      writeCreateTaskDraft(
+        severalKey(),
+        { ...FULL_DRAFT, clientCurrency: "EUR", usdText: "100", editorCurrency: "AUD", wage: 50 },
+        "project:12",
+        Date.now(),
+      )
+      render(<Harness scope={PROJECT_12} />)
+
+      const dialog = await openSeveral()
+      const menu = await openTemplates(dialog)
+      fireEvent.click(await within(menu).findByRole("menuitem", { name: /QA-Standard/ }))
+
+      await waitFor(() => expect(amount(dialog, "Client price")).toHaveValue("120"))
+      expect(currencyPicker(dialog, "Editor pay currency")).toHaveTextContent("A$ AUD")
+      expect(amount(dialog, "Editor pay")).toHaveValue("50")
+    })
+
+    it("saves dollars and dong as before", async () => {
+      vi.mocked(createPriceTemplate).mockResolvedValue(ok({ ...TEMPLATE, id: "pt-2", name: "QA-New", priceUSD: 120.5 }))
+      writeCreateTaskDraft(severalKey(), FULL_DRAFT, "project:12", Date.now())
+      render(<Harness scope={PROJECT_12} />)
+
+      const dialog = await openSeveral()
+      const menu = await openTemplates(dialog)
+      expect(within(menu).queryByText("Templates save USD and VND prices only.")).not.toBeInTheDocument()
+      fireEvent.change(within(menu).getByPlaceholderText("Save current prices as…"), { target: { value: "QA-New" } })
+      fireEvent.click(within(menu).getByRole("button", { name: "Save" }))
+      await waitFor(() =>
+        expect(createPriceTemplate).toHaveBeenCalledWith("ws-1", { name: "QA-New", priceUSD: 120.5, wageVND: 750000 }),
+      )
+    })
+  })
+})
+
+describe("Several tasks — copying the notes", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("copies the notes as HTML and as plain text with a line per block and links spelled out", async () => {
+    const write = vi.fn(async () => {})
+    const writeText = vi.fn(async () => {})
+    class FakeClipboardItem {
+      constructor(public items: Record<string, Blob>) {}
+    }
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem)
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write, writeText } })
+    writeCreateTaskDraft(
+      severalKey(),
+      { ...FULL_DRAFT, notes: '<div>Hook <b>first</b></div><div>See <a href="https://ref.example/a">the ref</a></div><script>x()</script>' },
+      "project:12",
+      Date.now(),
+    )
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }))
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+    const [item] = (write.mock.calls[0] as unknown as [FakeClipboardItem[]])[0]
+    const html = await item.items["text/html"].text()
+    expect(html).toContain("<b>first</b>")
+    expect(html).toContain('href="https://ref.example/a"')
+    expect(html).not.toContain("script")
+    expect(await item.items["text/plain"].text()).toBe("Hook first\nSee the ref (https://ref.example/a)")
+    expect(writeText).not.toHaveBeenCalled()
   })
 })

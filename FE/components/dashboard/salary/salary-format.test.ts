@@ -75,6 +75,8 @@ describe("salary-format", () => {
   it("names the CSV after the period", () => {
     expect(payrollCsvFileName("September 2026")).toBe("payroll-september-2026.csv")
     expect(payrollCsvFileName("Tháng 9/2026")).toBe("payroll-thang-9-2026.csv")
+    // QA S5 (BUG-S5-017): "đ" is the letter d, not punctuation to drop.
+    expect(payrollCsvFileName("GPT-QA Kỳ lương B đẹp")).toBe("payroll-gpt-qa-ky-luong-b-dep.csv")
     expect(payrollCsvFileName("***")).toBe("payroll-period.csv")
   })
 })

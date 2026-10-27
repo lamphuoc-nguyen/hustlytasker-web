@@ -24,6 +24,7 @@ import {
 
 import { USD_FORMATTER } from "@/lib/format-money"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
+import { useClientTree } from "@/lib/hooks/use-client-tree"
 import {
   ApiError,
   deleteClient,
@@ -116,7 +117,13 @@ function ClientsContent() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
-  const reloadClients = useCallback(() => setReloadToken((t) => t + 1), [])
+  // The sidebar tree and the project pages read the shared client tree, not this list: after any change here the tree is
+  // reloaded too, or a brand made on this page is "Project not found" on its own page until the next full reload.
+  const { reload: reloadTree } = useClientTree()
+  const reloadClients = useCallback(() => {
+    setReloadToken((t) => t + 1)
+    reloadTree()
+  }, [reloadTree])
 
   const [query, setQuery] = useState("")
   const [filterQuery, setFilterQuery] = useState<FilterQuery>(() => createFilterQuery([]))

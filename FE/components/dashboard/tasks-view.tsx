@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
 import { formatBytes } from "@/lib/format-bytes"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
-import { canManageWorkspace, canSeeView, canWritePayroll } from "@/lib/access"
+import { canManageWorkspace, canSeeMoney, canSeeView, canWritePayroll } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useScopedTaskList } from "@/lib/hooks/use-scoped-task-list"
 import { taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
@@ -124,9 +124,10 @@ const PAGE_VIEWS = new Set<View>(["workload", "calendar", "analytics"])
 const VIEW_KEYS = { workload: "WORKLOAD", calendar: "CALENDAR", analytics: "ANALYTICS" } as const
 
 // Loaded only when their view is picked: each is a whole page of its own.
-const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"))
-const CalendarView = dynamic(() => import("@/components/dashboard/calendar-view"))
-const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports-view"))
+// A local boundary for the lazy views: without one, the first open suspends to the dashboard shell and blanks the whole page.
+const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"), { loading: () => <WorkspaceLoading /> })
+const CalendarView = dynamic(() => import("@/components/dashboard/calendar-view"), { loading: () => <WorkspaceLoading /> })
+const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports-view"), { loading: () => <WorkspaceLoading /> })
 
 
 /**
@@ -750,6 +751,7 @@ export default function TasksView({
             media={media}
             columns={columns}
             canManage={isWorkspaceAdmin}
+            canViewMoneyOf={(task) => canSeeMoney(access, task.clientId ?? undefined)}
             moveActor={statusMove.actor}
             selected={selected}
             onSelectedChange={setSelected}

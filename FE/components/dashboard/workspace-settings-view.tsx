@@ -16,9 +16,11 @@ import {
   deleteWorkspace,
   getWorkspaceTrash,
   leaveWorkspace,
+  renameWorkspace,
   restoreWorkspace,
 } from "@/lib/api"
-import { apiErrorMessage } from "@/lib/api-error-messages"
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
+import { getIntegrations } from "@/lib/api"
 import type { WorkspaceResponse } from "@/lib/api"
 import { toast } from "@/components/ui/toast"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -52,6 +54,26 @@ import { useEntitlements } from "@/lib/hooks/use-entitlements"
 export type WorkspaceSettingsTab = "general" | "team" | "portal" | "media" | "notifications" | "trash"
 type Tab = WorkspaceSettingsTab
 
+/**
+ * QA S6 (BUG-S6-009) — why a rename was refused, in the renamer's words.
+ *
+ * <p>The server already tells these apart: 1107 another live folder in this agency holds the name (a partial unique
+ * index on (profileId, name) WHERE status=ACTIVE decides it, so a folder in the trash never blocks one), 1109 this
+ * folder is itself in the trash. Its own text is Vietnamese, so the codes are mapped here rather than shown raw —
+ * the same mistake BUG-S6-003 was about.
+ */
+export function renameErrorMessage(err: unknown, name: string): string {
+  switch (apiErrorCode(err)) {
+    case 1107:
+      return `Another folder in this agency is already called “${name}”. Pick a different name.`
+    case 1109:
+      return "This folder is in the trash. Restore it before renaming."
+    default:
+      // English only: the server's own text is Vietnamese.
+      return apiErrorMessage(err, "Couldn't rename the folder. Please try again.")
+  }
+}
+
 export default function WorkspaceSettingsView({
   initialTab,
   integrationResult,
@@ -78,23 +100,57 @@ export default function WorkspaceSettingsView({
   const [requestedTab, setTab] = useState<Tab>(initialTab ?? "general")
   const [error, setError] = useState<string | null>(null)
 
-  // Say how the connection went once, then drop the result from the address so a reload doesn't repeat it.
+  /**
+   * Say how the connection went once, then drop the result from the address so a reload doesn't repeat it.
+   *
+   * QA S6 (BUG-S6-013): "connected" is asked of the server, not believed from the address. The toast used to be
+   * chosen by the query string alone, so opening
+   * `/auth/oauth2/callback?integration=google&status=connected` by hand announced "Google Drive connected" while the
+   * Storage block below it still read "Not connected" — the one line a person would trust to know whether to try
+   * again. Nothing was connected either way; only the message was wrong.
+   */
   const integrationToastShown = useRef(false)
   useEffect(() => {
-    if (!integrationResult || integrationToastShown.current) return
+    if (!integrationResult || integrationToastShown.current || !workspaceId) return
     integrationToastShown.current = true
     const name = integrationName(integrationResult.provider)
-    if (integrationResult.status === "connected") {
-      toast.add({ type: "success", title: `${name} connected` })
-    } else if (integrationResult.status === "cancelled") {
-      toast.add({ type: "info", title: `${name} wasn't connected`, description: "The consent screen was cancelled." })
+    const cancelled = integrationResult.status === "cancelled"
+    const didNotConnect = () =>
+      cancelled
+        ? toast.add({ type: "info", title: `${name} wasn't connected`, description: "The consent screen was cancelled." })
+        : toast.add({
+            type: "error",
+            title: `Couldn't connect ${name}`,
+            description: "The connection didn't go through. Try again.",
+          })
+
+    if (integrationResult.status !== "connected") {
+      didNotConnect()
     } else {
-      toast.add({ type: "error", title: `Couldn't connect ${name}`, description: "The connection didn't go through. Try again." })
+      void getIntegrations(workspaceId)
+        .then((connections) => {
+          if (connections.some((c) => c.provider === integrationResult.provider)) {
+            toast.add({ type: "success", title: `${name} connected` })
+          } else {
+            didNotConnect()
+          }
+        })
+        // The connection may well have been made; we just couldn't confirm it, so don't claim either way.
+        .catch(() =>
+          toast.add({
+            type: "info",
+            title: `Couldn't check ${name}`,
+            description: "Reload this page to see whether it connected.",
+          })
+        )
     }
     window.history.replaceState(null, "", "/dashboard/settings/workspace?tab=media")
-  }, [integrationResult])
+  }, [integrationResult, workspaceId])
 
   const [leaveOpen, setLeaveOpen] = useState(false)
+  // QA S6 (BUG-S6-009): null while not renaming; the draft name while the row is an input.
+  const [nameDraft, setNameDraft] = useState<string | null>(null)
+  const [savingName, setSavingName] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteConfirmName, setDeleteConfirmName] = useState("")
   const [submitting, setSubmitting] = useState(false)
@@ -142,6 +198,27 @@ export default function WorkspaceSettingsView({
       cancelled = true
     }
   }, [tab, canSeeTrash, profile, trashLoaded])
+
+  async function handleRename() {
+    if (!workspaceId || !workspace || nameDraft === null) return
+    const next = nameDraft.trim()
+    // The server treats renaming to the current name as a no-op; don't spend a request on it.
+    if (!next || next === workspace.name) {
+      setNameDraft(null)
+      return
+    }
+    setSavingName(true)
+    try {
+      await renameWorkspace(workspaceId, next)
+      setNameDraft(null)
+      toast.add({ type: "success", title: `Folder renamed to ${next}` })
+      reloadWorkspace()
+    } catch (err) {
+      toast.add({ type: "error", title: "Couldn't rename the folder", description: renameErrorMessage(err, next) })
+    } finally {
+      setSavingName(false)
+    }
+  }
 
   async function handleLeave() {
     if (!workspaceId) return
@@ -244,11 +321,40 @@ export default function WorkspaceSettingsView({
           <Card className="overflow-hidden p-0">
             <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
               <h2 className="text-sm font-semibold text-foreground">Folder</h2>
-              <HelpTip topic="Folder" content="Read-only for now." />
+              <HelpTip
+                topic="Folder"
+                content={isWorkspaceAdmin ? "Only the name can be changed here." : "Read-only — ask an Admin to rename this folder."}
+              />
             </div>
-            <div className="flex items-center justify-between border-b border-border px-5 py-3 text-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3 text-sm">
               <span className="text-muted-foreground">Name</span>
-              <span className="font-medium text-foreground">{workspace.name}</span>
+              {nameDraft === null ? (
+                <span className="flex items-center gap-2">
+                  <span className="font-medium text-foreground">{workspace.name}</span>
+                  {isWorkspaceAdmin && (
+                    <Button size="sm" variant="ghost" onClick={() => setNameDraft(workspace.name)}>Rename</Button>
+                  )}
+                </span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <input
+                    aria-label="Folder name"
+                    value={nameDraft}
+                    maxLength={100}
+                    disabled={savingName}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    className="h-8 w-56 rounded-lg border border-border bg-background px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => void handleRename()}
+                    disabled={savingName || nameDraft.trim().length === 0}
+                  >
+                    {savingName ? "Saving..." : "Save"}
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={savingName} onClick={() => setNameDraft(null)}>Cancel</Button>
+                </span>
+              )}
             </div>
             <div className="flex items-center justify-between border-b border-border px-5 py-3 text-sm">
               <span className="text-muted-foreground">Created</span>

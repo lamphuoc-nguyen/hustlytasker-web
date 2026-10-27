@@ -28,6 +28,14 @@ export interface SharedTaskFields {
   kind?: TaskKind
   jobPriceUSD?: number
   wageVND?: number
+  /**
+   * The client price and the editor pay in their own currencies (the Pricing cell's fields), converted by the server at
+   * its current rate. Never sent together with `jobPriceUSD` / `wageVND` — see `pricingRequest`.
+   */
+  clientCurrency?: string
+  clientPrice?: number
+  editorCurrency?: string
+  editorAmount?: number
   /** Already sanitized HTML. */
   notesEn?: string
   collectFilesLink?: string
@@ -73,6 +81,10 @@ export function createTaskRequest(title: string, fields: SharedTaskFields): Crea
     kind: fields.kind,
     jobPriceUSD: fields.jobPriceUSD,
     wageVND: fields.wageVND,
+    clientCurrency: fields.clientCurrency,
+    clientPrice: fields.clientPrice,
+    editorCurrency: fields.editorCurrency,
+    editorAmount: fields.editorAmount,
     notesEn: fields.notesEn || undefined,
     collectFilesLink: filled(fields.collectFilesLink),
     links: filledLinks(fields.links),

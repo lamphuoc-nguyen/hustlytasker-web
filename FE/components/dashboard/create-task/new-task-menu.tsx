@@ -41,6 +41,11 @@ export interface TaskExtras {
   resourceItems?: import("@/lib/api/task-resources").ResourceInput[]
   jobPriceUSD?: number
   wageVND?: number
+  /** The price and the pay in other currencies, converted by the server — never with jobPriceUSD/wageVND (`pricingRequest`). */
+  clientCurrency?: string
+  clientPrice?: number
+  editorCurrency?: string
+  editorAmount?: number
   notesEn?: string
   collectFilesLink?: string
   /** The resource links by subfield — sent inside the create call; the server packs them (QA VQ-16). */
@@ -92,6 +97,10 @@ export async function createTasksInScope(
       assigneeId: input.assigneeId,
       jobPriceUSD: extras.jobPriceUSD,
       wageVND: extras.wageVND,
+      clientCurrency: extras.clientCurrency,
+      clientPrice: extras.clientPrice,
+      editorCurrency: extras.editorCurrency,
+      editorAmount: extras.editorAmount,
       notesEn: extras.notesEn,
       collectFilesLink: extras.collectFilesLink,
       links: extras.links,
@@ -210,7 +219,7 @@ export function NewTaskMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={!workspaceId || busy}
-          render={<Button className={cn("gap-1.5 font-semibold", className)} />}
+          render={<Button className={cn("new-task-cta gap-1.5 font-semibold", className)} />}
         >
           New Task
           <Plus className="size-4" />

@@ -111,7 +111,10 @@ describe("TaskDetailsPanel", () => {
     expect(within(dialog).getByRole("region", { name: "Raw footage" })).toHaveTextContent("Raw drive")
     expect(within(dialog).getByRole("link", { name: "Raw drive" })).toHaveAttribute("href", "https://drive.example/raw")
     expect(within(dialog).getByRole("link", { name: "Open Delivery folder" })).toHaveAttribute("href", "https://drive.example/delivery")
-    expect(within(dialog).getByRole("button", { name: "View Notes" })).toHaveTextContent("Keep it under 30s")
+    // Notes show in full, formatted — not as a one-line "View Notes" summary; a reader gets no Edit button.
+    expect(within(dialog).getByText("Keep it under 30s")).toBeInTheDocument()
+    expect(within(dialog).queryByRole("button", { name: "View Notes" })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole("button", { name: "Edit Notes" })).not.toBeInTheDocument()
     expect(within(dialog).getByText("Hook")).toBeInTheDocument()
     expect(within(dialog).getByText("Open on the product")).toBeInTheDocument()
 
@@ -140,7 +143,7 @@ describe("TaskDetailsPanel", () => {
     serve()
     renderPanel({ shownElsewhere: [...TASK_VIEW_SHOWN_FIELDS, "custom:c1"], variant: "header" })
     await screen.findByRole("heading", { name: "Properties" })
-    expect(screen.queryByRole("button", { name: "View Notes" })).not.toBeInTheDocument()
+    expect(screen.queryByText("Keep it under 30s")).not.toBeInTheDocument()
     expect(screen.queryByText("Hook")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "View Task type" })).toBeInTheDocument()
   })
@@ -337,5 +340,28 @@ describe("toListItem — the row shape the panel's editors get", () => {
     expect(old.managerRemoved).toBeUndefined()
     // Money still never travels into the editors.
     expect(old).toMatchObject({ clientPrice: null, jobPriceUSD: null, wageVND: null, editorAmount: null })
+  })
+  it("shows formatted notes in full — lines, bold and a link that opens in a new tab — with Edit for a manager", async () => {
+    const notesEn =
+      '<div>Hook in the <b>first 3s</b></div><div>Use the brand font</div>' +
+      '<div>Music: <a href="https://music.example/track?id=1&amp;v=2">this track</a></div>' +
+      '<ul><li>Cut A</li><li>Cut B</li></ul><div style="text-align: center; color: red">Centered</div>'
+    serve({ ...baseTask, notesEn } as unknown as TaskResponse)
+    renderPanel({ context: { canManage: true, canViewMoney: false, members: [] } })
+    await screen.findByRole("heading", { name: "Properties" })
+
+    const dialog = panel()
+    const link = within(dialog).getByRole("link", { name: "this track" })
+    expect(link).toHaveAttribute("href", "https://music.example/track?id=1&v=2")
+    expect(link).toHaveAttribute("target", "_blank")
+    expect(link).toHaveAttribute("rel", "noopener noreferrer")
+    expect(within(dialog).getByText("first 3s").tagName).toBe("B")
+    // Each line stays its own block, not one flattened line.
+    expect(within(dialog).getByText("Use the brand font").tagName).toBe("DIV")
+    expect(within(dialog).getByText("Cut A").closest("ul")).toHaveTextContent("Cut ACut B")
+    expect(within(dialog).getByText("Centered")).toHaveAttribute("style", "text-align: center;")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit Notes" }))
+    expect(await screen.findByRole("button", { name: "Save" })).toBeInTheDocument()
   })
 })

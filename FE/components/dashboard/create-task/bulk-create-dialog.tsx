@@ -11,20 +11,16 @@ import {
   Copy,
   Link2,
   ListPlus,
-  Minus,
   Plus,
   Rocket,
   Tag as TagIcon,
   Trash2,
-  TrendingDown,
-  TrendingUp,
   Users,
   Wallet,
   X,
 } from "lucide-react"
 
 import {
-  ApiError,
   createPriceTemplate,
   createTag,
   deletePriceTemplate,
@@ -32,8 +28,9 @@ import {
   getPriceTemplates,
 } from "@/lib/api"
 import type { PriceTemplateResponse, TagCategoryResponse, TaskKind } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { canManageWorkspace } from "@/lib/access"
-import { DONG_SYMBOL, formatVnd } from "@/lib/currency"
+import { formatVnd } from "@/lib/currency"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
@@ -45,9 +42,10 @@ import {
   readCreateTaskDraft,
   systemClock,
 } from "@/lib/create-task-draft"
-import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
+import { displayAmount, groupPricingAmount, readPricingAmount } from "@/lib/pricing-amount"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { copyRichText, htmlToPlainText } from "@/lib/rich-text"
 import { cn } from "@/lib/utils"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import DatePickerField from "@/components/dashboard/create-task/date-picker-field"
@@ -65,6 +63,14 @@ import {
   type SeveralTasksDraft,
 } from "@/components/dashboard/create-task/draft-data"
 import { DraftRestoredNotice } from "@/components/dashboard/create-task/draft-restored-notice"
+import { PricingFields } from "@/components/dashboard/create-task/pricing-fields"
+import {
+  DEFAULT_PRICING,
+  INVALID_AMOUNT,
+  pricingRequest,
+  templateAmounts,
+  type PricingValue,
+} from "@/components/dashboard/create-task/pricing-values"
 import { TASK_KIND_OPTIONS, taskKindOption } from "@/components/dashboard/create-task/task-kinds"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -91,7 +97,6 @@ interface BulkCreateProps {
   canCreatePeriod?: boolean
 }
 
-const vnd = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
 const usdFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 })
 
 const selectTriggerClassName =
@@ -190,23 +195,30 @@ function Section({
   )
 }
 
-/** Digits only, shown with the Vietnamese thousand separator ("1.250.000"). */
-function parseVnd(text: string): number {
-  const digits = text.replace(/\D/g, "")
-  return digits ? Number(digits) : 0
+/**
+ * The Pricing block's value from a draft: the price as it was typed (re-grouped for its currency — a draft from before
+ * currencies holds plain dollars like "120.5") and the pay amount written the way its currency is.
+ */
+function pricingFromDraft(draft: SeveralTasksDraft): PricingValue {
+  return {
+    clientCurrency: draft.clientCurrency,
+    clientPriceText: groupPricingAmount(draft.usdText, draft.clientCurrency),
+    editorCurrency: draft.editorCurrency,
+    editorPayText: draft.wage ? displayAmount(draft.wage, draft.editorCurrency) : "",
+  }
 }
 
-/** Dollars may carry cents: digits and one decimal point. */
-function cleanUsd(text: string): string {
-  const cleaned = text.replace(/[^\d.]/g, "")
-  const [whole, ...rest] = cleaned.split(".")
-  return rest.length > 0 ? `${whole}.${rest.join("").slice(0, 2)}` : whole
+/**
+ * The pay as a draft keeps it (a number, in editorCurrency). A separator still being typed — "750.000," before the
+ * dong's decimals, "40." before the cents — is dropped rather than the whole amount: read as is, it isn't an amount
+ * yet, and the draft would keep 0. (Creating stays strict: `pricingRequest` refuses it, as the Pricing cell does.)
+ */
+function draftPay(pricing: PricingValue): number {
+  return readPricingAmount(pricing.editorPayText.replace(/[.,]$/, ""), pricing.editorCurrency) ?? 0
 }
 
 function plainText(html: string): string {
-  if (typeof window === "undefined") return html
-  const doc = new DOMParser().parseFromString(html, "text/html")
-  return doc.body.textContent?.trim() ?? ""
+  return htmlToPlainText(html)
 }
 
 function BulkCreateForm({
@@ -250,9 +262,8 @@ function BulkCreateForm({
   const [payrollPeriodId, setPayrollPeriodId] = useState(initial.values.payrollPeriodId)
   const periods = usePayrollPeriods(workspaceId)
   const [assigneeId, setAssigneeId] = useState(initial.values.assigneeId)
-  // Finance
-  const [usdText, setUsdText] = useState(initial.values.usdText)
-  const [wage, setWage] = useState(initial.values.wage)
+  // Finance: the client price and the editor pay, each in its own currency
+  const [pricing, setPricing] = useState<PricingValue>(() => pricingFromDraft(initial.values))
   // Resources & notes
   const [resourceItems, setResourceItems] = useState<ResourceInput[]>(() => {
     const items = [...(initial.values.resourceItems ?? [])]
@@ -282,8 +293,10 @@ function BulkCreateForm({
       managerId,
       payrollPeriodId,
       assigneeId,
-      usdText,
-      wage,
+      usdText: pricing.clientPriceText,
+      wage: draftPay(pricing),
+      clientCurrency: pricing.clientCurrency,
+      editorCurrency: pricing.editorCurrency,
       resourceItems,
       resourceLinkDrafts,
       linkRaw: "", linkBroll: "", collectFiles: "", submissionFolder: "", references: "",
@@ -301,8 +314,7 @@ function BulkCreateForm({
       managerId,
       payrollPeriodId,
       assigneeId,
-      usdText,
-      wage,
+      pricing,
       resourceItems,
       resourceLinkDrafts,
       notes,
@@ -330,8 +342,7 @@ function BulkCreateForm({
     setManagerId(empty.managerId)
     setPayrollPeriodId(empty.payrollPeriodId)
     setAssigneeId(empty.assigneeId)
-    setUsdText(empty.usdText)
-    setWage(empty.wage)
+    setPricing(DEFAULT_PRICING)
     setResourceItems([])
     setResourceLinkDrafts({})
     setNotes(empty.notes)
@@ -346,13 +357,6 @@ function BulkCreateForm({
     .map((n) => n.trim())
     .filter(Boolean)
   const target: TaskScope | null = scope ?? (projectId !== null ? { clientId: projectId } : null)
-
-  const usd = Number(usdText) || 0
-  const rate = vndPerUnit(useExchangeRates(), "USD")
-  const revenue = usd * (rate ?? 0)
-  const editorShare = revenue > 0 && wage > 0 ? (wage / revenue) * 100 : null
-  // Same warning as the Pricing popover on a task: the editor would be paid more than the client pays.
-  const overpaid = editorShare !== null && wage > revenue
 
   const scopeLabel = useMemo(() => {
     if (!scope) return null
@@ -369,6 +373,12 @@ function BulkCreateForm({
       submittedResources.push({ slot: slot as ResourceSlot, kind: "URL", url: raw.trim() })
     }
     if (RESOURCE_SLOTS.some(slot => submittedResources.filter(item => item.slot === slot).length > 20)) { setError("Each resource field can hold up to 20 items."); return }
+    // Dollars and dong go as jobPriceUSD / wageVND, as always; any other currency as the four fields the server converts.
+    const price = pricingRequest(pricing)
+    if (!price) {
+      setError(INVALID_AMOUNT)
+      return
+    }
     busyRef.current = true
     setSubmitting(true)
     setError(null)
@@ -386,8 +396,7 @@ function BulkCreateForm({
         payrollPeriodId: periodToSend(payrollPeriodId, periods) || undefined,
         assigneeId: assigneeId || undefined,
         extras: {
-          jobPriceUSD: usd > 0 ? usd : undefined,
-          wageVND: wage > 0 ? wage : undefined,
+          ...price,
           notesEn: note,
           resourceItems: submittedResources,
           tagIds,
@@ -528,53 +537,26 @@ function BulkCreateForm({
             action={
               <PriceTemplatesMenu
                 workspaceId={workspaceId}
-                current={{ usd, wage }}
-                onPick={(t) => {
-                  if (t.priceUSD != null) setUsdText(String(t.priceUSD))
-                  if (t.wageVND != null) setWage(t.wageVND)
-                }}
+                current={templateAmounts(pricing)}
+                otherCurrencies={pricing.clientCurrency !== "USD" || pricing.editorCurrency !== "VND"}
+                onPick={(t) =>
+                  // A template holds dollars and dong: each side it fills switches back to that currency.
+                  setPricing((current) => ({
+                    ...current,
+                    ...(t.priceUSD != null && { clientCurrency: "USD", clientPriceText: displayAmount(t.priceUSD, "USD") }),
+                    ...(t.wageVND != null && { editorCurrency: "VND", editorPayText: displayAmount(t.wageVND, "VND") }),
+                  }))
+                }
               />
             }
           >
-            <Field label="Job price (USD)">
-              <div className="flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background px-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
-                <span className="text-sm text-muted-foreground">$</span>
-                <input
-                  inputMode="decimal"
-                  value={usdText}
-                  onChange={(e) => setUsdText(cleanUsd(e.target.value))}
-                  placeholder="0"
-                  className="w-full bg-transparent text-sm text-foreground tabular-nums outline-none placeholder:text-muted-foreground"
-                />
-              </div>
-            </Field>
-            <Field label="Editor reward (VND)">
-              <div className="flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background px-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
-                <span className="text-sm text-muted-foreground">{DONG_SYMBOL}</span>
-                <input
-                  inputMode="numeric"
-                  value={wage ? vnd.format(wage) : ""}
-                  onChange={(e) => setWage(parseVnd(e.target.value))}
-                  placeholder="0"
-                  className="w-full bg-transparent text-sm text-foreground tabular-nums outline-none placeholder:text-muted-foreground"
-                />
-              </div>
-            </Field>
-
-            <dl className="mt-auto flex flex-col gap-2 rounded-lg bg-muted px-3.5 py-3 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-muted-foreground">Exchange rate</dt>
-                <dd className="text-foreground tabular-nums">
-                  {rate ? `1 USD = ${formatVnd(rate)}` : "Loading…"}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-muted-foreground">Revenue</dt>
-                <dd className="font-semibold text-foreground tabular-nums">{formatVnd(revenue)}</dd>
-              </div>
-              {editorShare !== null && <EditorShareRow share={editorShare} />}
-            </dl>
-            {overpaid && <p className="text-xs text-destructive">The editor is paid more than the client pays for this task.</p>}
+            <PricingFields
+              value={pricing}
+              onChange={(next) => {
+                setPricing(next)
+                if (error === INVALID_AMOUNT) setError(null)
+              }}
+            />
           </Section>
         </div>
 
@@ -600,8 +582,10 @@ function BulkCreateForm({
                 className="gap-1 text-muted-foreground"
                 disabled={!plainText(notes)}
                 onClick={() => {
-                  void navigator.clipboard.writeText(plainText(notes)).then(() =>
-                    toast.add({ type: "success", title: "Notes copied" }),
+                  // HTML (bold, lists, links) for apps that paste it, line-per-block text for those that don't.
+                  copyRichText(sanitizeNotesHtml(notes)).then(
+                    () => toast.add({ type: "success", title: "Notes copied" }),
+                    () => toast.add({ type: "error", title: "Couldn't copy the notes" }),
                   )
                 }}
               >
@@ -669,36 +653,21 @@ function BulkCreateForm({
   )
 }
 
-/** HustlyTasker's "editor share": the reward against the job's revenue — healthy above 50%, low under 30%. */
-function EditorShareRow({ share }: { share: number }) {
-  const tone = share > 50 ? "good" : share < 30 ? "low" : "mid"
-  const Icon = tone === "good" ? TrendingUp : tone === "low" ? TrendingDown : Minus
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between gap-3 border-t border-border pt-2 font-semibold",
-        tone === "good" && "text-primary-ink",
-        tone === "mid" && "text-amber-700 dark:text-amber-400",
-        tone === "low" && "text-destructive",
-      )}
-    >
-      <dt className="flex items-center gap-1.5">
-        <Icon className="size-3.5" />
-        Editor share
-      </dt>
-      <dd className="tabular-nums">{share.toFixed(1)}%</dd>
-    </div>
-  )
-}
-
-/** Saved USD/VND pairs: pick one to fill both prices, save the current pair, or delete one. */
+/**
+ * Saved USD/VND pairs: pick one to fill both prices, save the current pair, or delete one. Templates hold dollars and
+ * dong only, so a price or pay in another currency can't be saved as one (nothing is converted into a template).
+ */
 function PriceTemplatesMenu({
   workspaceId,
   current,
+  otherCurrencies,
   onPick,
 }: {
   workspaceId: string | null
-  current: { usd: number; wage: number }
+  /** The amounts a template can save; null when they aren't dollars and dong, or can't be read. */
+  current: { usd: number; wage: number } | null
+  /** The price or the pay is in a currency other than USD / VND — said under the save form. */
+  otherCurrencies: boolean
   onPick: (template: PriceTemplateResponse) => void
 }) {
   const [templates, setTemplates] = useState<PriceTemplateResponse[] | null>(null)
@@ -718,7 +687,7 @@ function PriceTemplatesMenu({
 
   async function save() {
     const trimmed = name.trim()
-    if (!workspaceId || !trimmed) return
+    if (!workspaceId || !trimmed || !current) return
     setSaving(true)
     try {
       const { data } = await createPriceTemplate(workspaceId, {
@@ -729,10 +698,11 @@ function PriceTemplatesMenu({
       setTemplates((list) => [...(list ?? []), data])
       setName("")
     } catch (err) {
+      // QA S5 (BUG-S5-007): English only. `err.message` is the backend's Vietnamese ("Yêu cầu không hợp lệ").
       toast.add({
         type: "error",
         title: "Couldn't save the template",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Check the name and try again."),
       })
     } finally {
       setSaving(false)
@@ -748,7 +718,7 @@ function PriceTemplatesMenu({
       toast.add({
         type: "error",
         title: "Couldn't delete the template",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Reload the templates and try again."),
       })
     }
   }
@@ -805,13 +775,21 @@ function PriceTemplatesMenu({
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
+            // QA S5 (BUG-S5-007): the server's own limit (CreatePriceTemplateRequest: 100), so a long name is stopped
+            // as it is typed rather than refused after Save with the backend's Vietnamese text.
+            maxLength={100}
             placeholder="Save current prices as…"
             className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring"
           />
-          <Button type="submit" size="sm" disabled={saving || !name.trim() || (!current.usd && !current.wage)}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={saving || !name.trim() || !current || (!current.usd && !current.wage)}
+          >
             Save
           </Button>
         </form>
+        {otherCurrencies && <p className="px-2 pb-1.5 text-xs text-muted-foreground">Templates save USD and VND prices only.</p>}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -855,7 +833,7 @@ function TagChips({
       toast.add({
         type: "error",
         title: "Couldn't create the tag",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Check the name and try again."),
       })
     } finally {
       setBusy(false)

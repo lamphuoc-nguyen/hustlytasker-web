@@ -255,6 +255,14 @@ export function useClientTree() {
   return ctx
 }
 
+/**
+ * The tree when there is one — for a part of the dashboard that reads it only to add context (a brand and project name
+ * beside a task) and must still render without it.
+ */
+export function useClientTreeIfAny(): ClientTreeValue | null {
+  return useContext(ClientTreeContext)
+}
+
 /** The Folders view of a project, opened on one subfolder (or the project's top level). */
 export function projectFolderHref(clientId: number, folderId?: string | null) {
   return `/dashboard/projects/${clientId}?view=folders${folderId ? `&folder=${encodeURIComponent(folderId)}` : ""}`

@@ -13,6 +13,7 @@ import type { PortalCommentResponse, PortalTask } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatPortalDateTime } from "@/lib/portal-format"
+import { decodePortalText } from "@/lib/portal-text"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -247,7 +248,8 @@ function Message({
             : "rounded-bl-sm bg-muted text-foreground"
         )}
       >
-        {comment.body}
+        {/* Comment bodies are stored HTML-escaped (PortalTextSanitizer). */}
+        {decodePortalText(comment.body)}
       </div>
 
       <div className="flex items-center gap-1.5">

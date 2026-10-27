@@ -54,9 +54,10 @@ export function accessModeWords(view: AccessPermissionView): string | null {
     case "OFF":
       return "Off"
     case "OWN":
-      return view.clientIds.length > 0 ? "Own tasks in listed projects" : "Own tasks"
+      return view.clientIds.length > 0 ? "Own tasks in the selected projects" : "Own tasks"
     case "PROJECTS":
-      return "Listed projects"
+      // QA S6 (BUG-S6-010): the same words the picker uses to set it (`member-permissions-panel`).
+      return "Selected projects"
     case "WORKSPACE":
       return "Whole folder"
     default:

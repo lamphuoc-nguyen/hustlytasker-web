@@ -87,3 +87,46 @@ describe("payroll period in the drafts (round C)", () => {
     expect(parseSeveralTasksDraft(olderSeveral)?.payrollPeriodId).toBe("")
   })
 })
+
+describe("the currency of the price and the pay in the drafts", () => {
+  it("several tasks: keeps the picked currencies, and reads a draft from before currencies as USD and VND", () => {
+    const eur = { ...EMPTY_SEVERAL_TASKS_DRAFT, usdText: "1,250.5", wage: 40.5, clientCurrency: "EUR", editorCurrency: "USD" }
+    expect(parseSeveralTasksDraft(JSON.parse(JSON.stringify(eur)))).toEqual(eur)
+
+    const older: Record<string, unknown> = { ...EMPTY_SEVERAL_TASKS_DRAFT, usdText: "120.5", wage: 750000 }
+    delete older.clientCurrency
+    delete older.editorCurrency
+    expect(parseSeveralTasksDraft(older)).toMatchObject({
+      usdText: "120.5",
+      wage: 750000,
+      clientCurrency: "USD",
+      editorCurrency: "VND",
+    })
+  })
+
+  it("several tasks: an unknown or non-string currency rejects the whole draft rather than change what an amount means", () => {
+    expect(parseSeveralTasksDraft({ ...EMPTY_SEVERAL_TASKS_DRAFT, clientCurrency: "JPY" })).toBeNull()
+    expect(parseSeveralTasksDraft({ ...EMPTY_SEVERAL_TASKS_DRAFT, editorCurrency: "vnd" })).toBeNull()
+    expect(parseSeveralTasksDraft({ ...EMPTY_SEVERAL_TASKS_DRAFT, editorCurrency: "" })).toBeNull()
+    expect(parseSeveralTasksDraft({ ...EMPTY_SEVERAL_TASKS_DRAFT, clientCurrency: 840 })).toBeNull()
+    expect(parseSeveralTasksDraft({ ...EMPTY_SEVERAL_TASKS_DRAFT, editorCurrency: null })).toBeNull()
+  })
+
+  it("wizard: the same rules for its form", () => {
+    const eur = { ...FORM, jobPriceUsd: "100", clientCurrency: "EUR", editorRewardVnd: "40", editorCurrency: "USD" }
+    expect(parseWizardDraft({ form: eur, step: 3 })?.form).toEqual(eur)
+
+    const older: Record<string, unknown> = { ...FORM, jobPriceUsd: "150", editorRewardVnd: "900000" }
+    delete older.clientCurrency
+    delete older.editorCurrency
+    expect(parseWizardDraft({ form: older, step: 3 })?.form).toMatchObject({
+      jobPriceUsd: "150",
+      editorRewardVnd: "900000",
+      clientCurrency: "USD",
+      editorCurrency: "VND",
+    })
+
+    expect(parseWizardDraft({ form: { ...FORM, clientCurrency: "JPY" }, step: 1 })).toBeNull()
+    expect(parseWizardDraft({ form: { ...FORM, editorCurrency: 704 }, step: 1 })).toBeNull()
+  })
+})

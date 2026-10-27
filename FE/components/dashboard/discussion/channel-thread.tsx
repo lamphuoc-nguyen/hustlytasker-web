@@ -82,6 +82,24 @@ function writeDraft(channelKey: string, draft: Draft) {
   }
 }
 
+/** What the caret is typing right now: "@Te" asks for a teammate, "#GPT" for a brand, project or task. */
+export interface SuggestionTrigger {
+  kind: "@" | "#"
+  query: string
+  /** Index of the "@" / "#" in the text. */
+  start: number
+}
+
+/**
+ * The "@..." / "#..." being typed at the caret, or null. The mark has to open the text or follow whitespace (so an email
+ * or "C#" never triggers); the query may hold spaces — people and projects have two-word names — up to a short length.
+ */
+export function findSuggestionTrigger(text: string, caret: number): SuggestionTrigger | null {
+  const match = /(^|\s)([@#])([^\n@#]{0,40})$/.exec(text.slice(0, caret))
+  if (!match || /^\s/.test(match[3])) return null
+  return { kind: match[2] as "@" | "#", query: match[3], start: match.index + match[1].length }
+}
+
 export function initials(name: string) {
   return name
     .split(/[\s@.]+/)
@@ -231,6 +249,9 @@ export default function ChannelThread({
   const [draft, setDraft] = useState<Draft>(() => readDraft(channelKey))
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  // The "@"/"#" list under the caret, and the row the arrow keys are on.
+  const [trigger, setTrigger] = useState<SuggestionTrigger | null>(null)
+  const [activeSuggestion, setActiveSuggestion] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const stickToBottom = useRef(true)
@@ -407,15 +428,48 @@ export default function ChannelThread({
     })
   }
 
-  function reference(value: string) {
-    const refCount = draft.taskIds.length + draft.projectIds.length
-    if (refCount >= MAX_REFS) return
+  function withReference(base: Draft, value: string): Draft {
+    if (base.taskIds.length + base.projectIds.length >= MAX_REFS) return base
     if (value.startsWith("p:")) {
       const id = Number(value.slice(2))
-      if (!draft.projectIds.includes(id)) setDraft({ ...draft, projectIds: [...draft.projectIds, id] })
-    } else if (!draft.taskIds.includes(value)) {
-      setDraft({ ...draft, taskIds: [...draft.taskIds, value] })
+      return base.projectIds.includes(id) ? base : { ...base, projectIds: [...base.projectIds, id] }
     }
+    return base.taskIds.includes(value) ? base : { ...base, taskIds: [...base.taskIds, value] }
+  }
+
+  function reference(value: string) {
+    setDraft(withReference(draft, value))
+  }
+
+  /** Takes the typed "@Te" / "#GPT" and turns it into what the buttons would have made: a mention, or a reference chip. */
+  function pickSuggestion(id: string) {
+    const el = inputRef.current
+    if (!trigger) return
+    const end = el?.selectionStart ?? draft.body.length
+    const before = draft.body.slice(0, trigger.start)
+    const after = draft.body.slice(end)
+    setTrigger(null)
+    if (trigger.kind === "@") {
+      const name = memberName(id)
+      if (!name) return
+      const text = `@${name} `
+      setDraft({
+        ...draft,
+        body: (before + text + after).slice(0, MAX_LENGTH),
+        mentionIds: draft.mentionIds.includes(id) ? draft.mentionIds : [...draft.mentionIds, id],
+      })
+      requestAnimationFrame(() => {
+        el?.focus()
+        el?.setSelectionRange(before.length + text.length, before.length + text.length)
+      })
+      return
+    }
+    // A reference is a chip, not text: the "#..." that asked for it goes.
+    setDraft({ ...withReference(draft, id), body: before + after })
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(before.length, before.length)
+    })
   }
 
   async function send() {
@@ -469,6 +523,16 @@ export default function ChannelThread({
       .filter((t) => !draft.taskIds.includes(t.id))
       .map((t) => ({ id: t.id, label: t.title, group: "Tasks" })),
   ]
+  // The same people and the same references the two buttons offer — typing never reaches further than they do.
+  const suggestions = trigger
+    ? (trigger.kind === "@"
+        ? teammates.map((m) => ({ id: m.userId, label: memberDisplayName(m), group: undefined as string | undefined }))
+        : referenceItems
+      )
+        .filter((i) => i.label.toLowerCase().includes(trigger.query.trim().toLowerCase()))
+        .slice(0, 8)
+    : []
+  const activeIndex = Math.min(activeSuggestion, suggestions.length - 1)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -588,18 +652,73 @@ export default function ChannelThread({
             ))}
           </div>
         )}
-        <div className="rounded-lg border border-border bg-background focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+        <div className="relative rounded-lg border border-border bg-background focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+          {suggestions.length > 0 && (
+            <ul
+              id="composer-suggestions"
+              role="listbox"
+              aria-label={trigger?.kind === "@" ? "Teammates" : "Brands, projects and tasks"}
+              className="absolute right-0 bottom-full left-0 z-10 mb-1 flex max-h-52 flex-col overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
+            >
+              {suggestions.map((item, index) => (
+                <li
+                  key={item.id}
+                  id={`composer-suggestion-${index}`}
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  // Mouse-down, not click: the textarea must keep its caret while the choice is made.
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    pickSuggestion(item.id)
+                  }}
+                  className={cn(
+                    "flex cursor-pointer items-baseline gap-2 truncate rounded px-2 py-1.5 text-sm",
+                    index === activeIndex ? "bg-muted" : "hover:bg-muted"
+                  )}
+                >
+                  <span className="truncate">{item.label}</span>
+                  {item.group && <span className="shrink-0 text-xs text-muted-foreground">{item.group}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
           <textarea
             ref={inputRef}
             rows={2}
             maxLength={MAX_LENGTH}
             value={draft.body}
+            aria-autocomplete="list"
+            aria-controls={suggestions.length > 0 ? "composer-suggestions" : undefined}
+            aria-activedescendant={suggestions.length > 0 ? `composer-suggestion-${activeIndex}` : undefined}
             onChange={(e) => {
               setDraft({ ...draft, body: e.target.value })
+              setTrigger(findSuggestionTrigger(e.target.value, e.target.selectionStart))
+              setActiveSuggestion(0)
               if (sendError) setSendError(null)
             }}
+            onBlur={() => setTrigger(null)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              const composing = e.nativeEvent.isComposing
+              if (suggestions.length > 0 && !composing) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault()
+                  const step = e.key === "ArrowDown" ? 1 : -1
+                  setActiveSuggestion((activeIndex + step + suggestions.length) % suggestions.length)
+                  return
+                }
+                if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                  // Choosing from the list must not also send the message.
+                  e.preventDefault()
+                  pickSuggestion(suggestions[activeIndex].id)
+                  return
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault()
+                  setTrigger(null)
+                  return
+                }
+              }
+              if (e.key === "Enter" && !e.shiftKey && !composing) {
                 e.preventDefault()
                 void send()
               }

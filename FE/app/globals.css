@@ -175,10 +175,15 @@
 }
 
 .dark {
-  --background: #171816;
-  --foreground: #c3c0b6;
-  --card: #171816;
-  --card-foreground: #c3c0b6;
+  /* Owner 2026-10-27: the page itself is pure black, and cards, rows and panels keep their grey (#131312 and up), so
+     every surface and its text stand out from the page. */
+  --background: #000000;
+  /* Owner 2026-10-27: text a step brighter on the darker surfaces so it reads clearly. */
+  --foreground: #f2f0ea;
+  /* Owner 2026-10-27: task rows and cards sit just above the sidebar (#0e0e0d), well below the old #171816, so they no
+     longer stand out harshly from the black page. */
+  --card: #131312;
+  --card-foreground: #f2f0ea;
   --popover: #262624;
   --popover-foreground: #e5e5e2;
   --primary: #b7f34a;
@@ -189,7 +194,7 @@
   --secondary: #3a3935;
   --secondary-foreground: #e5e5e2;
   --muted: #262624;
-  --muted-foreground: #b7b5a9;
+  --muted-foreground: #cfccc2;
   --accent: #30302e;
   --accent-foreground: #f5f4ee;
   /* red-400, not red-500: red text on its own 20% tint (destructive buttons) was 3.8:1; #f87171 is 4.7:1. */
@@ -205,12 +210,14 @@
   --chart-3: #e7e5e4;
   --chart-4: #62748e;
   --chart-5: #cefafe;
-  --sidebar: #1f1e1d;
-  --sidebar-foreground: #c3c0b6;
+  /* Owner 2026-10-27: the sidebar is black too, a few steps above the #000 page so the two levels still read apart; the
+     selected/hover row is lifted to the card-and-up greys so it shows on the near-black. */
+  --sidebar: #0e0e0d;
+  --sidebar-foreground: #f2f0ea;
   --sidebar-primary: #343434;
   --sidebar-primary-foreground: #fbfbfb;
-  --sidebar-accent: #0f0f0e;
-  --sidebar-accent-foreground: #c3c0b6;
+  --sidebar-accent: #262624;
+  --sidebar-accent-foreground: #f2f0ea;
   --sidebar-border: #55544c;
   --sidebar-ring: #b7f34a;
   --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
@@ -335,10 +342,104 @@
   color: var(--muted-foreground);
   text-decoration: line-through;
 }
-.rich-checklist h2 {
-  font-family: var(--font-heading);
-  font-size: 1.25rem;
-  font-weight: 700;
-  margin: 0.5rem 0 0.75rem;
+/* A read-only view (RichTextView) shows the ticks but they don't toggle. */
+.rich-checklist[data-readonly] ul[data-checklist] > li::before {
+  cursor: default;
 }
 
+/*
+ * Rich text (task notes, briefs, documents) — the NotesEditor surface and every read-only view of what it wrote
+ * (RichTextView), so the text reads the same while writing and after. Unlayered on purpose, like the checklist above:
+ * Tailwind's preflight strips list bullets and link styling, and these must win over it.
+ */
+.rich-text {
+  overflow-wrap: anywhere;
+}
+.rich-text p {
+  margin: 0;
+}
+.rich-text p + p {
+  margin-top: 0.5em;
+}
+.rich-text h2 {
+  font-family: var(--font-heading);
+  font-size: 1.25em;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 0.75em 0 0.35em;
+}
+.rich-text > h2:first-child {
+  margin-top: 0;
+}
+.rich-text b,
+.rich-text strong {
+  font-weight: 700;
+}
+.rich-text u {
+  text-decoration: underline;
+}
+.rich-text s,
+.rich-text strike {
+  text-decoration: line-through;
+}
+.rich-text ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+  margin: 0.25em 0;
+}
+.rich-text ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+  margin: 0.25em 0;
+}
+.rich-text ul ul {
+  list-style: circle;
+}
+.rich-text li > p {
+  margin: 0;
+}
+.rich-text a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.rich-text a:hover {
+  text-decoration-thickness: 2px;
+}
+
+
+/* Owner 2026-10-27: emphasised text and controls read a step larger, on every screen — task names, headings in rows and
+   cards, buttons and other labels set in medium, semibold or bold. Small emphasised text grows by about 7–8% (14 → 15px,
+   12 → 13px, 13 → 14px); plain body text keeps its size, so the emphasis stands out against it. */
+@layer utilities {
+  .text-sm:is(.font-medium, .font-semibold, .font-bold) {
+    font-size: 0.9375rem;
+  }
+  .text-xs:is(.font-medium, .font-semibold, .font-bold) {
+    font-size: 0.8125rem;
+  }
+  .text-\[13px\]:is(.font-medium, .font-semibold, .font-bold) {
+    font-size: 0.875rem;
+  }
+}
+
+/* Owner 2026-10-27: New Task is the page's one call to action, so it gets a slow moving lime gradient and a soft glow.
+   Text stays the primary ink on lime (same contrast as the plain button); motion stops for prefers-reduced-motion. */
+.new-task-cta {
+  background-image: linear-gradient(110deg, #b7f34a 0%, #d9ff8a 25%, #8fe33a 50%, #d9ff8a 75%, #b7f34a 100%);
+  background-size: 200% 100%;
+  animation: new-task-cta-flow 4s linear infinite;
+  box-shadow: 0 0 0 1px rgb(183 243 74 / 0.35), 0 0 14px -2px rgb(183 243 74 / 0.55);
+  transition: box-shadow 200ms ease, transform 200ms ease;
+}
+.new-task-cta:hover:not(:disabled) {
+  box-shadow: 0 0 0 1px rgb(183 243 74 / 0.6), 0 0 22px 0 rgb(183 243 74 / 0.7);
+}
+@keyframes new-task-cta-flow {
+  from { background-position: 0% 50%; }
+  to { background-position: 200% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-task-cta { animation: none; }
+}

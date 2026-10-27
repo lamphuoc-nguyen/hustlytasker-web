@@ -40,7 +40,10 @@ describe("formatPortalMoney", () => {
   it("leaves every other currency as before", () => {
     expect(formatPortalMoney(1069.2, "USD")).toBe("$1,069.20")
     expect(formatPortalMoney(45, "$")).toBe("45.00 $")
-    expect(formatPortalMoney(45, null)).toBe("45.00")
+    // QA S5 (BUG-S5-021): no currency on the invoice reads as USD, the same as the PDF and the editor's paper — it used
+    // to print a bare "45.00" while the agency's own copy of that invoice said "$45.00".
+    expect(formatPortalMoney(45, null)).toBe("$45.00")
+    expect(formatPortalMoney(400.13, "")).toBe("$400.13")
     // Owner decision 2026-10-20: another billing currency shows its own symbol and cents, whether the code or the
     // symbol was stored; dollars as before.
     expect(formatPortalMoney(1250, "AUD")).toBe("A$1,250.00")

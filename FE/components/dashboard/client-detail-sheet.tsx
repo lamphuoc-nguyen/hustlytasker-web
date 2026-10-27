@@ -830,7 +830,12 @@ function ClientDetailContent({
               workspaceId={workspaceId}
               onCreated={(invoice, pdfSource) => {
                 if (pdfSource) setPdfSources((prev) => ({ ...prev, [invoice.id]: pdfSource }))
-                setInvoices((prev) => (prev ? [invoice, ...prev] : [invoice]))
+                // QA S5 (BUG-S5-028): by id. The editor now sends one create per click, and the server answers a reused
+                // idempotency key with the invoice it already made — so the same row can still arrive twice (a retry, a
+                // second editor). Billing history keys its rows by id, so a duplicate was a React key collision too.
+                setInvoices((prev) =>
+                  prev ? [invoice, ...prev.filter((row) => row.id !== invoice.id)] : [invoice],
+                )
                 // The editor shows the "Invoice … created" toast itself, with View invoice.
               }}
               onViewInvoice={viewInvoice}

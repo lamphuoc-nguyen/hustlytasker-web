@@ -96,11 +96,11 @@ describe("viewScopeText — the one scope line of Workload, Calendar and Analyti
       "Showing only your managed projects"
     )
     expect(viewScopeText(access("MEMBER", { VIEW_ANALYTICS: scope("PROJECTS", "OWNER", [20]) }), "ANALYTICS")).toBe(
-      "Showing only your listed projects"
+      "Showing only your selected projects"
     )
     expect(viewScopeText(access("MEMBER"), "WORKLOAD")).toBe("Showing only your own tasks")
     expect(viewScopeText(access("MEMBER", { VIEW_WORKLOAD: scope("OWN", "DELEGATED", [20]) }), "WORKLOAD")).toBe(
-      "Showing only your own tasks in listed projects"
+      "Showing only your own tasks in the selected projects"
     )
   })
 
@@ -198,13 +198,13 @@ describe("YourAccessCard (Profile)", () => {
 
     expect(row("Workload")).toHaveTextContent("Managed projects")
     expect(row("Workload")).toHaveTextContent("Ronda")
-    expect(row("Money")).toHaveTextContent("Listed projects")
+    expect(row("Money")).toHaveTextContent("Selected projects")
     expect(row("Money")).toHaveTextContent("Lumen, Kite")
     expect(row("Edit Brief")).toHaveTextContent("Whole folder")
     expect(row("Managed projects")).toHaveTextContent("1 set")
     expect(row("Managed projects")).toHaveTextContent("Ronda")
     expect(row("May grant Editors")).toHaveTextContent("Workload, Edit Links")
-    expect(row("May grant Editors")).toHaveTextContent("Up to Listed projects · Lumen · 2 Editors")
+    expect(row("May grant Editors")).toHaveTextContent("Up to Selected projects · Lumen · 2 Editors")
   })
 
   it("the folder's Owner reads the whole folder everywhere", () => {
@@ -264,8 +264,8 @@ describe("accessValueWords", () => {
     const editor = access("MEMBER")
     expect(accessValueWords(editor, scope("OFF"))).toBe("Off")
     expect(accessValueWords(editor, scope("OWN"))).toBe("Own tasks")
-    expect(accessValueWords(editor, scope("OWN", "DELEGATED", [20]))).toBe("Own tasks in listed projects")
-    expect(accessValueWords(editor, scope("PROJECTS", "OWNER", [20]))).toBe("Listed projects")
+    expect(accessValueWords(editor, scope("OWN", "DELEGATED", [20]))).toBe("Own tasks in the selected projects")
+    expect(accessValueWords(editor, scope("PROJECTS", "OWNER", [20]))).toBe("Selected projects")
     expect(accessValueWords(access("ADMIN"), scope("PROJECTS", "ROLE_DEFAULT", [10]))).toBe("Managed projects")
     expect(accessValueWords(editor, scope("WORKSPACE", "OWNER"))).toBe("Whole folder")
   })

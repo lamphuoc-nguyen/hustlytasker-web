@@ -23,6 +23,7 @@ import { isKnownTaskStatus, TASK_STATUS_LABELS } from "@/lib/constants/task"
 import { isClosedTask } from "@/lib/task-transition-rules"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { formatBytes } from "@/lib/format-bytes"
+import { decodePortalText } from "@/lib/portal-text"
 import { setReviewSharePassword } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import type {
@@ -55,7 +56,7 @@ import { toast } from "@/components/ui/toast"
  * Assigned → Overdue, managers told. Uploading alone doesn't move it: Start pressed while the cut processes wins.
  */
 export const EARLY_UPLOAD_HELP = "A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
-const UPLOAD_KIND_HELP = "Upload a video or PDF for review."
+const UPLOAD_KIND_HELP = "Upload a video for review."
 
 export function EmptyState({
   canUpload,
@@ -126,8 +127,8 @@ export function EmptyState({
           {!canUpload && (
             <p className="mt-1 text-xs text-muted-foreground">
               {hasAssignee
-                ? `Only ${assigneeName ?? "the assignee"} can submit a video or PDF for this task.`
-                : "Assign this task to someone before a video or PDF can be submitted."}
+                ? `Only ${assigneeName ?? "the assignee"} can submit a video for this task.`
+                : "Assign this task to someone before a video can be submitted."}
             </p>
           )}
         </div>
@@ -392,7 +393,8 @@ export function currentPortalNote(
   task: Pick<TaskResponse, "clientReview" | "clientFeedback" | "clientReviewedAt">
 ): string | null {
   if (task.clientReview !== "CHANGES" || task.clientReviewedAt == null) return null
-  return task.clientFeedback?.trim() || null
+  // Stored HTML-escaped (PortalTextSanitizer): show the client's "&", not "&amp;".
+  return decodePortalText(task.clientFeedback)?.trim() || null
 }
 
 const S = TASK_STATUS_LABELS

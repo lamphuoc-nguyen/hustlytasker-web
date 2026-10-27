@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react"
 import { ApiError, getTask, updateTask } from "@/lib/api"
 import type { TaskResponse } from "@/lib/api"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { RichTextView } from "@/components/ui/rich-text-view"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
@@ -223,10 +224,7 @@ export default function ReviewInstructions({
           )}
         </div>
       ) : serverNotes && !isBlank(serverNotes) ? (
-        <div
-          className="text-foreground [&_a]:underline [&_h2]:mt-3 [&_h2]:mb-1 [&_h2]:font-heading [&_h2]:text-base [&_h2]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
-          dangerouslySetInnerHTML={{ __html: serverNotes }}
-        />
+        <RichTextView html={serverNotes} className="text-foreground" />
       ) : (
         <p className="text-muted-foreground">No notes for this task yet.</p>
       )}

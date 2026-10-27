@@ -94,15 +94,19 @@ export const ActionBar = forwardRef<HTMLButtonElement, ActionBarProps>(function 
     primary
   )
 
+  // QA S5 (BUG-S5-025): "Fix 1 highlighted field." takes you there in every layout. Only the narrow one was a button,
+  // so on a wide screen the line named a problem and clicking it did nothing — the only way to the field was pressing
+  // Create and reading where the focus landed.
   const blockerLine = props.blocker && (
-    <p id={BLOCKER_ID} role="status" className="text-xs text-destructive">
-      {layout === "narrow" ? (
-        <button type="button" className="text-left underline-offset-2 hover:underline" onClick={props.onBlockerClick}>
-          {props.blocker}
-        </button>
-      ) : (
-        props.blocker
-      )}
+    <p role="status" className="text-xs text-destructive">
+      <button
+        type="button"
+        id={BLOCKER_ID}
+        className="text-left underline-offset-2 hover:underline"
+        onClick={props.onBlockerClick}
+      >
+        {props.blocker}
+      </button>
     </p>
   )
 

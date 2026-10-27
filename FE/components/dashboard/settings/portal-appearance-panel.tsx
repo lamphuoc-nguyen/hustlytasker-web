@@ -299,17 +299,24 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
             </div>
           </div>
 
+          {/*
+            QA S6 (BUG-S6-012): each switch says for itself whether it is editable. The surrounding
+            `fieldset disabled` greys the native inputs but does not stop this switch, so a reader could flip it and
+            watch the preview change — a block with no Save button pretending to be editable. Nothing was ever sent to
+            the server (F5 brought the real value back), but the control lied about what it could do.
+          */}
           <SwitchRow
             label="Show project header"
             description="The greeting and “N pieces are ready” line above the work."
             checked={draft.showProjectHeader}
+            disabled={!canEdit || saving}
             onChange={(v) => set("showProjectHeader", v)}
           />
           <SwitchRow
             label="Start with header collapsed"
             description="One line instead of the greeting — returning clients go straight to the work."
             checked={draft.headerCollapsed}
-            disabled={!draft.showProjectHeader}
+            disabled={!canEdit || saving || !draft.showProjectHeader}
             onChange={(v) => set("headerCollapsed", v)}
           />
           <SwitchRow
@@ -325,6 +332,7 @@ export default function PortalAppearancePanel({ profileId }: { profileId: string
                 : "“Powered by HustlyTasker” stays on client pages. Removing it is the White label plan feature.",
             ]}
             checked={draft.showAgencyBranding}
+            disabled={!canEdit || saving}
             onChange={(v) => set("showAgencyBranding", v)}
           />
         </fieldset>

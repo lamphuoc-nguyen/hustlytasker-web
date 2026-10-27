@@ -333,6 +333,12 @@ export interface ProjectTaskListProps {
    */
   moveActor?: TransitionActor
   taskContextOf?: (task: TaskListItemResponse) => TaskRowContext
+  /**
+   * QA S5 (BUG-S5-008): the caller's `VIEW_MONEY` over a row's project, for a page that has no per-row `taskContextOf`
+   * (the project page: one folder, one access). Without it every row read as "money visible", so the Pricing popover
+   * opened and saved for a Supervisor with Money = Off — the Global View, which does pass a context, blocked it.
+   */
+  canViewMoneyOf?: (task: TaskListItemResponse) => boolean
   /** Members eligible in every folder represented by the selected tasks. */
   selectionMembers?: WorkspaceMemberRow[]
   folderNameOf?: (task: TaskListItemResponse) => string | null
@@ -1011,6 +1017,7 @@ function TaskRow({
   members,
   selectionMembers,
   taskContextOf,
+  canViewMoneyOf,
   folderNameOf,
   currentUserId,
   unreadComments,
@@ -1084,10 +1091,14 @@ function TaskRow({
   const assigneeName = assignee ? memberDisplayName(assignee) : null
   const isSelected = canManage && selected.has(task.id)
   const pricingTargets = isSelected ? pricingSelection : [task]
-  const moneyTargets = pricingTargets.filter(target => taskContextOf?.(target).canViewMoney !== false)
+  // QA S5 (BUG-S5-008): the row context first (a Global View row carries its own folder's access), then the page's own
+  // check, and only a page that offers neither reads as visible.
+  const moneyVisible = (target: TaskListItemResponse) =>
+    taskContextOf?.(target).canViewMoney ?? canViewMoneyOf?.(target) ?? true
+  const moneyTargets = pricingTargets.filter(moneyVisible)
   const editMembers = pricingTargets.length > 1 ? (selectionMembers ?? members.filter(member => pricingTargets.every(target =>
     (taskContextOf?.(target)?.members ?? members).some(candidate => candidate.userId === member.userId)))) : members
-  const canViewMoney = taskContextOf?.(task).canViewMoney !== false
+  const canViewMoney = moneyVisible(task)
   // The Details panel's place: this row's own tree (a Global View row comes from another board's). Until the tree knows
   // the task's brand, the panel waits for the page's tree itself.
   const rowPlace = placeOf?.(task)

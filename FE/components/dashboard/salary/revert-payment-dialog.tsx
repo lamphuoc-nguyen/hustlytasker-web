@@ -24,6 +24,9 @@ import { toast } from "@/components/ui/toast"
 /**
  * Reverts one editor's recorded payment. Nothing is deleted: the row stays in the history marked Reverted, with who,
  * when and why — so the reason is required. A new payment can be recorded afterwards.
+ *
+ * <p>QA S5 (BUG-S5-014): the reason is shown to the editor themselves, on their My pay ("Reverted on 24 Oct 2026:
+ * …"), which this dialog never said — it mentioned only "the history", easily read as something only admins see.
  */
 export default function RevertPaymentDialog({
   workspaceId,
@@ -124,8 +127,8 @@ function RevertForm({
         <DialogTitle>Revert payment for {name}?</DialogTitle>
         <DialogDescription>
           {row.payment ? `${formatMoney(row.payment.totalAmount, "VND")}${paidAt ? ` paid on ${paidAt}` : ""}. ` : ""}
-          The payment stays in the history marked Reverted, with who reverted it, when and why. You can record a new
-          payment afterwards.
+          The payment stays in the history marked Reverted, with who reverted it, when and why. {name} reads the reason
+          on their own My pay, so write it for them. You can record a new payment afterwards.
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-1.5">

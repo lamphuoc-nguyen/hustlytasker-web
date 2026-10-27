@@ -11,6 +11,11 @@ export interface NotificationLogEntry {
   body: string
   recipientUserId: string | null
   recipientEmail: string | null
+  /**
+   * QA S6 (BUG-S6-006) — who it went to, named by the server from the account itself, members and non-members alike.
+   * Null only when the id no longer resolves.
+   */
+  recipientName: string | null
   taskId: string | null
   taskTitle: string | null
   createdAt: string

@@ -75,7 +75,15 @@ const ACTION_LABELS: Record<string, string> = {
   "finance.billing_profile_updated": "Updated a billing profile",
   "finance.payment_deleted": "Deleted a client payment",
   "finance.payment_recorded": "Recorded a client payment",
+  // QA S6 (BUG-S6-008): membership and invitation steps reach the Activity log from this round on. Rows written
+  // before it only ever went to the AUTH_AUDIT log file, so older actions of these kinds are not in the table.
   "member.access_changed": "Changed a member's access",
+  "member.added": "Added someone to the folder",
+  "member.invite_declined": "Declined an invitation",
+  "member.invite_resent": "Sent an invitation again",
+  "member.invite_revoked": "Revoked an invitation",
+  "member.invited": "Invited someone to the folder",
+  "member.joined": "Joined the folder",
   "payroll.bonus_calculated": "Calculated monthly bonuses",
   "payroll.bonus_config_updated": "Changed bonus percentages",
   "payroll.bonus_reverted": "Reverted monthly bonuses",

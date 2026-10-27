@@ -48,6 +48,12 @@ export interface EditorActions {
   recordSince: (from: InvoiceDoc, label: string) => void
   /** Opens (and focuses) a side panel section: the drawer or the Settings tab on smaller screens. */
   openSection: (section: PanelSectionId) => void
+  /**
+   * QA S5 (BUG-S5-024): a number cell holds text that is not a number for its field ("1.5" in QTY, "-5" or "1e9" in
+   * RATE). The value is NOT written — the editor keeps the last good one — and this puts an error on the field so the
+   * action bar blocks Create instead of letting a quietly rewritten number be issued. `null` clears it.
+   */
+  reportMalformed?: (field: string, message: string | null) => void
 }
 
 export interface EditorContextValue {
@@ -98,6 +104,11 @@ export function useEditor(): EditorContextValue {
   const value = useContext(EditorContext)
   if (!value) throw new Error("useEditor must be used inside the invoice editor")
   return value
+}
+
+/** The editor's context when there is one — for a paper field that also renders on its own in a test. */
+export function useEditorIfAny(): EditorContextValue | null {
+  return useContext(EditorContext)
 }
 
 /** The first error of a field, else its first warning. */

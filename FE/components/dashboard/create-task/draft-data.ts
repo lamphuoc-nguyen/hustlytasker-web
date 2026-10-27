@@ -1,5 +1,6 @@
 import type { TaskKind } from "@/lib/api"
 import { TASK_KIND_OPTIONS, taskKindOption } from "@/components/dashboard/create-task/task-kinds"
+import { isBillingCurrency } from "@/components/dashboard/create-task/pricing-values"
 import {
   emptyCreateTaskForm,
   getVideoNames,
@@ -35,8 +36,14 @@ export interface SeveralTasksDraft {
   /** Payroll period round C — "" = nothing picked: the newest OPEN period (the server default). */
   payrollPeriodId: string
   assigneeId: string
+  /** The client price exactly as typed, in clientCurrency (name kept from before currencies). */
   usdText: string
+  /** The editor pay amount, in editorCurrency. */
   wage: number
+  /** A billing currency code; missing in a draft from before currencies = "USD", what usdText meant then. */
+  clientCurrency: string
+  /** A billing currency code; missing in a draft from before currencies = "VND", what wage meant then. */
+  editorCurrency: string
   linkRaw: string
   linkBroll: string
   collectFiles: string
@@ -61,6 +68,8 @@ export const EMPTY_SEVERAL_TASKS_DRAFT: SeveralTasksDraft = {
   assigneeId: "",
   usdText: "",
   wage: 0,
+  clientCurrency: "USD",
+  editorCurrency: "VND",
   linkRaw: "",
   linkBroll: "",
   collectFiles: "",
@@ -93,9 +102,13 @@ function parseClient(value: unknown): ClientSelection | null | undefined {
   return undefined
 }
 
+/** The fields naming the currency of an amount: a code that isn't a billing currency would change what it means. */
+const CURRENCY_FIELDS = new Set(["clientCurrency", "editorCurrency"])
+
 /**
  * The wizard form, field by field against emptyCreateTaskForm: a string field missing from an older draft takes its
- * empty value, a field of the wrong type or an unknown kind/client rejects the whole draft.
+ * empty value (a currency: USD / VND, what the amounts meant then), a field of the wrong type, an unknown currency or
+ * an unknown kind/client rejects the whole draft.
  */
 function parseCreateTaskForm(value: unknown): CreateTaskFormData | null {
   if (!isRecord(value) || !isTaskKind(value.kind)) return null
@@ -107,6 +120,7 @@ function parseCreateTaskForm(value: unknown): CreateTaskFormData | null {
     const stored = value[field]
     if (stored === undefined) continue
     if (typeof stored !== "string") return null
+    if (CURRENCY_FIELDS.has(field) && !isBillingCurrency(stored)) return null
     form[field] = stored
   }
   return form as unknown as CreateTaskFormData
@@ -137,6 +151,8 @@ export function parseSeveralTasksDraft(value: unknown): SeveralTasksDraft | null
     if (stored === undefined) continue
     if (typeof fallback === "string") {
       if (typeof stored !== "string") return null
+      // A missing currency is the old meaning (USD / VND); an unknown one would silently change what the amount means.
+      if (CURRENCY_FIELDS.has(field) && !isBillingCurrency(stored)) return null
     } else if (field === "brandId" || field === "projectId") {
       if (stored !== null && !isId(stored)) return null
     } else if (field === "wage") {

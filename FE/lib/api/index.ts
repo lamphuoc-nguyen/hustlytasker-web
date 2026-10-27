@@ -83,6 +83,7 @@ export {
   getLanding,
   getWorkspaceMembers,
   deleteWorkspace,
+  renameWorkspace,
   restoreWorkspace,
   inviteToWorkspace,
   revokeInvitation,

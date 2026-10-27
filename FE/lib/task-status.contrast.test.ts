@@ -17,7 +17,7 @@ import { DELIVERY_LINK_TONE } from "@/components/dashboard/task-view/delivery-li
  * - Palette shades: Tailwind 4.3.3 `node_modules/tailwindcss/theme.css` (oklch), converted to sRGB with the OKLab
  *   matrices and clipped per channel, as the browser draws them on an sRGB screen. They equal Tailwind's published hex
  *   values. e.g. amber-800 `oklch(47.3% 0.137 46.201)` → #973c00.
- * - Tokens: `app/globals.css` (`:root` light, `.dark` dark). Dark `--card` equals `--background` (#171816).
+ * - Tokens: `app/globals.css` (`:root` light, `.dark` dark). Dark `--card` is #131312 on a #000 page.
  *
  * If a class in a map uses a shade or token missing from these tables, the test fails rather than skipping it — add
  * the value (from the same sources) and the check runs.
@@ -56,14 +56,14 @@ const PALETTE: Record<string, string> = {
 }
 
 const TOKENS: Record<string, { light: string; dark: string }> = {
-  background: { light: "#f2f1eb", dark: "#171816" },
-  foreground: { light: "#191a17", dark: "#c3c0b6" },
-  card: { light: "#faf9f4", dark: "#171816" },
+  background: { light: "#f2f1eb", dark: "#000000" },
+  foreground: { light: "#191a17", dark: "#f2f0ea" },
+  card: { light: "#faf9f4", dark: "#131312" },
   popover: { light: "#ffffff", dark: "#262624" },
   primary: { light: "#b7f34a", dark: "#b7f34a" },
   "primary-ink": { light: "#3f6212", dark: "#b7f34a" },
   muted: { light: "#e7e5e4", dark: "#262624" },
-  "muted-foreground": { light: "#656760", dark: "#b7b5a9" },
+  "muted-foreground": { light: "#656760", dark: "#cfccc2" },
 }
 
 type Theme = "light" | "dark"

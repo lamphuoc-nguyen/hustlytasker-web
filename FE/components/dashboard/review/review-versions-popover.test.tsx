@@ -19,7 +19,7 @@ const COLOURS: Record<string, { light: string; dark: string }> = {
 // The trigger sits in the task header and on the review page (bg-background); card and menu are checked too.
 const SURFACES = {
   light: { page: "#f2f1eb", card: "#faf9f4", popover: "#ffffff" },
-  dark: { page: "#171816", popover: "#262624" },
+  dark: { page: "#000000", popover: "#262624" },
 } as const
 
 type RGB = [number, number, number]

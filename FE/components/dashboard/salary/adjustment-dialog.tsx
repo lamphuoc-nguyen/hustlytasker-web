@@ -4,7 +4,7 @@ import { useId, useState } from "react"
 
 import { createPayrollAdjustment } from "@/lib/api"
 import type { CreatePayrollAdjustmentRequest } from "@/lib/api"
-import { DONG_SYMBOL, formatMoney, groupDong, parseAmount } from "@/lib/currency"
+import { DONG_SYMBOL, formatMoney, groupDong, groupDongTyped, parseAmount } from "@/lib/currency"
 import { payrollErrorMessage } from "@/lib/payroll-errors"
 import { refreshPayrollPeriods, usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import { cn } from "@/lib/utils"
@@ -286,7 +286,7 @@ function AdjustmentForm({
               autoComplete="off"
               value={amountText}
               onChange={(e) => {
-                setAmountText(groupDong(e.target.value))
+                setAmountText(groupDongTyped(e.target.value))
                 setAmountError(null)
               }}
               disabled={submitting}

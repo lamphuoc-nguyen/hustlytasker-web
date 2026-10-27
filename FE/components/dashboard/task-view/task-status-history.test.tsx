@@ -175,7 +175,7 @@ describe("the skipped tone's contrast", () => {
   }
   const SURFACES = {
     light: { background: "#f2f1eb", card: "#faf9f4", popover: "#ffffff" },
-    dark: { background: "#171816", card: "#171816", popover: "#262624" },
+    dark: { background: "#000000", card: "#131312", popover: "#262624" },
   }
 
   type RGB = [number, number, number]

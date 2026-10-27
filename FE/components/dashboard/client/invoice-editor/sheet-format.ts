@@ -44,14 +44,21 @@ export function roundHalfUp(value: number, scale: number): number {
 }
 
 /**
- * "$1069.20", "USD45.00", "45.00" without a currency — the PDF's `amount()` (`InvoiceFigures.formatAmount`: 2 decimals, no
- * grouping). The dong (owner decision 2026-10-20) prints "1.500.000 đ": whole units, dots every three, "đ" after — the
- * app's Salary format (`formatVnd`).
+ * QA S5 (BUG-S5-021) — the sign a figure prints with when the invoice has no currency of its own: the dollar sign, USD
+ * being what every other surface already reads a blank currency as (`billingCurrency(null)`, `chromeCurrencyCode`,
+ * `formatInvoiceTotal`). Mirrors the PDF's `InvoiceFigures.DEFAULT_SIGN`; both had printed the bare number.
+ */
+export const DEFAULT_SIGN = "$"
+
+/**
+ * "$1069.20", "USD45.00", "$45.00" with no currency of its own — the PDF's `amount()` (`InvoiceFigures.formatAmount`:
+ * 2 decimals, no grouping). The dong (owner decision 2026-10-20) prints "1.500.000 đ": whole units, dots every three,
+ * "đ" after — the app's Salary format (`formatVnd`).
  */
 export function formatSheetAmount(currency: string | null | undefined, amount: number): string {
   if (isDongCurrency(currency)) return formatVnd(roundHalfUp(amount, 0))
   const n = roundHalfUp(amount, 2).toFixed(2)
-  return currency && currency.trim() ? `${currency}${n}` : n
+  return `${currency && currency.trim() ? currency : DEFAULT_SIGN}${n}`
 }
 
 /** "2026-10-19" (or a LocalDateTime) → "19/10/2026"; "" when it isn't a date. */

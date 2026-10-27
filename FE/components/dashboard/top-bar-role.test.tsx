@@ -172,15 +172,15 @@ describe("permissions → words (only the keys the API sends)", () => {
   it("names every mode in words", () => {
     expect(accessModeWords(view("OFF"))).toBe("Off")
     expect(accessModeWords(view("OWN"))).toBe("Own tasks")
-    expect(accessModeWords(view("OWN", [3]))).toBe("Own tasks in listed projects")
-    expect(accessModeWords(view("PROJECTS", [3]))).toBe("Listed projects")
+    expect(accessModeWords(view("OWN", [3]))).toBe("Own tasks in the selected projects")
+    expect(accessModeWords(view("PROJECTS", [3]))).toBe("Selected projects")
     expect(accessModeWords(view("WORKSPACE"))).toBe("Whole folder")
     expect(accessModeWords({ mode: "SOMETHING_NEW" as AccessMode, clientIds: [], source: "OWNER" })).toBeNull()
   })
 
   it("groups views, then money, then edits, with the Owner panel's names", () => {
     expect(accessLines(SUPERVISOR_ACCESS)).toEqual([
-      "Workload: Whole folder · Calendar: Listed projects · Analytics: Off",
+      "Workload: Whole folder · Calendar: Selected projects · Analytics: Off",
       "Money: Off",
       "Edit Brief: Whole folder · Edit Links: Off · Edit Client contacts: Off",
     ])
@@ -321,7 +321,7 @@ describe("TopBarRole", () => {
     expect(effectiveAccessCalls).toContain("b2")
     const tip = screen.getByRole("button", { name: "About the Supervisor role" })
     await waitFor(() => expect(tip).toHaveAccessibleDescription(/Ask Linh Tran or an to change your access\.$/))
-    expect(tip).toHaveAccessibleDescription(/^Your access on Tháng 10\/2026: Workload: Whole folder · Calendar: Listed projects/)
+    expect(tip).toHaveAccessibleDescription(/^Your access on Tháng 10\/2026: Workload: Whole folder · Calendar: Selected projects/)
   })
 
   it("an Owner is not told to ask anyone", async () => {

@@ -6,7 +6,6 @@ import {
   type ColumnDef,
   type PaginationState,
   type Row as TableRow,
-  type RowSelectionState,
   type SortingState,
 } from "@tanstack/react-table"
 import { EllipsisVerticalIcon, SearchIcon, Trash2, UserCog, UsersIcon, XIcon } from "lucide-react"
@@ -33,8 +32,6 @@ import { DataGridPagination } from "@/components/reui/data-grid/data-grid-pagina
 import { DataGridScrollArea } from "@/components/reui/data-grid/data-grid-scroll-area"
 import {
   DataGridTable,
-  DataGridTableRowSelect,
-  DataGridTableRowSelectAll,
 } from "@/components/reui/data-grid/data-grid-table"
 import { Frame, FrameFooter, FrameHeader, FramePanel } from "@/components/reui/frame"
 import { Badge } from "@/components/reui/badge"
@@ -219,7 +216,6 @@ export default function MembersView() {
   const [filterQuery, setFilterQuery] = useState<FilterQuery>(() => createFilterQuery([]))
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
   const [sorting, setSorting] = useState<SortingState>([])
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 
   const [reloadToken, setReloadToken] = useState(0)
   const reload = useCallback(() => setReloadToken((t) => t + 1), [])
@@ -317,13 +313,8 @@ export default function MembersView() {
     setRemovingUserId(userId)
   }
 
-  function handleRemoved(userId: string) {
+  function handleRemoved() {
     reload()
-    setRowSelection((prev) => {
-      const next = { ...prev }
-      delete next[userId]
-      return next
-    })
   }
 
   const removingRow = removingUserId ? rows.find((row) => row.userId === removingUserId) : undefined
@@ -331,20 +322,12 @@ export default function MembersView() {
   const columns = useMemo<ColumnDef<DataGridFeatures, MemberRow>[]>(() => {
     const cols: ColumnDef<DataGridFeatures, MemberRow>[] = []
 
-    if (canManageMembers) {
-      cols.push({
-        id: "select",
-        header: () => <DataGridTableRowSelectAll />,
-        cell: ({ row }: { row: TableRow<DataGridFeatures, MemberRow> }) => (
-          <DataGridTableRowSelect row={row} />
-        ),
-        enableSorting: false,
-        enableHiding: false,
-        enableResizing: false,
-        size: 28,
-        meta: { skeleton: <Skeleton className="size-4 rounded-sm" /> },
-      })
-    }
+    // QA S6 (BUG-S6-001): no select column here. Managers used to get one, with the selection state wired all the way
+    // into the table — but nothing ever read it: no action bar, no button, so ticking rows did nothing at all. The
+    // Invitations page is the same grid WITH the other half ("N invites selected" + Revoke); this one only had the
+    // checkboxes. Both actions a member row offers are poor fits for a bulk version — removing people multiplies the
+    // unpaid-pay warning in `RemoveMemberDialog`, and changing roles in bulk is a permissions decision — so the column
+    // comes out rather than being wired to one. Add it back together with the action it is for, not before.
 
     cols.push(
       {
@@ -427,10 +410,9 @@ export default function MembersView() {
     data: filteredRows,
     pageCount: Math.max(1, Math.ceil(filteredRows.length / pagination.pageSize)),
     getRowId: (row: MemberRow) => row.userId,
-    state: { pagination, sorting, rowSelection },
+    state: { pagination, sorting },
     onPaginationChange: setPagination,
     onSortingChange: setSorting,
-    onRowSelectionChange: setRowSelection,
   })
 
   if (workspaceLoading) return <WorkspaceLoading />

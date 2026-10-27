@@ -58,9 +58,9 @@ export function viewScopeText(access: MyAccessResponse | null | undefined, view:
     case "WORKSPACE":
       return "Your access covers the whole folder"
     case "PROJECTS":
-      return scope.source === "ROLE_DEFAULT" ? "Showing only your managed projects" : "Showing only your listed projects"
+      return scope.source === "ROLE_DEFAULT" ? "Showing only your managed projects" : "Showing only your selected projects"
     case "OWN":
-      if (scope.clientIds.length > 0) return "Showing only your own tasks in listed projects"
+      if (scope.clientIds.length > 0) return "Showing only your own tasks in the selected projects"
       return ownForLackOfManagedProjects(access, scope)
         ? "Showing only your own tasks: no managed projects set"
         : "Showing only your own tasks"
@@ -94,10 +94,10 @@ export function accessValueWords(access: MyAccessResponse, view: AccessPermissio
     case "OFF":
       return "Off"
     case "OWN":
-      if (view.clientIds.length > 0) return "Own tasks in listed projects"
+      if (view.clientIds.length > 0) return "Own tasks in the selected projects"
       return ownForLackOfManagedProjects(access, view) ? "Own tasks · no managed projects set" : "Own tasks"
     case "PROJECTS":
-      return view.source === "ROLE_DEFAULT" ? "Managed projects" : "Listed projects"
+      return view.source === "ROLE_DEFAULT" ? "Managed projects" : "Selected projects"
     case "WORKSPACE":
       return "Whole folder"
     default:
@@ -105,10 +105,16 @@ export function accessValueWords(access: MyAccessResponse, view: AccessPermissio
   }
 }
 
+/**
+ * QA S6 (BUG-S6-010, and S5's BUG-S5-030 before it) — one scope, one name. The picker that sets this scope calls it
+ * "Selected projects" (`member-permissions-panel`), while this card called the very same thing "Listed projects", so
+ * a person checking that their access matched what the Owner chose was comparing two different words. "Managed
+ * projects" stays: that one is a different thing — a Supervisor's own project list, not a granted scope.
+ */
 const MODE_WORDS: Record<AccessMode, string> = {
   OFF: "Off",
   OWN: "Own tasks",
-  PROJECTS: "Listed projects",
+  PROJECTS: "Selected projects",
   WORKSPACE: "Whole folder",
 }
 

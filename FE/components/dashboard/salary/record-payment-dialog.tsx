@@ -10,7 +10,7 @@ import {
 } from "@/lib/api"
 import type { PayrollPeriodEditorRow, RecordPayrollPaymentRequest } from "@/lib/api"
 import { apiErrorCode } from "@/lib/api-error-messages"
-import { DONG_SYMBOL, formatMoney, groupDong, parseAmount } from "@/lib/currency"
+import { DONG_SYMBOL, formatMoney, groupDong, groupDongTyped, parseAmount } from "@/lib/currency"
 import { payrollErrorMessage } from "@/lib/payroll-errors"
 import { editorName, paidOutText, rateText } from "@/components/dashboard/salary/salary-format"
 import { Button } from "@/components/ui/button"
@@ -258,7 +258,9 @@ function RecordPaymentForm({
                   autoComplete="off"
                   value={baseText}
                   onChange={(e) => {
-                    setBaseText(groupDong(e.target.value))
+                    // QA S5 (BUG-S5-013): "abc" stays "abc" and gets the whole-number message, instead of emptying the
+                    // field, reading back as 0 and leaving only "Add a reason" to complain about.
+                    setBaseText(groupDongTyped(e.target.value))
                     setBaseError(null)
                   }}
                   disabled={submitting}

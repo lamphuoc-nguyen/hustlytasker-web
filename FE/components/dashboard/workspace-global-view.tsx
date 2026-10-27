@@ -44,9 +44,10 @@ import ProjectLevelBoard from "@/components/dashboard/project-level-board"
 import FirstBrandCard from "@/components/dashboard/first-brand-card"
 import GettingStartedCard, { gettingStartedBoardId } from "@/components/dashboard/getting-started-card"
 
-const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"))
-const CalendarView = dynamic(() => import("@/components/dashboard/calendar-view"))
-const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports-view"))
+// A local boundary for the lazy views: without one, the first open suspends to the dashboard shell and blanks the whole page.
+const TeamPerformanceView = dynamic(() => import("@/components/dashboard/team-performance-view"), { loading: () => <WorkspaceLoading /> })
+const CalendarView = dynamic(() => import("@/components/dashboard/calendar-view"), { loading: () => <WorkspaceLoading /> })
+const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports-view"), { loading: () => <WorkspaceLoading /> })
 const COLUMNS: ListColumn[] = ["sourceFolder", ...GLOBAL_LIST_COLUMNS]
 const VIEW_KEYS = { workload: "WORKLOAD", calendar: "CALENDAR", analytics: "ANALYTICS" } as const
 type View = "list" | "kanban" | "folders" | keyof typeof VIEW_KEYS
@@ -284,7 +285,7 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
     </div>}
     <div className="flex flex-wrap items-center gap-2">
       {/* One lime button per view: while "Create your first brand" holds the page's (Continue), New Task is outline. */}
-      {creatable.length > 0 && <Button size="sm" variant={firstBrand ? "outline" : "default"} onClick={() => startCreating()}><Plus className="mr-1 size-4" />New Task</Button>}
+      {creatable.length > 0 && <Button size="sm" variant={firstBrand ? "outline" : "default"} className={firstBrand ? undefined : "new-task-cta"} onClick={() => startCreating()}><Plus className="mr-1 size-4" />New Task</Button>}
       <ToolbarSearch value={query} onChange={setQuery} />
       <TaskFilterPopover value={appliedFilters} onApply={setFilters} people={members.map(member => ({ id: member.userId, name: memberDisplayName(member) }))} formats={[...new Set(tasks.map(task => task.type).filter(Boolean))]} showPeople={managesAnyBoard} />
       <SortPopover value={sort} onChange={setSort} />

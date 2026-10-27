@@ -1082,13 +1082,13 @@ describe("VideoReviewView — the strip after an upload, the drop zone (WP2.A, #
     await renderCase({ as: EDITOR, task: { status: ASSIGNED }, asset: null, settings: { moveToReviewWhenReady: true } })
     expect(await screen.findByText("Press Start first")).toBeVisible()
     expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
-      "Upload a video or PDF for review. A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
+      "Upload a video for review. A cut that finishes processing before you press Start moves the task to Overdue and tells your manager."
     )
     cleanup()
     await renderCase({ as: EDITOR, task: { status: ASSIGNED }, asset: null, settings: { moveToReviewWhenReady: false } })
     expect(await screen.findByText("Press Start first")).toBeVisible()
     expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
-      "Upload a video or PDF for review."
+      "Upload a video for review."
     )
   })
 
@@ -1096,6 +1096,17 @@ describe("VideoReviewView — the strip after an upload, the drop zone (WP2.A, #
     await renderCase({ as: EDITOR, task: { status: IN_PROGRESS }, asset: null })
     expect(await screen.findByText("Drop your file here, or click to browse")).toBeVisible()
     expect(screen.queryByText("Press Start first")).toBeNull()
+  })
+
+  // BUG-S4-004: only a video can be submitted, so neither the words nor the file picker offer a PDF.
+  it("offers video files only, in the picker and in the words", async () => {
+    await renderCase({ as: EDITOR, task: { status: IN_PROGRESS }, asset: null })
+    await screen.findByText("Drop your file here, or click to browse")
+    expect(document.querySelector('input[type="file"]')).toHaveAttribute("accept", "video/*")
+    expect(screen.getByRole("button", { name: "About uploading for review" })).toHaveAccessibleDescription(
+      "Upload a video for review."
+    )
+    expect(document.body.textContent).not.toMatch(/video or PDF/)
   })
 })
 
@@ -1476,7 +1487,7 @@ describe("VideoReviewView — D13: a removed person keeps their name, with the m
     vi.mocked(getTask).mockResolvedValue(ok({ ...TASK, managerId: "mgr", status: IN_PROGRESS, ...REMOVED_EDITOR } as TaskResponse))
     vi.mocked(getReviewAssetForTask).mockResolvedValue({ code: 200, message: "OK" } as Awaited<ReturnType<typeof getReviewAssetForTask>>)
     render(<VideoReviewView taskId="task-1" />)
-    expect(await screen.findByText("Assign this task to someone before a video or PDF can be submitted.")).toBeVisible()
+    expect(await screen.findByText("Assign this task to someone before a video can be submitted.")).toBeVisible()
     expect(screen.queryByText(/^Only .* can submit/)).toBeNull()
   })
 

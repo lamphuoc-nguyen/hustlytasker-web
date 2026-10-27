@@ -9,6 +9,7 @@ import type { ClientRequestStatus, PortalRequestSummary } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
 import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
+import { decodePortalText } from "@/lib/portal-text"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { HelpTip } from "@/components/ui/help-tip"
@@ -178,7 +179,7 @@ export default function PortalRequestsView() {
               ? workspaces.find((workspace) => workspace.id === request.workspaceId)?.name
               : undefined
           const neededBy = request.desiredDeadline ? `Needed by ${formatPortalDate(request.desiredDeadline)}` : null
-          const meta = [brandName, workspaceName, request.desiredType, neededBy].filter((value): value is string =>
+          const meta = [brandName, workspaceName, decodePortalText(request.desiredType), neededBy].filter((value): value is string =>
             Boolean(value)
           )
           const acceptedTask = request.taskId ? tasks.find((task) => task.id === request.taskId) : undefined
@@ -187,7 +188,7 @@ export default function PortalRequestsView() {
             <li key={request.id} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium break-words text-foreground">{request.title}</p>
+                  <p className="font-medium break-words text-foreground">{decodePortalText(request.title)}</p>
                   <p className="text-xs text-muted-foreground">
                     Sent {formatPortalDateTime(request.createdAt)}
                     {meta.length > 0 && ` · ${meta.join(" · ")}`}
@@ -206,7 +207,7 @@ export default function PortalRequestsView() {
 
               {request.videoList && (
                 <p className="line-clamp-3 text-sm break-words whitespace-pre-wrap text-muted-foreground">
-                  {request.videoList}
+                  {decodePortalText(request.videoList)}
                 </p>
               )}
 
@@ -234,7 +235,7 @@ export default function PortalRequestsView() {
                   {request.rejectionNote ? (
                     <>
                       <span className="font-medium">Note from the team:</span>{" "}
-                      <span className="break-words whitespace-pre-wrap">{request.rejectionNote}</span>
+                      <span className="break-words whitespace-pre-wrap">{decodePortalText(request.rejectionNote)}</span>
                     </>
                   ) : (
                     "The team declined this request."

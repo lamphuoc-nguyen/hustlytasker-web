@@ -19,8 +19,9 @@ import {
   getClientRequests,
   rejectClientRequest,
 } from "@/lib/api"
-import type { ClientRequestSummaryResponse } from "@/lib/api"
+import type { ClientRequestStatus, ClientRequestSummaryResponse } from "@/lib/api"
 import { formatDateLabel } from "@/lib/format-invitation"
+import { decodePortalText } from "@/lib/portal-text"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { notifyClientRequestsChanged } from "@/lib/task-events"
@@ -63,6 +64,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/toast"
 import { EmptyTaskRequestsIllustration } from "@/components/dashboard/empty-task-requests-illustration"
 import TaskRequestDetailSheet from "@/components/dashboard/task-request-detail-sheet"
@@ -73,6 +75,24 @@ const PAGE_SIZE = 100
 const MAX_PAGES = 20
 const DAY_MS = 1000 * 60 * 60 * 24
 const NO_VALUE = "__none__"
+
+/** Pending is what still needs a decision; Declined brings back the ones turned down, which can be accepted later. */
+type InboxView = "pending" | "declined"
+const VIEW_STATUS: Record<InboxView, ClientRequestStatus | undefined> = {
+  pending: undefined,
+  declined: "REJECTED",
+}
+
+function InboxViewTabs({ view, onChange }: { view: InboxView; onChange: (next: InboxView) => void }) {
+  return (
+    <Tabs value={view} onValueChange={(v) => v && onChange(v as InboxView)}>
+      <TabsList>
+        <TabsTrigger value="pending">Pending</TabsTrigger>
+        <TabsTrigger value="declined">Declined</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  )
+}
 
 export interface RequestRow extends ClientRequestSummaryResponse {
   clientName: string | null
@@ -101,10 +121,13 @@ const DECLINE_TONE =
   "border-destructive/40 text-destructive hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive dark:bg-transparent dark:hover:border-destructive/60 dark:hover:bg-destructive/10"
 
 /** Walks every page — the inbox is filtered/sorted client-side, same as MembersView. */
-async function fetchAllRequests(workspaceId: string): Promise<ClientRequestSummaryResponse[]> {
+async function fetchAllRequests(
+  workspaceId: string,
+  status?: ClientRequestStatus
+): Promise<ClientRequestSummaryResponse[]> {
   const all: ClientRequestSummaryResponse[] = []
   for (let page = 0; page < MAX_PAGES; page++) {
-    const { data } = await getClientRequests(workspaceId, { page, size: PAGE_SIZE })
+    const { data } = await getClientRequests(workspaceId, { page, size: PAGE_SIZE, status })
     all.push(...data.content)
     if (data.last ?? data.content.length < PAGE_SIZE) break
   }
@@ -146,27 +169,32 @@ function DeadlineCell({ iso }: { iso: string | null }) {
 function RequestActions({
   row,
   busy,
+  canDecline,
   onAccept,
   onDecline,
 }: {
   row: RequestRow
   busy: boolean
+  /** A declined request has nothing left to decline — it can only be accepted. */
+  canDecline: boolean
   onAccept: (row: RequestRow) => void
   onDecline: (row: RequestRow) => void
 }) {
   return (
     // Accept/Decline must not also open the row's detail sheet.
     <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={busy}
-        onClick={() => onDecline(row)}
-        className={cn("gap-1", DECLINE_TONE)}
-      >
-        <X aria-hidden="true" />
-        Decline
-      </Button>
+      {canDecline && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => onDecline(row)}
+          className={cn("gap-1", DECLINE_TONE)}
+        >
+          <X aria-hidden="true" />
+          Decline
+        </Button>
+      )}
       <Button
         size="sm"
         variant="outline"
@@ -225,7 +253,7 @@ export function DeclineRequestsDialog({
             ) : (
               "They'll leave your inbox and no tasks will be created."
             )}{" "}
-            You can still accept a declined request later.
+            You can still accept it later from the Declined tab.
           </DialogDescription>
         </DialogHeader>
 
@@ -286,6 +314,7 @@ export default function TaskRequestsView() {
   // The requests as the API returned them. The brand names beside them are read from the
   // client tree the dashboard already loaded, so they are derived below rather than frozen
   // in at fetch time — which also means they fill in if the tree answers second.
+  const [view, setView] = useState<InboxView>("pending")
   const [requests, setRequests] = useState<ClientRequestSummaryResponse[]>([])
   const { byId: clientsById } = useClientTree()
   const [loading, setLoading] = useState(true)
@@ -304,6 +333,10 @@ export default function TaskRequestsView() {
         const parent = client?.parentId != null ? clientsById.get(client.parentId) : undefined
         return {
           ...request,
+          // What the client typed is stored HTML-escaped (PortalTextSanitizer): show "&", not "&amp;".
+          title: decodePortalText(request.title),
+          videoList: decodePortalText(request.videoList),
+          desiredType: decodePortalText(request.desiredType),
           clientName: client?.name ?? null,
           parentClientName: parent?.name ?? null,
         }
@@ -330,7 +363,7 @@ export default function TaskRequestsView() {
       setLoading(true)
       setError(null)
       try {
-        const loaded = await fetchAllRequests(workspaceId)
+        const loaded = await fetchAllRequests(workspaceId, VIEW_STATUS[view])
         if (cancelled) return
         setRequests(loaded)
       } catch (err) {
@@ -344,7 +377,18 @@ export default function TaskRequestsView() {
     return () => {
       cancelled = true
     }
-  }, [profile, workspaceId, workspaceLoading, reloadToken])
+  }, [profile, workspaceId, workspaceLoading, reloadToken, view])
+
+  // Each view is its own list: rows, selection and page start over, and the previous view's rows never flash.
+  function changeView(next: InboxView) {
+    if (next === view) return
+    setView(next)
+    setRequests([])
+    setRowSelection({})
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    setOpenRequestId(null)
+    setLoading(true)
+  }
 
   // Options come from the requests actually in the inbox, not every CRM client.
   const filterFields = useMemo<FilterField[]>(() => {
@@ -638,6 +682,7 @@ export default function TaskRequestsView() {
           <RequestActions
             row={row.original}
             busy={respondingIds.has(row.original.id)}
+            canDecline={view === "pending"}
             onAccept={(r) => acceptRequests([r])}
             onDecline={(r) => setDeclineTargets([r])}
           />
@@ -651,7 +696,7 @@ export default function TaskRequestsView() {
     ],
     // Handlers only close over workspaceId and stable setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [respondingIds, workspaceId]
+    [respondingIds, workspaceId, view]
   )
 
   const table = useTable({
@@ -677,9 +722,12 @@ export default function TaskRequestsView() {
       <div className="flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader>
-            <div className="flex items-center gap-1.5">
-              <CardTitle>Task Requests</CardTitle>
-              <HelpTip topic="Task Requests" content="Review the tasks your clients ask for." />
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5">
+                <CardTitle>Task Requests</CardTitle>
+                <HelpTip topic="Task Requests" content="Review the tasks your clients ask for." />
+              </div>
+              <InboxViewTabs view={view} onChange={changeView} />
             </div>
           </CardHeader>
           <CardContent>
@@ -688,9 +736,11 @@ export default function TaskRequestsView() {
                 <EmptyMedia>
                   <EmptyTaskRequestsIllustration className="h-40 w-auto max-w-[16rem]" />
                 </EmptyMedia>
-                <EmptyTitle>No pending requests</EmptyTitle>
+                <EmptyTitle>{view === "declined" ? "No declined requests" : "No pending requests"}</EmptyTitle>
                 <EmptyDescription>
-                  When a client submits a request from their share link, it shows up here.
+                  {view === "declined"
+                    ? "Requests you decline show up here, and you can still accept them."
+                    : "When a client submits a request from their share link, it shows up here."}
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
@@ -718,9 +768,12 @@ export default function TaskRequestsView() {
         </div>
         {!loading && (
           <Badge variant="secondary" className="rounded-full px-2.5 py-1">
-            {rows.length} pending
+            {rows.length} {view === "declined" ? "declined" : "pending"}
           </Badge>
         )}
+        <div className="ml-auto">
+          <InboxViewTabs view={view} onChange={changeView} />
+        </div>
       </div>
 
       {error && <FormAlert variant="error">{error}</FormAlert>}
@@ -729,7 +782,9 @@ export default function TaskRequestsView() {
         table={table}
         recordCount={filteredRows.length}
         isLoading={loading}
-        emptyMessage="No requests match your search."
+        emptyMessage={
+          rows.length === 0 && view === "declined" ? "No declined requests." : "No requests match your search."
+        }
         onRowClick={(row) => setOpenRequestId(row.id)}
         tableLayout={{
           columnsPinnable: false,
@@ -768,16 +823,18 @@ export default function TaskRequestsView() {
             {selectedRows.length > 0 && (
               <div className="ml-auto flex items-center gap-2">
                 <span className="text-sm text-muted-foreground">{selectedRows.length} selected</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={bulkBusy}
-                  onClick={() => setDeclineTargets(selectedRows)}
-                  className={cn("gap-1", DECLINE_TONE)}
-                >
-                  <X aria-hidden="true" />
-                  Decline selected
-                </Button>
+                {view === "pending" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={bulkBusy}
+                    onClick={() => setDeclineTargets(selectedRows)}
+                    className={cn("gap-1", DECLINE_TONE)}
+                  >
+                    <X aria-hidden="true" />
+                    Decline selected
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -817,6 +874,7 @@ export default function TaskRequestsView() {
         clientName={openRequest ? clientLabel(openRequest) : ""}
         parentClientName={openRequest?.parentClientName ?? null}
         busy={openRequest ? respondingIds.has(openRequest.id) : false}
+        canDecline={view === "pending"}
         onOpenChange={(open) => !open && setOpenRequestId(null)}
         onAccept={() => openRequest && acceptRequests([openRequest])}
         onDecline={() => openRequest && setDeclineTargets([openRequest])}

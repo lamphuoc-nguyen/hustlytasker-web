@@ -40,13 +40,20 @@ export function formatPortalDateTime(iso: string | null | undefined): string | n
  * next to a "Change your CURRENCY ----> USD" line), so this never assumes one.
  * The dong and the other billing currencies use the app's shared invoice format
  * (`formatInvoiceMoney`: "1.500.000 đ", "A$1,250.00", "€980.00"). Dollars and
- * unknown codes go through Intl; an unknown or missing code degrades to a plain
- * number rather than silently labelling the amount as dollars.
+ * unknown codes go through Intl; an unknown code degrades to a plain number
+ * rather than silently labelling the amount as something else.
+ *
+ * QA S5 (BUG-S5-021): a *missing* currency is the one case that no longer
+ * degrades. An invoice issued from a billing profile with an empty Currency
+ * froze none, so the portal, the PDF and the editor's paper all printed bare
+ * numbers ("400.13") beside an action bar reading "$400.13" — while the rest of
+ * the app already reads a blank currency as USD (`billingCurrency(null)`,
+ * `formatInvoiceTotal`, `chromeCurrencyCode`). One rule now: blank = USD.
  */
 export function formatPortalMoney(amount: number, currency: string | null | undefined): string {
   // Owner decision 2026-10-20: the dong as the invoice's PDF prints it, "1.500.000 đ" (whatever symbol was stored).
   if (isDongCurrency(currency)) return formatVnd(amount)
-  if (!currency) return amount.toFixed(2)
+  if (!currency) return formatInvoiceMoney(amount, "USD")
   // Owner decision 2026-10-20: an invoice in another billing currency shows its own symbol and cents ("A$1,250.00",
   // "€980.00") — the stored symbol used to fall through to "980.00 €". Dollar invoices read exactly as before.
   const code = currencyCodeOf(currency)

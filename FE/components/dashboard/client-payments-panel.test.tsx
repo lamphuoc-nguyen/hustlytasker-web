@@ -81,6 +81,55 @@ async function recordAgainstInvoice(amount: string) {
   fireEvent.click(screen.getByRole("button", { name: "Record" }))
 }
 
+/**
+ * QA S5 (BUG-S5-029) — a payment carries no currency of its own: the server stores the number and compares an
+ * invoice's payments straight against its `totalDue`, so a payment tied to an invoice is in THAT invoice's currency.
+ * The field said "Amount (USD)" whatever the invoice was, so 10 against a 1.500.000 đ invoice was taken in and
+ * confirmed as "Recorded $10 …until its payments reach 1.500.000 đ" — two units in one sentence, no conversion
+ * anywhere. Nothing is converted now either; the screen just names the unit it is actually using.
+ */
+describe("ClientPaymentsPanel — the currency a payment is recorded in", () => {
+  const dongInvoice = invoice("SENT", { currency: "VND", subtotalAmount: 1500000, totalDue: 1500000, depositDeducted: 0, clientDepositDeducted: 0 })
+
+  it("asks for the amount in the chosen invoice's currency, and confirms it in that currency", async () => {
+    vi.mocked(recordPayment).mockResolvedValue(ok(payment({ amount: 10 })))
+    renderPanel([dongInvoice], vi.fn().mockResolvedValue([dongInvoice]))
+
+    fireEvent.click(await screen.findByRole("button", { name: "Record payment" }))
+    expect(screen.getByText("Amount (USD)")).toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole("combobox", { name: /For invoice/ }), { target: { value: "inv-1" } })
+    expect(screen.getByText("Amount (VND)")).toBeInTheDocument()
+    expect(screen.queryByText("Amount (USD)")).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "10" } })
+    fireEvent.click(screen.getByRole("button", { name: "Record" }))
+
+    await waitFor(() => expect(toastAdd).toHaveBeenCalled())
+    expect(toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Recorded 10 đ from Northwind" })
+    )
+  })
+
+  it("lists a recorded payment, and the total, in the currency of the invoice it paid", async () => {
+    vi.mocked(getClientPayments).mockResolvedValue(ok([payment({ amount: 1500000 })]))
+    renderPanel([dongInvoice], vi.fn())
+
+    expect(await screen.findByText("1.500.000 đ")).toBeInTheDocument()
+    expect(screen.getByText(/Received 1\.500\.000 đ in total/)).toBeInTheDocument()
+  })
+
+  it("keeps each currency's total apart instead of adding dong to dollars", async () => {
+    const usd = invoice("SENT", { id: "inv-2", invoiceNumber: "INV-2026-USD", totalDue: 400.13, depositDeducted: 0, clientDepositDeducted: 0 })
+    vi.mocked(getClientPayments).mockResolvedValue(
+      ok([payment({ amount: 1500000 }), payment({ id: "pay-2", invoiceId: "inv-2", amount: 400.13 })])
+    )
+    renderPanel([dongInvoice, usd], vi.fn())
+
+    expect(await screen.findByText(/Received 1\.500\.000 đ · \$400 in total/)).toBeInTheDocument()
+  })
+})
+
 describe("ClientPaymentsPanel — recording against an invoice (QA VQ-02)", () => {
   it("tells the admin the invoice is paid only once its payments cover the total due", async () => {
     renderPanel([invoice("SENT")], vi.fn())
