@@ -175,12 +175,15 @@
 }
 
 .dark {
-  /* Owner 2026-10-27: the page itself is pure black, and cards, rows and panels keep their grey (#171816 and up), so
+  /* Owner 2026-10-27: the page itself is pure black, and cards, rows and panels keep their grey (#131312 and up), so
      every surface and its text stand out from the page. */
   --background: #000000;
-  --foreground: #c3c0b6;
-  --card: #171816;
-  --card-foreground: #c3c0b6;
+  /* Owner 2026-10-27: text a step brighter on the darker surfaces so it reads clearly. */
+  --foreground: #e2dfd6;
+  /* Owner 2026-10-27: task rows and cards sit just above the sidebar (#0e0e0d), well below the old #171816, so they no
+     longer stand out harshly from the black page. */
+  --card: #131312;
+  --card-foreground: #e2dfd6;
   --popover: #262624;
   --popover-foreground: #e5e5e2;
   --primary: #b7f34a;
@@ -210,11 +213,11 @@
   /* Owner 2026-10-27: the sidebar is black too, a few steps above the #000 page so the two levels still read apart; the
      selected/hover row is lifted to the card-and-up greys so it shows on the near-black. */
   --sidebar: #0e0e0d;
-  --sidebar-foreground: #c3c0b6;
+  --sidebar-foreground: #e2dfd6;
   --sidebar-primary: #343434;
   --sidebar-primary-foreground: #fbfbfb;
   --sidebar-accent: #262624;
-  --sidebar-accent-foreground: #c3c0b6;
+  --sidebar-accent-foreground: #e2dfd6;
   --sidebar-border: #55544c;
   --sidebar-ring: #b7f34a;
   --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
