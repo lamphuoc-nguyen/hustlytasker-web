@@ -39,3 +39,56 @@ describe("NotificationLogDialog — help tip", () => {
     ).toHaveClass("sr-only")
   })
 })
+
+/**
+ * QA S6 (BUG-S6-006) — the log named people from the folder's member list and called everyone else "A former member",
+ * so an invitee who had never joined was reported as having left, and the search (which reads that same label) could
+ * not find them by username.
+ */
+describe("NotificationLogDialog — naming someone who isn't a member", () => {
+  function withEntry(entry: Record<string, unknown>) {
+    vi.mocked(getNotificationLog).mockResolvedValue({
+      code: 200,
+      message: "OK",
+      data: {
+        entries: [
+          {
+            id: "e-1",
+            source: "INVITATION",
+            type: "WORKSPACE_INVITATION",
+            title: "Invited to join the workspace",
+            body: "As member",
+            recipientUserId: "u-foreign",
+            recipientEmail: null,
+            recipientName: null,
+            taskId: null,
+            taskTitle: null,
+            createdAt: "2026-10-26T12:37:00",
+            inApp: null,
+            email: "PENDING",
+            emailSentAt: null,
+            push: null,
+            ...entry,
+          },
+        ],
+        nextBefore: null,
+      },
+    } as unknown as Awaited<ReturnType<typeof getNotificationLog>>)
+  }
+
+  it("uses the name the server resolved, and never calls them a former member", async () => {
+    withEntry({ recipientName: "Test Foreign" })
+    render(<NotificationLogDialog open onOpenChange={vi.fn()} workspaceId="ws-1" workspaceName="Main" profileId="p-1" />)
+
+    expect(await screen.findByText("Test Foreign")).toBeVisible()
+    expect(screen.queryByText("A former member")).not.toBeInTheDocument()
+  })
+
+  it("says they are outside the folder when the server could not name them", async () => {
+    withEntry({ recipientName: null })
+    render(<NotificationLogDialog open onOpenChange={vi.fn()} workspaceId="ws-1" workspaceName="Main" profileId="p-1" />)
+
+    expect(await screen.findByText("Someone outside this folder")).toBeVisible()
+    expect(screen.queryByText("A former member")).not.toBeInTheDocument()
+  })
+})

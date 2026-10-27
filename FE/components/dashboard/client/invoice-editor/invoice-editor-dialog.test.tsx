@@ -528,6 +528,62 @@ describe("InvoiceEditorDialog — validation and blocked Create", () => {
     expect(createInvoice).not.toHaveBeenCalled()
   })
 
+  /**
+   * QA S5 (BUG-S5-024). Each of these used to be accepted silently as a DIFFERENT number — QTY "1.5" as 15 (a tenfold
+   * quantity on a real invoice), QTY "-1" as 1, RATE "-5" as 5, RATE "1e9" as 19, RATE "abc" as 0 — with no message and
+   * Create still enabled. The cell must keep what was typed, say what is wrong, leave the figures on the last good
+   * number and block Create.
+   */
+  describe("a number cell never rewrites what was typed into another number", () => {
+    const cases: readonly [name: RegExp, typed: string, message: string][] = [
+      [/^Line 1 quantity/, "1.5", COPY.V04],
+      [/^Line 1 quantity/, "-1", COPY.V04],
+      [/^Line 1 quantity/, "abc", COPY.V04],
+      [/^Line 1 rate/, "-5", COPY.V05("120.50")],
+      [/^Line 1 rate/, "1e9", COPY.V05("120.50")],
+      [/^Line 1 rate/, "abc", COPY.V05("120.50")],
+    ]
+    for (const [name, typed, message] of cases) {
+      it(`flags ${String(name)} = "${typed}" instead of accepting another number`, async () => {
+        open()
+        await ready()
+        const before = within(totalDue()).getByText(/\$/).textContent
+        edit(name, typed)
+        expect(field(name)).toHaveValue(typed)
+        expect(await screen.findByText(message)).toBeInTheDocument()
+        expect(field(name)).toHaveAttribute("aria-invalid", "true")
+        // The figures did not move: nothing was written from the malformed text.
+        expect(within(totalDue()).getByText(/\$/).textContent).toBe(before)
+        expect(screen.getByText(COPY.B04(1))).toBeInTheDocument()
+        fireEvent.click(primary())
+        await waitFor(() => expect(field(name)).toHaveFocus())
+        expect(createInvoice).not.toHaveBeenCalled()
+      })
+    }
+
+    it("still reads a grouped amount as itself, and takes the correction", async () => {
+      open()
+      await ready()
+      edit(/^Line 1 rate/, "1,250.50")
+      expect(await screen.findByText("$1250.50", { selector: "*" })).toBeInTheDocument()
+      edit(/^Line 1 rate/, "abc")
+      expect(await screen.findByText(COPY.V05("120.50"))).toBeInTheDocument()
+      edit(/^Line 1 rate/, "99")
+      await waitFor(() => expect(screen.queryByText(COPY.V05("120.50"))).not.toBeInTheDocument())
+      expect(primary()).not.toHaveAttribute("aria-disabled")
+    })
+  })
+
+  it("creates one invoice, and one row, for a double-click (QA S5, BUG-S5-028)", async () => {
+    const { onCreated } = open()
+    await ready()
+    fireEvent.click(primary())
+    fireEvent.click(primary())
+    await waitFor(() => expect(createInvoice).toHaveBeenCalled(), { timeout: 4000 })
+    expect(createInvoice).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+  })
+
   it("checks emails, the payment link and the line description", async () => {
     open()
     await ready()

@@ -15,7 +15,14 @@ describe("sheet format (what the PDF prints)", () => {
   it("money as <currency><amount> with 2 decimals and no grouping", () => {
     expect(formatSheetAmount("$", 1069.2)).toBe("$1069.20")
     expect(formatSheetAmount("USD", 45)).toBe("USD45.00")
-    expect(formatSheetAmount(null, 1.005)).toBe("1.01")
+  })
+
+  // QA S5 (BUG-S5-021): an invoice issued from a billing profile with an empty Currency froze none, and the sheet, the
+  // PDF and the portal printed bare numbers beside an action bar reading "$150". Blank = USD, as everywhere else.
+  it("prints the dollar sign when the invoice has no currency of its own", () => {
+    expect(formatSheetAmount(null, 1.005)).toBe("$1.01")
+    expect(formatSheetAmount("", 400.13)).toBe("$400.13")
+    expect(formatSheetAmount("  ", 50)).toBe("$50.00")
   })
 
   it("the dong as \"1.500.000 đ\" — whole units, dots every three, đ after (owner decision 2026-10-20)", () => {

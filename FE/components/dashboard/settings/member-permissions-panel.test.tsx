@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { AccessPermission, MyAccessResponse, MemberAccessResponse } from "@/lib/api"
 import { getMembersAccess, resetMemberAccess, setMemberAccess } from "@/lib/api/access"
-import MemberPermissionsPanel from "./member-permissions-panel"
+import MemberPermissionsPanel, { ownBlockedReason } from "./member-permissions-panel"
 
 const state = vi.hoisted(() => ({ access: null as MyAccessResponse | null, refresh: vi.fn(), reload: vi.fn() }))
 vi.mock("@/lib/api/access", () => ({ getMembersAccess: vi.fn(), resetMemberAccess: vi.fn(), setMemberAccess: vi.fn(),
@@ -76,5 +76,32 @@ describe("Individual permissions", () => {
     rerender(<MemberPermissionsPanel workspaceId="ws" />)
     expect(screen.queryByRole("region", { name: "Individual permissions" })).not.toBeInTheDocument()
     expect(screen.queryByText("Editor A · Editor")).not.toBeInTheDocument()
+  })
+})
+
+/**
+ * QA S6 (BUG-S6-011, follow-up). The first draft of this sentence said one thing in every case: it blamed the
+ * caller's own projects and told them to pick projects instead. Checked on the UI against a delegation capped at
+ * OWN, picking projects was shut too, so the advice pointed at a door that wasn't there.
+ */
+describe("ownBlockedReason", () => {
+  it("blames the caller's own projects only when their reach really is bounded", () => {
+    expect(ownBlockedReason(false, true)).toMatch(/projects outside your own/)
+    expect(ownBlockedReason(true, true)).not.toMatch(/projects outside your own/)
+    expect(ownBlockedReason(true, true)).toMatch(/more than the Owner lets you hand out/)
+  })
+
+  it("only says to pick projects when projects can actually be picked", () => {
+    expect(ownBlockedReason(false, true)).toMatch(/Pick the projects instead/)
+    expect(ownBlockedReason(false, false)).not.toMatch(/Pick the projects/)
+    expect(ownBlockedReason(false, false)).toMatch(/Only the Owner can give them that/)
+  })
+
+  it("names a way forward in every case", () => {
+    for (const unbounded of [true, false]) {
+      for (const canProjects of [true, false]) {
+        expect(ownBlockedReason(unbounded, canProjects)).toMatch(/Owner/)
+      }
+    }
   })
 })

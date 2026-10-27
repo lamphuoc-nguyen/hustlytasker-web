@@ -73,8 +73,22 @@ export default function MyInvitationsView() {
                   </span>
                   <div className="flex flex-col gap-0.5">
                     <span className="text-sm font-medium text-foreground">
-                      Invitation to join as {formatRole(invitation.role)}
+                      {invitation.workspaceName
+                        ? `Join ${invitation.workspaceName} as ${formatRole(invitation.role)}`
+                        : `Invitation to join as ${formatRole(invitation.role)}`}
                     </span>
+                    {/*
+                      QA S6 (BUG-S6-005): whose folder it is and who asked. The card used to show the role and the
+                      expiry alone, under a header still naming the reader's OWN agency — so the accept/decline it
+                      asks for had to be made without knowing which organisation it is for.
+                    */}
+                    {(invitation.profileName || invitation.invitedByName) && (
+                      <span className="text-xs text-muted-foreground">
+                        {[invitation.profileName, invitation.invitedByName && `invited by ${invitation.invitedByName}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
                     <span
                       className={cn(
                         "text-xs",

@@ -29,6 +29,23 @@ function ProjectChoices({ options, value, onChange, disabled }: { options: Optio
   </fieldset>
 }
 
+/**
+ * QA S6 (BUG-S6-011, follow-up) — why "Own tasks" is out of reach, and what the Supervisor can actually do instead.
+ *
+ * <p>Two different things close that option, and the first draft of this sentence named only one of them: it always
+ * blamed the caller's own projects, and always advised picking projects. Verified on the UI, with a delegation capped
+ * at OWN, "Selected projects" is closed too (`canProjects` needs `ceiling !== "OWN"`), so that advice led nowhere.
+ *
+ * <p>`callerUnbounded` tells the two apart: when the caller's own reach is bounded, their projects are the limit; when
+ * it isn't, the only thing left that can close the option is the ceiling the Owner set on the delegation.
+ */
+export function ownBlockedReason(callerUnbounded: boolean, canProjects: boolean): string {
+  const why = callerUnbounded
+    ? "“Own tasks” is more than the Owner lets you hand out."
+    : "You can’t grant “Own tasks” here: it reaches every task of theirs, including projects outside your own."
+  return `${why} ${canProjects ? "Pick the projects instead, or ask the Owner." : "Only the Owner can give them that."}`
+}
+
 function PermissionRow({ member, permission, current, owner, caller, projects, busy, save, workspaceId }: {
   member: MemberAccessResponse; permission: AccessPermission; current: MemberPermissionView; owner: boolean;
   caller: MyAccessResponse; projects: Option[]; busy: boolean; save: Save; workspaceId: string;
@@ -41,6 +58,19 @@ function PermissionRow({ member, permission, current, owner, caller, projects, b
   const callerScope = caller.permissions[permission]
   const canWorkspace = owner || (ceiling === "WORKSPACE" && callerScope.mode === "WORKSPACE")
   const canProjects = owner || (ceiling !== "OWN" && ["PROJECTS", "WORKSPACE"].includes(callerScope.mode))
+  /**
+   * QA S6 (BUG-S6-011) — "Own tasks" is an UNBOUNDED scope: every task assigned to that person, in any project. A
+   * Supervisor whose own reach is a list of projects cannot hand that out, because the editor's own tasks outside
+   * those projects would come with it; the server refuses with 1613 ("beyond the supervisor's own scope"). The menu
+   * offered it anyway and the refusal only arrived on Save, which read as the server contradicting the UI.
+   *
+   * <p>Giving a Supervisor Managed projects is itself what bounds them: with no Owner row for this key their role
+   * default becomes PROJECTS(managed) (`AccessResolver.roleDefault`), so managing projects and handing out
+   * "Own tasks" are mutually exclusive by design — not a bug, and not something to widen.
+   */
+  const callerUnbounded =
+    callerScope.mode === "WORKSPACE" || (callerScope.mode === "OWN" && callerScope.clientIds.length === 0)
+  const canOwn = ownAllowed && (owner || ((ceiling === "OWN" || ceiling === "WORKSPACE") && callerUnbounded))
   const available = owner ? projects : projects.filter((p) =>
     (ceiling === "WORKSPACE" || caller.delegation?.clientIds.includes(p.id) || (p.parentId != null && caller.delegation?.clientIds.includes(p.parentId))) &&
     (callerScope.mode === "WORKSPACE" || callerScope.clientIds.includes(p.id)))
@@ -56,11 +86,14 @@ function PermissionRow({ member, permission, current, owner, caller, projects, b
         onChange={(e) => setMode(e.target.value as AccessMode | "DEFAULT")}>
         <option value="DEFAULT">{owner ? "Use role default" : "Remove my grant"}</option>
         <option value="OFF">Off</option>
-        {ownAllowed && <option value="OWN">Own tasks</option>}
+        {ownAllowed && (canOwn || mode === "OWN") && <option value="OWN" disabled={!canOwn}>Own tasks</option>}
         {(canProjects || mode === "PROJECTS") && <option value="PROJECTS" disabled={!canProjects}>Selected projects</option>}
         {(canWorkspace || mode === "WORKSPACE") && <option value="WORKSPACE" disabled={!canWorkspace}>Whole folder</option>}
       </select>
       {mode === "PROJECTS" && <ProjectChoices options={available} value={ids} onChange={setIds} disabled={busy} />}
+      {!owner && ownAllowed && !canOwn && (
+        <p className="text-xs text-muted-foreground">{ownBlockedReason(callerUnbounded, canProjects)}</p>
+      )}
       {!owner && current.ownerRow && <p className="text-xs text-muted-foreground">The Owner&apos;s setting takes priority over your grant.</p>}
     </div>
     <Button size="sm" variant="outline" disabled={busy || unchanged || (mode === "PROJECTS" && ids.length === 0)}

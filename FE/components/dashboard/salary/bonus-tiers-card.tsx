@@ -47,6 +47,11 @@ function nextRank(tiers: readonly DraftTier[], max: number): number | null {
 /**
  * Bonus tiers (plan §2.4): up to 10 top-N tiers, each on or off with its own percent. When a period's bonuses are
  * calculated, editors are ranked by base pay (then task count) and the n-th one gets tier n's percent of their base.
+ *
+ * <p>QA S5 (BUG-S5-011): "their base" is the pay of the completed TASKS the Lock snapshots (`PayrollBonusServiceImpl`
+ * builds `MonthlyRank.baseVnd` from `findPayrollSnapshotRows` alone), while the Base column of the period table is that
+ * plus the period's adjustments. With a +150.000 đ adjustment on a 1.000.000 đ task pay, a 10% tier paid 100.000 đ and
+ * the card appeared to promise 115.000 đ. The amounts are right; the sentence was ambiguous, so it now names the figure.
  * The tiers belong to the team, so every workspace of it shares them; a change applies to the next calculation.
  */
 export default function BonusTiersCard({ profileId, canEdit }: { profileId: string; canEdit: boolean }) {
@@ -129,7 +134,7 @@ export default function BonusTiersCard({ profileId, canEdit }: { profileId: stri
         <h2 className="text-sm font-semibold text-foreground">Bonus tiers</h2>
         <HelpTip
           topic="Bonus tiers"
-          content="When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier's percent of their base, rank 2 the next, and so on. Shared by every folder of the agency."
+          content="When bonuses are calculated, editors are ranked by their completed task pay in the period. Rank 1 gets its tier's percent of that task pay, rank 2 the next, and so on — adjustments are paid in full but are not part of it. Shared by every folder of the agency."
         />
       </div>
 
@@ -199,7 +204,7 @@ export default function BonusTiersCard({ profileId, canEdit }: { profileId: stri
             </ul>
           )}
           <span id={`${ids}-percent-unit`} className="sr-only">
-            Percent of the editor&apos;s base pay, 0 to 100.
+            Percent of the editor&apos;s completed task pay, 0 to 100.
           </span>
           {error && <FormAlert variant="error" className="mx-5 mb-3 w-auto">{error}</FormAlert>}
           {canEdit ? (

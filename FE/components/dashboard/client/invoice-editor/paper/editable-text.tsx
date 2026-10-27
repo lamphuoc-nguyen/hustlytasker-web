@@ -4,6 +4,7 @@ import {
   createContext,
   forwardRef,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -14,9 +15,11 @@ import {
 } from "react"
 import { AlertCircle, TriangleAlert } from "lucide-react"
 
-import { groupAmount, parseAmount } from "@/lib/currency"
+import { billingCurrency, groupAmount, parseAmount } from "@/lib/currency"
 import { cn } from "@/lib/utils"
 
+import { useEditorIfAny } from "../editor-context"
+import { COPY } from "../invoice-copy"
 import { cleanMultiLine, cleanSingleLine } from "../invoice-request"
 import type { FieldIssue } from "../invoice-validation"
 import { sheetLines } from "../sheet-format"
@@ -300,6 +303,39 @@ function sanitizePercent(raw: string): string {
   return rest.length > 0 ? `${whole.slice(0, 3)}.${rest.join("").slice(0, 2)}` : whole.slice(0, 3)
 }
 
+/** The longest text a number cell keeps while it is being judged (a malformed draft is kept, not rewritten). */
+const MAX_NUMBER_TEXT = 24
+
+/**
+ * QA S5 (BUG-S5-024) — is `text` a number for this field, read exactly as written? Blank is (it means 0 / "none").
+ *
+ * <p>This is the line the cells used to cross silently: they deleted whatever did not fit the shape they wanted and
+ * computed on what was left, so QTY `1.5` became **15** (a tenfold quantity), QTY `-1` became 1, RATE `-5` became 5,
+ * RATE `1e9` became 19, RATE `abc` became 0, and a dong rate `1500000.5` became **15.000.005 đ** — no message, Create
+ * still enabled. Nothing here fixes up a number: a cell either holds one or is flagged.
+ *
+ * <p>Separators are the ones the app writes while typing — spaces and commas for a decimal currency, dots every three
+ * for the dong — so a grouped amount still reads as itself. A dot in a dong amount is therefore never a decimal point
+ * (the dong has no minor unit) and `1.500.0005` is as malformed as `abc`.
+ */
+export function wellFormedNumber(text: string, kind: EditableNumberProps["kind"], currencyCode: string): boolean {
+  const compact = text.replace(/[\s,]/g, "")
+  if (compact === "") return true
+  if (kind === "integer") return /^\d+$/.test(compact)
+  if (kind === "money" && billingCurrency(currencyCode).code === "VND") {
+    const dong = compact.replace(/[₫đ]/g, "")
+    return /^\d+$/.test(dong) || /^\d{1,3}(\.\d{3})+$/.test(dong)
+  }
+  return /^\d+(\.\d{1,2})?$/.test(compact)
+}
+
+/** What a cell says when it holds something that is not a number for it — the same texts the checks use (§18.2). */
+function malformedMessage(kind: EditableNumberProps["kind"], currencyCode: string): string {
+  if (kind === "integer") return COPY.V04
+  if (kind === "percent") return COPY.V07
+  return COPY.V05(billingCurrency(currencyCode).code === "VND" ? "1.250.000" : "120.50")
+}
+
 /** A number cell (QTY, RATE, DISC.): grouped while typing, parsed on commit, printed as the PDF prints it at rest. */
 export const EditableNumber = forwardRef<HTMLInputElement, EditableNumberProps>(function EditableNumber(
   {
@@ -324,6 +360,16 @@ export const EditableNumber = forwardRef<HTMLInputElement, EditableNumberProps>(
   const [focused, setFocused] = useState(false)
   const [draft, setDraft] = useState("")
   const initial = useRef("")
+  // QA S5 (BUG-S5-024): text this cell is holding that is not a number for it. Kept on screen (so the user sees what
+  // they typed, not a number nobody asked for), reported as an error, and never parsed.
+  const [malformed, setMalformed] = useState<string | null>(null)
+  const report = useEditorIfAny()?.actions.reportMalformed
+  const reportRef = useRef(report)
+  useLayoutEffect(() => {
+    reportRef.current = report
+  })
+  // A line removed (or a popover closed) while its cell held malformed text must not keep Create blocked.
+  useEffect(() => () => reportRef.current?.(field, null), [field])
 
   if (mode === "preview") {
     return display ? (
@@ -339,10 +385,16 @@ export const EditableNumber = forwardRef<HTMLInputElement, EditableNumberProps>(
     return String(n)
   }
 
+  /**
+   * Grouping is applied only to text that is already a number for this field; anything else is kept exactly as typed
+   * (bounded) so {@link commit} can flag it. Grouping a well-formed amount loses nothing, so no value ever changes here.
+   */
   function sanitize(raw: string): string {
-    if (kind === "integer") return raw.replace(/\D/g, "").slice(0, 6)
-    if (kind === "money") return groupAmount(raw, currencyCode)
-    return sanitizePercent(raw)
+    const text = raw.slice(0, MAX_NUMBER_TEXT)
+    if (!wellFormedNumber(text, kind, currencyCode)) return text
+    if (kind === "integer") return text.replace(/\D/g, "").slice(0, 6)
+    if (kind === "money") return groupAmount(text, currencyCode)
+    return sanitizePercent(text)
   }
 
   function parse(text: string): number | null {
@@ -352,6 +404,14 @@ export const EditableNumber = forwardRef<HTMLInputElement, EditableNumberProps>(
   }
 
   function commit(text = draft) {
+    if (!wellFormedNumber(text, kind, currencyCode)) {
+      // Nothing is written: the figures keep the last number this cell held, and the field carries the error.
+      setMalformed(text)
+      report?.(field, malformedMessage(kind, currencyCode))
+      return
+    }
+    setMalformed(null)
+    report?.(field, null)
     const next = parse(text)
     if (next !== value) onCommit(next)
   }
@@ -369,11 +429,12 @@ export const EditableNumber = forwardRef<HTMLInputElement, EditableNumberProps>(
         inputMode={kind === "integer" ? "numeric" : "decimal"}
         autoComplete="off"
         disabled={disabled}
-        value={focused ? draft : display}
-        size={Math.max(3, (focused ? draft : display).length + 1)}
+        value={focused ? draft : malformed ?? display}
+        size={Math.max(3, (focused ? draft : malformed ?? display).length + 1)}
         onFocus={() => {
           setFocused(true)
-          const text = toDraft(value)
+          // Back into a cell still holding malformed text: the text itself, so it can be corrected rather than retyped.
+          const text = malformed ?? toDraft(value)
           setDraft(text)
           initial.current = text
         }}

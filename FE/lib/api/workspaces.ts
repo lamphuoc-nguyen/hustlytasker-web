@@ -16,6 +16,7 @@ import type {
   ToggleMarketplaceRequest,
   UpdateWorkspaceSettingsRequest,
   WorkspaceMemberResponse,
+  WorkspaceResponse,
   WorkspaceSettingsResponse,
 } from "./types";
 
@@ -53,6 +54,25 @@ export async function deleteWorkspace(
   return apiFetch<null>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, {
     method: "DELETE",
   });
+}
+
+/**
+ * Rename a folder. ADMIN+.
+ *
+ * QA S6 (BUG-S6-009): the server has carried this the whole time — `WorkspaceServiceImpl.renameWorkspace` checks the
+ * name (1–100 chars), lets a partial unique index on (profileId, name) WHERE status=ACTIVE decide duplicates, and
+ * writes `workspace.updated` to the Activity log. Only the web side was missing, and it said so in a tooltip
+ * ("Read-only for now."). Errors worth telling apart: 1107 the name is taken by another live folder, 1109 this folder
+ * is in the trash. Renaming to the name it already has is a no-op server-side, not an error.
+ */
+export async function renameWorkspace(
+  workspaceId: string,
+  name: string,
+): Promise<ApiResponse<WorkspaceResponse>> {
+  return apiFetch<WorkspaceResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
+    { method: "PATCH", body: JSON.stringify({ name }) },
+  );
 }
 
 /**

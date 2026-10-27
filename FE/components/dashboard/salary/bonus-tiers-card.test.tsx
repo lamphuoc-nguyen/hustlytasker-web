@@ -116,7 +116,9 @@ describe("BonusTiersCard", () => {
   it("explains how tiers work behind the title's (?), not under it", async () => {
     render(<BonusTiersCard profileId="p-1" canEdit />)
     const about =
-      "When bonuses are calculated, editors are ranked by base pay. Rank 1 gets its tier's percent of their base, rank 2 the next, and so on. Shared by every folder of the agency."
+      // QA S5 (BUG-S5-011): the bonus is a percent of the snapshotted TASK pay, not of the Base column (task pay plus
+      // adjustments) that the period table shows beside it.
+      "When bonuses are calculated, editors are ranked by their completed task pay in the period. Rank 1 gets its tier's percent of that task pay, rank 2 the next, and so on — adjustments are paid in full but are not part of it. Shared by every folder of the agency."
     expect(screen.getByRole("button", { name: "About Bonus tiers" })).toHaveAccessibleDescription(about)
     expect(screen.getByText(about)).not.toBeVisible()
     expect(screen.getByRole("heading", { name: "Bonus tiers" })).toBeInTheDocument()

@@ -24,7 +24,6 @@ import {
 } from "lucide-react"
 
 import {
-  ApiError,
   createPriceTemplate,
   createTag,
   deletePriceTemplate,
@@ -32,8 +31,9 @@ import {
   getPriceTemplates,
 } from "@/lib/api"
 import type { PriceTemplateResponse, TagCategoryResponse, TaskKind } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { canManageWorkspace } from "@/lib/access"
-import { DONG_SYMBOL, formatVnd } from "@/lib/currency"
+import { DONG_SYMBOL, formatVnd, formatVndRate } from "@/lib/currency"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
@@ -565,7 +565,7 @@ function BulkCreateForm({
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">Exchange rate</dt>
                 <dd className="text-foreground tabular-nums">
-                  {rate ? `1 USD = ${formatVnd(rate)}` : "Loading…"}
+                  {rate ? `1 USD = ${formatVndRate(rate)}` : "Loading…"}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
@@ -729,10 +729,11 @@ function PriceTemplatesMenu({
       setTemplates((list) => [...(list ?? []), data])
       setName("")
     } catch (err) {
+      // QA S5 (BUG-S5-007): English only. `err.message` is the backend's Vietnamese ("Yêu cầu không hợp lệ").
       toast.add({
         type: "error",
         title: "Couldn't save the template",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Check the name and try again."),
       })
     } finally {
       setSaving(false)
@@ -748,7 +749,7 @@ function PriceTemplatesMenu({
       toast.add({
         type: "error",
         title: "Couldn't delete the template",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Reload the templates and try again."),
       })
     }
   }
@@ -805,6 +806,9 @@ function PriceTemplatesMenu({
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
+            // QA S5 (BUG-S5-007): the server's own limit (CreatePriceTemplateRequest: 100), so a long name is stopped
+            // as it is typed rather than refused after Save with the backend's Vietnamese text.
+            maxLength={100}
             placeholder="Save current prices as…"
             className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring"
           />
@@ -855,7 +859,7 @@ function TagChips({
       toast.add({
         type: "error",
         title: "Couldn't create the tag",
-        description: err instanceof ApiError ? err.message : undefined,
+        description: apiErrorMessage(err, "Check the name and try again."),
       })
     } finally {
       setBusy(false)

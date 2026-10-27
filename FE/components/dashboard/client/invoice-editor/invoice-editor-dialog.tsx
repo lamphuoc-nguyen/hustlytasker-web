@@ -469,6 +469,23 @@ function InvoiceEditor({
     list: [],
   })
   const lineKeys = useMemo(() => doc.lines.map((line) => line.key), [doc.lines])
+  // QA S5 (BUG-S5-024): number cells holding text that is not a number for them (`EditableNumber.commit`). They write
+  // nothing into the document, so no check of `validateDoc` can see them — without this an invoice could be issued on
+  // the last good number while the cell on screen said something else entirely.
+  const [malformedFields, setMalformedFields] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const reportMalformed = useCallback((field: string, message: string | null) => {
+    setMalformedFields((prev) => {
+      if ((prev.get(field) ?? null) === message) return prev
+      const next = new Map(prev)
+      if (message === null) next.delete(field)
+      else next.set(field, message)
+      return next
+    })
+  }, [])
+  const malformedIssues = useMemo<FieldIssue[]>(
+    () => [...malformedFields].map(([field, message]) => ({ field, message, severity: "error" as const })),
+    [malformedFields],
+  )
   const serverCtx = { subtotal: formatSheetAmount(printedCurrency, localFigures.subtotal), amountExample }
   // What prints when a field is left blank (the agency's and the client's names) and the bank details: the same PDF font
   // check as typed text (W-01).
@@ -481,6 +498,7 @@ function InvoiceEditor({
   const allIssues = dedupeIssues(
     sortIssues(
       [
+        ...malformedIssues,
         ...localIssues,
         ...defaultIssues,
         ...(preview.data ? previewIssues(preview.data.issues, lineKeys, serverCtx) : []),
@@ -537,6 +555,8 @@ function InvoiceEditor({
   const [waiting, setWaiting] = useState(false)
   const [pdfLoading, setPdfLoading] = useState(false)
   const creatingRef = useRef(false)
+  /** One create at a time, from the click — not from step 4 (QA S5, BUG-S5-028). */
+  const submitRef = useRef(false)
   const dragging = useRef(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const primaryRef = useRef<HTMLButtonElement>(null)
@@ -711,6 +731,7 @@ function InvoiceEditor({
     live: (update) => editor.amend(update),
     recordSince: (from, stepLabel) => editor.record(from, stepLabel),
     openSection,
+    reportMalformed,
   }
 
   // Undo / Redo read the history as it is now: a toast's Undo is created before its own step reaches the history.
@@ -917,7 +938,21 @@ function InvoiceEditor({
   const idempotency = useRef<{ signature: string; key: string } | null>(null)
 
   async function handleCreate() {
-    if (creatingRef.current) return
+    if (creatingRef.current || submitRef.current) return
+    // QA S5 (BUG-S5-028): claimed BEFORE the first await. `creatingRef` is only set in step 4, after a blur, a tick and
+    // the preview flush, so a double-click used to send TWO creates — both reusing the same idempotency key (the second
+    // read the key the first had just stored), so the server rightly answered with the SAME invoice twice and the list
+    // grew two rows for it (React: "two children with the same key"). One invoice existed all along; the second row
+    // only went away on reload.
+    submitRef.current = true
+    try {
+      await createOnce()
+    } finally {
+      submitRef.current = false
+    }
+  }
+
+  async function createOnce() {
     // 1. The field being typed in commits first — wherever it is: the settings drawer (768-1279 px) and the paper's
     //    popovers are portals outside this root, and their keys still reach it (Ctrl/Cmd+Enter in "Send to").
     const active = document.activeElement

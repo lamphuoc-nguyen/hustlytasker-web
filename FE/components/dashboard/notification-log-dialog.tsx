@@ -134,9 +134,17 @@ export default function NotificationLogDialog({
     }
   }
 
+  /**
+   * QA S6 (BUG-S6-006): the server's own name first, the folder's roster next, then the email.
+   *
+   * <p>The roster used to come first and decide everything, so anyone it did not hold was called "A former member" —
+   * including an invitee who had never joined. The log's search reads this same text, which is why searching their
+   * username found nothing. "A former member" is now said only about someone who really was in this folder.
+   */
   const nameOf = (entry: NotificationLogEntry) => {
     const member = entry.recipientUserId ? members.find((m) => m.userId === entry.recipientUserId) : undefined
-    return member ? memberDisplayName(member) : entry.recipientEmail ?? "A former member"
+    if (member) return memberDisplayName(member)
+    return entry.recipientName ?? entry.recipientEmail ?? "Someone outside this folder"
   }
   const entries = log?.workspaceId === workspaceId ? log.entries : null
   const q = query.trim().toLowerCase()

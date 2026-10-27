@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Plus, Trash2, Wallet } from "lucide-react"
 
-import { formatInvoiceTotal, formatUsd } from "@/lib/format-money"
+import { currencyCodeOf } from "@/lib/currency"
+import { formatInvoiceTotal } from "@/lib/format-money"
 import { formatDateLabel } from "@/lib/format-invitation"
 import {
   ApiError,
@@ -139,11 +140,31 @@ export default function ClientPaymentsPanel({
   }, [workspaceId, client.id])
 
   const sorted = payments ? [...payments].sort((a, b) => b.paidAt.localeCompare(a.paidAt)) : null
-  const total = payments?.reduce((sum, p) => sum + p.amount, 0) ?? 0
   const invoiceNumberById = new Map((invoices ?? []).map((i) => [i.id, i.invoiceNumber]))
+  /** The currency a recorded payment is in: its invoice's, else the deposit's (see `payCurrency`). */
+  const currencyOf = (payment: PaymentResponse) =>
+    (payment.invoiceId ? invoices?.find((i) => i.id === payment.invoiceId)?.currency : null) || "USD"
+  // QA S5 (BUG-S5-029): one line per currency. A single sum added a dong invoice's payment to a dollar one's and
+  // printed the result as dollars.
+  const totals = new Map<string, number>()
+  for (const payment of payments ?? []) {
+    const currency = currencyOf(payment)
+    totals.set(currency, (totals.get(currency) ?? 0) + payment.amount)
+  }
+  const totalText = [...totals].map(([currency, sum]) => formatInvoiceTotal(sum, currency)).join(" · ")
   // An invoice the deposit fully covered ($0 due) has nothing to pay; a payment on it would only be an overpayment that
   // marks it paid and blocks voiding it (and refunding its deposit).
   const openInvoices = (invoices ?? []).filter((i) => !/void|paid/i.test(i.status) && i.totalDue > 0)
+  /**
+   * QA S5 (BUG-S5-029) — the unit this amount is recorded in. A payment carries no currency of its own: the server
+   * stores the number and compares the invoice's payments straight against its `totalDue`, so a payment tied to an
+   * invoice is in THAT invoice's currency and one tied to none is in the deposit's (dollars). The field said
+   * "Amount (USD)" either way, so 10 against a 1.500.000 đ invoice was taken in, confirmed as "Recorded $10" and then
+   * explained with "…until its payments reach 1.500.000 đ" — two units in one sentence, neither of them converted.
+   */
+  const payCurrency = (invoiceId ? invoices?.find((i) => i.id === invoiceId)?.currency : null) || "USD"
+  const payCurrencyCode = currencyCodeOf(payCurrency) ?? "USD"
+  const payInDong = payCurrencyCode === "VND"
 
   function resetForm() {
     setFormOpen(false)
@@ -156,7 +177,8 @@ export default function ClientPaymentsPanel({
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    const value = Math.round(Number(amount) * 100) / 100
+    // QA S5 (BUG-S5-029): the dong has no minor unit — a dong payment is recorded whole, like every other dong figure.
+    const value = payInDong ? Math.round(Number(amount)) : Math.round(Number(amount) * 100) / 100
     if (!(value > 0)) {
       setFormError("Enter an amount above zero.")
       return
@@ -191,7 +213,11 @@ export default function ClientPaymentsPanel({
           invoiceNumberById.get(invoiceId) ?? ""
         )
       }
-      toast.add({ type: "success", title: `Recorded ${formatUsd(data.amount)} from ${client.name}`, description })
+      toast.add({
+        type: "success",
+        title: `Recorded ${formatInvoiceTotal(data.amount, payCurrency)} from ${client.name}`,
+        description,
+      })
       resetForm()
     } catch (err) {
       // Another request of this submission already recorded the payment: this one's failure changes nothing.
@@ -262,12 +288,12 @@ export default function ClientPaymentsPanel({
         <form onSubmit={save} className="flex flex-col gap-3 rounded-lg border border-border p-3">
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              Amount (USD)
+              {`Amount (${payCurrencyCode})`}
               <input
                 autoFocus
                 type="number"
-                min={0.01}
-                step="0.01"
+                min={payInDong ? 1 : 0.01}
+                step={payInDong ? "1" : "0.01"}
                 value={amount}
                 placeholder="0.00"
                 onChange={(e) => setAmount(e.target.value)}
@@ -345,7 +371,7 @@ export default function ClientPaymentsPanel({
         <p className="py-4 text-center text-sm text-muted-foreground">No payments recorded for {client.name} yet.</p>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">Received {formatUsd(total)} in total.</p>
+          <p className="text-xs text-muted-foreground">Received {totalText} in total.</p>
           <div className="flex flex-col divide-y divide-border">
             {sorted.map((payment) => {
               const invoiceNumber = payment.invoiceId ? invoiceNumberById.get(payment.invoiceId) : null
@@ -364,7 +390,9 @@ export default function ClientPaymentsPanel({
                       <Wallet className="size-4" />
                     </span>
                     <div className="min-w-0">
-                      <p className="font-semibold text-foreground tabular-nums">{formatUsd(payment.amount)}</p>
+                      <p className="font-semibold text-foreground tabular-nums">
+                        {formatInvoiceTotal(payment.amount, currencyOf(payment))}
+                      </p>
                       <p className="truncate text-xs text-muted-foreground">{details.join(" · ")}</p>
                     </div>
                   </div>

@@ -3,10 +3,12 @@
 import { useState } from "react"
 import { Send } from "lucide-react"
 
-import { ApiError, inviteToWorkspace } from "@/lib/api"
+import { inviteToWorkspace } from "@/lib/api"
+import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
 import type { WorkspaceRole } from "@/lib/api"
 import { formatRole } from "@/lib/format-invitation"
 import { Button } from "@/components/ui/button"
+import { toast } from "@/components/ui/toast"
 import {
   Dialog,
   DialogContent,
@@ -27,6 +29,32 @@ import {
 const ROLES: WorkspaceRole[] = ["MEMBER", "ADMIN", "OWNER"]
 // Handed to the Select so the closed trigger shows "Editor", not the raw "MEMBER" value.
 const ROLE_ITEMS = ROLES.map((r) => ({ value: r, label: formatRole(r) }))
+
+/**
+ * QA S6 (BUG-S6-003) — why an invite was refused, in the inviter's words.
+ *
+ * <p>The server already tells these apart: 1001 the account doesn't exist, 1110 they are in this folder already,
+ * 1115 they are a client of this agency, 429 the invite rate limit. Every one of them reached the dialog as the same
+ * sentence, so "gpt-qa-nobody" (no such account) and "testeditor" (already here) read identically and there was no way
+ * to tell a typo from a duplicate. The identifier is normalised server-side (`trim().toLowerCase()` in
+ * `WorkspaceInvitationServiceImpl`), so "TESTEDITOR2" and "  testeditor2  " resolve to the same person — what looked
+ * like a case/whitespace bug was this one message.
+ */
+export function inviteErrorMessage(err: unknown, who: string): string {
+  switch (apiErrorCode(err)) {
+    case 1001:
+      return `No account matches “${who}”. Check the username or email and try again.`
+    case 1110:
+      return `${who} is already in this folder. You'll find them under Members.`
+    case 1115:
+      return `${who} is a client of this agency, so they can't join a folder as a team member.`
+    case 429:
+      return "Too many invites in a short time. Wait a few minutes and try again."
+    default:
+      // English only: the server's own text is Vietnamese.
+      return apiErrorMessage(err, "Couldn't send the invite. Please try again.")
+  }
+}
 
 interface InviteDialogProps {
   workspaceId: string
@@ -52,19 +80,30 @@ export default function InviteDialog({ workspaceId, onInvited }: InviteDialogPro
     e.preventDefault()
     if (!usernameOrEmail.trim()) return
 
+    const who = usernameOrEmail.trim()
     setSubmitting(true)
     setError(null)
     try {
-      await inviteToWorkspace(workspaceId, {
-        usernameOrEmail: usernameOrEmail.trim(),
+      const { data } = await inviteToWorkspace(workspaceId, {
+        usernameOrEmail: who,
         role,
         message: message.trim() || undefined,
       })
       setOpen(false)
       reset()
+      // QA S5 (BUG-S5-002, SI-13): the dialog used to just close. Someone already in the agency is added on the spot
+      // and someone else gets a pending invite — two quite different outcomes, and nothing on screen said which, so
+      // the Invitations table looking empty afterwards read as a failure.
+      toast.add({
+        type: "success",
+        title: data.directAdd ? `${who} was added to this folder` : data.reinvite ? `Invite sent again to ${who}` : `Invite sent to ${who}`,
+        description: data.directAdd
+          ? `Their role here is ${formatRole(role)} — no invite to accept.`
+          : "They'll appear under Invitations until they accept.",
+      })
       onInvited?.()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to send invite.")
+      setError(inviteErrorMessage(err, who))
     } finally {
       setSubmitting(false)
     }

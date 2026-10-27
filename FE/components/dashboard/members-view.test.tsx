@@ -42,3 +42,27 @@ describe("MembersView — empty folder", () => {
     expect(screen.getByText("Invite people to work in this folder.")).toBeVisible()
   })
 })
+
+/**
+ * QA S6 (BUG-S6-001). Managers used to get a select-all box and a checkbox per row here, with the selection wired into
+ * the table — and nothing on the page ever read it: no action bar, no button, so ticking rows did nothing. Both
+ * actions a row offers are poor fits for a bulk version (removing people multiplies the unpaid-pay warning; changing
+ * roles in bulk is a permissions decision), so the column came out instead of being wired to one. This pins that: if
+ * checkboxes come back, they come back with the action they are for.
+ */
+describe("MembersView — no selection without an action (BUG-S6-001)", () => {
+  it("shows no row checkboxes to a manager", async () => {
+    vi.mocked(getWorkspaceMembers).mockResolvedValue(
+      okResponse([{ id: "m-1", userId: "u-1", workspaceId: "ws-1", role: "MEMBER", joinedAt: "2026-01-02T00:00:00Z" }])
+    )
+    vi.mocked(getProfileMembers).mockResolvedValue(
+      okResponse([{ userId: "u-1", role: "USER", grantedAt: "2026-01-02T00:00:00Z", username: "jo", displayName: "Jo Lane", avatarUrl: null }])
+    )
+
+    render(<MembersView />)
+
+    expect(await screen.findByText("Jo Lane")).toBeVisible()
+    expect(active.workspaceRole).toBe("OWNER")
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
+  })
+})

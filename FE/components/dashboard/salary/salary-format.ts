@@ -5,7 +5,7 @@ import type {
   PayrollResponse,
   PayrollUnpaidReason,
 } from "@/lib/api"
-import { formatMoney } from "@/lib/currency"
+import { formatMoney, formatVndRate } from "@/lib/currency"
 import { toCsv } from "@/lib/csv"
 
 /** What the Salary page calls an editor: their nickname, else their username. */
@@ -77,10 +77,10 @@ export function formatDayTime(iso: string | null | undefined): string | null {
   return Number.isNaN(date.getTime()) ? null : DAY_TIME.format(date)
 }
 
-/** "1 USD = 25.400 đ" — a rate is VND per unit of the payout currency. */
+/** "1 USD = 25.822,18 đ" — a rate is VND per unit of the payout currency, with its own decimals (BUG-S5-006). */
 export function rateText(currency: string, rate: number | null | undefined): string | null {
   if (!rate || currency === "VND") return null
-  return `1 ${currency} = ${formatMoney(rate, "VND")}`
+  return `1 ${currency} = ${formatVndRate(rate)}`
 }
 
 /**
@@ -171,6 +171,10 @@ export function payrollCsvFileName(periodName: string): string {
   const slug = periodName
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
+    // QA S5 (BUG-S5-017): "đ" carries its stroke inside the letter, so NFKD leaves it whole and the next rule dropped
+    // it as punctuation — "GPT-QA Kỳ lương B đẹp" became "…-b-ep". It is the letter d, as every other diacritic here is
+    // reduced to its base letter.
+    .replace(/[đĐ]/g, "d")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")

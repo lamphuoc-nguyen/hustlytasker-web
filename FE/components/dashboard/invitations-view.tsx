@@ -190,6 +190,24 @@ function personInfo(
   return { label: member.displayName || member.username, avatarUrl: member.avatarUrl ?? undefined }
 }
 
+/**
+ * QA S6 (BUG-S6-004) — who an invitation is for.
+ *
+ * <p>{@link personInfo} resolves names from the agency roster, which by definition cannot hold an invitee: that is the
+ * one person an invitation exists for. Every row therefore printed the raw user id ("ca039239-…") and the search box,
+ * which reads this same label, matched nothing for their username. The server now names them on the row itself; the
+ * roster is still consulted first so a member who was invited keeps their avatar.
+ */
+function inviteeInfo(
+  invitation: WorkspaceInvitationResponse,
+  membersById: Map<string, ProfileMemberResponse>
+): PersonInfo {
+  const member = membersById.get(invitation.invitedUserId)
+  if (member) return { label: member.displayName || member.username, avatarUrl: member.avatarUrl ?? undefined }
+  const named = invitation.invitedUserDisplayName || invitation.invitedUsername || invitation.invitedUserEmail
+  return { label: named ?? "Someone outside this agency" }
+}
+
 function RoleTag({ role }: { role: WorkspaceRole }) {
   return (
     <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium", rolePillStyles[role])}>
@@ -303,13 +321,14 @@ export default function InvitationsView() {
       const matchesFilter =
         selectedStatuses.length === 0 || selectedStatuses.includes(invitation.status)
       const q = query.trim().toLowerCase()
-      const invitee = personInfo(invitation.invitedUserId, membersById)
+      const invitee = inviteeInfo(invitation, membersById)
       const inviter = personInfo(invitation.invitedById, membersById)
       const matchesQuery =
         !q ||
         invitee.label.toLowerCase().includes(q) ||
         inviter.label.toLowerCase().includes(q) ||
         (invitation.invitedUsername?.toLowerCase().includes(q) ?? false) ||
+        (invitation.invitedUserDisplayName?.toLowerCase().includes(q) ?? false) ||
         (invitation.invitedUserEmail?.toLowerCase().includes(q) ?? false)
       return matchesFilter && matchesQuery
     })
@@ -373,12 +392,12 @@ export default function InvitationsView() {
         meta: { skeleton: <Skeleton className="size-4 rounded-sm" /> },
       },
       {
-        accessorFn: (invitation) => personInfo(invitation.invitedUserId, membersById).label,
+        accessorFn: (invitation) => inviteeInfo(invitation, membersById).label,
         id: "invitee",
         header: ({ column }) => <DataGridColumnHeader title="Invited user" column={column} />,
         cell: ({ row }: { row: TableRow<DataGridFeatures, WorkspaceInvitationResponse> }) => {
           const invitation = row.original
-          const invitee = personInfo(invitation.invitedUserId, membersById)
+          const invitee = inviteeInfo(invitation, membersById)
           return (
             <div className="flex items-center gap-2.5">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">

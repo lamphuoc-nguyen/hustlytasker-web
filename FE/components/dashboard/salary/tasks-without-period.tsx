@@ -9,6 +9,7 @@ import type { PayrollTaskWithoutPeriod, TaskBulkResultResponse } from "@/lib/api
 import { TASK_STATUS_LABELS, isKnownTaskStatus } from "@/lib/constants/task"
 import { formatMoney } from "@/lib/currency"
 import { payrollCodeMessage, payrollErrorMessage } from "@/lib/payroll-errors"
+import { useClientTreeIfAny } from "@/lib/hooks/use-client-tree"
 import { refreshPayrollPeriods, usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/reui/badge"
@@ -46,6 +47,18 @@ export default function TasksWithoutPeriod({
   onAssigned: () => Promise<void> | void
 }) {
   const list = usePayrollPeriods(workspaceId)
+  // QA S5 (BUG-S5-005): a row used to be the task's title and nothing about where it lives, so two tasks of the same
+  // name from different brands read identically — and this is the one place a task is assigned a period in bulk. The
+  // tree is already loaded for the whole dashboard; where it isn't (a test rendering this panel alone), the line is
+  // simply left out.
+  const tree = useClientTreeIfAny()
+  const place = (clientId: number | null) => {
+    if (clientId == null) return null
+    const project = tree?.byId.get(clientId)
+    if (!project) return null
+    const brand = project.parentId == null ? null : tree?.byId.get(project.parentId)
+    return brand ? `${brand.name} › ${project.name}` : project.name
+  }
   const [open, setOpen] = useState(true)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [picked, setPicked] = useState<string | null>(null)
@@ -217,6 +230,9 @@ export default function TasksWithoutPeriod({
                     >
                       {task.title || "Untitled task"}
                     </Link>
+                    {place(task.clientId) && (
+                      <span className="truncate text-xs text-muted-foreground">{place(task.clientId)}</span>
+                    )}
                     <span className="text-xs text-muted-foreground">
                       {[statusText(task.status), task.assigneeName ?? "No editor", done ? `Completed ${done}` : null]
                         .filter(Boolean)

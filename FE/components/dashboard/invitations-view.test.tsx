@@ -28,7 +28,11 @@ function invite(overrides: Partial<WorkspaceInvitationResponse> = {}): Workspace
     workspaceId: "ws-1",
     invitedUserId: "u-2",
     invitedUsername: "binh",
+    invitedUserDisplayName: "Binh Tran",
     invitedUserEmail: "binh@example.com",
+    workspaceName: null,
+    profileName: null,
+    invitedByName: null,
     role: "MEMBER",
     status: "PENDING",
     invitedById: "u-1",
@@ -43,6 +47,44 @@ function invite(overrides: Partial<WorkspaceInvitationResponse> = {}): Workspace
 beforeEach(() => {
   vi.mocked(getInvitationHistory).mockReset().mockResolvedValue(okResponse([invite()]))
   vi.mocked(getProfileMembers).mockReset().mockResolvedValue(okResponse([]))
+})
+
+/**
+ * QA S6 (BUG-S6-004) — an invitation is for someone who is NOT a member, so the agency roster this page resolves
+ * names from can never hold them. Every row printed the raw user id and the search box, which reads that same label,
+ * matched nothing for their username. The server now names them on the row.
+ */
+describe("InvitationsView — naming someone who isn't a member yet", () => {
+  it("shows the invitee's name, not their id, and finds them by username", async () => {
+    vi.mocked(getInvitationHistory).mockResolvedValue(
+      okResponse([
+        invite({
+          invitedUserId: "ca039239-c33a-4a3a-ab4f-57a6322a180a",
+          invitedUsername: "testforeign",
+          invitedUserDisplayName: "Test Foreign",
+          invitedUserEmail: "foreign@example.com",
+        }),
+      ])
+    )
+    render(<InvitationsView />)
+
+    expect(await screen.findByText("Test Foreign")).toBeVisible()
+    expect(screen.queryByText("ca039239-c33a-4a3a-ab4f-57a6322a180a")).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText("Search invites..."), { target: { value: "testforeign" } })
+    expect(await screen.findByText("Test Foreign")).toBeVisible()
+    expect(screen.queryByText("No invitations match your search.")).not.toBeInTheDocument()
+  })
+
+  it("says so plainly when the server could not name them", async () => {
+    vi.mocked(getInvitationHistory).mockResolvedValue(
+      okResponse([
+        invite({ invitedUserId: "u-gone", invitedUsername: null, invitedUserDisplayName: null, invitedUserEmail: null }),
+      ])
+    )
+    render(<InvitationsView />)
+    expect(await screen.findByText("Someone outside this agency")).toBeVisible()
+  })
 })
 
 describe("InvitationsView — the selection bar", () => {

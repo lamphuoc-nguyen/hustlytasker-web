@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Loader2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { billingCurrency, formatMoney, formatVnd, groupAmount, parseAmount } from "@/lib/currency"
+import { billingCurrency, formatMoney, formatVnd, formatVndRate, groupAmount, parseAmount } from "@/lib/currency"
 import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
 import { CurrencySelect } from "@/components/dashboard/currency-select"
 import { Button } from "@/components/ui/button"
@@ -258,11 +258,11 @@ export default function PricingCell({
   const rateParts = ratesInPlay
     .map((code) => {
       const r = vndPerUnit(rates, code)
-      return r != null ? `1 ${code} = ${formatVnd(r)}` : null
+      return r != null ? `1 ${code} = ${formatVndRate(r)}` : null
     })
     .filter(Boolean)
   const rateLine = sameQuote && usdRate
-    ? `Client price kept at its rate: 1 USD = ${formatVnd(usdRate)}`
+    ? `Client price kept at its rate: 1 USD = ${formatVndRate(usdRate)}`
     : rateParts.length > 0
       ? `${rateParts.join(" · ")} · ${rates?.live ? "live rate" : "fallback rate"}`
       : rates

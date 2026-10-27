@@ -50,7 +50,7 @@ describe("Calendar — scope line (WP3.E, AUDIT 2.9)", () => {
 
     viewer.access = calendarAccess({ mode: "PROJECTS", clientIds: [4], source: "OWNER" }, "ADMIN")
     rerender(<CalendarView />)
-    expect(screen.getByText("Showing only your listed projects")).toBeVisible()
+    expect(screen.getByText("Showing only your selected projects")).toBeVisible()
 
     viewer.access = calendarAccess({ mode: "OWN", clientIds: [], source: "ROLE_DEFAULT" }, "ADMIN")
     rerender(<CalendarView />)

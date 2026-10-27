@@ -24,7 +24,7 @@ import {
   UsersRound,
 } from "lucide-react"
 
-import { canEdit, canManageWorkspace, canSeeView, canWritePayroll } from "@/lib/access"
+import { canEdit, canManageWorkspace, canSeeMoney, canSeeView, canWritePayroll } from "@/lib/access"
 import {
   ApiError,
   assignTask,
@@ -1351,6 +1351,7 @@ export default function ProjectView({
             media={media}
             columns={columns}
             canManage={isWorkspaceAdmin}
+            canViewMoneyOf={(task) => canSeeMoney(access, task.clientId ?? undefined)}
             selected={selected}
             onSelectedChange={setSelected}
             onOpen={openTask}

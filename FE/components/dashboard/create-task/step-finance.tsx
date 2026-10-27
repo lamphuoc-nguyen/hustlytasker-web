@@ -1,7 +1,7 @@
 "use client"
 
 import { Field } from "@/components/dashboard/create-task/field"
-import { DONG_SYMBOL, formatVnd } from "@/lib/currency"
+import { DONG_SYMBOL, formatVnd, formatVndRate } from "@/lib/currency"
 import { useExchangeRates, vndPerUnit } from "@/lib/hooks/use-exchange-rates"
 import type { CreateTaskFormData } from "@/components/dashboard/create-task/types"
 
@@ -50,7 +50,7 @@ export default function StepFinance({ form, onChange }: StepFinanceProps) {
         </Field>
       </div>
 
-      <Field label={usdRate ? `Revenue (1 USD = ${formatVnd(usdRate)}, today's rate)` : "Revenue (loading today's rate…)"}>
+      <Field label={usdRate ? `Revenue (1 USD = ${formatVndRate(usdRate)}, today's rate)` : "Revenue (loading today's rate…)"}>
         <div className="flex h-11 items-center rounded-lg bg-foreground px-3 text-sm font-semibold text-background">
           {formatVnd(revenueVnd)}
         </div>

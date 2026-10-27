@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
 import { formatBytes } from "@/lib/format-bytes"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
-import { canManageWorkspace, canSeeView, canWritePayroll } from "@/lib/access"
+import { canManageWorkspace, canSeeMoney, canSeeView, canWritePayroll } from "@/lib/access"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useScopedTaskList } from "@/lib/hooks/use-scoped-task-list"
 import { taskPlace, useClientTree } from "@/lib/hooks/use-client-tree"
@@ -751,6 +751,7 @@ export default function TasksView({
             media={media}
             columns={columns}
             canManage={isWorkspaceAdmin}
+            canViewMoneyOf={(task) => canSeeMoney(access, task.clientId ?? undefined)}
             moveActor={statusMove.actor}
             selected={selected}
             onSelectedChange={setSelected}

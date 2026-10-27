@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react"
 import { QrCode } from "lucide-react"
 
-import { ApiError, uploadPaymentQr } from "@/lib/api"
+import { uploadPaymentQr } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { publishCurrentUser, useCurrentUser } from "@/lib/hooks/use-current-user"
 import { IMAGE_MAX_BYTES, UPLOAD_IMAGE_TYPES, UPLOAD_IMAGE_TYPES_LABEL, checkImageUpload } from "@/lib/image-upload"
 import { Button } from "@/components/ui/button"
@@ -78,7 +79,8 @@ export default function PayoutDetailsCard() {
       setPreviewUrl(null)
       toast.add({ type: "success", title: "Payout details saved" })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't save your payout details.")
+      // QA S5 (BUG-S5-007 family): English only — `err.message` is the backend's Vietnamese.
+      setError(apiErrorMessage(err, "Couldn't save your payout details."))
     } finally {
       setSubmitting(false)
     }
