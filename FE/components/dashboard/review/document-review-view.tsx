@@ -57,6 +57,7 @@ import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePolling } from "@/lib/hooks/use-polling"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { sanitizeDocumentHtml } from "@/lib/sanitize-html"
+import { RichTextView } from "@/components/ui/rich-text-view"
 import { clearHighlight, locateQuote, paintHighlight, quoteFromRange } from "@/lib/text-anchor"
 import type { TextQuote } from "@/lib/text-anchor"
 import { Button } from "@/components/ui/button"
@@ -1112,10 +1113,11 @@ export default function DocumentReviewView({
           <div className="min-h-0 flex-1 overflow-y-auto bg-muted/40 px-3 py-6 sm:px-8 sm:py-10">
             <div className="mx-auto min-h-[70vh] w-full max-w-[816px] rounded-sm bg-card px-6 py-10 shadow-sm ring-1 ring-border sm:px-16 sm:py-14">
               {snapshot?.number === viewing ? (
-                <div
+                <RichTextView
                   ref={snapshotRef}
-                  className="rich-text text-[15px] leading-relaxed text-foreground [&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-xl [&_h2]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
-                  dangerouslySetInnerHTML={{ __html: snapshot.html }}
+                  html={snapshot.html}
+                  allow="document"
+                  className="text-[15px] leading-relaxed text-foreground"
                 />
               ) : (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">

@@ -7,6 +7,7 @@ import { FileText, Loader2 } from "lucide-react"
 import { ApiError, TASK_DOCUMENT_CONFLICT, getTaskDocument, saveTaskDocument } from "@/lib/api"
 import type { TaskDocumentResponse } from "@/lib/api"
 import { sanitizeDocumentHtml } from "@/lib/sanitize-html"
+import { RichTextView } from "@/components/ui/rich-text-view"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import NotesEditor from "@/components/dashboard/create-task/notes-editor"
@@ -240,11 +241,7 @@ function DocumentBody({
           {isBlank(base) ? (
             <p className="text-sm text-muted-foreground">Nothing written yet.</p>
           ) : (
-            <div
-              ref={surfaceRef}
-              className="rich-text text-[15px] leading-relaxed text-foreground [&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-xl [&_h2]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
-              dangerouslySetInnerHTML={{ __html: base }}
-            />
+            <RichTextView ref={surfaceRef} html={base} allow="document" className="text-[15px] leading-relaxed text-foreground" />
           )}
           {savedAt !== null && <p className="mt-8 text-xs text-muted-foreground">{savedLabel(savedAt, now, savedBy)}</p>}
         </div>
@@ -257,11 +254,7 @@ function DocumentBody({
       <p className="text-sm text-muted-foreground">Nothing written yet.</p>
     ) : (
       <>
-        <div
-          ref={surfaceRef}
-          className="rich-text max-h-[60vh] overflow-y-auto text-sm text-foreground [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
-          dangerouslySetInnerHTML={{ __html: base }}
-        />
+        <RichTextView ref={surfaceRef} html={base} allow="document" className="max-h-[60vh] overflow-y-auto text-sm text-foreground" />
         {savedAt !== null && <p className="text-xs text-muted-foreground">{savedLabel(savedAt, now, savedBy)}</p>}
       </>
     )

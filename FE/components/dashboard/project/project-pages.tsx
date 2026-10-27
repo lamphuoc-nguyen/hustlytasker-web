@@ -218,7 +218,7 @@ function PageEditor({
         )}
 
         {page.kind === "DOCUMENT" ? (
-          <NotesEditor value={content} onChange={setContent} />
+          <NotesEditor value={content} onChange={setContent} disabled={!canEdit} />
         ) : (
           <div className="flex flex-col gap-2">
             {links.map((link, i) => (

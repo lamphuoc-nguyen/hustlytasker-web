@@ -301,6 +301,7 @@ function DetailsBody({ taskId, workspaceId, title, context, shownElsewhere, vari
         onReload={afterWrite}
         project={pickerProject}
         brand={pickerBrand}
+        display={field.key === "notes" ? "block" : "cell"}
       />
     )
     if (field.key === "notes") return <div key={field.key} className="min-w-0">{cell}</div>

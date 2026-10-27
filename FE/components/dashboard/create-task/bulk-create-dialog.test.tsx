@@ -835,3 +835,37 @@ describe("Several tasks pricing: the currency of the price and of the editor's p
     })
   })
 })
+
+describe("Several tasks — copying the notes", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("copies the notes as HTML and as plain text with a line per block and links spelled out", async () => {
+    const write = vi.fn(async () => {})
+    const writeText = vi.fn(async () => {})
+    class FakeClipboardItem {
+      constructor(public items: Record<string, Blob>) {}
+    }
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem)
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write, writeText } })
+    writeCreateTaskDraft(
+      severalKey(),
+      { ...FULL_DRAFT, notes: '<div>Hook <b>first</b></div><div>See <a href="https://ref.example/a">the ref</a></div><script>x()</script>' },
+      "project:12",
+      Date.now(),
+    )
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }))
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+    const [item] = (write.mock.calls[0] as unknown as [FakeClipboardItem[]])[0]
+    const html = await item.items["text/html"].text()
+    expect(html).toContain("<b>first</b>")
+    expect(html).toContain('href="https://ref.example/a"')
+    expect(html).not.toContain("script")
+    expect(await item.items["text/plain"].text()).toBe("Hook first\nSee the ref (https://ref.example/a)")
+    expect(writeText).not.toHaveBeenCalled()
+  })
+})

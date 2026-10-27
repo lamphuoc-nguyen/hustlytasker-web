@@ -6,6 +6,8 @@ import { FileText, X } from "lucide-react"
 import { setClientBrief } from "@/lib/api"
 import type { ClientBriefResponse } from "@/lib/api"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { isBlankHtml as isBlank } from "@/lib/rich-text"
+import { RichTextView } from "@/components/ui/rich-text-view"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
 import { HelpTip } from "@/components/ui/help-tip"
@@ -18,7 +20,7 @@ const updatedFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day:
 
 /** True when the editor's HTML has no visible text (an emptied editor still leaves `<br>`/`<div>` behind). */
 function isBlankHtml(html: string) {
-  return sanitizeNotesHtml(html).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() === ""
+  return isBlank(sanitizeNotesHtml(html))
 }
 
 /**
@@ -119,7 +121,7 @@ function BriefEditor({
               {error && <FormAlert variant="error">{error}</FormAlert>}
               {conflict && <div className="rounded-lg border p-3 text-sm">
                 <p>A newer version exists. Your draft has not overwritten it.</p>
-                <div className="my-3 max-h-40 overflow-auto" dangerouslySetInnerHTML={{ __html: sanitizeNotesHtml(conflict.brief ?? "") }} />
+                <RichTextView html={conflict.brief} className="my-3 max-h-40 overflow-auto" />
                 <div className="flex gap-2">
                   <Button size="sm" disabled={!canEdit} onClick={() => autosave.resolveConflict(true)}>Keep mine</Button>
                   <Button size="sm" variant="outline" onClick={() => autosave.resolveConflict(false)}>Use theirs</Button>
@@ -128,10 +130,7 @@ function BriefEditor({
               {status === "error" && <Button size="sm" disabled={!canEdit} onClick={() => void autosave.flush()}>Retry save</Button>}
             </>
           ) : html ? (
-            <div
-              className="text-sm text-foreground [&_h2]:mt-3 [&_h2]:mb-1 [&_h2]:font-heading [&_h2]:text-base [&_h2]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 [&_a]:underline"
-              dangerouslySetInnerHTML={{ __html: sanitizeNotesHtml(html) }}
-            />
+            <RichTextView html={html} className="text-sm text-foreground" />
           ) : (
             <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-10 text-center">
               <FileText className="size-6 text-muted-foreground" />

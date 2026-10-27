@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { formatMoney, formatVnd } from "@/lib/currency"
-import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { RichTextView } from "@/components/ui/rich-text-view"
 import { useExchangeRates } from "@/lib/hooks/use-exchange-rates"
 import { quoteVnd, readPricingAmount } from "@/lib/pricing-amount"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
@@ -128,10 +128,7 @@ export default function StepPreview({ form, members, periodLabel }: StepPreviewP
 
       <Section title="Notations" defaultOpen>
         {form.notes ? (
-          <div
-            className="max-h-32 overflow-y-auto text-sm text-foreground [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
-            dangerouslySetInnerHTML={{ __html: sanitizeNotesHtml(form.notes) }}
-          />
+          <RichTextView html={form.notes} className="max-h-32 overflow-y-auto text-sm text-foreground" />
         ) : (
           <span className="text-xs text-muted-foreground">No notes added.</span>
         )}

@@ -21,6 +21,7 @@ import {
 
 import { cn } from "@/lib/utils"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { normalizePastedHtml, plainTextToHtml } from "@/lib/rich-text"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -166,8 +167,20 @@ export default function NotesEditor({
     emitChange()
   }
 
-  /** A click in a checklist line's box (its left gutter) ticks or unticks it. */
+  /**
+   * A link opens in a new tab on Ctrl/Cmd+click while writing (a plain click places the caret to edit its text), or
+   * on a plain click when the editor is read-only. A click in a checklist line's box (its left gutter) ticks or
+   * unticks it.
+   */
   function handleClick(e: React.MouseEvent<HTMLDivElement>) {
+    if (!(e.target instanceof Element)) return
+    const link = e.target.closest("a[href]")
+    if (link && editorRef.current?.contains(link) && (disabled || e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      const href = link.getAttribute("href") ?? ""
+      if (SAFE_URL_PATTERN.test(href.trim())) window.open(href.trim(), "_blank", "noopener,noreferrer")
+      return
+    }
     if (!checklist || disabled || !(e.target instanceof HTMLElement)) return
     const li = e.target.closest("li")
     if (!li || !li.parentElement?.hasAttribute("data-checklist")) return
@@ -182,7 +195,8 @@ export default function NotesEditor({
     e.preventDefault()
     const html = e.clipboardData.getData("text/html")
     const text = e.clipboardData.getData("text/plain")
-    document.execCommand("insertHTML", false, sanitize(html || text))
+    // Docs and most pages carry bold/italic/underline as inline styles the sanitizer drops — map them to tags first.
+    document.execCommand("insertHTML", false, sanitize(html ? normalizePastedHtml(html) : plainTextToHtml(text)))
     emitChange()
   }
 
@@ -229,7 +243,7 @@ export default function NotesEditor({
             >
               <LinkIcon className="size-3.5" />
             </TooltipTrigger>
-            <TooltipContent>Link</TooltipContent>
+            <TooltipContent>Link · Ctrl/Cmd+click a link to open it</TooltipContent>
           </Tooltip>
           {checklist && (
             <Tooltip>
@@ -318,15 +332,13 @@ export default function NotesEditor({
         data-placeholder={placeholder}
         className={cn(
           page
-            ? "mx-auto min-h-[70vh] w-full max-w-[816px] rounded-sm bg-card px-6 py-10 text-[15px] leading-relaxed text-foreground shadow-sm ring-1 ring-border outline-none sm:px-16 sm:py-14 [&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-xl [&_h2]:font-semibold"
+            ? "mx-auto min-h-[70vh] w-full max-w-[816px] rounded-sm bg-card px-6 py-10 text-[15px] leading-relaxed text-foreground shadow-sm ring-1 ring-border outline-none sm:px-16 sm:py-14"
             : "min-h-28 w-full flex-1 overflow-y-auto px-3 py-2.5 text-sm text-foreground outline-none",
           "empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]",
-          // Tailwind's preflight strips list-style/padding from `ul`/`ol`, so
-          // execCommand("insertUnorderedList"/"insertOrderedList") silently
-          // "worked" (the DOM had a real <ul>/<ol>) but rendered as plain,
-          // unindented text — indistinguishable from doing nothing. Mirror
-          // the classes the read-only note view already applies for this.
-          "[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5",
+          // Tailwind's preflight strips list bullets, heading sizes and link styling, so
+          // execCommand("insertUnorderedList") etc. "worked" but looked like nothing happened.
+          // `rich-text` (globals.css) is the same styling every read-only view uses (RichTextView).
+          "rich-text",
           checklist && "rich-checklist"
         )}
       />

@@ -45,6 +45,7 @@ import {
 import { displayAmount, groupPricingAmount, readPricingAmount } from "@/lib/pricing-amount"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { copyRichText, htmlToPlainText } from "@/lib/rich-text"
 import { cn } from "@/lib/utils"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import DatePickerField from "@/components/dashboard/create-task/date-picker-field"
@@ -217,9 +218,7 @@ function draftPay(pricing: PricingValue): number {
 }
 
 function plainText(html: string): string {
-  if (typeof window === "undefined") return html
-  const doc = new DOMParser().parseFromString(html, "text/html")
-  return doc.body.textContent?.trim() ?? ""
+  return htmlToPlainText(html)
 }
 
 function BulkCreateForm({
@@ -583,8 +582,10 @@ function BulkCreateForm({
                 className="gap-1 text-muted-foreground"
                 disabled={!plainText(notes)}
                 onClick={() => {
-                  void navigator.clipboard.writeText(plainText(notes)).then(() =>
-                    toast.add({ type: "success", title: "Notes copied" }),
+                  // HTML (bold, lists, links) for apps that paste it, line-per-block text for those that don't.
+                  copyRichText(sanitizeNotesHtml(notes)).then(
+                    () => toast.add({ type: "success", title: "Notes copied" }),
+                    () => toast.add({ type: "error", title: "Couldn't copy the notes" }),
                   )
                 }}
               >

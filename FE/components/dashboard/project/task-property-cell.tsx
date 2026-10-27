@@ -6,6 +6,7 @@ import { getMyTags, changeTaskTag } from "@/lib/api/tags"
 import { getTaskResources, removeTaskResource, type ResourceSlot } from "@/lib/api/task-resources"
 import { appendTaskResource, editTaskSelection, patchTaskSelection, sameResource } from "@/lib/task-table-edit"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
+import { htmlToPlainText } from "@/lib/rich-text"
 import { canManageWorkspace } from "@/lib/access"
 import { type WorkspaceMemberRow, memberDisplayName } from "@/lib/hooks/use-workspace-members"
 import { REMOVED_MARKER, removedPerson } from "@/lib/removed-member"
@@ -19,18 +20,24 @@ import { NO_MANAGER_HINT } from "@/components/dashboard/task/task-manager-field"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { RichTextView } from "@/components/ui/rich-text-view"
 import { toast } from "@/components/ui/toast"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 
 export const RESOURCE_COLUMNS = { raw: "RAW_FOOTAGE", brolls: "BROLLS", collect: "COLLECT_FILES", submission: "SUBMISSION_FOLDER", references: "REFERENCES", script: "SCRIPT" } as const
 export type PropertyColumn = "manager" | "type" | "period" | "tags" | "notes" | "delivery" | keyof typeof RESOURCE_COLUMNS
 
-/** The same editor for one row or a selected group. Captures the selection and versions when opened. */
-export default function TaskPropertyCell({ column, label, task, targets, members, eligibleMembers, canEdit, onReload, project, brand }: {
+/**
+ * The same editor for one row or a selected group. Captures the selection and versions when opened.
+ * `display="block"` (Notes in the Details panel): the whole formatted value is shown, with an Edit button opening the
+ * same editor for those who can edit — instead of the list's one-line summary that opens it.
+ */
+export default function TaskPropertyCell({ column, label, task, targets, members, eligibleMembers, canEdit, onReload, project, brand, display = "cell" }: {
   column: PropertyColumn; label: string; task: TaskListItemResponse; targets: readonly TaskListItemResponse[]
   members: WorkspaceMemberRow[]; canEdit: boolean; onReload: () => void
   eligibleMembers?: WorkspaceMemberRow[]
   project?: { id: number; name: string } | null; brand?: { id: number; name: string } | null
+  display?: "cell" | "block"
 }) {
   const [open, setOpen] = useState(false)
   const [selection, setSelection] = useState(targets)
@@ -49,7 +56,7 @@ export default function TaskPropertyCell({ column, label, task, targets, members
   const value = column === "notes" ? sanitizeNotesHtml(task.notesEn || task.notesVi || "") : column === "delivery" ? task.fileLink ?? "" : column === "type" ? task.type ?? "" : ""
   // D13: a removed Manager keeps the name the server sent, with the marker; the roster no longer lists them.
   const removedManager = column === "manager" ? removedPerson(task, "manager") : null
-  const summary = slot ? items.map(item => item.available === false ? "Unavailable" : item.label || item.file?.fileName || item.url || "Storage item").join(" · ") : removedManager ? `${removedManager.name} · ${REMOVED_MARKER[removedManager.from]}` : column === "manager" ? members.filter(m => m.userId === task.managerId).map(memberDisplayName).join("") : column === "period" ? task.payrollPeriodName || "No period" : column === "tags" ? task.tags?.map(t => t.name).join(", ") : column === "notes" ? value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : value
+  const summary = slot ? items.map(item => item.available === false ? "Unavailable" : item.label || item.file?.fileName || item.url || "Storage item").join(" · ") : removedManager ? `${removedManager.name} · ${REMOVED_MARKER[removedManager.from]}` : column === "manager" ? members.filter(m => m.userId === task.managerId).map(memberDisplayName).join("") : column === "period" ? task.payrollPeriodName || "No period" : column === "tags" ? task.tags?.map(t => t.name).join(", ") : column === "notes" ? htmlToPlainText(value, { singleLine: true }) : value
 
   function changeOpen(next: boolean) {
     if (busy) return
@@ -78,14 +85,18 @@ export default function TaskPropertyCell({ column, label, task, targets, members
     queue.current = run
     return run
   }
-  return <>
-  <Popover open={open} onOpenChange={changeOpen}>
-    <PopoverTrigger render={<button type="button" aria-label={`${canEdit ? "Edit" : "View"} ${label}`} title={summary || label} className="w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted" />}>
+  const block = display === "block" && column === "notes"
+  // A cell's hover title keeps the notes' line breaks; the cell itself is one line.
+  const hoverTitle = column === "notes" && summary ? htmlToPlainText(value) : summary || label
+  const popover = <Popover open={open} onOpenChange={changeOpen}>
+    {block
+      ? <PopoverTrigger render={<Button type="button" size="xs" variant="outline" aria-label={`Edit ${label}`} className="shrink-0" />}>Edit</PopoverTrigger>
+      : <PopoverTrigger render={<button type="button" aria-label={`${canEdit ? "Edit" : "View"} ${label}`} title={hoverTitle} className="w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted" />}>
       {removedManager
         // The cell is one short line, so the marker gets its own line under the name (as the Assignee column does).
         ? <><span className="block truncate">{removedManager.name}</span><span className="block truncate text-muted-foreground">{REMOVED_MARKER[removedManager.from]}</span></>
         : summary || <span className="text-muted-foreground">—</span>}
-    </PopoverTrigger>
+    </PopoverTrigger>}
     <PopoverContent align="start" className={column === "notes" ? "w-[min(36rem,90vw)]" : "w-[min(25rem,90vw)]"}>
       <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto">
         <div className="flex items-center justify-between gap-2">
@@ -135,6 +146,15 @@ export default function TaskPropertyCell({ column, label, task, targets, members
       </div>
     </PopoverContent>
   </Popover>
+  return <>
+  {block
+    ? <div className="flex min-w-0 items-start gap-2">
+      {summary
+        ? <RichTextView html={value} className="min-w-0 flex-1 text-sm text-foreground" />
+        : <p className="min-w-0 flex-1 text-sm text-muted-foreground">No notes.</p>}
+      {canEdit && popover}
+    </div>
+    : popover}
   {/* BUG-S3-008 — the tag library (create, rename, delete) and this task's ticks live in the editor behind "Edit tags". */}
   {column === "tags" && canEditField && (
     <TagEditorDialog open={editorOpen} onOpenChange={setEditorOpen} taskId={task.id} workspaceId={task.workspaceId}
