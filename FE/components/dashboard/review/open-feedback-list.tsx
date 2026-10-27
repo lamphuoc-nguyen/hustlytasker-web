@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, Loader2, MessageSquare } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import type { ReviewCommentResponse, TaskClientNoteResponse } from "@/lib/api"
+import { decodePortalText } from "@/lib/portal-text"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
 import type { OpenFeedback, OpenFeedbackNote, OpenFeedbackOutput } from "@/lib/hooks/use-open-feedback"
 import { Button } from "@/components/ui/button"
@@ -50,7 +51,8 @@ export function portalNotesFrom(
     .filter((note) => note.body.trim().length > 0)
     .map((note) => ({
       id: note.id,
-      body: note.body,
+      // Saved HTML-escaped like `clientFeedback` (PortalTextSanitizer).
+      body: decodePortalText(note.body),
       at: note.createdAt,
       versionNumber: note.versionNumber,
       current: !!head && !!note.versionId && note.assetId === head.assetId && note.versionId === head.versionId,

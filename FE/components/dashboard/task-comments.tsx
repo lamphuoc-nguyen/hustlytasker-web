@@ -5,6 +5,7 @@ import { Check, Pencil, Reply, RotateCcw, Trash2, UserPlus } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import { formatDateLabel } from "@/lib/format-invitation"
+import { decodePortalText } from "@/lib/portal-text"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import {
@@ -250,7 +251,7 @@ function CommentRow({
           </div>
         ) : (
           <Bubble variant={isOwn ? "default" : "muted"}>
-            <BubbleContent>{comment.body}</BubbleContent>
+            <BubbleContent>{decodePortalText(comment.body)}</BubbleContent>
             <BubbleReactions
               aria-label={
                 activeReactions.length > 0
@@ -519,7 +520,8 @@ export default function TaskComments({ taskId, members, isWorkspaceAdmin, compac
 
   function startEdit(comment: StaffCommentResponse) {
     setEditingId(comment.id)
-    setEditDraft(comment.body)
+    // The API stores bodies HTML-escaped and escapes again on save: edit the text as typed, or "&" becomes "&amp;amp;".
+    setEditDraft(decodePortalText(comment.body))
   }
 
   async function submitEdit() {

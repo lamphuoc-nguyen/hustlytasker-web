@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils"
 import { portalPeriodName, usePortal } from "@/lib/hooks/use-portal"
 import { PORTAL_STATUS_LABELS, PORTAL_STATUS_STYLES } from "@/lib/constants/portal"
 import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
+import { decodePortalText } from "@/lib/portal-text"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
@@ -587,7 +588,7 @@ function TaskRow({
   // approval's date, or with none) would mislead.
   const reviewedAt = formatPortalDateTime(task.clientReviewedAt)
   const notesOfThisRequest =
-    task.status === "CHANGES_REQUESTED" && reviewedAt && task.clientFeedback ? task.clientFeedback : null
+    task.status === "CHANGES_REQUESTED" && reviewedAt && task.clientFeedback ? decodePortalText(task.clientFeedback) : null
   // The backend lets approved (or completed) work be rated once.
   const canRate = task.status === "APPROVED"
 

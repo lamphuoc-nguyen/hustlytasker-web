@@ -69,3 +69,25 @@ describe("PortalRequestsView — subtitles behind a (?), the client's next step 
     ).toBeVisible()
   })
 })
+
+describe("PortalRequestsView — what the client typed", () => {
+  it("shows it as typed, not with the HTML escaping the API stores it in", async () => {
+    givenPortal()
+    vi.mocked(getPortalRequests).mockResolvedValue({
+      code: 200,
+      message: "OK",
+      data: [{
+        id: "r1", title: "Q&amp;A &lt;teaser&gt;", videoList: "&quot;Intro&quot; &amp; outro", desiredType: "Reel &amp; Story",
+        desiredDeadline: null, clientId: 7, workspaceId: "ws-1", status: "REJECTED", rejectionNote: "We&#39;re booked",
+        taskId: null, createdAt: "2026-10-01T10:00:00", reviewedAt: "2026-10-02T10:00:00",
+      }],
+    })
+    render(<PortalRequestsView />)
+
+    expect(await screen.findByText("Q&A <teaser>")).toBeVisible()
+    expect(screen.getByText('"Intro" & outro')).toBeVisible()
+    expect(screen.getByText(/Reel & Story/)).toBeVisible()
+    expect(screen.getByText("We're booked")).toBeVisible()
+    expect(document.body.textContent).not.toMatch(/&amp;|&lt;|&quot;|&#39;/)
+  })
+})

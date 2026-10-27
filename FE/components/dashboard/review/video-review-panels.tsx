@@ -23,6 +23,7 @@ import { isKnownTaskStatus, TASK_STATUS_LABELS } from "@/lib/constants/task"
 import { isClosedTask } from "@/lib/task-transition-rules"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { formatBytes } from "@/lib/format-bytes"
+import { decodePortalText } from "@/lib/portal-text"
 import { setReviewSharePassword } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import type {
@@ -392,7 +393,8 @@ export function currentPortalNote(
   task: Pick<TaskResponse, "clientReview" | "clientFeedback" | "clientReviewedAt">
 ): string | null {
   if (task.clientReview !== "CHANGES" || task.clientReviewedAt == null) return null
-  return task.clientFeedback?.trim() || null
+  // Stored HTML-escaped (PortalTextSanitizer): show the client's "&", not "&amp;".
+  return decodePortalText(task.clientFeedback)?.trim() || null
 }
 
 const S = TASK_STATUS_LABELS

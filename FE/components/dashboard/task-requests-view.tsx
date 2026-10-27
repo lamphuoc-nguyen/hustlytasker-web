@@ -21,6 +21,7 @@ import {
 } from "@/lib/api"
 import type { ClientRequestStatus, ClientRequestSummaryResponse } from "@/lib/api"
 import { formatDateLabel } from "@/lib/format-invitation"
+import { decodePortalText } from "@/lib/portal-text"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { notifyClientRequestsChanged } from "@/lib/task-events"
@@ -332,6 +333,10 @@ export default function TaskRequestsView() {
         const parent = client?.parentId != null ? clientsById.get(client.parentId) : undefined
         return {
           ...request,
+          // What the client typed is stored HTML-escaped (PortalTextSanitizer): show "&", not "&amp;".
+          title: decodePortalText(request.title),
+          videoList: decodePortalText(request.videoList),
+          desiredType: decodePortalText(request.desiredType),
           clientName: client?.name ?? null,
           parentClientName: parent?.name ?? null,
         }
