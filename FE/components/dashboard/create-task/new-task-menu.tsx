@@ -219,7 +219,7 @@ export function NewTaskMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={!workspaceId || busy}
-          render={<Button className={cn("gap-1.5 font-semibold", className)} />}
+          render={<Button className={cn("new-task-cta gap-1.5 font-semibold", className)} />}
         >
           New Task
           <Plus className="size-4" />

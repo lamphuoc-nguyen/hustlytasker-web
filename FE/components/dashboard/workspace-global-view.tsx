@@ -285,7 +285,7 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
     </div>}
     <div className="flex flex-wrap items-center gap-2">
       {/* One lime button per view: while "Create your first brand" holds the page's (Continue), New Task is outline. */}
-      {creatable.length > 0 && <Button size="sm" variant={firstBrand ? "outline" : "default"} onClick={() => startCreating()}><Plus className="mr-1 size-4" />New Task</Button>}
+      {creatable.length > 0 && <Button size="sm" variant={firstBrand ? "outline" : "default"} className={firstBrand ? undefined : "new-task-cta"} onClick={() => startCreating()}><Plus className="mr-1 size-4" />New Task</Button>}
       <ToolbarSearch value={query} onChange={setQuery} />
       <TaskFilterPopover value={appliedFilters} onApply={setFilters} people={members.map(member => ({ id: member.userId, name: memberDisplayName(member) }))} formats={[...new Set(tasks.map(task => task.type).filter(Boolean))]} showPeople={managesAnyBoard} />
       <SortPopover value={sort} onChange={setSort} />
