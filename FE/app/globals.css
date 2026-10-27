@@ -207,11 +207,13 @@
   --chart-3: #e7e5e4;
   --chart-4: #62748e;
   --chart-5: #cefafe;
-  --sidebar: #1f1e1d;
+  /* Owner 2026-10-27: the sidebar is black too, a few steps above the #000 page so the two levels still read apart; the
+     selected/hover row is lifted to the card-and-up greys so it shows on the near-black. */
+  --sidebar: #0e0e0d;
   --sidebar-foreground: #c3c0b6;
   --sidebar-primary: #343434;
   --sidebar-primary-foreground: #fbfbfb;
-  --sidebar-accent: #0f0f0e;
+  --sidebar-accent: #262624;
   --sidebar-accent-foreground: #c3c0b6;
   --sidebar-border: #55544c;
   --sidebar-ring: #b7f34a;
@@ -403,3 +405,18 @@
   text-decoration-thickness: 2px;
 }
 
+
+/* Owner 2026-10-27: emphasised text and controls read a step larger, on every screen — task names, headings in rows and
+   cards, buttons and other labels set in medium, semibold or bold. Small emphasised text grows by about 7–8% (14 → 15px,
+   12 → 13px, 13 → 14px); plain body text keeps its size, so the emphasis stands out against it. */
+@layer utilities {
+  .text-sm:is(.font-medium, .font-semibold, .font-bold) {
+    font-size: 0.9375rem;
+  }
+  .text-xs:is(.font-medium, .font-semibold, .font-bold) {
+    font-size: 0.8125rem;
+  }
+  .text-\[13px\]:is(.font-medium, .font-semibold, .font-bold) {
+    font-size: 0.875rem;
+  }
+}
