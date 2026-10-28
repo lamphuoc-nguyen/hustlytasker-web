@@ -76,9 +76,9 @@ function DashboardShellContent({
 
   useEffect(() => {
     if (!loading && unauthorized) {
-      router.replace("/login")
+      leaveForLogin()
     }
-  }, [loading, unauthorized, router])
+  }, [loading, unauthorized])
 
   // VQ-20: expired create-task drafts (client prices, wages, links) don't wait for the next create form to be dropped.
   useEffect(() => {
@@ -92,11 +92,11 @@ function DashboardShellContent({
       disconnectSocket()
       // Live drafts stay for a quick sign-in again; expired ones go now.
       pruneExpiredCreateTaskDrafts(Date.now())
-      router.replace("/login")
+      leaveForLogin()
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
-  }, [router])
+  }, [])
 
   // Another tab started or ended an impersonation — the shared cookies now belong to someone else.
   useEffect(() => {
@@ -206,4 +206,13 @@ function DashboardShellContent({
       </ChatDockProvider>
     </ClientTreeProvider>
   )
+}
+
+/**
+ * A lost session leaves with a full page load, not router.replace: with the session gone, parts of the dashboard wait
+ * on data that never comes, and a client-side transition waited behind them — the page stayed on "Loading…" instead of
+ * reaching /login. A full load also drops every request still in flight and the API client's state.
+ */
+function leaveForLogin() {
+  if (window.location.pathname !== "/login") window.location.replace("/login")
 }
