@@ -23,6 +23,7 @@ import { FormAlert } from "@/components/ui/form-alert"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
+import { deadlineLabel, hasDeadline } from "@/lib/deadline"
 
 export type DuplicateKey = keyof DuplicateTaskInclude
 
@@ -36,8 +37,6 @@ export const DUPLICATE_KEYS: readonly DuplicateKey[] = [
 const MONEY_NOT_PERMITTED = 1615
 /** The rename input's limit, so "Copy of …" of a long title is still a title the server takes. */
 const TITLE_MAX = 500
-
-const deadlineFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
 /** One checkbox: its source value in a few words, or `empty` (disabled, "Empty") when the source has nothing to copy. */
 export interface CopyOption {
@@ -101,8 +100,9 @@ export function copyOptions(
         {
           key: "deadline",
           label: "Deadline",
-          value: task.deadline ? deadlineFormatter.format(new Date(task.deadline)) : null,
-          empty: !task.deadline,
+          // "Oct 29, 18:00" in the viewer's zone, "Oct 29" all day — the copy keeps the moment, the zone and all-day.
+          value: deadlineLabel(task),
+          empty: !hasDeadline(task),
         },
         {
           key: "tags",

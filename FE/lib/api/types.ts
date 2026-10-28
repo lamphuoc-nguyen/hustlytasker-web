@@ -28,6 +28,11 @@ export interface UserResponse {
   paymentQrUrl: string | null;
   /** Set only on `GET /users/me` while a system admin is impersonating this user. */
   impersonator: ImpersonatorInfo | null;
+  /**
+   * V103 — the IANA zone deadline notices, e-mails and exports are written in; null = not set (the server then uses
+   * Asia/Ho_Chi_Minh). Absent from servers before V103. The web syncs it to the browser's zone (lib/hooks/use-time-zone-sync).
+   */
+  timeZone?: string | null;
 }
 
 export interface ImpersonatorInfo {
@@ -51,6 +56,14 @@ export interface UserPublicResponse {
 export interface UpdateMyProfileRequest {
   nickname: string;
   phoneNumber: string;
+}
+
+/**
+ * V103 — `PATCH /api/v1/users/me` with only the zone: merged, so nickname and phone stay as they are. `""` clears it
+ * (back to the server default), an IANA id sets it, anything else is 400.
+ */
+export interface UpdateMyTimeZoneRequest {
+  timeZone: string;
 }
 
 /** `POST /api/v1/presence/heartbeat` accepts only these two; BUSY and OFFLINE are rejected. */
@@ -504,7 +517,17 @@ export interface TaskResponse {
   propertySetOrigin?: "FULL" | "MINIMAL" | "CUSTOM" | null;
   id: string;
   title: string;
+  /**
+   * V103 — the due moment, ISO-8601 with `Z` (servers before V103: a zone-less Vietnam wall time, T00:00:00 = all day).
+   * Read it through lib/deadline.ts, never `new Date(deadline)`.
+   */
   deadline: string | null;
+  /** V103 — the whole day `deadlineDate` in `deadlineTimeZone` (due at its last second). Absent before V103. */
+  deadlineAllDay?: boolean;
+  /** V103 — IANA zone of whoever set the deadline; null without one. */
+  deadlineTimeZone?: string | null;
+  /** V103 — the deadline's date in `deadlineTimeZone` ("yyyy-MM-dd"); for an all-day one, THE date picked. */
+  deadlineDate?: string | null;
   value: number;
   status: string;
   type: string;
@@ -632,7 +655,17 @@ export interface TaskListItemResponse {
   type: string;
   /** VX-D26: what the task delivers — picked from "New task", fixed after creation. */
   kind: TaskKind;
+  /**
+   * V103 — the due moment, ISO-8601 with `Z` (servers before V103: a zone-less Vietnam wall time, T00:00:00 = all day).
+   * Read it through lib/deadline.ts, never `new Date(deadline)`.
+   */
   deadline: string | null;
+  /** V103 — the whole day `deadlineDate` in `deadlineTimeZone` (due at its last second). Absent before V103. */
+  deadlineAllDay?: boolean;
+  /** V103 — IANA zone of whoever set the deadline; null without one. */
+  deadlineTimeZone?: string | null;
+  /** V103 — the deadline's date in `deadlineTimeZone` ("yyyy-MM-dd"); for an all-day one, THE date picked. */
+  deadlineDate?: string | null;
   assigneeId: string | null;
   /** QA VQ-16 — the task's Manager (see TaskResponse.managerId). */
   managerId?: string | null;
@@ -720,7 +753,13 @@ export interface CreateTaskRequest {
    * (`defaultPeriodId` of the period list); no OPEN period = the task is created without one.
    */
   payrollPeriodId?: string;
+  /** One of the contract's forms (lib/deadline.ts `deadlinePayload`): an instant with its offset, or legacy zone-less. */
   deadline?: string;
+  /** V103 — an all-day deadline by its date ("yyyy-MM-dd"), instead of `deadline`. */
+  deadlineDate?: string;
+  deadlineAllDay?: boolean;
+  /** V103 — IANA zone the deadline was picked in (the browser's). */
+  deadlineTimeZone?: string;
   type?: string;
   kind?: TaskKind;
   value?: number;
@@ -820,8 +859,13 @@ export interface TaskBatchResultResponse {
 
 export interface UpdateTaskRequest {
   title?: string;
-  /** null or absent keeps the deadline — removing it takes `clearDeadline`. */
+  /** null or absent keeps the deadline — removing it takes `clearDeadline`. An instant with its offset, or legacy zone-less. */
   deadline?: string | null;
+  /** V103 — an all-day deadline by its date ("yyyy-MM-dd"), instead of `deadline`. */
+  deadlineDate?: string;
+  deadlineAllDay?: boolean;
+  /** V103 — IANA zone the deadline was picked in (the browser's). */
+  deadlineTimeZone?: string;
   clearDeadline?: boolean;
   type?: string;
   value?: number;
@@ -919,8 +963,12 @@ export interface ProjectFolderResponse {
  */
 export interface BulkTaskUpdateRequest {
   items: BulkTaskItem[];
-  /** One deadline for every selected task, as `yyyy-MM-ddTHH:mm:ss`. Omitted, each task keeps its own. */
+  /** One deadline for every selected task (lib/deadline.ts `deadlinePayload`). Omitted, each task keeps its own. */
   deadline?: string;
+  /** V103 — an all-day deadline by its date, instead of `deadline`. */
+  deadlineDate?: string;
+  deadlineAllDay?: boolean;
+  deadlineTimeZone?: string;
   links?: BulkTaskLinks;
 }
 
@@ -3603,7 +3651,11 @@ export interface ClientRequestSummaryResponse {
   title: string;
   videoList: string | null;
   desiredType: string | null;
+  /** V103 — ISO instant with `Z` (before: zone-less Vietnam wall time). Read through lib/deadline.ts. */
   desiredDeadline: string | null;
+  /** V103 — the whole day in `desiredDeadlineTimeZone`. */
+  desiredDeadlineAllDay?: boolean;
+  desiredDeadlineTimeZone?: string | null;
   status: ClientRequestStatus;
   /** "SHARE_LINK" today. */
   submittedVia: string;
@@ -3660,7 +3712,17 @@ export interface PortalTask {
   status: PortalTaskStatus;
   /** Drives the Action Tray — the client has something to approve or answer. */
   needsYourAction: boolean;
+  /**
+   * V103 — the due moment, ISO-8601 with `Z` (servers before V103: a zone-less Vietnam wall time, T00:00:00 = all day).
+   * Read it through lib/deadline.ts, never `new Date(deadline)`.
+   */
   deadline: string | null;
+  /** V103 — the whole day `deadlineDate` in `deadlineTimeZone` (due at its last second). Absent before V103. */
+  deadlineAllDay?: boolean;
+  /** V103 — IANA zone of whoever set the deadline; null without one. */
+  deadlineTimeZone?: string | null;
+  /** V103 — the deadline's date in `deadlineTimeZone` ("yyyy-MM-dd"); for an all-day one, THE date picked. */
+  deadlineDate?: string | null;
   /** Review page for the deliverable, when one has been sent to the client. */
   productLink: string | null;
   clientFeedback: string | null;
@@ -3837,8 +3899,13 @@ export interface SubmitClientRequestRequest {
   videoList?: string;
   /** Max 200. */
   desiredType?: string;
-  /** Zone-less `LocalDateTime`, e.g. "2026-09-30T23:59:59". */
+  /** A moment with its offset (V103), or the legacy zone-less Vietnam wall time — lib/deadline.ts `desiredDeadlinePayload`. */
   desiredDeadline?: string;
+  /** V103 — an all-day date ("yyyy-MM-dd") instead of `desiredDeadline`. */
+  desiredDeadlineDate?: string;
+  desiredDeadlineAllDay?: boolean;
+  /** V103 — IANA zone; the portal defaults to Asia/Ho_Chi_Minh without it. */
+  desiredDeadlineTimeZone?: string;
   /** Max 5000. */
   rawFootage?: string;
   /** Max 2000. */
@@ -3867,7 +3934,11 @@ export interface PortalRequestSummary {
   title: string;
   videoList: string | null;
   desiredType: string | null;
+  /** V103 — ISO instant with `Z` (before: zone-less Vietnam wall time). Read through lib/deadline.ts. */
   desiredDeadline: string | null;
+  /** V103 — the whole day in `desiredDeadlineTimeZone`. */
+  desiredDeadlineAllDay?: boolean;
+  desiredDeadlineTimeZone?: string | null;
   clientId: number | null;
   workspaceId: string;
   status: ClientRequestStatus;

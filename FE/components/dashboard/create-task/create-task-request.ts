@@ -1,5 +1,6 @@
 import { createTask, createTaskBatch } from "@/lib/api"
 import type { BulkTaskLinks, CreateTaskRequest, TaskKind } from "@/lib/api"
+import type { DeadlineWrite } from "@/lib/deadline"
 
 /**
  * QA VQ-16 — what every task of one create shares, in the API's own field names. Each create form (the 5-step wizard,
@@ -22,8 +23,8 @@ export interface SharedTaskFields {
    * stamps the newest OPEN one, or none when no period is open.
    */
   payrollPeriodId?: string
-  /** `yyyy-MM-ddTHH:mm:ss`. */
-  deadline?: string
+  /** The deadline's request fields, picked in the creator's zone (lib/deadline.ts `deadlinePayload`); absent = none. */
+  deadline?: DeadlineWrite
   type?: string
   kind?: TaskKind
   jobPriceUSD?: number
@@ -76,7 +77,7 @@ export function createTaskRequest(title: string, fields: SharedTaskFields): Crea
     assigneeId: filled(fields.assigneeId),
     managerId: filled(fields.managerId),
     payrollPeriodId: filled(fields.payrollPeriodId),
-    deadline: fields.deadline,
+    ...fields.deadline,
     type: fields.type,
     kind: fields.kind,
     jobPriceUSD: fields.jobPriceUSD,

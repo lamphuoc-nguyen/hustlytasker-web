@@ -10,24 +10,24 @@ import { HelpTip } from "@/components/ui/help-tip"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { toast } from "@/components/ui/toast"
-import { deadlineValue, splitDeadline } from "@/components/dashboard/task-view/task-flow-rules"
+import {
+  deadlineInputs,
+  deadlineLabel,
+  deadlinePayload,
+  describeTimeZone,
+  isForeignZone,
+  offsetLabel,
+  readDeadline,
+  viewerTimeZone,
+  type DeadlineSource,
+  type DeadlineWrite,
+} from "@/lib/deadline"
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-/** Quick times in the picker. 00:00 is "All day" (the server reads it as due at the end of that day). */
+/** Quick times in the picker, beside "All day" (an empty time: due at the end of that day). */
 const QUICK_TIMES = ["09:00", "12:00", "17:00", "18:00"]
 
-/**
- * "Oct 29" for a whole-day deadline, "Oct 29, 18:00" with a time — read from the stored Vietnam wall time, never through
- * the viewer's time zone, so the cell, the phone line and the task page agree.
- */
-export function deadlineLabel(deadline: string | null | undefined): string | null {
-  const parts = splitDeadline(deadline)
-  if (!parts) return null
-  const [, m, d] = parts.date.split("-").map(Number)
-  const day = `${MONTHS[m - 1] ?? ""} ${d}`
-  return parts.time === "00:00" ? day : `${day}, ${parts.time}`
-}
+/** "Oct 29, 18:00" in the viewer's zone, "Oct 29" for an all-day deadline — lib/deadline.ts, shared with the phone line. */
+export { deadlineLabel }
 
 function toDay(date: string): Date {
   const [y, m, d] = date.split("-").map(Number)
@@ -39,38 +39,49 @@ function fromDay(day: Date): string {
 }
 
 /**
- * The task list's Deadline column (and the Properties panel's). An admin clicks it for a calendar and a time: picking a
- * day saves at once at the time shown ("All day" unless one is chosen), and changing the time saves too — the same
- * "yyyy-MM-ddTHH:mm:00" Vietnam wall time the task page's deadline dialog saves. "Clear" removes it. Everyone else
- * reads the date (and the time when there is one).
+ * The task list's Deadline column (and the Properties panel's). An admin clicks it for a calendar and a time, both in
+ * their own time zone: picking a day saves at once at the time shown ("All day" unless one is chosen), and changing the
+ * time saves too — as the new write forms of the deadline contract (lib/deadline.ts `deadlinePayload`). "Clear" removes
+ * it. Everyone else reads the date (and the time, in their own zone, when there is one). An all-day deadline is its own
+ * date for everyone; set in another zone, the cell says which on hover.
  */
 export function DeadlineCell({
-  deadline,
+  value,
   canEdit,
   onSave,
 }: {
-  /** ISO date-time (Vietnam wall time), or null for no deadline. */
-  deadline: string | null
+  /** The task (or its deadline fields / the bare `deadline` string); null for no deadline. */
+  value: DeadlineSource
   canEdit: boolean
-  /** Resolves to an error message, or null once saved. */
-  onSave: (deadline: string | null) => Promise<string | null>
+  /** The request fields to save, or null to clear. Resolves to an error message, or null once saved. */
+  onSave: (deadline: DeadlineWrite | null) => Promise<string | null>
 }) {
+  const zone = viewerTimeZone()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const stored = splitDeadline(deadline)
-  const [time, setTime] = useState(stored?.time ?? "00:00")
+  const read = readDeadline(value)
+  const stored = deadlineInputs(value, zone)
+  // "" = all day.
+  const [time, setTime] = useState(stored?.time ?? "")
   const timeId = useId()
-  const label = deadlineLabel(deadline)
+  const label = deadlineLabel(value, zone)
+  const foreignAllDay = read?.allDay && isForeignZone(read, zone) ? `All day in ${read.timeZone}` : undefined
 
-  if (!canEdit) return <span className="text-sm tabular-nums">{label ?? "—"}</span>
+  if (!canEdit) {
+    return (
+      <span className="text-sm tabular-nums" title={foreignAllDay}>
+        {label ?? "—"}
+      </span>
+    )
+  }
 
   function changeOpen(next: boolean) {
     // Each opening starts from what is saved, not from an unsaved time left behind.
-    if (next) setTime(stored?.time ?? "00:00")
+    if (next) setTime(stored?.time ?? "")
     setOpen(next)
   }
 
-  async function save(next: string | null, { close }: { close: boolean }) {
+  async function save(next: DeadlineWrite | null, { close }: { close: boolean }) {
     if (close) setOpen(false)
     setSaving(true)
     const failure = await onSave(next)
@@ -78,10 +89,17 @@ export function DeadlineCell({
     if (failure) toast.add({ type: "error", title: "Couldn't change the deadline", description: failure })
   }
 
-  /** A new time for the day already set saves at once; with no day yet it waits for one. */
+  /** A new time for the day already set saves at once; with no day yet it waits for one. "" = all day. */
   function pickTime(next: string) {
     setTime(next)
-    if (stored && next !== stored.time && /^\d{2}:\d{2}$/.test(next)) void save(deadlineValue(stored.date, next), { close: false })
+    if (!stored || next === stored.time || (next !== "" && !/^\d{2}:\d{2}$/.test(next))) return
+    const payload = deadlinePayload(stored.date, next, zone)
+    if (payload) void save(payload, { close: false })
+  }
+
+  function pickDay(day: Date) {
+    const payload = deadlinePayload(fromDay(day), time, zone)
+    if (payload) void save(payload, { close: true })
   }
 
   return (
@@ -92,6 +110,7 @@ export function DeadlineCell({
             type="button"
             disabled={saving}
             aria-label={label ? `Deadline ${label}, change` : "Set a deadline"}
+            title={foreignAllDay}
             className={cn(
               "flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-sm outline-none transition-colors",
               "hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50",
@@ -113,29 +132,33 @@ export function DeadlineCell({
           mode="single"
           selected={stored ? toDay(stored.date) : undefined}
           defaultMonth={stored ? toDay(stored.date) : undefined}
-          onSelect={(day) => day && void save(deadlineValue(fromDay(day), time), { close: true })}
+          onSelect={(day) => day && pickDay(day)}
         />
         <div className="flex flex-col gap-2 border-t border-border p-3">
           <div className="flex items-center gap-2">
             <label htmlFor={timeId} className="text-xs font-medium text-muted-foreground">
               Time
             </label>
-            <HelpTip topic="Deadline time" content="Vietnam time. All day means due at the end of that day." />
+            <HelpTip
+              topic="Deadline time"
+              content={`Your time zone (${describeTimeZone(zone)}). All day means due at the end of that day.`}
+            />
+            <span className="text-xs text-muted-foreground tabular-nums">{offsetLabel(zone)}</span>
             <Input
               id={timeId}
               type="time"
-              value={time === "00:00" ? "" : time}
-              onChange={(e) => setTime(e.target.value || "00:00")}
-              onBlur={(e) => pickTime(e.target.value || "00:00")}
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              onBlur={(e) => pickTime(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") pickTime(e.currentTarget.value || "00:00")
+                if (e.key === "Enter") pickTime(e.currentTarget.value)
               }}
               aria-label="Deadline time"
               className="ml-auto h-8 w-28 tabular-nums"
             />
           </div>
           <div className="flex flex-wrap gap-1" role="group" aria-label="Quick times">
-            <TimeChip active={time === "00:00"} onClick={() => pickTime("00:00")}>
+            <TimeChip active={time === ""} onClick={() => pickTime("")}>
               All day
             </TimeChip>
             {QUICK_TIMES.map((t) => (
@@ -144,6 +167,7 @@ export function DeadlineCell({
               </TimeChip>
             ))}
           </div>
+          {foreignAllDay && <p className="text-xs text-muted-foreground">{foreignAllDay}.</p>}
           {stored && (
             <div className="flex justify-end">
               <Button variant="ghost" size="sm" onClick={() => void save(null, { close: true })}>

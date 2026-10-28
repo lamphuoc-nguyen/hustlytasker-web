@@ -102,6 +102,8 @@ export function TaskDetailsPanel(props: TaskDetailsPanelProps) {
 export function toListItem(task: TaskResponse, tags: TagCategoryResponse[]): TaskListItemResponse {
   return {
     id: task.id, title: task.title, status: task.status, type: task.type, kind: task.kind, deadline: task.deadline,
+    // V103: how the deadline was set travels too, so the list editors read it in the viewer's zone (absent before V103).
+    deadlineAllDay: task.deadlineAllDay, deadlineTimeZone: task.deadlineTimeZone, deadlineDate: task.deadlineDate,
     assigneeId: task.assigneeId, managerId: task.managerId ?? null, clientId: task.clientId,
     // D13: the removed-member marker travels with the people (absent from an older server, as before).
     assigneeRemoved: task.assigneeRemoved, assigneeRemovedFrom: task.assigneeRemovedFrom, assigneeRemovedName: task.assigneeRemovedName,

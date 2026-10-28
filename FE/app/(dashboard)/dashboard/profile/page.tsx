@@ -5,6 +5,7 @@ import PayoutDetailsCard from "@/components/dashboard/payout-details-card"
 import YourAccessCard from "@/components/dashboard/profile/your-access-card"
 import ProfileEditForm from "@/components/dashboard/profile-edit-form"
 import SignOutEverywhereCard from "@/components/dashboard/sign-out-everywhere-card"
+import TimeZoneCard from "@/components/dashboard/profile/time-zone-card"
 
 export default function ProfilePage() {
   return (
@@ -16,6 +17,8 @@ export default function ProfilePage() {
           {/* WP3.E · "What may I do?": the caller's access in the open folder, read from what the API sent (D1). */}
           <YourAccessCard />
           <InterfacePreferencesCard />
+          {/* V103 — the zone deadline notices, e-mails and exports are written in; follows the browser unless picked here. */}
+          <TimeZoneCard />
           {/* Spec v2 §4/Q4 — the editor's own pending pay, with the Overdue tasks it leaves out, beside how they're paid.
               CO-12: a summary that links to the full screen (My pay, or Salary for a payroll reader). */}
           <MyPendingPayCard />

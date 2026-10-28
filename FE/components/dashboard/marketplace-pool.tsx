@@ -7,8 +7,10 @@ import { formatUsd } from "@/lib/format-money"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { formatDeadlineWith, hasDeadline } from "@/lib/deadline"
 
-const dueDateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
+/** "Sep 22" — in the viewer's zone; an all-day deadline as its own date (lib/deadline.ts). */
+const DUE_DATE_FORMAT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }
 
 /** A member's view of the marketplace: work posted for anyone to claim. */
 export function MarketplacePool({
@@ -51,9 +53,9 @@ export function MarketplacePool({
                   <Badge variant="outline" className="truncate rounded-full px-2.5 py-1">
                     {task.type}
                   </Badge>
-                  {task.deadline && (
+                  {hasDeadline(task) && (
                     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      Due {dueDateFormatter.format(new Date(task.deadline))}
+                      Due {formatDeadlineWith(task, "en-US", DUE_DATE_FORMAT)}
                     </span>
                   )}
                 </div>

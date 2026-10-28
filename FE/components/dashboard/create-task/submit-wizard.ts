@@ -1,4 +1,5 @@
 import { ApiError, createClient } from "@/lib/api"
+import { deadlinePayload } from "@/lib/deadline"
 import { sanitizeNotesHtml } from "@/lib/sanitize-html"
 import { assigneeErrorMessage } from "@/lib/task-errors"
 import { createTasks, type SharedTaskFields } from "@/components/dashboard/create-task/create-task-request"
@@ -24,7 +25,8 @@ export function wizardTaskFields(form: CreateTaskFormData, clientId: number | un
     managerId: form.managerId,
     payrollPeriodId: form.payrollPeriodId,
     assigneeId: form.assigneeId,
-    deadline: form.deadline ? `${form.deadline}T00:00:00` : undefined,
+    // The wizard picks a day: all day in the creator's own zone.
+    deadline: form.deadline ? (deadlinePayload(form.deadline, "") ?? undefined) : undefined,
     type: form.taskType,
     kind: form.kind,
     ...pricingRequest(wizardPricing(form)),

@@ -43,6 +43,7 @@ import {
   useBoardTurnSettings,
   type TaskRowContext,
 } from "@/components/dashboard/project/project-task-list"
+import { hasDeadline } from "@/lib/deadline"
 
 export type BoardDensity = "comfortable" | "compact"
 export const BOARD_DENSITIES: readonly BoardDensity[] = ["comfortable", "compact"]
@@ -348,7 +349,7 @@ function BoardCard({
   // counter. With several outputs the expand toggle below says how many; a single output needs no toggle.
   const meta = [
     show("type") && !comfortable ? task.type : null,
-    show("due") && task.deadline ? dueText(task.deadline) : null,
+    show("due") && hasDeadline(task) ? dueText(task) : null,
     show("version") && summary?.latestVersion ? `V${summary.latestVersion}` : null,
   ]
     .filter(Boolean)

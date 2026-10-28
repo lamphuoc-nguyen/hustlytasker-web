@@ -15,7 +15,7 @@ import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
-import { formatDeadline } from "@/components/dashboard/task-view/task-flow-rules"
+import { formatDeadline } from "@/lib/deadline"
 
 /** What the Start panel says, under the task's name. */
 export const START_GATE_COPY = "Press Start to see the brief, links, pay and files. Starting moves the task to In progress."
@@ -23,7 +23,7 @@ export const START_GATE_COPY = "Press Start to see the brief, links, pay and fil
 /** The task fields the Start panel and its Start read — all of them sent on a locked task (contract: start gate). */
 export type GateTask = Pick<
   TaskResponse,
-  "id" | "title" | "version" | "clientId" | "deadline" | "managerId" | "managerRemoved" | "managerRemovedName"
+  "id" | "title" | "version" | "clientId" | "deadline" | "deadlineAllDay" | "deadlineTimeZone" | "deadlineDate" | "managerId" | "managerRemoved" | "managerRemovedName"
 > & { projectFolderId?: string | null }
 
 /**
@@ -166,7 +166,7 @@ export default function StartTaskGate({
 
   const facts: { label: string; value: React.ReactNode }[] = [
     ...(project ? [{ label: "Project", value: project }] : []),
-    { label: "Deadline", value: formatDeadline(task.deadline) },
+    { label: "Deadline", value: formatDeadline(task, { zoneHint: true }) },
     ...(manager ? [{ label: "Manager", value: manager }] : []),
   ]
 

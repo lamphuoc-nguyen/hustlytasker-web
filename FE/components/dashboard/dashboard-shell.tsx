@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 
 import { canManageWorkspace, hasFullAccess } from "@/lib/access"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { useTimeZoneSync } from "@/lib/hooks/use-time-zone-sync"
 import { usePresence } from "@/lib/hooks/use-presence"
 import { ActiveWorkspaceProvider, useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { MyInvitationsProvider } from "@/lib/hooks/use-my-invitations"
@@ -73,6 +74,8 @@ function DashboardShellContent({
   const pages = useMenuPages({ user, userLoading: loading })
 
   useRealtimeNotifications()
+  // V103: the account's time zone follows this browser's (deadline notices, e-mails and exports are written in it).
+  useTimeZoneSync(user)
 
   useEffect(() => {
     if (!loading && unauthorized) {

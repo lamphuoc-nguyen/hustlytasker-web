@@ -17,6 +17,8 @@ import type {
 } from "@/components/reui/event-calendar/event-calendar-types"
 import { addMinutes } from "date-fns"
 
+import { readDeadline, startOfDayInZone, startOfNextDayInZone, viewerTimeZone } from "@/lib/deadline"
+
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import { getCalendarTasks, type CalendarTaskItem } from "@/lib/api/calendar"
@@ -72,26 +74,35 @@ const RESOURCE_COLORS = [
 ]
 
 
-/** A task's `deadline` is a single instant, not a range — rendered as a
- *  fixed-length block ending at the deadline so it still reads as "due at". */
+/** A timed deadline is a single instant, not a range — rendered as a
+ *  fixed-length block starting at the deadline so it still reads as "due at". */
 const DEADLINE_EVENT_MINUTES = 30
 
 /** Unassigned tasks still show up on the calendar, just without a resource color. */
 const UNASSIGNED_EVENT_COLOR = "var(--color-muted-foreground)"
 const NO_TASKS: CalendarTaskItem[] = []
 
-function taskToEvent(
+/**
+ * One task on the calendar, in the viewer's zone (the calendar's display zone is the browser's): a timed deadline at
+ * its local time, an all-day one as a whole-day bar on its own date (`deadlineDate`, never shifted into this zone —
+ * contract §3). Exported for its test.
+ */
+export function taskToEvent(
   task: CalendarTaskItem,
-  resourceColor: string | undefined
+  resourceColor: string | undefined,
+  zone: string = viewerTimeZone()
 ): CalendarEvent<CalendarTaskItem> | null {
-  if (!task.deadline) return null
-  const start = new Date(task.deadline)
-  const end = addMinutes(start, DEADLINE_EVENT_MINUTES)
+  const deadline = readDeadline(task)
+  if (!deadline) return null
+  // All day: the bounds must be this zone's midnights (CalendarEvent.allDay) or the bar paints on the wrong days.
+  const start = deadline.allDay ? startOfDayInZone(deadline.date, zone) : deadline.instant
+  const end = deadline.allDay ? startOfNextDayInZone(deadline.date, zone) : addMinutes(start, DEADLINE_EVENT_MINUTES)
   return {
     id: task.id,
     title: task.title,
     start,
     end,
+    allDay: deadline.allDay,
     color: resourceColor ?? UNASSIGNED_EVENT_COLOR,
     resourceId: task.assigneeId ?? undefined,
     // Deadlines are only editable through the task detail modal — dragging
@@ -242,7 +253,8 @@ export default function CalendarView({ clientId, projectFolderId }: ViewLocation
     if (!workspaceId || !range) return
     const seq = ++requestSeq.current
     try {
-      const { data } = await getCalendarTasks(workspaceId, { clientId, projectFolderId, ...range })
+      // V103: from/to are days on this screen — the browser's zone, the one the grid is drawn in.
+      const { data } = await getCalendarTasks(workspaceId, { clientId, projectFolderId, ...range, timeZone: viewerTimeZone() })
       if (seq === requestSeq.current) {
         setResult({ key: requestKey, tasks: data.items, truncated: data.truncated })
         setError(null)

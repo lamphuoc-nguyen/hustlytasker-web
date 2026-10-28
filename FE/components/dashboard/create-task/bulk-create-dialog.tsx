@@ -31,6 +31,7 @@ import type { PriceTemplateResponse, TagCategoryResponse, TaskKind } from "@/lib
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { canManageWorkspace } from "@/lib/access"
 import { formatVnd } from "@/lib/currency"
+import { deadlinePayload, describeTimeZone, viewerTimeZone } from "@/lib/deadline"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { usePayrollPeriods } from "@/lib/hooks/use-payroll-periods"
@@ -390,7 +391,8 @@ function BulkCreateForm({
         kind,
         titles,
         type,
-        deadline: deadlineDate ? `${deadlineDate}T${deadlineTime || "00:00"}:00` : undefined,
+        // In the creator's own zone; no time = all day.
+        deadline: deadlineDate ? (deadlinePayload(deadlineDate, deadlineTime) ?? undefined) : undefined,
         managerId: managerId || undefined,
         // A period picked earlier that is no longer OPEN (a restored draft) goes as the default instead.
         payrollPeriodId: periodToSend(payrollPeriodId, periods) || undefined,
@@ -494,6 +496,7 @@ function BulkCreateForm({
                 <input
                   type="time"
                   aria-label="Deadline time"
+                  title={`Your time zone (${describeTimeZone(viewerTimeZone())}). Empty means all day.`}
                   value={deadlineTime}
                   disabled={!deadlineDate}
                   onChange={(e) => setDeadlineTime(e.target.value)}

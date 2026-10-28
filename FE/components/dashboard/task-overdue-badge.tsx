@@ -28,7 +28,8 @@ export function overdueBadgeHint(status: string | null | undefined): string {
 /**
  * The overdue flag (spec §9.6 / §13) for a task row, card or the task view. Driven ONLY by the server's `overdue` boolean
  * (TaskResponse.overdue / TaskListItemResponse.overdue) — never by comparing the deadline here: the server knows the
- * workspace's switch C3, Vietnam time and the "date-only = end of day" rule. Renders nothing when the task isn't overdue.
+ * workspace's switch C3 and the "all day = end of that day in its own zone" rule. Renders nothing when the task isn't
+ * overdue.
  *
  * Safe inside a clickable card: it renders a `<span>`, not a button. Pass `focusable` where the hint should also be
  * reachable by keyboard (the task view); the hint is always in the accessible name either way.

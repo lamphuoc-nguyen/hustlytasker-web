@@ -34,6 +34,7 @@ export {
   getUserProfile,
   changePassword,
   updateMyProfile,
+  updateMyTimeZone,
   uploadAvatar,
   uploadPaymentQr,
 } from "./auth";
@@ -494,6 +495,7 @@ export type {
   UserRole,
   UserResponse,
   UpdateMyProfileRequest,
+  UpdateMyTimeZoneRequest,
   PresenceStatus,
   ImpersonatorInfo,
   UserPublicResponse,

@@ -2,6 +2,8 @@ import "@testing-library/jest-dom/vitest"
 import { afterEach } from "vitest"
 import { cleanup } from "@testing-library/react"
 
+import { setDeadlineWriteMode } from "@/lib/deadline"
+
 // Testing Library only auto-cleans when vitest runs with `globals: true`. This suite imports
 // describe/it/expect explicitly instead, so unmount between tests here — otherwise a second
 // render leaves the first one's DOM behind and every query finds two of everything.
@@ -26,3 +28,8 @@ if (typeof localStorage?.getItem !== "function") {
   Object.defineProperty(window, "localStorage", { value: storage, configurable: true })
   Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true })
 }
+
+// Deadline time zones (V103): tests run against the API as deployed, so deadline writes use the new forms
+// (lib/deadline.ts would otherwise wait for a response naming `deadlineTimeZone`). lib/deadline.test.ts covers the
+// legacy fallback on its own.
+setDeadlineWriteMode("current")

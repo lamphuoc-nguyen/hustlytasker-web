@@ -15,22 +15,25 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import {
-  deadlineValue,
+  deadlinePayload,
+  describeTimeZone,
   formatDeadline,
-  isFutureVietnamDeadline,
+  isFutureDeadline,
   suggestedNewDeadline,
-  vietnamNow,
-} from "@/components/dashboard/task-view/task-flow-rules"
+  todayInZone,
+  viewerTimeZone,
+} from "@/lib/deadline"
+import type { DeadlinePromptTask } from "@/components/dashboard/task-view/task-flow-rules"
 
 /** What keeping the old deadline leads to — behind the (?) next to the title. */
 const OVERDUE_AGAIN = "Without a new deadline the next hourly check can mark it Overdue again."
 
 /** The task as it is right after the move or restore — its version is the one the save must carry. */
-export type DeadlineTask = Pick<TaskResponse, "id" | "title" | "deadline" | "version">
+export type DeadlineTask = DeadlinePromptTask
 
 /**
  * AC26 (spec §9.6) — a manager just moved a task (back) into production, or restored it, and its deadline has passed:
- * ask for a new one, in Vietnam time. Not required — "Keep the old deadline" closes it, and the next hourly check will
+ * ask for a new one, in the manager's own time zone (an empty time = all day). Not required — "Keep the old deadline" closes it, and the next hourly check will
  * then mark the task Overdue (when the agency has that switch on). Mount it with `key={task.id}` per prompt.
  */
 export default function NewDeadlineDialog({
@@ -42,7 +45,8 @@ export default function NewDeadlineDialog({
   /** The saved task, or null when the old deadline was kept. */
   onClose: (saved: TaskResponse | null) => void
 }) {
-  const initial = suggestedNewDeadline(task?.deadline ?? null)
+  const zone = viewerTimeZone()
+  const initial = suggestedNewDeadline(task)
   const [date, setDate] = useState(initial.date)
   const [time, setTime] = useState(initial.time)
   const [saving, setSaving] = useState(false)
@@ -52,17 +56,18 @@ export default function NewDeadlineDialog({
   const hintId = useId()
   const errorId = useId()
 
-  const today = vietnamNow().date
-  const inFuture = isFutureVietnamDeadline(date, time)
+  const today = todayInZone(zone)
+  const inFuture = isFutureDeadline(date, time, new Date(), zone)
   const showPastError = date !== "" && !inFuture
 
   async function save() {
-    if (!task || !date || !inFuture) return
+    const payload = deadlinePayload(date, time, zone)
+    if (!task || !payload || !inFuture) return
     setSaving(true)
     setError(null)
     try {
-      const { data } = await updateTask(task.id, { deadline: deadlineValue(date, time), version: task.version })
-      toast.add({ type: "success", title: "Deadline updated", description: formatDeadline(data.deadline) })
+      const { data } = await updateTask(task.id, { ...payload, version: task.version })
+      toast.add({ type: "success", title: "Deadline updated", description: formatDeadline(data, { zone, zoneHint: true }) })
       onClose(data)
     } catch (err) {
       setError(apiErrorMessage(err, "Couldn't save the new deadline. Please try again."))
@@ -89,7 +94,7 @@ export default function NewDeadlineDialog({
           </div>
           {/* The fact stays printed; what keeping the old date leads to is in the (?) — and still read with the dialog. */}
           <DialogDescription>
-            “{task?.title}” was due {formatDeadline(task?.deadline)}, which has passed.
+            “{task?.title}” was due {formatDeadline(task, { zone, zoneHint: true })}, which has passed.
             <span className="sr-only"> {OVERDUE_AGAIN}</span>
           </DialogDescription>
         </DialogHeader>
@@ -108,7 +113,11 @@ export default function NewDeadlineDialog({
             <Field>
               <div className="flex items-center gap-1.5">
                 <FieldLabel htmlFor={timeId}>Time</FieldLabel>
-                <HelpTip topic="Time" content="Vietnam time. 00:00 means the end of that day." descriptionId={hintId} />
+                <HelpTip
+                  topic="Time"
+                  content={`Your time zone (${describeTimeZone(zone)}). Leave the time empty for all day: due at the end of that day.`}
+                  descriptionId={hintId}
+                />
               </div>
               <Input
                 id={timeId}

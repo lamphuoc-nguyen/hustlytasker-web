@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
 import { SegmentedToggle } from "@/components/ui/segmented-toggle"
+import { deadlineDay } from "@/lib/deadline"
 
 /** Which date places a piece on the calendar — always spelled out, since "the 18th" alone could mean either. */
 export type CalendarDateBy = "due" | "sent"
@@ -27,7 +28,14 @@ function startOfMonth(date = new Date()) {
 }
 
 function placedAt(task: PortalTask, by: CalendarDateBy): Date | null {
-  const iso = by === "due" ? task.deadline : task.deliverable?.uploadedAt
+  if (by === "due") {
+    // The deadline's day for this viewer: an all-day one on its own date, a timed one in the browser's zone.
+    const day = deadlineDay(task)
+    if (!day) return null
+    const [y, m, d] = day.split("-").map(Number)
+    return new Date(y, m - 1, d, 12)
+  }
+  const iso = task.deliverable?.uploadedAt
   if (!iso) return null
   const date = new Date(iso)
   return Number.isNaN(date.getTime()) ? null : date

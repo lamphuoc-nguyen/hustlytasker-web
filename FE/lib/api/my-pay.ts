@@ -34,7 +34,11 @@ export interface MyPayItem {
   valueVnd: number;
   /** An adjustment's reason. */
   reason: string | null;
+  /** V103 — the due moment with `Z` (before: zone-less Vietnam wall time). Read through lib/deadline.ts. */
   deadline: string | null;
+  /** V103 — all day in `deadlineTimeZone`; absent from older servers. */
+  deadlineAllDay?: boolean;
+  deadlineTimeZone?: string | null;
 }
 
 /** `GET /api/v1/workspaces/{ws}/payroll/me/items?periodId=` (plan §8.3). */
@@ -71,6 +75,9 @@ function contractItem(raw: Partial<MyPayItem> & Record<string, unknown>): MyPayI
     valueVnd: Number.isFinite(value) ? value : 0,
     reason: typeof raw.reason === "string" && raw.reason.trim() !== "" ? raw.reason : null,
     deadline: typeof raw.deadline === "string" ? raw.deadline : null,
+    // V103: how the deadline was set — only when the server sent it, so a line from an older server stays as it was.
+    ...(typeof raw.deadlineAllDay === "boolean" ? { deadlineAllDay: raw.deadlineAllDay } : {}),
+    ...(typeof raw.deadlineTimeZone === "string" ? { deadlineTimeZone: raw.deadlineTimeZone } : {}),
   };
 }
 

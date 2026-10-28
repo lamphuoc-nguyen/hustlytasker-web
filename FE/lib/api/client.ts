@@ -1,4 +1,5 @@
 import type { ApiResponse } from "./types";
+import { noteDeadlineApiCurrent } from "../deadline";
 
 export const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
@@ -204,9 +205,14 @@ const NAIVE_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
  * (the containers run `TZ=UTC`), and writes it without a zone — so `new Date("2026-09-29T18:11")` read it as the
  * viewer's local time and every "created"/"updated" label was off by the viewer's offset ("Updated 7 hours ago" for
  * something made a second earlier, in Vietnam). Fields named `...At` are those moments; they get their `Z` back.
- * Calendar values (`deadline`, `startDate`, `dueDate`) are dates, not moments, and are left alone.
+ * Calendar values (`startDate`, `dueDate`) are dates, not moments, and are left alone; so is `deadline`, which V103
+ * sends with its own `Z` and older servers as a Vietnam wall time (lib/deadline.ts reads both).
+ *
+ * It also notices the V103 deadline fields: any response naming `deadlineTimeZone` means the API takes the new deadline
+ * write forms (contract §6 rollout), and lib/deadline.ts switches to them.
  */
 function reviveServerMoment(key: string, value: unknown): unknown {
+  if (key === "deadlineTimeZone" || key === "desiredDeadlineTimeZone") noteDeadlineApiCurrent();
   return typeof value === "string" && key.endsWith("At") && NAIVE_DATE_TIME.test(value) ? `${value}Z` : value;
 }
 

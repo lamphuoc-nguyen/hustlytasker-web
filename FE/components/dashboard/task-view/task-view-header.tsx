@@ -62,7 +62,8 @@ import TaskStatusHistory from "@/components/dashboard/task-view/task-status-hist
 import { TaskTurnContext } from "@/components/dashboard/task-view/task-stage-select"
 import NewDeadlineDialog, { type DeadlineTask } from "@/components/dashboard/task-view/new-deadline-dialog"
 import { statusLabel } from "@/components/dashboard/task-view/status-history-format"
-import { formatDeadline, needsNewDeadline, showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import { deadlinePromptTask, needsNewDeadline, showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import { formatDeadline, hasDeadline } from "@/lib/deadline"
 
 /** Both spellings the API can return for a cancelled task (the old one survives on legacy rows). */
 const CANCELLED = new Set(["Đã huỷ", "Đã hủy"])
@@ -260,9 +261,9 @@ export function TaskResponsibility({
     { key: "manager", node: person("manager", "Managed by", task.managerId, "No manager", removedManager) },
     {
       key: "due",
-      node: task.deadline ? (
+      node: hasDeadline(task) ? (
         <span>
-          Due <span className="font-medium text-foreground">{formatDeadline(task.deadline)}</span>
+          Due <span className="font-medium text-foreground">{formatDeadline(task, { zoneHint: true })}</span>
         </span>
       ) : (
         <span>No deadline</span>
@@ -406,7 +407,7 @@ export default function TaskViewHeader({
       taskChanged(data)
       toast.add({ type: "success", title: "Task restored", description: `It's back as ${statusLabel(data.status)}.` })
       if (needsNewDeadline(data.deadlinePassed, data.status)) {
-        setDeadlinePrompt({ id: data.id, title: data.title, deadline: data.deadline, version: data.version })
+        setDeadlinePrompt(deadlinePromptTask(data))
       }
     } catch (err) {
       toast.add({ type: "error", title: "Couldn't restore the task", description: apiErrorMessage(err, "Please try again.") })

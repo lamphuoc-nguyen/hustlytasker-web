@@ -8,13 +8,14 @@ import { ApiError, getPortalRequests } from "@/lib/api"
 import type { ClientRequestStatus, PortalRequestSummary } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { usePortal } from "@/lib/hooks/use-portal"
-import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
+import { formatPortalDate, formatPortalDeadline, formatPortalDateTime } from "@/lib/portal-format"
 import { decodePortalText } from "@/lib/portal-text"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { HelpTip } from "@/components/ui/help-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import NewRequestDialog from "@/components/portal/new-request-dialog"
+import { desiredDeadlineFields } from "@/lib/deadline"
 
 const STATUS_COPY: Record<
   ClientRequestStatus,
@@ -178,7 +179,8 @@ export default function PortalRequestsView() {
             workspaces.length > 1
               ? workspaces.find((workspace) => workspace.id === request.workspaceId)?.name
               : undefined
-          const neededBy = request.desiredDeadline ? `Needed by ${formatPortalDate(request.desiredDeadline)}` : null
+          const desired = formatPortalDeadline(desiredDeadlineFields(request))
+          const neededBy = desired ? `Needed by ${desired}` : null
           const meta = [brandName, workspaceName, decodePortalText(request.desiredType), neededBy].filter((value): value is string =>
             Boolean(value)
           )
