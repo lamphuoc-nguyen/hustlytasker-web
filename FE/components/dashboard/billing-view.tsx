@@ -38,6 +38,7 @@ import { toast } from "@/components/ui/toast"
 import { NoProfile, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
 import SubscriptionHistoryCard from "@/components/dashboard/subscription-history-card"
 import PlanSharingCard from "@/components/dashboard/plan-sharing-card"
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support"
 
 /** Display names for the plan feature keys the backend seeds (V17). Unknown keys fall back to the key itself. */
 const FEATURE_LABELS: Record<string, string> = {
@@ -661,8 +662,8 @@ export default function BillingView() {
 
       <p className="text-xs text-muted-foreground">
         Need more seats or an Enterprise plan?{" "}
-        <a href="mailto:support@hustlytasker.xyz" className="font-medium text-primary-ink hover:underline">
-          Contact support@hustlytasker.xyz
+        <a href={SUPPORT_MAILTO} className="font-medium text-primary-ink hover:underline">
+          Contact {SUPPORT_EMAIL}
         </a>
       </p>
     </div>

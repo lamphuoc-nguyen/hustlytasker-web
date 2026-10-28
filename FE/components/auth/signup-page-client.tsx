@@ -55,12 +55,13 @@ function GoogleIcon() {
 /* ─────────────────────────────────────────────
    Testimonial shown on the left panel
 ───────────────────────────────────────────── */
+// What the trial gets you \u2014 in place of a placeholder customer quote, which would read as a real endorsement.
 const TESTIMONIAL = {
   quote:
-    "HustlyTasker has completely transformed our workflow. It\u2019s incredibly intuitive and saves us so much time every single day.",
-  name: "Sarah Thompson",
-  role: "Lead UX Designer at BrightWave Solutions",
-  initials: "ST",
+    "Plan every video, review cuts with your clients, pay your editors and invoice the job \u2014 all in one place.",
+  name: "14-day free trial",
+  role: "No card required. Choose a plan only when you're ready.",
+  initials: "HT",
 };
 
 /* Password strength */

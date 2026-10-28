@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { ProductLogo } from "@/components/brand/product-logo";
-import { SUPPORT_MAILTO } from "@/lib/support";
 
 /* The design system's marketing-ink / InkMain and Muted. The public pages keep their own white glass whatever the app
    theme is, so these are fixed values rather than the theme's --foreground / --muted-foreground. */
@@ -38,10 +37,12 @@ function HamburgerIcon({ open, dark }: { open: boolean; dark: boolean }) {
 /* ─────────────────────────────────────────────
    Nav links config
 ───────────────────────────────────────────── */
-// Only destinations that exist: there are no product/about pages yet, and contact is the support inbox.
+// Only destinations that exist. The legal pages are in the footer. Contact is a page, not a mailto: — a bare mailto:
+// does nothing on a machine without a mail app, so the button looked dead.
 const NAV_LINKS = [
   { label: "Home", href: "/" },
-  { label: "Contact Us", href: SUPPORT_MAILTO },
+  { label: "Pricing", href: "/pricing" },
+  { label: "Contact Us", href: "/contact" },
 ];
 
 /* ─────────────────────────────────────────────
