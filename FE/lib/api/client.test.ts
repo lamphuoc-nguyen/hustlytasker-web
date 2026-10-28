@@ -83,6 +83,28 @@ describe("apiFetch after the session is gone (QA VQ-08 / VQ-09)", () => {
     expect(expiredEvents).toBe(3)
   })
 
+  it("requests sent before a refused refresh end the session without queueing their own refresh", async () => {
+    // A dashboard losing its session has many requests in flight; refreshing them one by one behind the lock kept the
+    // page on "Loading…" for minutes. Only the first refresh is tried; the others end the session at once.
+    let refuse: (r: Response) => void = () => {}
+    const refusal = new Promise<Response>((resolve) => {
+      refuse = resolve
+    })
+    serve({ "/api/v1/tasks": [reply(401, EXPIRED)], "/api/auth/refresh": [refusal] })
+
+    const first = apiFetch("/api/v1/tasks")
+    await vi.waitFor(() => expect(refreshCalls()).toBe(1))
+    refuse(reply(401, EXPIRED))
+    await expect(first).rejects.toMatchObject({ status: 401 })
+    // Sent before the refusal landed (same clock reading as the first request).
+    const late = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 1000)
+    await expect(apiFetch("/api/v1/tasks")).rejects.toMatchObject({ status: 401 })
+    late.mockRestore()
+
+    expect(refreshCalls()).toBe(1)
+    expect(expiredEvents).toBe(2)
+  })
+
   it("requests refused together share one refresh", async () => {
     let answerRefresh!: (response: Response) => void
     const refresh = new Promise<Response>((resolve) => {

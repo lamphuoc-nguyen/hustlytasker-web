@@ -122,6 +122,14 @@ export async function runWithAuthLock<T>(fn: () => Promise<T>): Promise<T> {
 let refreshInFlight: Promise<boolean> | null = null;
 
 /**
+ * When a refresh was last refused in this tab. A request sent before then got its 401 from the same dead session, so
+ * it ends the session at once instead of queueing its own refresh behind the Web Lock: a dashboard that loses its
+ * session has hundreds of requests in flight, and refreshing them one after another left the page on "Loading…" for
+ * minutes before the shell could send the user to /login. A request sent after the refusal (a new sign-in) tries again.
+ */
+let refreshRefusedAt = 0;
+
+/**
  * Renews the session after a 401. The backend rotates the refresh token on
  * every call and treats a second use of the old one as theft — it revokes
  * EVERY session of the user — so concurrent refreshes must collapse into one:
@@ -130,15 +138,21 @@ let refreshInFlight: Promise<boolean> | null = null;
  * after its request was sent, since the cookie jar is shared.
  */
 function refreshAccessToken(requestStartedAt: number): Promise<boolean> {
+  if (refreshRefusedAt > requestStartedAt) return Promise.resolve(false);
   if (!refreshInFlight) {
     refreshInFlight = withRefreshLock(async () => {
+      if (refreshRefusedAt > requestStartedAt) return false;
       if (readRefreshedAt() > requestStartedAt) return true;
       try {
         const response = await fetch(`${BASE_URL}/api/auth/refresh`, {
           method: "POST",
           credentials: "include",
         });
-        if (!response.ok) return false;
+        if (!response.ok) {
+          // Only a refusal ends the session for older requests; a server error or an outage may pass.
+          if (response.status === 401 || response.status === 403) refreshRefusedAt = Date.now();
+          return false;
+        }
         writeRefreshedAt(Date.now());
         return true;
       } catch {
