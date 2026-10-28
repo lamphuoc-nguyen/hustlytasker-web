@@ -34,6 +34,7 @@ import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
 import type { CardField } from "@/components/dashboard/project/project-kanban"
 import TaskPoster from "@/components/dashboard/project/task-poster"
+import { formatDeadlineWith } from "@/lib/deadline"
 
 /** Drag payload for a task tile dropped on a folder tile (or the breadcrumb, to un-file it). */
 const TASK_DRAG_TYPE = "application/x-velox-task"
@@ -367,7 +368,7 @@ function TaskTile({
     variant === "parent" ? `${outputs.length} outputs` : null,
     show("version") && summary?.latestVersion ? `V${summary.latestVersion}` : null,
     statusLabel(task),
-    show("due") && task.deadline ? dueFormatter.format(new Date(task.deadline)) : null,
+    show("due") ? formatDeadlineWith(task, "en-US", { month: "short", day: "numeric" }) : null,
   ]
     .filter(Boolean)
     .join(" · ")

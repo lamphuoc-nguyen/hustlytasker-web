@@ -38,6 +38,7 @@ import { toast } from "@/components/ui/toast"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import PeriodSelect from "@/components/dashboard/payroll/period-select"
 import { DateField } from "@/components/ui/date-field"
+import { deadlinePayload } from "@/lib/deadline"
 
 // Cancelling has its own confirmed button below — not a quiet option in the status list. The client's statuses aren't
 // here either: Sent to client is a real send (one task at a time, after a confirmation), and the client's rounds need a
@@ -276,10 +277,11 @@ export default function ProjectBulkBar({
           aria-label={`Set a deadline for ${tasks.length} selected task${tasks.length === 1 ? "" : "s"}`}
           onChange={(next) => {
             setDeadline(next)
-            if (!next) return
+            const payload = next ? deadlinePayload(next, "") : null
+            if (!payload) return
             void run("Deadline set", (source, items) =>
-              // Midnight local, the same shape "New task" writes — the column shows a day, not a time.
-              bulkUpdateTasks(source, { items, deadline: `${next}T00:00:00` })
+              // All day in the manager's own zone, the same as "New task" writes — the column shows a day, not a time.
+              bulkUpdateTasks(source, { items, ...payload })
             ).then(() => setDeadline(""))
           }}
         />

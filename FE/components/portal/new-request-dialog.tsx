@@ -20,6 +20,7 @@ import { Field, inputClassName } from "@/components/dashboard/create-task/field"
 import { Pill, PreviewRow, Section } from "@/components/dashboard/create-task/step-preview"
 import TaskStepper from "@/components/dashboard/create-task/task-stepper"
 import { getVideoNames } from "@/components/dashboard/create-task/types"
+import { desiredDeadlinePayload, writesCurrentDeadlineForm } from "@/lib/deadline"
 
 // Same wizard shell as the dashboard's "Add task" dialog (create-task-dialog.tsx),
 // minus the Finance step — pricing and editor pay are the team's call, not the client's.
@@ -146,8 +147,13 @@ export default function NewRequestDialog({
         clientId: form.brandId ? Number(form.brandId) : undefined,
         title: form.title.trim(),
         desiredType: optional(form.taskType),
-        // A date-only pick means "by the end of that day".
-        desiredDeadline: form.deadline ? `${form.deadline}T23:59:59` : undefined,
+        // A date-only pick means "by the end of that day" — in the client's own zone once the API reads it (V103);
+        // before that, the end of that day as the server's zone-less wall time, as always.
+        ...(form.deadline
+          ? writesCurrentDeadlineForm()
+            ? desiredDeadlinePayload(form.deadline, "")
+            : { desiredDeadline: `${form.deadline}T23:59:59` }
+          : {}),
         videoList: optional(form.videoNames),
         rawFootage: optional(form.rawFootage),
         collectFile: optional(form.collectFile),

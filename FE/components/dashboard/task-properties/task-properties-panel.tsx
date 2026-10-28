@@ -81,7 +81,7 @@ function TaskProperties({ task, canEdit, canCreatePeriod, members, currentUserId
     if (key === "ASSIGNEE") return canEdit ? <AssigneePicker members={members} value={task.assigneeId} currentUserId={currentUserId}
       onValueChange={id => void save(async () => (await (id ? assignTask(task.id, { assigneeId: id, version: task.version }) : unassignTask(task.id, task.version))).data)} />
       : <span>{members.find(m => m.userId === task.assigneeId) ? memberDisplayName(members.find(m => m.userId === task.assigneeId)!) : "—"}</span>
-    if (key === "DEADLINE") return <DeadlineCell deadline={task.deadline} canEdit={canEdit && !busy} onSave={deadline => save(async () => (await updateTask(task.id, { ...(deadline ? { deadline } : { clearDeadline: true }), version: task.version })).data)} />
+    if (key === "DEADLINE") return <DeadlineCell value={task} canEdit={canEdit && !busy} onSave={deadline => save(async () => (await updateTask(task.id, { ...(deadline ?? { clearDeadline: true }), version: task.version })).data)} />
     if (key === "TASK_TYPE") return canEdit ? <select aria-label="Task type" className="rounded border p-1 text-sm" value={task.type ?? ""} disabled={busy}
       onChange={e => void save(async () => (await updateTask(task.id, { type: e.target.value, version: task.version })).data)}>
       {[...new Set([task.type, ...taskKindOption(task.kind).types])].filter(Boolean).map(type => <option key={type!}>{type}</option>)}</select> : <span>{task.type || "—"}</span>

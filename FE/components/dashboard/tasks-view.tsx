@@ -46,6 +46,7 @@ import {
   updateTask,
 } from "@/lib/api"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, UsageResponse } from "@/lib/api"
+import type { DeadlineWrite } from "@/lib/deadline"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
 import { Switch } from "@/components/ui/switch"
@@ -134,7 +135,7 @@ const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports
 /**
  * Late, as the server says (spec v2 §9.6/§13): status Overdue, or past due while the agency's switch C3 is on — a
  * review-stage task keeps its status and only carries the flag. Never worked out from the date here: the server knows
- * C3, Vietnam time and the "date-only = end of day" rule.
+ * C3 and the "all day = end of that day in its own zone" rule.
  */
 const isOverdue = (task: TaskListItemResponse) => task.overdue === true
 
@@ -407,10 +408,10 @@ export default function TasksView({
     return saveTaskPricing(tasks, pricing, fields, loadTasks)
   }
 
-  /** Deadline from the list's calendar: an ISO date-time, or null to clear it. */
-  async function setDeadline(task: TaskListItemResponse, deadline: string | null) {
+  /** Deadline from the list's calendar: the request fields (lib/deadline.ts), or null to clear it. */
+  async function setDeadline(task: TaskListItemResponse, deadline: DeadlineWrite | null) {
     try {
-      await updateTask(task.id, deadline ? { deadline, version: task.version } : { clearDeadline: true, version: task.version })
+      await updateTask(task.id, deadline ? { ...deadline, version: task.version } : { clearDeadline: true, version: task.version })
       await loadTasks()
       return null
     } catch (err) {

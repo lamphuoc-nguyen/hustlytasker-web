@@ -90,7 +90,8 @@ import { editTaskSelection, patchTaskSelection } from "@/lib/task-table-edit"
 import { assignTask, unassignTask } from "@/lib/api/tasks"
 import PricingCell from "@/components/dashboard/project/pricing-cell"
 import type { TaskPricing, TaskPricingFields } from "@/lib/task-pricing"
-import { DeadlineCell, deadlineLabel } from "@/components/dashboard/project/deadline-cell"
+import { DeadlineCell } from "@/components/dashboard/project/deadline-cell"
+import { deadlineLabel, type DeadlineSource, type DeadlineWrite } from "@/lib/deadline"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 import { toast } from "@/components/ui/toast"
 import {
@@ -200,8 +201,11 @@ function shortDate(iso: string): string {
 export const WRAPPING_STATUS_CHIP =
   "h-auto min-h-6 rounded-[0.75rem] py-px whitespace-normal [&>span:last-child]:whitespace-normal [&>span:last-child]:wrap-anywhere"
 
-/** "Due Sep 22" (or "Due Sep 22, 18:00"), or "No deadline": the Deadline cell's own label, so the phone line and the column agree. */
-export function dueText(deadline: string | null | undefined): string {
+/**
+ * "Due Sep 22" (or "Due Sep 22, 18:00" in the viewer's zone), or "No deadline": the Deadline cell's own label, so the
+ * phone line, the board and the column agree. Takes the task (or its deadline fields / the bare string).
+ */
+export function dueText(deadline: DeadlineSource): string {
   const label = deadlineLabel(deadline)
   return label ? `Due ${label}` : "No deadline"
 }
@@ -358,8 +362,8 @@ export interface ProjectTaskListProps {
   onDuplicate?: (task: TaskListItemResponse) => void
   /** Pricing: what the client pays and what the editor earns. Resolves to an error message, or null once saved. */
   onSetPricing?: (tasks: readonly TaskListItemResponse[], pricing: TaskPricing, fields: TaskPricingFields) => Promise<string | null>
-  /** Deadline: an ISO date-time, or null to clear it. Resolves to an error message, or null once saved. */
-  onSetDeadline?: (task: TaskListItemResponse, deadline: string | null) => Promise<string | null>
+  /** Deadline: the request fields (lib/deadline.ts `deadlinePayload`), or null to clear it. Resolves to an error message, or null once saved. */
+  onSetDeadline?: (task: TaskListItemResponse, deadline: DeadlineWrite | null) => Promise<string | null>
   /** Resolves to what went wrong, or null once saved. Without it the Raw footage column only reads. */
   onSetRawFootage?: (task: TaskListItemResponse, url: string) => Promise<CellSaveFailure | null>
   /**
@@ -1277,9 +1281,9 @@ function TaskRow({
       return (
         <Cell>
           <DeadlineCell
-            deadline={task.deadline}
+            value={task}
             canEdit={canManage && !!onSetDeadline}
-            onSave={(deadline) => pricingTargets.length > 1 ? patchTaskSelection(pricingTargets, deadline ? { deadline } : { clearDeadline: true }, onReloadTasks) : onSetDeadline?.(task, deadline) ?? Promise.resolve(null)}
+            onSave={(deadline) => pricingTargets.length > 1 ? patchTaskSelection(pricingTargets, deadline ?? { clearDeadline: true }, onReloadTasks) : onSetDeadline?.(task, deadline) ?? Promise.resolve(null)}
           />
         </Cell>
       )
@@ -1531,7 +1535,7 @@ function TaskRow({
       {/* Phones: the Status and Deadline columns sit off to the side, so the row says both under the title. */}
       <div data-slot="task-phone-line" className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:hidden">
         <StatusChip status={task.status} turn={turn} className={WRAPPING_STATUS_CHIP} />
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{dueText(task.deadline)}</span>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{dueText(task)}</span>
       </div>
     </div>
     {/* D10: the fields that aren't columns, in a side panel. Shown on row hover or focus (always on touch widths). */}

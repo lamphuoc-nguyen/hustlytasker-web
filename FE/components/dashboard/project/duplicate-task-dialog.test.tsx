@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { TaskListItemResponse, TaskResponse } from "@/lib/api"
@@ -20,7 +20,11 @@ function source(extra: Partial<TaskListItemResponse> = {}): TaskListItemResponse
     status: "Đang thực hiện",
     type: "Short form",
     kind: "MEDIA",
-    deadline: "2026-10-29T10:00:00",
+    // V103: 17:00 in Vietnam on 29 Oct (the preview shows it in the viewer's zone).
+    deadline: "2026-10-29T10:00:00Z",
+    deadlineAllDay: false,
+    deadlineTimeZone: "Asia/Ho_Chi_Minh",
+    deadlineDate: "2026-10-29",
     assigneeId: "ed-1",
     managerId: "mgr-1",
     clientId: 10,
@@ -85,6 +89,10 @@ beforeEach(() => {
   vi.mocked(toast.add).mockReset()
 })
 
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
 describe("Duplicate task dialog", () => {
   it("ticks everything but the Assignee, and names the copy", async () => {
     const dialog = await openDialog()
@@ -101,8 +109,10 @@ describe("Duplicate task dialog", () => {
   })
 
   it("previews the source's values next to each option", async () => {
+    // Was "Deadline · Oct 29" (the date read from the Vietnam wall time): now the deadline label in the viewer's zone.
+    vi.stubEnv("TZ", "Europe/London")
     await openDialog()
-    expect(optionRow("deadline")).toHaveTextContent("Deadline · Oct 29")
+    expect(optionRow("deadline")).toHaveTextContent("Deadline · Oct 29, 10:00")
     expect(optionRow("manager")).toHaveTextContent("Manager · Test User")
     expect(optionRow("assignee")).toHaveTextContent("Assignee · Dang")
     expect(optionRow("clientPrice")).toHaveTextContent("Client price · $54")

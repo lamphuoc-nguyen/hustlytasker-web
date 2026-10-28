@@ -1,3 +1,4 @@
+import { pickDeadlineFields, type DeadlineFields } from "@/lib/deadline"
 import { clientChangesOpen } from "@/lib/task-transition-rules"
 
 /**
@@ -71,19 +72,27 @@ export function isProductionStatus(status: string | null | undefined): boolean {
 
 /**
  * AC26: moving a task (back) into production with its deadline already gone asks for a new one — otherwise the next
- * hourly check marks it Overdue again. Uses the server's `deadlinePassed` (Vietnam time, date-only = end of day), never
- * a date comparison here. Overdue itself is excluded: that's where the check puts it, not a move back into the flow.
+ * hourly check marks it Overdue again. Uses the server's `deadlinePassed` (the due moment against now; all day = the end of
+ * that day in its own zone), never a date comparison here. Overdue itself is excluded: that's where the check puts it, not a move back into the flow.
  */
 export function needsNewDeadline(deadlinePassed: boolean | null | undefined, targetStatus: string | null | undefined): boolean {
   return !!deadlinePassed && isProductionStatus(targetStatus) && targetStatus !== STATUS_OVERDUE
 }
 
-/** The task the AC26 prompt opens on — the server's answer right after the move, whose version the save must carry. */
-export interface DeadlinePromptTask {
+/**
+ * The task the AC26 prompt opens on — the server's answer right after the move, whose version the save must carry, with
+ * its deadline fields (lib/deadline.ts reads them in the viewer's zone).
+ */
+export interface DeadlinePromptTask extends DeadlineFields {
   id: string
   title: string
   deadline: string | null
   version: number
+}
+
+/** The AC26 prompt's task from a server answer (TaskResponse / TaskListItemResponse). */
+export function deadlinePromptTask(task: DeadlinePromptTask): DeadlinePromptTask {
+  return { id: task.id, title: task.title, version: task.version, ...pickDeadlineFields(task), deadline: task.deadline ?? null }
 }
 
 /**
@@ -96,7 +105,7 @@ export function deadlinePromptAfterMove(
   isAdmin: boolean
 ): DeadlinePromptTask | null {
   if (!isAdmin || !needsNewDeadline(moved.deadlinePassed, moved.status)) return null
-  return { id: moved.id, title: moved.title, deadline: moved.deadline, version: moved.version }
+  return deadlinePromptTask(moved)
 }
 
 /** Spec §4/Q4: the assignee and admins read why an Overdue task's pay isn't in pending pay. */
@@ -106,66 +115,4 @@ export function showsPendingPayNote(
 ): boolean {
   if (!task || task.status !== STATUS_OVERDUE) return false
   return viewer.isAdmin || (viewer.userId !== null && task.assigneeId === viewer.userId)
-}
-
-/* ---- Vietnam wall time (UTC+7, no daylight saving) — the frame deadlines are stored in ---- */
-
-const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
-
-function pad(n: number) {
-  return String(n).padStart(2, "0")
-}
-
-/** Now in Vietnam as the date/time inputs write it: { date: "yyyy-MM-dd", time: "HH:mm" }. */
-export function vietnamNow(now: Date = new Date()): { date: string; time: string } {
-  const vn = new Date(now.getTime() + VIETNAM_OFFSET_MS)
-  return {
-    date: `${vn.getUTCFullYear()}-${pad(vn.getUTCMonth() + 1)}-${pad(vn.getUTCDate())}`,
-    time: `${pad(vn.getUTCHours())}:${pad(vn.getUTCMinutes())}`,
-  }
-}
-
-/** The deadline value the API stores: the Vietnam wall time picked, no zone ("2026-10-09T18:00:00"). */
-export function deadlineValue(date: string, time: string): string {
-  return `${date}T${time || "00:00"}:00`
-}
-
-/**
- * Is this picked date and time still ahead, in Vietnam time? A time of 00:00 means "the whole day" to the server (due at
- * its end), so today at 00:00 still counts as ahead.
- */
-export function isFutureVietnamDeadline(date: string, time: string, now: Date = new Date()): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
-  const t = time || "00:00"
-  if (!/^\d{2}:\d{2}$/.test(t)) return false
-  const current = vietnamNow(now)
-  if (t === "00:00") return date >= current.date
-  return `${date}T${t}` > `${current.date}T${current.time}`
-}
-
-/** The task's current deadline split for the inputs (the API sends it as Vietnam wall time). */
-export function splitDeadline(deadline: string | null | undefined): { date: string; time: string } | null {
-  if (!deadline) return null
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(deadline)
-  return match ? { date: match[1], time: match[2] } : null
-}
-
-/** "9 Oct 2026, 18:00" (or just the day for a date-only deadline) — the deadline as stored, Vietnam time. */
-export function formatDeadline(deadline: string | null | undefined): string {
-  const parts = splitDeadline(deadline)
-  if (!parts) return "No deadline"
-  const [y, m, d] = parts.date.split("-").map(Number)
-  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1] ?? ""
-  const day = `${d} ${month} ${y}`
-  return parts.time === "00:00" ? day : `${day}, ${parts.time}`
-}
-
-/** Where the AC26 prompt starts: tomorrow (Vietnam) at the old deadline's time of day, or 18:00 for a date-only one. */
-export function suggestedNewDeadline(deadline: string | null | undefined, now: Date = new Date()): { date: string; time: string } {
-  const today = vietnamNow(now).date
-  const [y, m, d] = today.split("-").map(Number)
-  const tomorrow = new Date(Date.UTC(y, m - 1, d + 1))
-  const date = `${tomorrow.getUTCFullYear()}-${pad(tomorrow.getUTCMonth() + 1)}-${pad(tomorrow.getUTCDate())}`
-  const old = splitDeadline(deadline)
-  return { date, time: old && old.time !== "00:00" ? old.time : "18:00" }
 }

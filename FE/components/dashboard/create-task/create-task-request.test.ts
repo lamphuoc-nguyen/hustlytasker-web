@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/lib/api/client"
 import { bulkUpdateTasks, createClient, createTask, createTaskBatch, setTaskTags } from "@/lib/api"
 import type { ApiResponse, BulkTaskLinks, CreateTaskRequest, ExchangeRates } from "@/lib/api"
 import { formatMoney } from "@/lib/currency"
+import { deadlinePayload } from "@/lib/deadline"
 import { displayAmount, payVnd, quoteVnd, readPricingAmount } from "@/lib/pricing-amount"
 import { parseTaskReferences, parseTaskResources } from "@/lib/task-resources"
 import { createTaskRequest, createTasks } from "@/components/dashboard/create-task/create-task-request"
@@ -45,6 +46,9 @@ interface StoredTask {
   assigneeId: string | null
   clientId: number | null
   deadline: string | null
+  /** V103 — an all-day deadline's date and the zone it was picked in. */
+  deadlineDate: string | null
+  deadlineTimeZone: string | null
   type: string | null
   kind: string | null
   jobPriceUSD: number | null
@@ -83,6 +87,8 @@ function fakeServer() {
       assigneeId: row.assigneeId ?? null,
       clientId: row.clientId ?? null,
       deadline: row.deadline ?? null,
+      deadlineDate: row.deadlineDate ?? null,
+      deadlineTimeZone: row.deadlineTimeZone ?? null,
       type: row.type ?? null,
       kind: row.kind ?? null,
       jobPriceUSD: row.jobPriceUSD ?? null,
@@ -129,7 +135,11 @@ const EXPECTED_REQUEST = {
   clientId: 42,
   managerId: "u-manager",
   assigneeId: "u-editor",
-  deadline: "2099-01-31T00:00:00",
+  // Was `deadline: "2099-01-31T00:00:00"` (Vietnam midnight = all day). The wizard picks a day, now sent as all day in
+  // the creator's own zone (V103 form 1).
+  deadlineDate: "2099-01-31",
+  deadlineAllDay: true,
+  deadlineTimeZone: "Asia/Tokyo",
   type: "Reel",
   kind: "MEDIA",
   jobPriceUSD: 150,
@@ -151,7 +161,9 @@ function expectReadBack(task: StoredTask, title: string) {
   expect(task.managerId).toBe("u-manager")
   expect(task.assigneeId).toBe("u-editor")
   expect(task.clientId).toBe(42)
-  expect(task.deadline).toBe("2099-01-31T00:00:00")
+  expect(task.deadline).toBeNull()
+  expect(task.deadlineDate).toBe("2099-01-31")
+  expect(task.deadlineTimeZone).toBe("Asia/Tokyo")
   expect(task.type).toBe("Reel")
   expect(task.jobPriceUSD).toBe(150)
   expect(task.wageVND).toBe(900000)
@@ -175,7 +187,13 @@ function leaves(value: unknown): unknown[] {
   return value === undefined ? [] : [value]
 }
 
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
 beforeEach(() => {
+  // The creator is in Tokyo: deadlines are written in their zone.
+  vi.stubEnv("TZ", "Asia/Tokyo")
   vi.mocked(createTask).mockReset()
   vi.mocked(createTaskBatch).mockReset()
   vi.mocked(createClient).mockReset()
@@ -306,7 +324,10 @@ describe("createTasksInScope — the New Task menu and \"Several tasks\" (QA VQ-
     clientId: 12,
     kind: "DOCUMENT",
     type: "Brief",
-    deadline: "2099-01-31T09:30:00",
+    // 09:30 in the creator's zone, with its offset (V103 form 2).
+    deadline: "2099-01-31T09:30:00+09:00",
+    deadlineAllDay: false,
+    deadlineTimeZone: "Asia/Tokyo",
     assigneeId: "u-editor",
     ...extras,
   }
@@ -317,7 +338,7 @@ describe("createTasksInScope — the New Task menu and \"Several tasks\" (QA VQ-
       kind: "DOCUMENT",
       titles: ["QA-one"],
       type: "Brief",
-      deadline: "2099-01-31T09:30:00",
+      deadline: deadlinePayload("2099-01-31", "09:30") ?? undefined,
       assigneeId: "u-editor",
       extras,
     })
@@ -334,7 +355,7 @@ describe("createTasksInScope — the New Task menu and \"Several tasks\" (QA VQ-
       kind: "DOCUMENT",
       titles: ["QA-one", "QA-two"],
       type: "Brief",
-      deadline: "2099-01-31T09:30:00",
+      deadline: deadlinePayload("2099-01-31", "09:30") ?? undefined,
       assigneeId: "u-editor",
       extras,
     })

@@ -1,4 +1,5 @@
 import type { TaskListItemResponse } from "@/lib/api"
+import { compareDeadlines, hasDeadline } from "@/lib/deadline"
 
 /** What the list is sorted by — "none" is the order tasks were made in, so a new one lands at the end of its stage. */
 export type TaskSortKey = "none" | "title" | "deadline" | "createdAt" | "updatedAt"
@@ -25,10 +26,11 @@ export function sortTasks(tasks: TaskListItemResponse[], sort: TaskSort) {
   const sign = sort.dir === "asc" ? 1 : -1
   if (sort.key === "title") return copy.sort((a, b) => sign * a.title.localeCompare(b.title))
   if (sort.key === "deadline") {
+    // By the due moment, whatever shape the API sent it in (V103 instant or a legacy Vietnam wall time).
     return copy.sort((a, b) => {
-      if (!a.deadline) return b.deadline ? 1 : 0
-      if (!b.deadline) return -1
-      return sign * a.deadline.localeCompare(b.deadline)
+      if (!hasDeadline(a)) return hasDeadline(b) ? 1 : 0
+      if (!hasDeadline(b)) return -1
+      return sign * compareDeadlines(a, b)
     })
   }
   const key = sort.key

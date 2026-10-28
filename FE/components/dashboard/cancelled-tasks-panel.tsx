@@ -19,7 +19,7 @@ import { HelpTip } from "@/components/ui/help-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import NewDeadlineDialog, { type DeadlineTask } from "@/components/dashboard/task-view/new-deadline-dialog"
-import { needsNewDeadline } from "@/components/dashboard/task-view/task-flow-rules"
+import { deadlinePromptTask, needsNewDeadline } from "@/components/dashboard/task-view/task-flow-rules"
 
 const PAGE_SIZE = 20
 /** The backend's page size cap. */
@@ -113,7 +113,7 @@ export default function CancelledTasksPanel({ workspaceId, members, onOpenTask, 
       })
       onRestored()
       if (needsNewDeadline(data.deadlinePassed, data.status)) {
-        setDeadlinePrompt({ id: data.id, title: data.title, deadline: data.deadline, version: data.version })
+        setDeadlinePrompt(deadlinePromptTask(data))
       }
     } catch (err) {
       toast.add({

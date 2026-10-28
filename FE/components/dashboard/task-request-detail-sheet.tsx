@@ -20,6 +20,10 @@ import {
   TimelineEntry,
   formatDateTime,
 } from "@/components/dashboard/task/task-detail-parts"
+import { desiredDeadlineFields, formatDeadlineWith } from "@/lib/deadline"
+
+/** "Oct 29, 2026, 6:00 PM" in the viewer's zone; a whole-day wish as its date only. */
+const DESIRED_DEADLINE_FORMAT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }
 
 type Tab = "main" | "resources"
 
@@ -248,7 +252,7 @@ export default function TaskRequestDetailSheet({
 
                     <EditableCard title="Desired deadline">
                       <span className="text-lg font-semibold text-foreground">
-                        {request.desiredDeadline ? formatDateTime(request.desiredDeadline) : "—"}
+                        {formatDeadlineWith(desiredDeadlineFields(request), "en-US", DESIRED_DEADLINE_FORMAT) ?? "—"}
                       </span>
                     </EditableCard>
 

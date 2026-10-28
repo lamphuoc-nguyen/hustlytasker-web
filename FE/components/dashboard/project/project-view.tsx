@@ -50,6 +50,7 @@ import {
   setTaskColumnValue,
 } from "@/lib/api"
 import type { ProjectProgressResponse, TaskColumnType, TaskColumnView } from "@/lib/api"
+import type { DeadlineWrite } from "@/lib/deadline"
 import type {
   ClientPageKind,
   ClientPageResponse,
@@ -823,10 +824,10 @@ export default function ProjectView({
     }
   }
 
-  /** Deadline from the list's calendar: an ISO date-time, or null to clear it. */
-  async function setDeadline(task: TaskListItemResponse, deadline: string | null) {
+  /** Deadline from the list's calendar: the request fields (lib/deadline.ts), or null to clear it. */
+  async function setDeadline(task: TaskListItemResponse, deadline: DeadlineWrite | null) {
     try {
-      await updateTask(task.id, deadline ? { deadline, version: task.version } : { clearDeadline: true, version: task.version })
+      await updateTask(task.id, deadline ? { ...deadline, version: task.version } : { clearDeadline: true, version: task.version })
       await loadTasks()
       return null
     } catch (err) {
