@@ -95,6 +95,15 @@ export async function cancelSubscription(profileId: string): Promise<ApiResponse
   return apiFetch<SubscriptionResponse>(`${billingPath(profileId)}/cancel`, { method: "POST" });
 }
 
+/**
+ * Takes back a cancellation while the paid period is still running: the plan keeps renewing on the same date and
+ * nothing is charged now. Refused with 1635 when there's no pending cancellation or the period has ended. OWNER,
+ * rate limited.
+ */
+export async function resumeSubscription(profileId: string): Promise<ApiResponse<SubscriptionResponse>> {
+  return apiFetch<SubscriptionResponse>(`${billingPath(profileId)}/resume`, { method: "POST" });
+}
+
 /** Redeems a gift or trial code (8–16 letters or digits 2–9). OWNER, 5 per hour. */
 export async function redeemCode(
   profileId: string,

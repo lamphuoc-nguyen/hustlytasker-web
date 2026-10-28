@@ -17,6 +17,8 @@ const EVENT_LABELS: Record<string, string> = {
   plan_downgrade_scheduled: "Downgrade scheduled",
   cancel_requested: "Cancellation requested",
   canceled: "Plan canceled",
+  cancel_revoked: "Cancellation taken back",
+  gateway_detached: "Previous payment subscription closed",
   code_redeemed: "Code redeemed",
 }
 
