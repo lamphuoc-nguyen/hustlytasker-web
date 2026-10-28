@@ -337,6 +337,7 @@ export {
   createCheckout,
   changePlan,
   cancelSubscription,
+  resumeSubscription,
   redeemCode,
   getBillingPortalUrl,
   getSubscriptionEvents,

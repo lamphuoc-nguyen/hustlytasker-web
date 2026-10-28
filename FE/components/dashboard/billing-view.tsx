@@ -6,6 +6,7 @@ import { CreditCard, ExternalLink, FileText, Gift, HardDrive, Minus, Plus, UserP
 import { cn } from "@/lib/utils"
 import { formatUsd } from "@/lib/format-money"
 import { formatDateLabel } from "@/lib/format-invitation"
+import { apiCodeMessage } from "@/lib/api-error-messages"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import {
   ApiError,
@@ -18,6 +19,7 @@ import {
   getSubscription,
   getUsage,
   redeemCode,
+  resumeSubscription,
   startTrial,
 } from "@/lib/api"
 import type {
@@ -164,6 +166,8 @@ export default function BillingView() {
     entitlements: EntitlementsResponse
     usage: UsageResponse
     subscription: SubscriptionResponse | null
+    /** When this data was read — "is the paid period still running" is judged against it, not re-read each render. */
+    loadedAt: number
   } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
@@ -196,6 +200,7 @@ export default function BillingView() {
           entitlements: entitlementsRes.data,
           usage: usageRes.data,
           subscription: subscriptionRes?.data ?? null,
+          loadedAt: Date.now(),
         })
         setLoadError(null)
         // The Paddle checkout page sends the buyer back here with ?checkout=success.
@@ -222,7 +227,11 @@ export default function BillingView() {
       toast.add({
         type: "error",
         title: "Something went wrong",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        // A code with English text (e.g. 1635/1636) shows that; anything else keeps the old fallback.
+        description: apiCodeMessage(
+          err instanceof ApiError ? err.code : undefined,
+          err instanceof ApiError ? err.message : "Please try again.",
+        ),
       })
     } finally {
       setBusy(null)
@@ -233,13 +242,17 @@ export default function BillingView() {
     if (!profileId) return
     const pid = profileId
     const payload = { planCode: plan.code, billingInterval, extraSeats }
+    // A plan change on a plan that's set to end also takes the cancellation back (API N73) — say so.
+    const takesBackCancel = Boolean(current?.subscription?.canceledAt)
     run(`plan:${plan.code}`, async () => {
       if (current?.subscription?.status === "ACTIVE") {
         await changePlan(pid, payload)
         toast.add({
           type: "success",
           title: `Switching to ${plan.label}`,
-          description: "Upgrades apply now; downgrades take effect at the end of the billing period.",
+          description: takesBackCancel
+            ? "Your cancellation was taken back, so the plan keeps renewing. Upgrades apply now; downgrades at the end of the billing period."
+            : "Upgrades apply now; downgrades take effect at the end of the billing period.",
         })
         reload()
         return
@@ -290,6 +303,20 @@ export default function BillingView() {
         type: "success",
         title: "Plan canceled",
         description: "You keep access until the end of the current period.",
+      })
+      reload()
+    })
+  }
+
+  function resumePlan() {
+    if (!profileId) return
+    const pid = profileId
+    run("resume", async () => {
+      await resumeSubscription(pid)
+      toast.add({
+        type: "success",
+        title: "Plan resumed",
+        description: "It renews on the same date as before. Nothing is charged now.",
       })
       reload()
     })
@@ -347,14 +374,21 @@ export default function BillingView() {
     )
   }
 
-  const { plans, entitlements: ent, usage, subscription: sub } = current
+  const { plans, entitlements: ent, usage, subscription: sub, loadedAt } = current
   const planLabel = (planCode: PlanCode | null) =>
     planCode ? (plans.find((p) => p.code === planCode)?.label ?? planCode) : "No plan"
   const subscriptionLive = Boolean(sub && (sub.status === "ACTIVE" || sub.status === "TRIALING"))
+  // Canceled at period end and the paid period still running: the plan works until then and can be resumed (API C5).
+  const cancelPendingUntil =
+    sub?.canceledAt && sub.currentPeriodEnd && sub.status !== "EXPIRED" && new Date(sub.currentPeriodEnd).getTime() > loadedAt
+      ? sub.currentPeriodEnd
+      : null
 
   let summary = "Choose a plan below, start a free trial, or redeem a code."
   if (ent.hasSubscription) {
-    if (sub?.canceledAt && sub.currentPeriodEnd) {
+    if (cancelPendingUntil) {
+      summary = `Not renewing — ends ${formatDateLabel(cancelPendingUntil)}.`
+    } else if (sub?.canceledAt && sub.currentPeriodEnd) {
       summary = `Canceled — access continues until ${formatDateLabel(sub.currentPeriodEnd)}.`
     } else if (sub?.retainedPlanCode && sub.effectivePlanFrom) {
       summary = `You keep ${planLabel(sub.retainedPlanCode)} until ${formatDateLabel(sub.effectivePlanFrom)}, then switch to ${planLabel(sub.planCode)}.`
@@ -384,6 +418,20 @@ export default function BillingView() {
 
       {checkoutReturned && (
         <Banner tone="info">Thanks! Your plan will update as soon as Paddle confirms the payment.</Banner>
+      )}
+      {cancelPendingUntil && sub && (
+        <Banner tone="warning">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="min-w-0 flex-1 basis-72">
+              Your {planLabel(sub.planCode)} plan is canceled and ends on {formatDateLabel(cancelPendingUntil)}. Until then
+              everything works as usual. Resume it to keep the plan — it renews on the same date and nothing is charged now.
+            </p>
+            <Button size="sm" className="shrink-0" disabled={busy !== null} onClick={resumePlan}>
+              {busy === "resume" && <Spinner className="size-3.5" />}
+              Resume plan
+            </Button>
+          </div>
+        </Banner>
       )}
       {ent.status === "LOCKED" && (
         <Banner tone="danger">Your plan has lapsed. Paid features are locked until you renew.</Banner>
@@ -577,6 +625,11 @@ export default function BillingView() {
 
       {!isOwner && (
         <p className="text-sm text-muted-foreground">Only the agency Owner can change the plan.</p>
+      )}
+      {cancelPendingUntil && sub?.status === "ACTIVE" && (
+        <p className="text-sm text-muted-foreground">
+          Switching to another plan also takes back your cancellation, so the plan keeps renewing.
+        </p>
       )}
 
       <div className="grid gap-5 md:grid-cols-3">
