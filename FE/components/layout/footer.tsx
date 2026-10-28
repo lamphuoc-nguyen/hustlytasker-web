@@ -1,34 +1,38 @@
 // Server Component (SSR) — no "use client" directive
 import Link from "next/link";
 
-import {
-  InstagramIcon,
-  FacebookIcon,
-  TwitterXIcon,
-  LinkedinIcon,
-  GithubIcon,
-} from "@/components/icons/brand-icons";
 import { ProductLogo } from "@/components/brand/product-logo";
-import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
+import { OPERATOR_STATEMENT, SUPPORT_EMAIL, SUPPORT_MAILTO, SUPPORT_PHONE } from "@/lib/support";
 
-// Only destinations that exist. Product, company and help pages haven't been built, so they aren't linked.
-const ACCOUNT_LINKS = [
-  { label: "Log in", href: "/login" },
-  { label: "Sign up", href: "/signup" },
+// Only destinations that exist. Paddle's domain review looks for the pricing and the three legal pages here.
+// (The social icons pointed at instagram.com, x.com… themselves — no HustlyTasker profiles exist — so they're gone.)
+const LINK_COLUMNS = [
+  {
+    title: "Product",
+    links: [
+      { label: "Home", href: "/" },
+      { label: "Pricing", href: "/pricing" },
+      { label: "Contact", href: "/contact" },
+    ],
+  },
+  {
+    title: "Account",
+    links: [
+      { label: "Log in", href: "/login" },
+      { label: "Sign up", href: "/signup" },
+    ],
+  },
+  {
+    title: "Legal",
+    links: [
+      { label: "Terms of Service", href: "/terms" },
+      { label: "Refund Policy", href: "/refund" },
+      { label: "Privacy Policy", href: "/legal/privacy" },
+    ],
+  },
 ];
 
-const LEGAL_LINKS = [
-  { label: "Terms and Conditions", href: "/terms" },
-  { label: "Privacy Policy", href: "/legal/privacy" },
-];
-
-const SOCIAL_LINKS = [
-  { label: "Instagram", href: "https://instagram.com", icon: InstagramIcon },
-  { label: "Facebook", href: "https://facebook.com", icon: FacebookIcon },
-  { label: "X (Twitter)", href: "https://x.com", icon: TwitterXIcon },
-  { label: "LinkedIn", href: "https://linkedin.com", icon: LinkedinIcon },
-  { label: "GitHub", href: "https://github.com", icon: GithubIcon },
-];
+const LINK_CLASS = "text-sm text-muted-foreground transition-colors hover:text-foreground";
 
 /**
  * Footer — rendered entirely on the server.
@@ -55,76 +59,56 @@ export default function Footer() {
               </span>
             </Link>
             <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-              Manage tasks smarter. Ship faster. Built for modern teams who
-              hustle.
+              Tasks, client review, payroll and invoicing for video and
+              creative teams.
             </p>
-            {/* Social links */}
-            <div className="mt-5 flex items-center gap-4">
-              {SOCIAL_LINKS.map(({ label, href, icon: Icon }) => (
-                <a
-                  key={label}
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`${label} profile`}
-                  className="text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <Icon className="size-5" />
-                </a>
-              ))}
-            </div>
           </div>
 
           {/* Link columns */}
-          <div className="grid grid-cols-2 gap-8 sm:gap-16">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Account</h3>
-              <ul className="mt-4 space-y-2.5" role="list">
-                {ACCOUNT_LINKS.map(({ label, href }) => (
-                  <li key={label}>
-                    <Link
-                      href={href}
-                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      {label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-4 sm:gap-12">
+            {LINK_COLUMNS.map(({ title, links }) => (
+              <div key={title}>
+                <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+                <ul className="mt-4 space-y-2.5" role="list">
+                  {links.map(({ label, href }) => (
+                    <li key={href}>
+                      <Link href={href} className={LINK_CLASS}>
+                        {label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
 
             <div>
               <h3 className="text-sm font-semibold text-foreground">Support</h3>
               <ul className="mt-4 space-y-2.5" role="list">
                 <li>
-                  <a
-                    href={SUPPORT_MAILTO}
-                    className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    {SUPPORT_EMAIL}
+                  {/* Wraps after the @ only, so a narrow column never splits the domain mid-word. */}
+                  <a href={SUPPORT_MAILTO} className={LINK_CLASS}>
+                    {SUPPORT_EMAIL.split("@")[0]}@<wbr />
+                    {SUPPORT_EMAIL.split("@")[1]}
                   </a>
                 </li>
+                {SUPPORT_PHONE && (
+                  <li>
+                    <a href={`tel:${SUPPORT_PHONE.replace(/[^+\d]/g, "")}`} className={LINK_CLASS}>
+                      {SUPPORT_PHONE}
+                    </a>
+                  </li>
+                )}
               </ul>
             </div>
           </div>
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 sm:flex-row">
-          <p className="text-sm text-muted-foreground">
-            &copy; {currentYear} HustlyTasker. All rights reserved.
+        <div className="mt-12 flex flex-col gap-2 border-t border-border pt-8 text-sm text-muted-foreground">
+          <p>&copy; {currentYear} HustlyTasker. All rights reserved. {OPERATOR_STATEMENT}.</p>
+          <p>
+            Payments are processed by Paddle.com, our online reseller and Merchant of Record.
           </p>
-          <div className="flex items-center gap-6">
-            {LEGAL_LINKS.map(({ label, href }) => (
-              <Link
-                key={href}
-                href={href}
-                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {label}
-              </Link>
-            ))}
-          </div>
         </div>
       </div>
     </footer>

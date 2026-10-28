@@ -26,15 +26,16 @@ import {
   Copy,
   Check,
 } from "lucide-react";
+import Link from "next/link";
 import Navbar from "@/components/layout/navbar";
 import Footer from "@/components/layout/footer";
 import { Button } from "@/components/ui/button";
+import { OPERATOR_STATEMENT, REFUND_WINDOW_DAYS, SUPPORT_EMAIL, SUPPORT_PHONE } from "@/lib/support";
 
 /* ─────────────────────────────────────────────
    Content config
 ───────────────────────────────────────────── */
-const LAST_UPDATED = "03/08/2026";
-const SUPPORT_EMAIL = "support@hustlytasker.xyz";
+const LAST_UPDATED = "28/10/2026";
 
 interface SectionDef {
   id: string;
@@ -60,19 +61,24 @@ const ACCOUNT_MUST_DOS = [
   "Provide accurate and up-to-date information",
   "Not share your account with others",
   "Notify us immediately if you detect unauthorized access",
-  "Comply with Vietnamese law when using the Service",
+  "Comply with the laws that apply to you when using the Service",
 ];
 
 const PLAN_SPECS = [
   {
     icon: Wallet,
     label: "Pricing",
-    desc: 'Listed on the "Plans & Billing" page in the app, priced in Vietnamese Dong (VND). Any USD reference price shown is for comparison only, converted at a rate published by HustlyTasker that may be adjusted quarterly.',
+    desc: "Listed in US dollars on the Pricing page and on the \"Plans & Billing\" page in the app. Sales tax or VAT may be added at checkout depending on your location; the checkout shows the full amount before you pay.",
   },
   {
     icon: CreditCard,
     label: "Payment",
-    desc: "Bank transfer via QR code. There are no automatic charges — at renewal, you'll receive a reminder email and pay manually. The amount due is the one shown when the payment code is generated.",
+    desc: "Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders: it processes the payment by card or the other methods offered at checkout, issues the invoice, and provides customer service for billing and returns. Your purchase is also subject to Paddle's buyer terms.",
+  },
+  {
+    icon: RefreshCcw,
+    label: "Renewal & cancellation",
+    desc: "Subscriptions renew automatically at the end of each monthly or yearly period, charged to the same payment method. Cancel at any time from Settings › Plans & Billing: access continues until the end of the period already paid for, and no further charge is made. A canceled plan can be resumed before that date.",
   },
   {
     icon: Database,
@@ -86,14 +92,14 @@ const PLAN_SPECS = [
   },
   {
     icon: TrendingUp,
-    label: "Mid-cycle upgrades",
-    desc: "The remaining days on your old plan are converted at a prorated value and applied to the new plan (rounded in your favor).",
+    label: "Plan changes",
+    desc: "An upgrade or extra seats take effect immediately and are charged prorated for the rest of the current period. A downgrade takes effect at the next renewal.",
   },
 ];
 
 const EXPIRY_STEPS = [
   { label: "Plan is active", desc: "Full functionality, no restrictions." },
-  { label: "Expired — first 30 days", desc: "Read-only mode: you can still view and download all your data." },
+  { label: "Ended — first 30 days", desc: "Read-only mode: you can still view and download all your data." },
   { label: "After 30 days", desc: "The account is locked; data is retained and restored as soon as the plan is reactivated." },
 ];
 
@@ -198,9 +204,15 @@ export default function TermsPageClient() {
               <section id={SECTIONS[0].id} className="scroll-mt-24">
                 <SectionHeading section={SECTIONS[0]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
-                  By registering for and using HustlyTasker (&quot;the
-                  Service&quot;), you agree to comply with these Terms of
-                  Service. If you do not agree, please do not use the Service.
+                  HustlyTasker (&quot;the Service&quot;) is a web application
+                  for creative and video teams to manage tasks, review work
+                  with their clients, run payroll and invoice clients.{" "}
+                  {OPERATOR_STATEMENT} (&quot;we&quot;, &quot;us&quot;).
+                </p>
+                <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+                  By registering for and using the Service, you agree to comply
+                  with these Terms of Service. If you do not agree, please do
+                  not use the Service.
                 </p>
               </section>
 
@@ -227,9 +239,14 @@ export default function TermsPageClient() {
                 <SectionHeading section={SECTIONS[2]} />
                 <p className="text-[15px] leading-relaxed text-muted-foreground">
                   HustlyTasker operates on a paid subscription model. Using
-                  the Service requires an active plan — activated via bank
-                  transfer payment, a trial code, or a gift code issued by
-                  HustlyTasker.
+                  the Service requires an active plan — a paid subscription,
+                  a free trial (one per person, no card required), or a trial
+                  or gift code issued by HustlyTasker. Plans and prices are
+                  listed on the{" "}
+                  <Link href="/pricing" className="font-medium text-foreground underline underline-offset-4">
+                    Pricing
+                  </Link>{" "}
+                  page.
                 </p>
 
                 <dl className="mt-5 divide-y divide-border overflow-hidden rounded-xl border border-border">
@@ -268,8 +285,13 @@ export default function TermsPageClient() {
                     ))}
                   </div>
                   <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
-                    No refunds are issued for unused time, except where the
-                    fault is ours.
+                    You can ask for a full refund within {REFUND_WINDOW_DAYS}{" "}
+                    days of the first payment of a new subscription; renewals
+                    are not refunded except where the fault is ours. See the{" "}
+                    <Link href="/refund" className="font-medium text-foreground underline underline-offset-4">
+                      Refund Policy
+                    </Link>
+                    .
                   </p>
                 </div>
               </section>
@@ -326,8 +348,8 @@ export default function TermsPageClient() {
                 <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
                   <ShieldAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
                   <p className="text-sm leading-relaxed text-foreground">
-                    After <span className="font-semibold">30 days of inactivity</span>, data
-                    may be permanently deleted.
+                    When you delete your account, its data is{" "}
+                    <span className="font-semibold">permanently deleted within 30 days</span>.
                   </p>
                 </div>
               </section>
@@ -393,6 +415,9 @@ export default function TermsPageClient() {
                       >
                         {SUPPORT_EMAIL}
                       </a>
+                      {SUPPORT_PHONE && (
+                        <p className="text-sm text-muted-foreground">{SUPPORT_PHONE}</p>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">

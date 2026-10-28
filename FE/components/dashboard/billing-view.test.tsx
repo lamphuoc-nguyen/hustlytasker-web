@@ -129,9 +129,9 @@ describe("BillingView — help tips", () => {
     expect(screen.getByRole("button", { name: "About Choose a plan" })).toHaveAccessibleDescription(PLAN_RULES)
     expect(screen.getByText(PLAN_RULES)).not.toBeVisible()
     expect(screen.getByText("Need more seats or an Enterprise plan?", { exact: false })).toBeVisible()
-    expect(screen.getByRole("link", { name: "Contact support@hustlytasker.xyz" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Contact support@hustlytasker.com" })).toHaveAttribute(
       "href",
-      "mailto:support@hustlytasker.xyz"
+      "mailto:support@hustlytasker.com"
     )
   })
 })
