@@ -16,6 +16,7 @@ import {
 import {
   ChevronDown,
   ChevronRight,
+  Copy,
   ExternalLink,
   FolderOpen,
   Link2,
@@ -74,13 +75,8 @@ import {
 } from "@/lib/task-transition-rules"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu"
+import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu"
+import { TaskContextMenu, TaskMoreMenu, type TaskMenuAction } from "@/components/dashboard/project/task-row-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
@@ -357,6 +353,11 @@ export interface ProjectTaskListProps {
   onSubmit?: (task: TaskListItemResponse) => void
   onSetAssignee: (task: TaskListItemResponse, assigneeId: string | null) => void
   onCancel: (task: TaskListItemResponse) => void
+  /**
+   * "Duplicate…" in a row's menus, for a row whose folder lets the viewer create tasks (the row's `canManage`, the same
+   * check as New Task). The page opens the dialog (duplicate-task-dialog.tsx). Without it no row offers it.
+   */
+  onDuplicate?: (task: TaskListItemResponse) => void
   /** Pricing: what the client pays and what the editor earns. Resolves to an error message, or null once saved. */
   onSetPricing?: (tasks: readonly TaskListItemResponse[], pricing: TaskPricing, fields: TaskPricingFields) => Promise<string | null>
   /** Deadline: an ISO date-time, or null to clear it. Resolves to an error message, or null once saved. */
@@ -1033,6 +1034,7 @@ function TaskRow({
   onSubmit,
   onSetAssignee,
   onCancel,
+  onDuplicate,
   onSetPricing,
   onSetDeadline,
   onSetRawFootage,
@@ -1374,6 +1376,48 @@ function TaskRow({
     )
   }
 
+  // The row's menu, as a right-click menu on the row and as its "⋯" button (touch, and anyone who doesn't right-click).
+  const menuActions: TaskMenuAction[] = [
+    { id: "open", label: "Open", icon: <ExternalLink />, onSelect: () => onOpen(task.id) },
+    ...(guided.start && onStart
+      ? [{ id: "start", label: "Start", icon: <Play aria-hidden="true" />, onSelect: () => onStart(task) }]
+      : []),
+    ...(guided.submit && onSubmit
+      ? [{
+          id: "submit",
+          label: "Submit for review",
+          icon: <Send aria-hidden="true" />,
+          // Nothing uploaded yet: the task view has the form to submit a link instead. A Document task submits from its
+          // own review screen, which saves the draft as a version first.
+          onSelect: () => (summary?.latestVersion && task.kind !== "DOCUMENT" ? onSubmit(task) : onOpen(task.id)),
+        }]
+      : []),
+    ...(canManage
+      ? [
+          { id: "rename", label: "Rename", icon: <Pencil />, onSelect: startRename, takesFocus: true },
+          ...(onPickRawFiles
+            ? [{ id: "raw-files", label: "Choose raw files", icon: <FolderOpen aria-hidden="true" />, onSelect: () => onPickRawFiles(task) }]
+            : []),
+          ...(onSetRawFootage
+            ? [{
+                id: "raw-link",
+                label: task.rawFootageUrl ? "Change raw footage link" : "Add raw footage link",
+                icon: <Link2 />,
+                // The cell's link form takes the focus; handing it back to "⋯" would close the form again.
+                takesFocus: true,
+                onSelect: () =>
+                  document.querySelector<HTMLButtonElement>(`[data-task-row="${task.id}"] button[aria-label="Edit Raw footage"]`)?.click(),
+              }]
+            : []),
+          // The row's `canManage` is its folder's "may create tasks here" — the same check as New Task.
+          ...(onDuplicate
+            ? [{ id: "duplicate", label: "Duplicate…", icon: <Copy aria-hidden="true" />, onSelect: () => onDuplicate(task) }]
+            : []),
+          { id: "cancel", label: "Cancel task", icon: <Trash2 />, onSelect: () => onCancel(task), destructive: true },
+        ]
+      : []),
+  ]
+
   const taskCell = (
   <div className="flex min-w-0 items-center gap-3">
     {canExpand && (
@@ -1502,6 +1546,12 @@ function TaskRow({
       place={detailsPlace}
       className="shrink-0 md:opacity-0 md:group-focus-within/row:opacity-100 md:group-hover/row:opacity-100 md:focus-visible:opacity-100 md:data-[popup-open]:opacity-100"
     />
+    {/* The row's menu without a right-click: shown like Details (always on touch widths). */}
+    <TaskMoreMenu
+      title={task.title}
+      actions={menuActions}
+      className="-ml-2 shrink-0 md:opacity-0 md:group-focus-within/row:opacity-100 md:group-hover/row:opacity-100 md:focus-visible:opacity-100 md:data-[popup-open]:opacity-100"
+    />
   </div>
   )
 
@@ -1570,58 +1620,7 @@ function TaskRow({
     </div>
   )
 
-  const menu = (
-    <ContextMenu>
-      <ContextMenuTrigger>{row}</ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        <ContextMenuItem onClick={() => onOpen(task.id)}>
-          <ExternalLink />
-          Open
-        </ContextMenuItem>
-        {guided.start && onStart && (
-          <ContextMenuItem onClick={() => onStart(task)}>
-            <Play aria-hidden="true" />
-            Start
-          </ContextMenuItem>
-        )}
-        {guided.submit && onSubmit && (
-          // Nothing uploaded yet: the task view has the form to submit a link instead. A Document task submits from its
-          // own review screen, which saves the draft as a version first.
-          <ContextMenuItem
-            onClick={() => (summary?.latestVersion && task.kind !== "DOCUMENT" ? onSubmit(task) : onOpen(task.id))}
-          >
-            <Send aria-hidden="true" />
-            Submit for review
-          </ContextMenuItem>
-        )}
-        {canManage && (
-          <>
-            <ContextMenuItem onClick={startRename}>
-              <Pencil />
-              Rename
-            </ContextMenuItem>
-            {onPickRawFiles && (
-              <ContextMenuItem onClick={() => onPickRawFiles(task)}>
-                <FolderOpen aria-hidden="true" />
-                Choose raw files
-              </ContextMenuItem>
-            )}
-            {onSetRawFootage && (
-              <ContextMenuItem onClick={() => document.querySelector<HTMLButtonElement>(`[data-task-row="${task.id}"] button[aria-label="Edit Raw footage"]`)?.click()}>
-                <Link2 />
-                {task.rawFootageUrl ? "Change raw footage link" : "Add raw footage link"}
-              </ContextMenuItem>
-            )}
-            <ContextMenuSeparator />
-            <ContextMenuItem variant="destructive" onClick={() => onCancel(task)}>
-              <Trash2 />
-              Cancel task
-            </ContextMenuItem>
-          </>
-        )}
-      </ContextMenuContent>
-    </ContextMenu>
-  )
+  const menu = <TaskContextMenu actions={menuActions}>{row}</TaskContextMenu>
 
   if (!outputsOpen) return menu
   return (

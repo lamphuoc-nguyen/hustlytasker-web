@@ -82,6 +82,7 @@ import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
 import { MarketplacePool } from "@/components/dashboard/marketplace-pool"
 import { useCancelTaskConfirm } from "@/components/dashboard/project/cancel-task-confirm"
+import { useDuplicateTask } from "@/components/dashboard/project/duplicate-task-dialog"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
 import { ProgressRing } from "@/components/dashboard/project/project-progress"
 import ProjectKanban, {
@@ -360,6 +361,16 @@ export default function TasksView({
   })
   const setStatus = statusMove.setStatus
   const cancelTask = useCancelTaskConfirm((task) => setStatus(task, "Đã huỷ"))
+  // "Duplicate…" in a row's or card's menu: the copy lands in the list the way New Task's does.
+  const duplicate = useDuplicateTask({
+    canViewMoneyOf: (task) => canSeeMoney(access, task.clientId ?? undefined),
+    memberNameOf: (_task, userId) => {
+      const member = membersById.get(userId)
+      return member ? memberDisplayName(member) : null
+    },
+    onDuplicated: () => void loadTasks(),
+    onOpenTask: (taskId) => openTask(taskId),
+  })
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
@@ -724,6 +735,7 @@ export default function TasksView({
           onOpen={openTask}
           onSetStatus={setStatus}
           onCancel={cancelTask.ask}
+          onDuplicate={isWorkspaceAdmin ? duplicate.ask : undefined}
           onStart={(task) => void statusMove.start(task)}
           onSubmit={(task) => void statusMove.submit(task)}
           onAddTask={(column) => setAddToStage({ column })}
@@ -763,6 +775,7 @@ export default function TasksView({
             onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}
             onCancel={cancelTask.ask}
+            onDuplicate={isWorkspaceAdmin ? duplicate.ask : undefined}
             onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
             onSetDeadline={setDeadline}
             workspaceId={workspaceId}
@@ -811,6 +824,7 @@ export default function TasksView({
       {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
       {statusMove.dialog}
       {cancelTask.dialog}
+      {duplicate.dialog}
 
       {discussionOpen && (
         <DiscussionDock

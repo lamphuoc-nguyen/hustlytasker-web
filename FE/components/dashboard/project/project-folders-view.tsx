@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type DragEvent } from "react"
 import Link from "next/link"
-import { ChevronRight, ExternalLink, FolderInput, FolderOpen, FolderPlus, Pencil, Trash2 } from "lucide-react"
+import { ChevronRight, Copy, ExternalLink, FolderInput, FolderOpen, FolderPlus, Pencil, Trash2 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import type { ProjectFolderResponse, TaskListItemResponse, TaskMediaSummaryResponse } from "@/lib/api"
@@ -81,6 +81,8 @@ export interface ProjectFoldersViewProps {
   onDeleteFolder: (folder: ProjectFolderResponse) => Promise<void>
   onMoveTasks: (tasks: TaskListItemResponse[], folderId: string | null) => Promise<void>
   onCancel: (task: TaskListItemResponse) => void
+  /** "Duplicate…" in a tile's menu (the menu is only there for `canManage`, the same check as New Task). */
+  onDuplicate?: (task: TaskListItemResponse) => void
 }
 
 /**
@@ -348,6 +350,7 @@ function TaskTile({
   onOpenParent,
   onMoveTasks,
   onCancel,
+  onDuplicate,
 }: ProjectFoldersViewProps & {
   task: TaskListItemResponse
   /** "parent": several outputs — a collage that opens onto them. "media": one deliverable, its poster. */
@@ -453,6 +456,12 @@ function TaskTile({
             ))}
           </ContextMenuSubContent>
         </ContextMenuSub>
+        {onDuplicate && (
+          <ContextMenuItem onClick={() => onDuplicate(task)}>
+            <Copy aria-hidden="true" />
+            Duplicate…
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem variant="destructive" onClick={() => onCancel(task)}>
           <Trash2 />
