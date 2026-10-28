@@ -90,7 +90,7 @@ import { editTaskSelection, patchTaskSelection } from "@/lib/task-table-edit"
 import { assignTask, unassignTask } from "@/lib/api/tasks"
 import PricingCell from "@/components/dashboard/project/pricing-cell"
 import type { TaskPricing, TaskPricingFields } from "@/lib/task-pricing"
-import { DeadlineCell } from "@/components/dashboard/project/deadline-cell"
+import { DeadlineCell, deadlineLabel } from "@/components/dashboard/project/deadline-cell"
 import TaskOverdueBadge from "@/components/dashboard/task-overdue-badge"
 import { toast } from "@/components/ui/toast"
 import {
@@ -200,12 +200,10 @@ function shortDate(iso: string): string {
 export const WRAPPING_STATUS_CHIP =
   "h-auto min-h-6 rounded-[0.75rem] py-px whitespace-normal [&>span:last-child]:whitespace-normal [&>span:last-child]:wrap-anywhere"
 
-/** "Sep 22" — the Deadline cell's own format (deadline-cell.tsx), so the phone line and the column agree. */
-const dueFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
-
-/** "Due Sep 22", or "No deadline": a date always says what it is. */
+/** "Due Sep 22" (or "Due Sep 22, 18:00"), or "No deadline": the Deadline cell's own label, so the phone line and the column agree. */
 export function dueText(deadline: string | null | undefined): string {
-  return deadline ? `Due ${dueFormatter.format(new Date(deadline))}` : "No deadline"
+  const label = deadlineLabel(deadline)
+  return label ? `Due ${label}` : "No deadline"
 }
 
 /**
