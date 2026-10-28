@@ -1065,3 +1065,63 @@ describe("ProjectTaskList — D13 removed members keep their name, with the mark
     expect(row).toHaveTextContent("In progress · with Lan")
   })
 })
+
+describe("ProjectTaskList — Duplicate in the row's menus", () => {
+  const rowOf = (title: string) => screen.getByText(title).closest("[data-task-row]") as HTMLElement
+
+  it("puts Duplicate… in the ⋯ menu of a row whose folder lets the viewer create tasks", async () => {
+    const onDuplicate = vi.fn()
+    const onOpen = vi.fn()
+    render(<ProjectTaskList {...props({ onDuplicate, onOpen })} />)
+    fireEvent.click(screen.getByRole("button", { name: "More actions: t1" }))
+    const item = await screen.findByRole("menuitem", { name: "Duplicate…" })
+    expect(screen.getByRole("menuitem", { name: "Cancel task" })).toBeInTheDocument()
+    fireEvent.click(item)
+    expect(onDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: "t1" }))
+    // The button and its menu are not the row: nothing opened behind them.
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it("leaves Duplicate out for a viewer who can't create tasks there", async () => {
+    render(<ProjectTaskList {...props({ canManage: false, onDuplicate: vi.fn() })} />)
+    fireEvent.click(screen.getByRole("button", { name: "More actions: t1" }))
+    expect(await screen.findByRole("menuitem", { name: "Open" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Duplicate…" })).not.toBeInTheDocument()
+  })
+
+  it("takes each row's own folder access on Global View", async () => {
+    render(
+      <ProjectTaskList
+        {...props({
+          tasks: [task("mine", IN_PROGRESS), { ...task("theirs", IN_PROGRESS), workspaceId: "ws-2" }],
+          onDuplicate: vi.fn(),
+          taskContextOf: (row) => ({
+            canManage: row.workspaceId === "ws-1",
+            members: [],
+            moveActor: { isAdmin: row.workspaceId === "ws-1", userId: "me", editorsLocked: false },
+          }),
+        })}
+      />
+    )
+    fireEvent.click(screen.getByRole("button", { name: "More actions: theirs" }))
+    expect(await screen.findByRole("menuitem", { name: "Open" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Duplicate…" })).not.toBeInTheDocument()
+  })
+
+  it("opens the right-click menu on a row with Duplicate… in it", async () => {
+    const onDuplicate = vi.fn()
+    render(<ProjectTaskList {...props({ onDuplicate })} />)
+    fireEvent.contextMenu(rowOf("t2"))
+    await waitFor(() => expect(screen.getByRole("menu")).toBeInTheDocument())
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate…" }))
+    expect(onDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: "t2" }))
+  })
+
+  it("offers no Duplicate where the page gives no way to duplicate", async () => {
+    render(<ProjectTaskList {...props()} />)
+    fireEvent.contextMenu(rowOf("t1"))
+    await waitFor(() => expect(screen.getByRole("menu")).toBeInTheDocument())
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Duplicate…" })).not.toBeInTheDocument()
+  })
+})

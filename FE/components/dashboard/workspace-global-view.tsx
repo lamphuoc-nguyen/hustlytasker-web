@@ -35,6 +35,7 @@ import ProjectKanban, { ALL_CARD_FIELDS } from "@/components/dashboard/project/p
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
 import { useCancelTaskConfirm } from "@/components/dashboard/project/cancel-task-confirm"
+import { useDuplicateTask } from "@/components/dashboard/project/duplicate-task-dialog"
 import { useTaskListColumns } from "@/components/dashboard/project/use-task-list-columns"
 import { GLOBAL_VIEW_DEFAULT_COLUMNS } from "@/components/dashboard/project/task-list-defaults"
 import TaskFilterPopover, { EMPTY_TASK_FILTERS, matchesTaskFilters, taskFilterCount, type TaskFilters } from "@/components/dashboard/project/task-filter-popover"
@@ -210,6 +211,14 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
   const rowContext = (task: TaskListItemResponse) => ({ canManage: canManageTask(task),
     members: byFolder.get(task.workspaceId)?.members ?? [], moveActor: statusMove.actorOf(task),
     canViewMoney: canSeeMoney(byFolder.get(task.workspaceId)?.access, task.clientId ?? undefined) })
+  // "Duplicate…" for a row of a board the viewer manages (the row's `canManage`, as New Task's board list): the copy
+  // is made in the row's own board and the list is read again, as after New Task.
+  const duplicate = useDuplicateTask({ canViewMoneyOf: task => rowContext(task).canViewMoney ?? false,
+    memberNameOf: (task, userId) => {
+      const member = byFolder.get(task.workspaceId)?.members.find(candidate => candidate.userId === userId)
+      return member ? memberDisplayName(member) : null
+    },
+    onDuplicated: () => void reload(), onOpenTask: taskId => openTask(taskId) })
   const placeOf = (task: TaskListItemResponse) => {
     const context = byFolder.get(task.workspaceId)
     return taskPlace(context?.byId ?? new Map(), context?.foldersByClient ?? new Map(), task.clientId, task.projectFolderId)
@@ -302,9 +311,9 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
         </FolderScope>
       </section>)}
       {permittedContexts.length === 0 && <p className="text-sm text-muted-foreground">You do not have access to this view in any folder.</p>}
-    </div> : view === "kanban" ? <ProjectKanban projectNameOf={id => contexts.flatMap(context => [...context.byId.values()]).find(client => client.id === id)?.name ?? null} tasks={visibleTasks} membersById={membersById} media={media} unreadComments={unread} fields={ALL_CARD_FIELDS} density="comfortable" canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} onOpen={openTask} onSetStatus={statusMove.setStatus} onCancel={cancelTask.ask} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onAddTask={column => startCreating(column)} /> : <>
+    </div> : view === "kanban" ? <ProjectKanban projectNameOf={id => contexts.flatMap(context => [...context.byId.values()]).find(client => client.id === id)?.name ?? null} tasks={visibleTasks} membersById={membersById} media={media} unreadComments={unread} fields={ALL_CARD_FIELDS} density="comfortable" canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} onOpen={openTask} onSetStatus={statusMove.setStatus} onCancel={cancelTask.ask} onDuplicate={duplicate.ask} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onAddTask={column => startCreating(column)} /> : <>
       {selectedTasks.length > 0 && <ProjectBulkBar workspaceId={selectedTasks[0].workspaceId} tasks={selectedTasks} members={selectionMembers} currentUserId={user?.id} onDone={() => { setSelected(new Set()); void reload() }} onClear={() => setSelected(new Set())} />}
-      <ProjectTaskList workspaceId={null} tasks={visibleTasks} members={members} selectionMembers={selectionMembers} currentUserId={user?.id} media={media} unreadComments={unread} columns={columns} canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} folderNameOf={task => byFolder.get(task.workspaceId)?.folder.name ?? null} placeOf={placeOf} selected={selected} onSelectedChange={setSelected} onOpen={openTask} onOpenChat={openChat} onRename={(task, title) => patch(task, { title, version: task.version })} onSetStatus={statusMove.setStatus} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onSetAssignee={setAssignee} onCancel={cancelTask.ask} onSetPricing={(rows, pricing, fields) => saveTaskPricing(rows, pricing, fields, reload)} onSetDeadline={(task, deadline) => patch(task, { ...(deadline ? { deadline } : { clearDeadline: true }), version: task.version })} layoutKey={`hustly-global:${profileId}`} onReloadTasks={() => void reload()} onAddToGroup={creatable.length ? column => startCreating(column) : undefined} />
+      <ProjectTaskList workspaceId={null} tasks={visibleTasks} members={members} selectionMembers={selectionMembers} currentUserId={user?.id} media={media} unreadComments={unread} columns={columns} canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} folderNameOf={task => byFolder.get(task.workspaceId)?.folder.name ?? null} placeOf={placeOf} selected={selected} onSelectedChange={setSelected} onOpen={openTask} onOpenChat={openChat} onRename={(task, title) => patch(task, { title, version: task.version })} onSetStatus={statusMove.setStatus} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onSetAssignee={setAssignee} onCancel={cancelTask.ask} onDuplicate={duplicate.ask} onSetPricing={(rows, pricing, fields) => saveTaskPricing(rows, pricing, fields, reload)} onSetDeadline={(task, deadline) => patch(task, { ...(deadline ? { deadline } : { clearDeadline: true }), version: task.version })} layoutKey={`hustly-global:${profileId}`} onReloadTasks={() => void reload()} onAddToGroup={creatable.length ? column => startCreating(column) : undefined} />
     </>}
     <Dialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Create task</DialogTitle><DialogDescription>Choose the folder where these tasks belong.</DialogDescription></DialogHeader>
       <select aria-label="Folder for new tasks" className="h-10 rounded-lg border bg-background px-3 text-sm" value={createFolderId} onChange={event => setCreateFolderId(event.target.value)}><option value="">Choose a folder</option>{creatable.map(context => <option key={context.folder.id} value={context.folder.id}>{context.folder.name}</option>)}</select>
@@ -312,6 +321,7 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
     </DialogContent></Dialog>
     {statusMove.dialog}
     {cancelTask.dialog}
+    {duplicate.dialog}
     {discussionOpen && <DiscussionDock profileId={profileId} channelKey="global" projectName="Global" subtitle="Synced with Discussions" emptyHint="Talk to your agency." members={members} currentUserId={user?.id ?? null} tasks={tasks} onOpenTask={openTask} onClose={() => setDiscussionOpen(false)} onRead={() => {}} />}
   </div>
 }

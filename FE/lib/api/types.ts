@@ -744,6 +744,40 @@ export interface CreateTaskRequest {
   projectFolderId?: string;
 }
 
+/** What "Duplicate task" copies from the source; each key is one checkbox of the dialog. */
+export interface DuplicateTaskInclude {
+  notes: boolean;
+  /** The task's URL resources (raw footage, B-roll, references, script, …). */
+  links: boolean;
+  /** Uploaded files and library items attached as resources. */
+  files: boolean;
+  tags: boolean;
+  /** The property set and the custom column values. */
+  properties: boolean;
+  type: boolean;
+  deadline: boolean;
+  manager: boolean;
+  assignee: boolean;
+  /** Needs Money access over the project (else 1615 VIEW_NOT_PERMITTED). */
+  clientPrice: boolean;
+  /** Needs Money access over the project (else 1615 VIEW_NOT_PERMITTED). */
+  editorPay: boolean;
+  payrollPeriod: boolean;
+  /** A DOCUMENT task's document body. */
+  document: boolean;
+}
+
+/**
+ * `POST /api/v1/workspaces/{id}/tasks/{taskId}/duplicate` — a new task like the source, in its project, sub-folder and
+ * kind. Status, versions, comments, feedback, history, payments and a parent's subtasks are never copied. Absent
+ * `include` = everything but the assignee. One `idempotencyKey` per attempt: a retried send returns the same copy.
+ */
+export interface DuplicateTaskRequest {
+  title?: string;
+  include?: DuplicateTaskInclude;
+  idempotencyKey?: string;
+}
+
 /** `PATCH /api/v1/tasks/{taskId}/pricing` — the server converts `clientPrice` at its own rate. */
 export interface UpdateTaskPricingRequest {
   /** Omitted fields keep each task's stored value, including values hidden from the caller. */

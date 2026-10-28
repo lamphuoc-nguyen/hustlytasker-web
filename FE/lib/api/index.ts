@@ -126,6 +126,7 @@ export {
   // Tasks (/api/v1/workspaces/{id}/tasks, /api/v1/tasks)
   createTask,
   createTaskBatch,
+  duplicateTask,
   getTasks,
   getCancelledTasks,
   getTask,
@@ -601,6 +602,8 @@ export type {
   ProductLinkSource,
   TaskListItemResponse,
   CreateTaskRequest,
+  DuplicateTaskInclude,
+  DuplicateTaskRequest,
   CreateTaskBatchRow,
   CreateTaskBatchRequest,
   TaskBatchResultResponse,

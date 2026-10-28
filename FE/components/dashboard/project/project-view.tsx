@@ -136,6 +136,7 @@ import { ClientContactsSheet } from "@/components/dashboard/client-contacts/clie
 import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
 import { useCancelTaskConfirm } from "@/components/dashboard/project/cancel-task-confirm"
+import { useDuplicateTask } from "@/components/dashboard/project/duplicate-task-dialog"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { addTaskResource } from "@/lib/api/task-resources"
 import RawFilesPicker, { readRawLink } from "@/components/dashboard/project/raw-files-picker"
@@ -605,6 +606,16 @@ export default function ProjectView({
   })
   const setStatus = statusMove.setStatus
   const cancelTask = useCancelTaskConfirm((task) => setStatus(task, "Đã huỷ"))
+  // "Duplicate…" in a row's, card's or tile's menu: the copy lands in the list the way New Task's does.
+  const duplicate = useDuplicateTask({
+    canViewMoneyOf: (task) => canSeeMoney(access, task.clientId ?? undefined),
+    memberNameOf: (_task, userId) => {
+      const member = membersById.get(userId)
+      return member ? memberDisplayName(member) : null
+    },
+    onDuplicated: () => void loadTasks(),
+    onOpenTask: (taskId) => openTask(taskId),
+  })
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
@@ -1340,6 +1351,7 @@ export default function ProjectView({
             onDeleteFolder={removeFolder}
             onMoveTasks={moveToFolder}
             onCancel={cancelTask.ask}
+            onDuplicate={isWorkspaceAdmin ? duplicate.ask : undefined}
           />
         ) : view === "list" ? (
           <ProjectTaskList
@@ -1364,6 +1376,7 @@ export default function ProjectView({
             onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}
             onCancel={cancelTask.ask}
+            onDuplicate={isWorkspaceAdmin ? duplicate.ask : undefined}
             onSetRawFootage={setRawFootage}
             onPickRawFiles={(task, columnId, link) => setRawPicker({ task, columnId, link })}
             workspaceId={workspaceId}
@@ -1410,6 +1423,7 @@ export default function ProjectView({
             onOpen={openTask}
             onSetStatus={setStatus}
             onCancel={cancelTask.ask}
+            onDuplicate={isWorkspaceAdmin ? duplicate.ask : undefined}
             onStart={(task) => void statusMove.start(task)}
             onSubmit={(task) => void statusMove.submit(task)}
             onAddTask={(column) => void addTaskToColumn(column)}
@@ -1420,6 +1434,7 @@ export default function ProjectView({
       {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
       {statusMove.dialog}
       {cancelTask.dialog}
+      {duplicate.dialog}
 
       {workspaceId && (
         <ProjectBriefSheet
