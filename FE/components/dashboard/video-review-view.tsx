@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowUpDown,
   Captions,
@@ -398,6 +398,7 @@ export default function VideoReviewView({
   variant = "page",
   onClose,
   onOpenChat,
+  onContentLocked,
 }: {
   taskId: string
   /** VX-OUTPUTS-001 — which of the task's outputs to review; null opens its most recent upload. */
@@ -406,6 +407,8 @@ export default function VideoReviewView({
   variant?: "page" | "overlay"
   onClose?: () => void
   onOpenChat?: () => void
+  /** Start gate — a re-read of the task came back `contentLocked`: the opener shows the Start panel instead of this. */
+  onContentLocked?: (task: TaskResponse) => void
 }) {
   const overlay = variant === "overlay"
   const { user: currentUser } = useCurrentUser()
@@ -436,6 +439,10 @@ export default function VideoReviewView({
   const [task, setTask] = useState<TaskResponse | null>(null)
   const [taskError, setTaskError] = useState<string | null>(null)
   const taskLoading = task === null && taskError === null
+  // Start gate: the lock wins over whatever this screen already shows — handed up before the browser paints.
+  useLayoutEffect(() => {
+    if (task?.contentLocked) onContentLocked?.(task)
+  }, [task, onContentLocked])
 
   // `undefined` = not loaded yet; `null` = loaded, no video submitted.
   const [reviewAsset, setReviewAsset] = useState<TaskReviewAssetResponse | null | undefined>(undefined)

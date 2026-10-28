@@ -217,8 +217,23 @@ function parseApiJson(text: string): unknown {
 /** A scoped response invalidated the current access snapshot, including file downloads and financial reads. */
 export const ACCESS_DENIED_EVENT = "hustlytasker:access-denied";
 
+/**
+ * Start gate — a content request on a task answered 1550 (TASK_START_REQUIRED): its assignee must press Start first.
+ * `detail.taskId` is the task named in the path (null when the path names none). The open task view re-reads the task
+ * and shows its Start panel, rather than each panel showing its own error.
+ */
+export const TASK_START_REQUIRED_EVENT = "hustlytasker:task-start-required";
+
 function notifyAccessDenied(path: string, code?: number) {
-  if (code !== 1615 || typeof window === "undefined" || path.endsWith("/me/access")) return;
+  if (typeof window === "undefined") return;
+  if (code === 1550) {
+    const taskId = path.match(/\/tasks\/([^/?]+)/)?.[1] ?? null;
+    window.dispatchEvent(
+      new CustomEvent(TASK_START_REQUIRED_EVENT, { detail: { taskId: taskId ? decodeURIComponent(taskId) : null } }),
+    );
+    return;
+  }
+  if (code !== 1615 || path.endsWith("/me/access")) return;
   const workspaceId = path.match(/\/workspaces\/([^/?]+)/)?.[1] ?? null;
   window.dispatchEvent(new CustomEvent(ACCESS_DENIED_EVENT, { detail: { workspaceId } }));
 }

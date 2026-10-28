@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { ApiError, SESSION_EXPIRED_EVENT, apiFetch } from "./client"
+import { ACCESS_DENIED_EVENT, ApiError, SESSION_EXPIRED_EVENT, TASK_START_REQUIRED_EVENT, apiFetch } from "./client"
 
 /**
  * QA VQ-08 / VQ-09: since round 3 the server refuses an access token whose sign-in was logged out, and refuses to
@@ -169,5 +169,24 @@ describe("apiFetch when the refresh works", () => {
     expect(keyOf(0)).toBe("key-1")
     expect(keyOf(2)).toBe("key-1")
     expect(expiredEvents).toBe(0)
+  })
+})
+
+describe("apiFetch — start gate (1550)", () => {
+  it("signals the task named in the path when a content request answers 1550, and still throws", async () => {
+    serve({ "/api/v1/tasks/task%201/resources": [reply(403, { code: 1550, message: "Bấm Bắt đầu" })] })
+    const started = vi.fn()
+    const denied = vi.fn()
+    window.addEventListener(TASK_START_REQUIRED_EVENT, started)
+    window.addEventListener(ACCESS_DENIED_EVENT, denied)
+
+    await expect(apiFetch("/api/v1/tasks/task%201/resources")).rejects.toMatchObject({ status: 403, code: 1550 })
+    expect(started).toHaveBeenCalledOnce()
+    expect((started.mock.calls[0][0] as CustomEvent).detail).toEqual({ taskId: "task 1" })
+    // Not an access change: the open views keep their folder.
+    expect(denied).not.toHaveBeenCalled()
+
+    window.removeEventListener(TASK_START_REQUIRED_EVENT, started)
+    window.removeEventListener(ACCESS_DENIED_EVENT, denied)
   })
 })

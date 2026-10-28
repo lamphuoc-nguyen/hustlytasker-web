@@ -299,6 +299,9 @@ export function TaskResponsibility({
  * Status automation v2 adds, on its own: the overdue flag (the server's `overdue`), the guided Start / Submit for review
  * buttons (spec §10), the ⋮ menu's "Status history" (§14, staff only) and, on an Overdue task, the note that it isn't
  * counted in pending pay (§4/Q4) for its editor and the admins.
+ *
+ * Start gate: on a task the server sent locked (`contentLocked`) the bar keeps its name, status and Start, and drops
+ * what would open the task's content — Details, Chat, Version history and Status history — until it is started.
  */
 export default function TaskViewHeader({
   task,
@@ -389,6 +392,7 @@ export default function TaskViewHeader({
     callerCanSendToClient: turnFacts?.callerCanSendToClient,
   })
   const taskChanged = onTaskChanged ?? onRenamed
+  const locked = task?.contentLocked === true
   const isCancelled = !!task && CANCELLED.has(task.status)
   const [restoring, setRestoring] = useState(false)
   // AC26 — restored with its deadline already gone: offer a new one before the hourly check marks it Overdue.
@@ -531,19 +535,19 @@ export default function TaskViewHeader({
                 Rename
               </DropdownMenuItem>
             )}
-            {onOpenChat && (
+            {onOpenChat && !locked && (
               <DropdownMenuItem onClick={onOpenChat}>
                 <MessageSquare />
                 Chat
               </DropdownMenuItem>
             )}
-            {onVersionHistory && (
+            {onVersionHistory && !locked && (
               <DropdownMenuItem onClick={onVersionHistory}>
                 <History />
                 Version history
               </DropdownMenuItem>
             )}
-            {task && (
+            {task && !locked && (
               <DropdownMenuItem onClick={() => setHistoryOpen(true)}>
                 <ScrollText />
                 Status history
@@ -606,7 +610,7 @@ export default function TaskViewHeader({
           <TaskGuidedActions task={task} viewer={viewer} onChanged={taskChanged} />
           {status}
           {rightActions}
-          {task && (
+          {task && !locked && (
             // D10: the fields that aren't on this screen. The panel slides over the task view; it doesn't close it.
             <TaskDetailsButton
               taskId={task.id}

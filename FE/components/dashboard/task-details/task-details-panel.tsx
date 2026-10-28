@@ -24,6 +24,7 @@ import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { HelpTip } from "@/components/ui/help-tip"
 import { SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import StartTaskGate from "@/components/dashboard/task-view/start-task-gate"
 import {
   arrangeDetailFields,
   canEditDetail,
@@ -85,6 +86,9 @@ const REFRESH_FAILED = "Couldn't refresh the details."
  * D10 — the Notion-style Details sheet: the task's fields that aren't in the list's columns, only those with a value,
  * each edited (or read) with the list's own editor and the list's own rule. Rendered inside the button's `<Sheet>`;
  * its body (and every request) exists only while the sheet is open.
+ *
+ * Start gate: a task the server sent locked (`contentLocked`) shows the Start panel instead of its fields — from a list
+ * row, a board card or anywhere else the button sits. After Start the panel reads the task again.
  */
 export function TaskDetailsPanel(props: TaskDetailsPanelProps) {
   return (
@@ -128,6 +132,8 @@ function placeFields(data: DetailsData, previous: DetailPlacement | null, props:
 
 async function fetchDetails(taskId: string, workspaceId: string, brandOf: (clientId: number | null) => number | null) {
   const { data: task } = await getTask(taskId)
+  // Start gate: a locked task has no properties to read yet (its tags would answer 1550) — the panel shows Start.
+  if (task.contentLocked) return { task, tags: [], columns: [], values: new Map() } satisfies DetailsData
   const ws = task.workspaceId || workspaceId
   // Brand columns apply to every project under the brand, as in the list.
   const clientIds = [...new Set([task.clientId, brandOf(task.clientId)].filter((id): id is number => id != null))]
@@ -362,6 +368,23 @@ function DetailsBody({ taskId, workspaceId, title, context, shownElsewhere, vari
           </div>
         ))}
       </div>
+    )
+  } else if ("data" in loaded && loaded.data.task.contentLocked) {
+    const locked = loaded.data.task
+    body = (
+      <StartTaskGate
+        task={locked}
+        members={context.members}
+        currentUserId={context.currentUserId ?? null}
+        projectName={
+          where?.brand ? (where.project ? `${where.brand.name} › ${where.project.name}` : where.brand.name) : null
+        }
+        variant="panel"
+        onStarted={(started) => {
+          latest.current.onTaskSaved?.(started)
+          setAttempt((value) => value + 1)
+        }}
+      />
     )
   } else if ("error" in loaded) {
     body = (
