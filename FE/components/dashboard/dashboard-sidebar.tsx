@@ -203,7 +203,7 @@ export default function DashboardSidebar({ pages, account }: DashboardSidebarPro
     { key: "hq", label: "HQ", icon: Building, href: HQ_HREF, active: section === "hq", badge: pendingClientRequests },
     {
       key: "discussion",
-      label: "Discussion",
+      label: "Chat",
       icon: MessagesSquare,
       href: DISCUSSIONS_HREF,
       active: section === "discussion",
