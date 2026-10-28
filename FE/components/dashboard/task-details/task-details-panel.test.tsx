@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { TaskColumnsResponse, TaskResponse } from "@/lib/api"
-import { getTask, getTaskColumns, setTaskColumnValue } from "@/lib/api/tasks"
+import { getTask, getTaskColumns, setTaskColumnValue, startTask } from "@/lib/api/tasks"
 import { getTaskTags } from "@/lib/api/tags"
 import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
 import { Sheet } from "@/components/ui/sheet"
@@ -14,7 +14,9 @@ vi.mock("@/lib/api/tasks", async (load) => ({
   getTask: vi.fn(),
   getTaskColumns: vi.fn(),
   setTaskColumnValue: vi.fn(),
+  startTask: vi.fn(),
 }))
+vi.mock("@/components/ui/toast", () => ({ toast: { add: vi.fn() } }))
 vi.mock("@/lib/api/tags", () => ({
   getTaskTags: vi.fn(),
   getMyTags: vi.fn(async () => ({ data: [] })),
@@ -363,5 +365,45 @@ describe("toListItem — the row shape the panel's editors get", () => {
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Edit Notes" }))
     expect(await screen.findByRole("button", { name: "Save" })).toBeInTheDocument()
+  })
+
+  it("start gate: a locked task (a list row's Details) shows Start, not its properties, and reads nothing else", async () => {
+    const locked = {
+      ...baseTask, status: "Nhận task", type: null, resourceItems: [], fileLink: null, notesEn: null, propertySet: null,
+      contentLocked: true,
+    } as unknown as TaskResponse
+    serve(locked)
+    renderPanel()
+
+    const gate = await screen.findByRole("region", { name: "Start task" })
+    const dialog = panel()
+    expect(within(gate).getByText("Acme › Launch")).toBeInTheDocument()
+    expect(within(dialog).queryByRole("heading", { name: "Properties" })).not.toBeInTheDocument()
+    expect(within(dialog).queryByText("Task type")).not.toBeInTheDocument()
+    expect(getTaskTags).not.toHaveBeenCalled()
+    expect(getTaskColumns).not.toHaveBeenCalled()
+  })
+
+  it("start gate: Start opens the properties after reading the task again", async () => {
+    const locked = { ...baseTask, status: "Nhận task", contentLocked: true } as unknown as TaskResponse
+    serve(locked)
+    const started = { ...baseTask, contentLocked: false, version: 4 } as unknown as TaskResponse
+    vi.mocked(startTask).mockResolvedValue(ok(started))
+    const onTaskSaved = vi.fn()
+    const listsChanged = vi.fn()
+    window.addEventListener(TASKS_CHANGED_EVENT, listsChanged)
+    renderPanel({ onTaskSaved })
+
+    const gate = await screen.findByRole("region", { name: "Start task" })
+    vi.mocked(getTask).mockResolvedValue(ok(started))
+    fireEvent.click(within(gate).getByRole("button", { name: "Start" }))
+
+    await screen.findByRole("heading", { name: "Properties" })
+    expect(startTask).toHaveBeenCalledExactlyOnceWith("task-1", 3)
+    expect(onTaskSaved).toHaveBeenCalledWith(started)
+    expect(listsChanged).toHaveBeenCalled()
+    expect(getTask).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("region", { name: "Start task" })).not.toBeInTheDocument()
+    window.removeEventListener(TASKS_CHANGED_EVENT, listsChanged)
   })
 })

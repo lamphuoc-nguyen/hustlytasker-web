@@ -13,6 +13,8 @@ vi.mock("@/lib/hooks/use-active-workspace", () => ({
 vi.mock("@/components/dashboard/video-review-view", () => ({ default: () => <p>Video review</p> }))
 vi.mock("@/lib/hooks/use-client-tree", () => ({ ClientTreeProvider: ({ children }: { children: ReactNode }) => children }))
 vi.mock("@/components/dashboard/review/document-review-view", () => ({ default: () => <p>Document review</p> }))
+// The start gate's view reads the top bar's own data; these tests are about the source folder.
+vi.mock("@/components/dashboard/task-view/locked-task-view", () => ({ default: () => <p>Start task</p> }))
 const ok = <T,>(data: T) => ({ code: 200, message: "OK", data })
 beforeEach(() => {
   vi.resetAllMocks()

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Link from "next/link"
 import {
   ArrowUpDown,
@@ -122,6 +122,7 @@ export default function DocumentReviewView({
   variant = "page",
   onClose,
   onOpenChat,
+  onContentLocked,
 }: {
   taskId: string
   initialTask: TaskResponse
@@ -129,6 +130,8 @@ export default function DocumentReviewView({
   variant?: "page" | "overlay"
   onClose?: () => void
   onOpenChat?: () => void
+  /** Start gate — a re-read of the task came back `contentLocked`: the opener shows the Start panel instead of this. */
+  onContentLocked?: (task: TaskResponse) => void
 }) {
   const overlay = variant === "overlay"
   const { profile, workspaceId, workspaceRole, loading: workspaceLoading, error: workspaceError, reload: reloadWorkspace } =
@@ -139,6 +142,10 @@ export default function DocumentReviewView({
   const { byId: clientsById } = useClientTree()
 
   const [task, setTask] = useState<TaskResponse>(initialTask)
+  // Start gate: the lock wins over whatever this screen already shows — handed up before the browser paints.
+  useLayoutEffect(() => {
+    if (task.contentLocked) onContentLocked?.(task)
+  }, [task, onContentLocked])
   const [doc, setDoc] = useState<TaskDocumentResponse | null>(null)
   const canEdit = doc?.canEdit ?? false
 

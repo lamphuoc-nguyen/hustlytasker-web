@@ -60,6 +60,9 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1548: "This task is completed. Reopen it (change its status) before assigning or unassigning.",
   1549: "There is nothing to review yet. Upload a video (or save a version of the document) or add a delivery link, then submit for review. Raw footage and the delivery folder don't count.",
 
+  // Start gate (V102): a content request on a task its assignee hasn't started while the folder requires Start first
+  1550: "Press Start to open this task.",
+
   // Sending to the client
   1560: "This task was just sent to the client. Reload to see the client link.",
   1561: "This version hasn't been sent to the client yet. Use Approve & send before copying the link.",

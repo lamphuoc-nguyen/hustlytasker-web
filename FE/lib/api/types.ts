@@ -606,6 +606,13 @@ export interface TaskResponse {
   pendingPay?: boolean | null;
   overdue?: boolean;
   deadlinePassed?: boolean;
+  /**
+   * Start gate (V102) — the caller is this task's assignee, its folder has "Require Start before editors see a task" on,
+   * and the task isn't started yet: the server sent only the title, place, people, deadline and status, every content
+   * field is empty, and the task's content requests answer 1550. Pressing Start opens it. Absent = false (older servers,
+   * and everyone else).
+   */
+  contentLocked?: boolean;
 }
 
 /** Trimmed Task shape used by list endpoints. */
@@ -682,6 +689,8 @@ export interface TaskListItemResponse {
   pendingPay?: boolean | null;
   overdue?: boolean;
   deadlinePassed?: boolean;
+  /** Start gate — same meaning as TaskResponse.contentLocked: the row stays, its content fields come empty. */
+  contentLocked?: boolean;
 }
 
 /**
@@ -3200,6 +3209,11 @@ export interface WorkspaceSettingsResponse {
   markOverdueAndRemind: boolean;
   /** T4 — editors can't drag or use the status menu; the guided buttons still work. */
   lockStatusForEditors: boolean;
+  /**
+   * Start gate (V102) — an editor opens an assigned task but sees none of its content until they press Start. Owners,
+   * supervisors and the task's Manager are never gated. Absent from servers before V102: read as off.
+   */
+  requireStartToView?: boolean;
   /** T5 — master switch for the three idle reminders below. */
   remindWhenIdle: boolean;
   /** T5 · waiting for manager review (Submitted for review, Internal feedback fixed, Client feedback fixed). */
@@ -3254,6 +3268,8 @@ export interface UpdateWorkspaceSettingsRequest {
   moveOnClientChanges?: boolean;
   markOverdueAndRemind?: boolean;
   lockStatusForEditors?: boolean;
+  /** Start gate — "Require Start before editors see a task" (Team permissions, same rules as T4). */
+  requireStartToView?: boolean;
   remindWhenIdle?: boolean;
   idleManagerReviewEnabled?: boolean;
   idleManagerReviewDays?: number;
