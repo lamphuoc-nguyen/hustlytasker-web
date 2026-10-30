@@ -15,7 +15,7 @@ export const SUPPORT_PHONE: string = ""
  * HustlyTasker is sold by an individual (sole trader), not a company. Paddle accepts the brand for a sole trader but
  * prefers the legal name: put the owner's full name here and the Terms, Refund Policy and footer name them.
  */
-export const OPERATOR_LEGAL_NAME: string = ""
+export const OPERATOR_LEGAL_NAME: string = "Tran Bao Phuc"
 export const OPERATOR_COUNTRY = "Vietnam"
 
 /** "HustlyTasker is operated by <name>, an individual sole trader based in Vietnam" — without the name while it's empty. */
