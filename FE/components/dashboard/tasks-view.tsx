@@ -46,6 +46,7 @@ import {
   updateTask,
 } from "@/lib/api"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, UsageResponse } from "@/lib/api"
+import type { DeadlineWrite } from "@/lib/deadline"
 import { Button } from "@/components/ui/button"
 import { FormAlert } from "@/components/ui/form-alert"
 import { Switch } from "@/components/ui/switch"
@@ -82,6 +83,7 @@ import ProjectBulkBar from "@/components/dashboard/project/project-bulk-bar"
 import { useTaskStatusMove } from "@/components/dashboard/project/use-task-status-move"
 import { MarketplacePool } from "@/components/dashboard/marketplace-pool"
 import { useCancelTaskConfirm } from "@/components/dashboard/project/cancel-task-confirm"
+import { useDuplicateTask } from "@/components/dashboard/project/duplicate-task-dialog"
 import { createTasksFromFiles } from "@/components/dashboard/create-task/create-from-files"
 import { ProgressRing } from "@/components/dashboard/project/project-progress"
 import ProjectKanban, {
@@ -133,7 +135,7 @@ const ReportsView = dynamic(() => import("@/components/dashboard/reports/reports
 /**
  * Late, as the server says (spec v2 §9.6/§13): status Overdue, or past due while the agency's switch C3 is on — a
  * review-stage task keeps its status and only carries the flag. Never worked out from the date here: the server knows
- * C3, Vietnam time and the "date-only = end of day" rule.
+ * C3 and the "all day = end of that day in its own zone" rule.
  */
 const isOverdue = (task: TaskListItemResponse) => task.overdue === true
 
@@ -360,6 +362,16 @@ export default function TasksView({
   })
   const setStatus = statusMove.setStatus
   const cancelTask = useCancelTaskConfirm((task) => setStatus(task, "Đã huỷ"))
+  // "Duplicate…" in a row's or card's menu: the copy lands in the list the way New Task's does.
+  const duplicate = useDuplicateTask({
+    canViewMoneyOf: (task) => canSeeMoney(access, task.clientId ?? undefined),
+    memberNameOf: (_task, userId) => {
+      const member = membersById.get(userId)
+      return member ? memberDisplayName(member) : null
+    },
+    onDuplicated: () => void loadTasks(),
+    onOpenTask: (taskId) => openTask(taskId),
+  })
 
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
@@ -396,10 +408,10 @@ export default function TasksView({
     return saveTaskPricing(tasks, pricing, fields, loadTasks)
   }
 
-  /** Deadline from the list's calendar: an ISO date-time, or null to clear it. */
-  async function setDeadline(task: TaskListItemResponse, deadline: string | null) {
+  /** Deadline from the list's calendar: the request fields (lib/deadline.ts), or null to clear it. */
+  async function setDeadline(task: TaskListItemResponse, deadline: DeadlineWrite | null) {
     try {
-      await updateTask(task.id, deadline ? { deadline, version: task.version } : { clearDeadline: true, version: task.version })
+      await updateTask(task.id, deadline ? { ...deadline, version: task.version } : { clearDeadline: true, version: task.version })
       await loadTasks()
       return null
     } catch (err) {
@@ -724,6 +736,7 @@ export default function TasksView({
           onOpen={openTask}
           onSetStatus={setStatus}
           onCancel={cancelTask.ask}
+          onDuplicate={isWorkspaceAdmin ? duplicate.ask : undefined}
           onStart={(task) => void statusMove.start(task)}
           onSubmit={(task) => void statusMove.submit(task)}
           onAddTask={(column) => setAddToStage({ column })}
@@ -763,6 +776,7 @@ export default function TasksView({
             onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}
             onCancel={cancelTask.ask}
+            onDuplicate={isWorkspaceAdmin ? duplicate.ask : undefined}
             onSetPricing={isWorkspaceAdmin ? setPricing : undefined}
             onSetDeadline={setDeadline}
             workspaceId={workspaceId}
@@ -811,6 +825,7 @@ export default function TasksView({
       {/* "Send to the client?" — an admin's drop on Client Approval (or pick of Sent to client) is the real send. */}
       {statusMove.dialog}
       {cancelTask.dialog}
+      {duplicate.dialog}
 
       {discussionOpen && (
         <DiscussionDock

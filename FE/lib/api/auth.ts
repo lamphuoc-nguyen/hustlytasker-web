@@ -19,6 +19,7 @@ import type {
   ResetPasswordRequest,
   SignupRequest,
   UpdateMyProfileRequest,
+  UpdateMyTimeZoneRequest,
   UserPublicResponse,
   UserResponse,
   VerifyOtpData,
@@ -259,6 +260,19 @@ export async function updateMyProfile(
   return apiFetch<UserResponse>("/api/v1/users/me", {
     method: "PATCH",
     body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * V103 — set (or with `""` clear) only the signed-in user's time zone. The server merges it: nickname and phone are
+ * untouched because the body names neither. Never add other fields here.
+ */
+export async function updateMyTimeZone(
+  payload: UpdateMyTimeZoneRequest,
+): Promise<ApiResponse<UserResponse>> {
+  return apiFetch<UserResponse>("/api/v1/users/me", {
+    method: "PATCH",
+    body: JSON.stringify({ timeZone: payload.timeZone }),
   });
 }
 

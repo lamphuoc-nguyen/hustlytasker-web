@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core"
-import { ChevronDown, ChevronRight, Play, Plus, Send, Trash2 } from "lucide-react"
+import { ChevronDown, ChevronRight, Copy, Play, Plus, Send, Trash2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, TaskStatusChangeVia, TaskStatusValue } from "@/lib/api"
@@ -26,13 +26,7 @@ import {
   KanbanItemHandle,
   KanbanOverlay,
 } from "@/components/reui/kanban"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu"
+import { TaskContextMenu, TaskMoreMenu, type TaskMenuAction } from "@/components/dashboard/project/task-row-menu"
 import { toast } from "@/components/ui/toast"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
 import FeedbackBadge from "@/components/dashboard/feedback-badge"
@@ -49,6 +43,7 @@ import {
   useBoardTurnSettings,
   type TaskRowContext,
 } from "@/components/dashboard/project/project-task-list"
+import { hasDeadline } from "@/lib/deadline"
 
 export type BoardDensity = "comfortable" | "compact"
 export const BOARD_DENSITIES: readonly BoardDensity[] = ["comfortable", "compact"]
@@ -110,6 +105,11 @@ export interface ProjectKanbanProps extends CardContext {
   /** A drop sends `via: "DRAG"`; the page handles the send confirmation and errors. */
   onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue, via?: TaskStatusChangeVia) => void | Promise<void>
   onCancel: (task: TaskListItemResponse) => void
+  /**
+   * "Duplicate…" in a card's menus, for a card whose folder lets the viewer create tasks (its `canManage`, the same check
+   * as New Task). Without it no card offers it.
+   */
+  onDuplicate?: (task: TaskListItemResponse) => void
   /** The task's editor: guided Start (Assigned → In progress) in the card's menu. */
   onStart?: (task: TaskListItemResponse) => void
   /** The task's editor: guided Submit for review with the uploaded cut. */
@@ -144,6 +144,7 @@ export default function ProjectKanban({
   onOpen,
   onSetStatus,
   onCancel,
+  onDuplicate,
   onStart,
   onSubmit,
   onAddTask,
@@ -263,6 +264,7 @@ export default function ProjectKanban({
                         {...rowCardProps(task)}
                         onOpen={onOpen}
                         onCancel={onCancel}
+                        onDuplicate={onDuplicate}
                         onStart={guided.start ? onStart : undefined}
                         onSubmit={guided.submit ? onSubmit : undefined}
                       />
@@ -311,6 +313,7 @@ function BoardCard({
   overlay = false,
   onOpen,
   onCancel,
+  onDuplicate,
   onStart,
   onSubmit,
 }: CardContext & {
@@ -323,6 +326,7 @@ function BoardCard({
   overlay?: boolean
   onOpen?: (taskId: string) => void
   onCancel?: (task: TaskListItemResponse) => void
+  onDuplicate?: (task: TaskListItemResponse) => void
   onStart?: (task: TaskListItemResponse) => void
   onSubmit?: (task: TaskListItemResponse) => void
 }) {
@@ -345,16 +349,45 @@ function BoardCard({
   // counter. With several outputs the expand toggle below says how many; a single output needs no toggle.
   const meta = [
     show("type") && !comfortable ? task.type : null,
-    show("due") && task.deadline ? dueText(task.deadline) : null,
+    show("due") && hasDeadline(task) ? dueText(task) : null,
     show("version") && summary?.latestVersion ? `V${summary.latestVersion}` : null,
   ]
     .filter(Boolean)
     .join(" · ")
 
+  // The card's menu: right-click on the card, or its "⋯" button. The lifted copy while dragging has neither.
+  const menuActions: TaskMenuAction[] = overlay
+    ? []
+    : [
+        ...(onStart ? [{ id: "start", label: "Start", icon: <Play aria-hidden="true" />, onSelect: () => onStart(task) }] : []),
+        ...(onSubmit
+          ? [{
+              id: "submit",
+              label: "Submit for review",
+              icon: <Send aria-hidden="true" />,
+              // Nothing uploaded yet: the task view has the form to submit a link instead. A Document task submits from
+              // its own review screen, which saves the draft as a version first.
+              onSelect: () => (summary?.latestVersion && task.kind !== "DOCUMENT" ? onSubmit(task) : onOpen?.(task.id)),
+            }]
+          : []),
+        // `canManage` is the card's folder's "may create tasks here" — the same check as New Task.
+        ...(canManage && onDuplicate
+          ? [{ id: "duplicate", label: "Duplicate…", icon: <Copy aria-hidden="true" />, onSelect: () => onDuplicate(task) }]
+          : []),
+        ...(canManage && onCancel
+          ? [{ id: "cancel", label: "Cancel task", icon: <Trash2 />, onSelect: () => onCancel(task), destructive: true }]
+          : []),
+      ]
+
   const badges = (
     <div className="flex shrink-0 items-center gap-1">
       <CommentUnreadBadge count={unreadComments[task.id]} />
       {show("feedback") && <FeedbackBadge count={openFeedback} />}
+      <TaskMoreMenu
+        title={task.title}
+        actions={menuActions}
+        className="-my-1 md:opacity-0 md:group-focus-within/card:opacity-100 md:group-hover/card:opacity-100 md:focus-visible:opacity-100 md:data-[popup-open]:opacity-100"
+      />
     </div>
   )
 
@@ -398,7 +431,7 @@ function BoardCard({
             }
       }
       className={cn(
-        "flex flex-col rounded-lg border border-border bg-card text-left shadow-xs transition-colors",
+        "group/card flex flex-col rounded-lg border border-border bg-card text-left shadow-xs transition-colors",
         comfortable ? "gap-2.5 p-2" : "gap-1.5 p-2",
         !overlay && "cursor-pointer hover:border-ring",
         overlay && "rotate-1 shadow-lg"
@@ -501,38 +534,5 @@ function BoardCard({
     </div>
   )
 
-  const canCancel = canManage && !!onCancel
-  if (overlay || (!canCancel && !onStart && !onSubmit)) return card
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger>{card}</ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        {onStart && (
-          <ContextMenuItem onClick={() => onStart(task)}>
-            <Play aria-hidden="true" />
-            Start
-          </ContextMenuItem>
-        )}
-        {onSubmit && (
-          // Nothing uploaded yet: the task view has the form to submit a link instead. A Document task submits from its
-          // own review screen, which saves the draft as a version first.
-          <ContextMenuItem
-            onClick={() =>
-              summary?.latestVersion && task.kind !== "DOCUMENT" ? onSubmit(task) : onOpen?.(task.id)
-            }
-          >
-            <Send aria-hidden="true" />
-            Submit for review
-          </ContextMenuItem>
-        )}
-        {canCancel && (onStart || onSubmit) && <ContextMenuSeparator />}
-        {canCancel && (
-          <ContextMenuItem variant="destructive" onClick={() => onCancel?.(task)}>
-            <Trash2 />
-            Cancel task
-          </ContextMenuItem>
-        )}
-      </ContextMenuContent>
-    </ContextMenu>
-  )
+  return <TaskContextMenu actions={menuActions}>{card}</TaskContextMenu>
 }

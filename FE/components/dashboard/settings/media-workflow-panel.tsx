@@ -224,24 +224,41 @@ export default function MediaWorkflowPanel({
         </ul>
       </PolicyRow>
 
-      {onOpenTeamPermissions && (
-        <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="flex items-center gap-1.5">
-              <p className="text-sm font-semibold">Lock task status for editors</p>
-              <HelpTip
-                topic="Lock task status for editors"
-                content="Whether editors may move task statuses by hand is set in Team permissions."
-              />
+      {onOpenTeamPermissions &&
+        [
+          {
+            title: "Lock task status for editors",
+            help: "Whether editors may move task statuses by hand is set in Team permissions.",
+            on: saved.lockStatusForEditors,
+          },
+          {
+            // Start gate — mirrored like T4; it is changed in Team permissions only.
+            title: "Require Start before editors see a task",
+            help: "Whether editors must press Start before they see a task's content is set in Team permissions.",
+            on: saved.requireStartToView ?? false,
+          },
+        ].map((mirror) => (
+          <Card key={mirror.title} className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-semibold">{mirror.title}</p>
+                <HelpTip topic={mirror.title} content={mirror.help} />
+              </div>
+              <p className="text-xs text-muted-foreground">{mirror.on ? "On" : "Off"}</p>
             </div>
-            <p className="text-xs text-muted-foreground">{saved.lockStatusForEditors ? "On" : "Off"}</p>
-          </div>
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={onOpenTeamPermissions}>
-            Open Team permissions
-            <ArrowRight className="size-3.5" aria-hidden="true" />
-          </Button>
-        </Card>
-      )}
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              // Two of these sit together: the name says which setting each one is about.
+              aria-label={`Open Team permissions: ${mirror.title}`}
+              onClick={onOpenTeamPermissions}
+            >
+              Open Team permissions
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </Button>
+          </Card>
+        ))}
 
       {canEdit && (
         <div className="flex flex-wrap items-center justify-end gap-2">

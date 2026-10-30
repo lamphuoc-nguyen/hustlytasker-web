@@ -1,4 +1,5 @@
 import type { ApiResponse } from "./types";
+import { noteDeadlineApiCurrent } from "../deadline";
 
 export const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
@@ -122,6 +123,14 @@ export async function runWithAuthLock<T>(fn: () => Promise<T>): Promise<T> {
 let refreshInFlight: Promise<boolean> | null = null;
 
 /**
+ * When a refresh was last refused in this tab. A request sent before then got its 401 from the same dead session, so
+ * it ends the session at once instead of queueing its own refresh behind the Web Lock: a dashboard that loses its
+ * session has hundreds of requests in flight, and refreshing them one after another left the page on "Loading…" for
+ * minutes before the shell could send the user to /login. A request sent after the refusal (a new sign-in) tries again.
+ */
+let refreshRefusedAt = 0;
+
+/**
  * Renews the session after a 401. The backend rotates the refresh token on
  * every call and treats a second use of the old one as theft — it revokes
  * EVERY session of the user — so concurrent refreshes must collapse into one:
@@ -130,15 +139,21 @@ let refreshInFlight: Promise<boolean> | null = null;
  * after its request was sent, since the cookie jar is shared.
  */
 function refreshAccessToken(requestStartedAt: number): Promise<boolean> {
+  if (refreshRefusedAt > requestStartedAt) return Promise.resolve(false);
   if (!refreshInFlight) {
     refreshInFlight = withRefreshLock(async () => {
+      if (refreshRefusedAt > requestStartedAt) return false;
       if (readRefreshedAt() > requestStartedAt) return true;
       try {
         const response = await fetch(`${BASE_URL}/api/auth/refresh`, {
           method: "POST",
           credentials: "include",
         });
-        if (!response.ok) return false;
+        if (!response.ok) {
+          // Only a refusal ends the session for older requests; a server error or an outage may pass.
+          if (response.status === 401 || response.status === 403) refreshRefusedAt = Date.now();
+          return false;
+        }
         writeRefreshedAt(Date.now());
         return true;
       } catch {
@@ -190,9 +205,14 @@ const NAIVE_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
  * (the containers run `TZ=UTC`), and writes it without a zone — so `new Date("2026-09-29T18:11")` read it as the
  * viewer's local time and every "created"/"updated" label was off by the viewer's offset ("Updated 7 hours ago" for
  * something made a second earlier, in Vietnam). Fields named `...At` are those moments; they get their `Z` back.
- * Calendar values (`deadline`, `startDate`, `dueDate`) are dates, not moments, and are left alone.
+ * Calendar values (`startDate`, `dueDate`) are dates, not moments, and are left alone; so is `deadline`, which V103
+ * sends with its own `Z` and older servers as a Vietnam wall time (lib/deadline.ts reads both).
+ *
+ * It also notices the V103 deadline fields: any response naming `deadlineTimeZone` means the API takes the new deadline
+ * write forms (contract §6 rollout), and lib/deadline.ts switches to them.
  */
 function reviveServerMoment(key: string, value: unknown): unknown {
+  if (key === "deadlineTimeZone" || key === "desiredDeadlineTimeZone") noteDeadlineApiCurrent();
   return typeof value === "string" && key.endsWith("At") && NAIVE_DATE_TIME.test(value) ? `${value}Z` : value;
 }
 
@@ -203,8 +223,23 @@ function parseApiJson(text: string): unknown {
 /** A scoped response invalidated the current access snapshot, including file downloads and financial reads. */
 export const ACCESS_DENIED_EVENT = "hustlytasker:access-denied";
 
+/**
+ * Start gate — a content request on a task answered 1550 (TASK_START_REQUIRED): its assignee must press Start first.
+ * `detail.taskId` is the task named in the path (null when the path names none). The open task view re-reads the task
+ * and shows its Start panel, rather than each panel showing its own error.
+ */
+export const TASK_START_REQUIRED_EVENT = "hustlytasker:task-start-required";
+
 function notifyAccessDenied(path: string, code?: number) {
-  if (code !== 1615 || typeof window === "undefined" || path.endsWith("/me/access")) return;
+  if (typeof window === "undefined") return;
+  if (code === 1550) {
+    const taskId = path.match(/\/tasks\/([^/?]+)/)?.[1] ?? null;
+    window.dispatchEvent(
+      new CustomEvent(TASK_START_REQUIRED_EVENT, { detail: { taskId: taskId ? decodeURIComponent(taskId) : null } }),
+    );
+    return;
+  }
+  if (code !== 1615 || path.endsWith("/me/access")) return;
   const workspaceId = path.match(/\/workspaces\/([^/?]+)/)?.[1] ?? null;
   window.dispatchEvent(new CustomEvent(ACCESS_DENIED_EVENT, { detail: { workspaceId } }));
 }

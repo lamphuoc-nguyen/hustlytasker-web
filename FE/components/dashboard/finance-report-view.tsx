@@ -19,7 +19,6 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts"
 
 import { cn } from "@/lib/utils"
 import { formatUsd } from "@/lib/format-money"
-import { formatDateLabel } from "@/lib/format-invitation"
 import { TASK_STATUS_LABELS, isKnownTaskStatus } from "@/lib/constants/task"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
@@ -46,6 +45,7 @@ import {
   WorkspaceLoading,
 } from "@/components/dashboard/workspace-gate"
 import { ReportPeriodPicker, ReportScopeNote, useReportPeriod } from "@/components/dashboard/payroll/report-period"
+import { deadlineTime, formatDeadlineWith } from "@/lib/deadline"
 
 type Scope = "team" | "individual"
 type SortField = "name" | "deadline" | "revenue"
@@ -352,7 +352,8 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
             cmp = (a.jobPriceUSD ?? -1) - (b.jobPriceUSD ?? -1)
             break
           case "deadline":
-            cmp = (a.deadline ?? "").localeCompare(b.deadline ?? "")
+            // By the due moment (any API shape); no deadline first, as before.
+            cmp = (deadlineTime(a) ?? 0) - (deadlineTime(b) ?? 0)
             break
         }
         return sortDir === "asc" ? cmp : -cmp
@@ -544,7 +545,7 @@ export default function FinanceReportView({ headerAction }: { headerAction?: Rea
                         </td>
                         <td className="px-5 py-3 text-muted-foreground">{assigneeName(task)}</td>
                         <td className="px-5 py-3 text-muted-foreground">
-                          {task.deadline ? formatDateLabel(task.deadline) : "—"}
+                          {formatDeadlineWith(task, "en-US", { month: "short", day: "numeric", year: "numeric" }) ?? "—"}
                         </td>
                         <td className="px-5 py-3 text-foreground tabular-nums">
                           {task.jobPriceUSD != null ? formatUsd(task.jobPriceUSD) : "—"}

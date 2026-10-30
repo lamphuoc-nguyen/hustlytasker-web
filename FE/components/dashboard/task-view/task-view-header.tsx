@@ -62,7 +62,8 @@ import TaskStatusHistory from "@/components/dashboard/task-view/task-status-hist
 import { TaskTurnContext } from "@/components/dashboard/task-view/task-stage-select"
 import NewDeadlineDialog, { type DeadlineTask } from "@/components/dashboard/task-view/new-deadline-dialog"
 import { statusLabel } from "@/components/dashboard/task-view/status-history-format"
-import { formatDeadline, needsNewDeadline, showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import { deadlinePromptTask, needsNewDeadline, showsPendingPayNote } from "@/components/dashboard/task-view/task-flow-rules"
+import { formatDeadline, hasDeadline } from "@/lib/deadline"
 
 /** Both spellings the API can return for a cancelled task (the old one survives on legacy rows). */
 const CANCELLED = new Set(["Đã huỷ", "Đã hủy"])
@@ -260,9 +261,9 @@ export function TaskResponsibility({
     { key: "manager", node: person("manager", "Managed by", task.managerId, "No manager", removedManager) },
     {
       key: "due",
-      node: task.deadline ? (
+      node: hasDeadline(task) ? (
         <span>
-          Due <span className="font-medium text-foreground">{formatDeadline(task.deadline)}</span>
+          Due <span className="font-medium text-foreground">{formatDeadline(task, { zoneHint: true })}</span>
         </span>
       ) : (
         <span>No deadline</span>
@@ -299,6 +300,9 @@ export function TaskResponsibility({
  * Status automation v2 adds, on its own: the overdue flag (the server's `overdue`), the guided Start / Submit for review
  * buttons (spec §10), the ⋮ menu's "Status history" (§14, staff only) and, on an Overdue task, the note that it isn't
  * counted in pending pay (§4/Q4) for its editor and the admins.
+ *
+ * Start gate: on a task the server sent locked (`contentLocked`) the bar keeps its name, status and Start, and drops
+ * what would open the task's content — Details, Chat, Version history and Status history — until it is started.
  */
 export default function TaskViewHeader({
   task,
@@ -389,6 +393,7 @@ export default function TaskViewHeader({
     callerCanSendToClient: turnFacts?.callerCanSendToClient,
   })
   const taskChanged = onTaskChanged ?? onRenamed
+  const locked = task?.contentLocked === true
   const isCancelled = !!task && CANCELLED.has(task.status)
   const [restoring, setRestoring] = useState(false)
   // AC26 — restored with its deadline already gone: offer a new one before the hourly check marks it Overdue.
@@ -402,7 +407,7 @@ export default function TaskViewHeader({
       taskChanged(data)
       toast.add({ type: "success", title: "Task restored", description: `It's back as ${statusLabel(data.status)}.` })
       if (needsNewDeadline(data.deadlinePassed, data.status)) {
-        setDeadlinePrompt({ id: data.id, title: data.title, deadline: data.deadline, version: data.version })
+        setDeadlinePrompt(deadlinePromptTask(data))
       }
     } catch (err) {
       toast.add({ type: "error", title: "Couldn't restore the task", description: apiErrorMessage(err, "Please try again.") })
@@ -531,19 +536,19 @@ export default function TaskViewHeader({
                 Rename
               </DropdownMenuItem>
             )}
-            {onOpenChat && (
+            {onOpenChat && !locked && (
               <DropdownMenuItem onClick={onOpenChat}>
                 <MessageSquare />
                 Chat
               </DropdownMenuItem>
             )}
-            {onVersionHistory && (
+            {onVersionHistory && !locked && (
               <DropdownMenuItem onClick={onVersionHistory}>
                 <History />
                 Version history
               </DropdownMenuItem>
             )}
-            {task && (
+            {task && !locked && (
               <DropdownMenuItem onClick={() => setHistoryOpen(true)}>
                 <ScrollText />
                 Status history
@@ -606,7 +611,7 @@ export default function TaskViewHeader({
           <TaskGuidedActions task={task} viewer={viewer} onChanged={taskChanged} />
           {status}
           {rightActions}
-          {task && (
+          {task && !locked && (
             // D10: the fields that aren't on this screen. The panel slides over the task view; it doesn't close it.
             <TaskDetailsButton
               taskId={task.id}

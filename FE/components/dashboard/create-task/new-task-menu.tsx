@@ -5,6 +5,7 @@ import { ListPlus, Plus } from "lucide-react"
 
 import { bulkUpdateTaskStatus, createClient, getTask, setTaskTags } from "@/lib/api"
 import type { BulkTaskLinks, TaskKind } from "@/lib/api"
+import type { DeadlineWrite } from "@/lib/deadline"
 import { useClientTree } from "@/lib/hooks/use-client-tree"
 import { COLUMN_TITLES, type TaskColumn } from "@/lib/task-status"
 import { createdTaskStatus } from "@/lib/task-transition-rules"
@@ -67,8 +68,8 @@ export async function createTasksInScope(
     propertySet?: "FULL" | "MINIMAL" | string[]
     titles: string[]
     type?: string
-    /** "yyyy-MM-dd" (midnight) or a full "yyyy-MM-ddTHH:mm:ss". */
-    deadline?: string
+    /** The deadline's request fields (lib/deadline.ts `deadlinePayload`, the creator's zone); absent = none. */
+    deadline?: DeadlineWrite
     /** The picked Manager; absent = the creator (the server default). */
     managerId?: string
     /** Payroll period round C — an OPEN period; absent = the newest OPEN one (the server default), or none. */
@@ -79,10 +80,6 @@ export async function createTasksInScope(
 ): Promise<{ ids: string[]; warning?: string } | { error: string }> {
   const type = input.type ?? taskKindOption(input.kind).types[0]
   const deadline = input.deadline
-    ? input.deadline.includes("T")
-      ? input.deadline
-      : `${input.deadline}T00:00:00`
-    : undefined
   const extras = input.extras ?? {}
   let ids: string[]
   try {

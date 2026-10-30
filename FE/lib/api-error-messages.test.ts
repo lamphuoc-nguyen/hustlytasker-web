@@ -11,6 +11,7 @@ const LISTED_CODES = [
   1520,
   1530, 1531,
   ...range(1540, 1549), // 1549: nothing to review yet (QA S3B-003)
+  1550, // start gate: content of a task its assignee hasn't started yet
   ...range(1560, 1566),
   ...range(1580, 1592),
   1211, 1593, 1594, // money: void of an invoice with payments, payment on a void invoice, payroll row already paid
@@ -41,6 +42,10 @@ describe("apiErrorMessage", () => {
       // Vietnamese diacritics outside basic Latin — English copy has none.
       expect(API_ERROR_MESSAGES[code]).not.toMatch(/[À-ỹ]/)
     }
+  })
+
+  it("start gate: 1550 TASK_START_REQUIRED asks for Start", () => {
+    expect(apiErrorMessage(new ApiError(403, "Bấm Bắt đầu để mở task", 1550), "x")).toBe("Press Start to open this task.")
   })
 
   it("returns the fallback for an unknown code, never the backend message", () => {

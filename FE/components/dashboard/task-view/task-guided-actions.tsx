@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useContext, useId, useState } from "react"
 import { Play, Send } from "lucide-react"
 
 import { startTask, submitTask } from "@/lib/api"
@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { guidedActionsFor, type GuidedViewer } from "@/components/dashboard/task-view/task-flow-rules"
+import { TaskStartContext } from "@/components/dashboard/task-view/start-task-gate"
 
 /** What submitting does — behind the (?) next to the dialog's title. */
 const SUBMIT_HELP =
@@ -36,6 +37,9 @@ function isHttpUrl(value: string) {
  *
  * Lime follows `limeAction` (lib/next-step.ts): Start always, Submit for review on In progress and Revision only —
  * outline at Internal feedback fixed. Which buttons show is still `guidedActionsFor`, unchanged.
+ *
+ * Start gate: while the task's Start panel is on screen (a {@link TaskStartContext} for this task), Start here is that
+ * panel's Start — one request, one busy state, its error shown in the panel.
  */
 export default function TaskGuidedActions({
   task,
@@ -48,6 +52,7 @@ export default function TaskGuidedActions({
   onChanged: (task: TaskResponse) => void
 }) {
   const [busy, setBusy] = useState<"start" | "submit" | null>(null)
+  const gate = useContext(TaskStartContext)
   const [submitOpen, setSubmitOpen] = useState(false)
   const [link, setLink] = useState("")
   const [notes, setNotes] = useState("")
@@ -61,6 +66,8 @@ export default function TaskGuidedActions({
   const actions = guidedActionsFor(task, viewer)
   if (!task || (!actions.start && !actions.submit)) return null
   const current = task
+  const sharedStart = gate && gate.taskId === current.id ? gate : null
+  const starting = busy === "start" || !!sharedStart?.busy
   // PLAN §2.5 / WP1.C: one lime per view. Start is lime whenever it's offered (Assigned); Submit for review is lime on In
   // progress and Revision, and outline at Internal feedback fixed, where Approve & send is the decision (limeAction).
   const lime = limeAction({
@@ -118,10 +125,10 @@ export default function TaskGuidedActions({
       {actions.start && (
         <Button
           variant={lime === "start" ? "default" : "outline"}
-          disabled={busy !== null}
-          onClick={() => void start()}
+          disabled={busy !== null || starting}
+          onClick={() => (sharedStart ? sharedStart.start() : void start())}
         >
-          {busy === "start" ? <Spinner className="size-4" /> : <Play aria-hidden="true" />}
+          {starting ? <Spinner className="size-4" /> : <Play aria-hidden="true" />}
           <span>Start</span>
         </Button>
       )}

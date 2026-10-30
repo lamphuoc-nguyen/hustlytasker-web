@@ -62,6 +62,10 @@ import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { toast } from "@/components/ui/toast"
+import { formatDeadlineWith, hasDeadline } from "@/lib/deadline"
+
+/** "Sep 22, 2026" — the same style as formatDateLabel, the deadline in the viewer's zone (all day: its own date). */
+const DATE_LABEL_FORMAT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" }
 
 function StatTile({
   label,
@@ -807,7 +811,7 @@ function ClientDetailContent({
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-foreground">{task.title}</p>
                             <p className="text-xs text-muted-foreground">
-                              {task.deadline ? `Due ${formatDateLabel(task.deadline)}` : "No deadline"}
+                              {hasDeadline(task) ? `Due ${formatDeadlineWith(task, "en-US", DATE_LABEL_FORMAT)}` : "No deadline"}
                             </p>
                           </div>
                           {status && (

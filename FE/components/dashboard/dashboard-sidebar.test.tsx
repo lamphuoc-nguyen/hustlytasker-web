@@ -134,8 +134,8 @@ describe("Rail — Trash (D2: hidden becomes locked)", () => {
     }
     expect(document.querySelector('a[href="/dashboard/trash"]')).toBeNull()
     // Where an open Trash sits: under Files on the rail; before the account on the phone bar (after Browse).
-    expect(entryNames(rail)).toEqual(["Projects", "HQ", "Discussion", "Files", "Trash, locked"])
-    expect(entryNames(bar)).toEqual(["Projects", "HQ", "Discussion", "Files", "Browse", "Trash, locked"])
+    expect(entryNames(rail)).toEqual(["Projects", "HQ", "Chat", "Files", "Trash, locked"])
+    expect(entryNames(bar)).toEqual(["Projects", "HQ", "Chat", "Files", "Browse", "Trash, locked"])
     expect(rail.textContent).toMatch(/Trash, locked.*Account slot$/)
   })
 
@@ -145,8 +145,8 @@ describe("Rail — Trash (D2: hidden becomes locked)", () => {
     for (const nav of [bar, rail]) {
       expect(within(nav).getByRole("link", { name: "Trash" })).toHaveAttribute("href", "/dashboard/trash")
     }
-    expect(entryNames(rail)).toEqual(["Projects", "HQ", "Discussion", "Files", "Trash"])
-    expect(entryNames(bar)).toEqual(["Projects", "HQ", "Discussion", "Files", "Browse", "Trash"])
+    expect(entryNames(rail)).toEqual(["Projects", "HQ", "Chat", "Files", "Trash"])
+    expect(entryNames(bar)).toEqual(["Projects", "HQ", "Chat", "Files", "Browse", "Trash"])
     expect(document.querySelector('[data-slot="lock-badge"]')).toBeNull()
   })
 

@@ -65,6 +65,7 @@ import {
   WorkspaceLoading,
 } from "@/components/dashboard/workspace-gate"
 import { cn } from "@/lib/utils"
+import { formatDeadlineWith } from "@/lib/deadline"
 
 interface BoardTask {
   id: string
@@ -99,7 +100,7 @@ function bucketTasks(
       version: task.version,
       assignee: member ? memberDisplayName(member) : undefined,
       assigneeAvatar: member?.avatarUrl ?? undefined,
-      dueDate: task.deadline ? dueDateFormatter.format(new Date(task.deadline)) : undefined,
+      dueDate: formatDeadlineWith(task, "en-US", DUE_DATE_FORMAT) ?? undefined,
     })
   }
   return columns
@@ -109,11 +110,8 @@ function findColumnOf(columns: Record<string, BoardTask[]>, taskId: string): str
   return Object.entries(columns).find(([, tasks]) => tasks.some((t) => t.id === taskId))?.[0] ?? null
 }
 
-const dueDateFormatter = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-})
+/** "Sep 22, 2026" — in the viewer's zone; an all-day deadline as its own date (lib/deadline.ts). */
+const DUE_DATE_FORMAT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" }
 
 
 

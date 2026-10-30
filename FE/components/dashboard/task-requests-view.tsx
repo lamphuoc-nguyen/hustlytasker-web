@@ -69,6 +69,7 @@ import { toast } from "@/components/ui/toast"
 import { EmptyTaskRequestsIllustration } from "@/components/dashboard/empty-task-requests-illustration"
 import TaskRequestDetailSheet from "@/components/dashboard/task-request-detail-sheet"
 import { NoProfile, NoWorkspace, WorkspaceError, WorkspaceLoading } from "@/components/dashboard/workspace-gate"
+import { deadlineTime, desiredDeadlineFields, formatDeadlineWith, readDeadline } from "@/lib/deadline"
 
 const PAGE_SIZE = 100
 // Guards the fetch-all loop below against a misbehaving `last` flag.
@@ -134,16 +135,19 @@ async function fetchAllRequests(
   return all
 }
 
-function deadlineTone(iso: string): "overdue" | "soon" | "normal" {
-  const diffDays = (new Date(iso).getTime() - Date.now()) / DAY_MS
+function deadlineTone(due: Date): "overdue" | "soon" | "normal" {
+  const diffDays = (due.getTime() - Date.now()) / DAY_MS
   if (diffDays < 0) return "overdue"
   if (diffDays <= 2) return "soon"
   return "normal"
 }
 
-function DeadlineCell({ iso }: { iso: string | null }) {
-  if (!iso) return <span className="text-muted-foreground">No deadline</span>
-  const tone = deadlineTone(iso)
+/** The client's desired deadline: its day in the viewer's zone (a whole-day wish as its own date), and how close it is. */
+function DeadlineCell({ request }: { request: ClientRequestSummaryResponse }) {
+  const fields = desiredDeadlineFields(request)
+  const due = readDeadline(fields)
+  if (!due) return <span className="text-muted-foreground">No deadline</span>
+  const tone = deadlineTone(due.instant)
   return (
     <div className="flex flex-col">
       <span
@@ -155,7 +159,7 @@ function DeadlineCell({ iso }: { iso: string | null }) {
               : "text-foreground"
         )}
       >
-        {formatDateLabel(iso)}
+        {formatDeadlineWith(fields, "en-US", { month: "short", day: "numeric", year: "numeric" })}
       </span>
       {tone !== "normal" && (
         <span className="text-xs text-muted-foreground">
@@ -656,11 +660,11 @@ export default function TaskRequestsView() {
       {
         // Undated requests sort after every dated one.
         accessorFn: (row) =>
-          row.desiredDeadline ? new Date(row.desiredDeadline).getTime() : Number.MAX_SAFE_INTEGER,
+          deadlineTime(desiredDeadlineFields(row)) ?? Number.MAX_SAFE_INTEGER,
         id: "desiredDeadline",
         header: ({ column }) => <DataGridColumnHeader title="Desired deadline" column={column} />,
         cell: ({ row }: { row: TableRow<DataGridFeatures, RequestRow> }) => (
-          <DeadlineCell iso={row.original.desiredDeadline} />
+          <DeadlineCell request={row.original} />
         ),
         size: 140,
         meta: { skeleton: <Skeleton className="h-4 w-24" /> },

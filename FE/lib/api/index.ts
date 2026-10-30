@@ -34,6 +34,7 @@ export {
   getUserProfile,
   changePassword,
   updateMyProfile,
+  updateMyTimeZone,
   uploadAvatar,
   uploadPaymentQr,
 } from "./auth";
@@ -126,6 +127,7 @@ export {
   // Tasks (/api/v1/workspaces/{id}/tasks, /api/v1/tasks)
   createTask,
   createTaskBatch,
+  duplicateTask,
   getTasks,
   getCancelledTasks,
   getTask,
@@ -494,6 +496,7 @@ export type {
   UserRole,
   UserResponse,
   UpdateMyProfileRequest,
+  UpdateMyTimeZoneRequest,
   PresenceStatus,
   ImpersonatorInfo,
   UserPublicResponse,
@@ -602,6 +605,8 @@ export type {
   ProductLinkSource,
   TaskListItemResponse,
   CreateTaskRequest,
+  DuplicateTaskInclude,
+  DuplicateTaskRequest,
   CreateTaskBatchRow,
   CreateTaskBatchRequest,
   TaskBatchResultResponse,

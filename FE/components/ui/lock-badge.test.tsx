@@ -146,9 +146,9 @@ describe("WP2.C colours — contrast, light and dark", () => {
     expect(contrast(icon, paper)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it("matches the plan's figures: 6.25:1 light, 13.5:1 dark", () => {
+  it("matches the plan's figures: 6.25:1 light, 14.1:1 dark (dark card #131312 since 2026-10-27)", () => {
     expect(contrast(rgb("light", "primary-ink"), rgb("light", "card"))).toBeCloseTo(6.25, 0)
-    expect(contrast(rgb("dark", "primary"), rgb("dark", "card"))).toBeCloseTo(13.5, 0)
+    expect(contrast(rgb("dark", "primary"), rgb("dark", "card"))).toBeCloseTo(14.1, 0)
   })
 
   it.each(THEMES)("a locked entry's muted name is >= 4.5:1 on its card — %s", (theme) => {

@@ -28,6 +28,7 @@ import type {
   TaskMediaSummaryResponse,
   CreateTaskBatchRequest,
   CreateTaskRequest,
+  DuplicateTaskRequest,
   GetTasksParams,
   PageResponse,
   TaskBatchResultResponse,
@@ -58,6 +59,21 @@ export async function createTask(
 ): Promise<ApiResponse<TaskResponse>> {
   return apiFetch<TaskResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/**
+ * "Duplicate task": a new task like `taskId`, in the same project, sub-folder and kind. Needs the same right as creating
+ * a task there; copying a price or pay needs Money access too (1615).
+ */
+export async function duplicateTask(
+  workspaceId: string,
+  taskId: string,
+  payload: DuplicateTaskRequest,
+): Promise<ApiResponse<TaskResponse>> {
+  return apiFetch<TaskResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/${encodeURIComponent(taskId)}/duplicate`,
     { method: "POST", body: JSON.stringify(payload) },
   );
 }

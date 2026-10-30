@@ -2,12 +2,13 @@
  * Formatting helpers shared by the portal's four sections.
  *
  * Timestamps arrive as Java `LocalDateTime` (`2026-08-27T10:15:30`) — no zone,
- * which `new Date()` reads as local time. That matches how the rest of the app
- * already treats these, so a deadline reads the same in the portal as it does
- * on the task board.
+ * which `new Date()` reads as local time (`…At` moments get their `Z` back in
+ * lib/api/client.ts). Deadlines are moments read through lib/deadline.ts
+ * (`formatPortalDeadline`), so one reads the same here as on the task board.
  */
 
 import { currencyCodeOf, formatInvoiceMoney, formatVnd, isDongCurrency } from "@/lib/currency"
+import { formatDeadlineWith, type DeadlineSource } from "@/lib/deadline"
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -27,6 +28,14 @@ export function formatPortalDate(iso: string | null | undefined): string | null 
   if (!iso) return null
   const date = new Date(iso)
   return Number.isNaN(date.getTime()) ? null : DATE_FORMATTER.format(date)
+}
+
+/**
+ * "29 Oct 2026" — a deadline (task or desired) in the portal's date style: an all-day one as its own date, a timed one on
+ * its day in the viewer's zone (lib/deadline.ts). Null without one.
+ */
+export function formatPortalDeadline(source: DeadlineSource): string | null {
+  return formatDeadlineWith(source, "en-GB", { day: "numeric", month: "short", year: "numeric" })
 }
 
 export function formatPortalDateTime(iso: string | null | undefined): string | null {

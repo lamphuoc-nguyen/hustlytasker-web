@@ -23,7 +23,7 @@ import {
 import { StatusChip, statusChipStyle, statusChipText } from "@/components/ui/status-chip"
 import { toast } from "@/components/ui/toast"
 import NewDeadlineDialog, { type DeadlineTask } from "@/components/dashboard/task-view/new-deadline-dialog"
-import { STATUS_OVERDUE, needsNewDeadline } from "@/components/dashboard/task-view/task-flow-rules"
+import { STATUS_OVERDUE, deadlinePromptTask, needsNewDeadline } from "@/components/dashboard/task-view/task-flow-rules"
 
 /** Why a stage can't be picked here — the review screen's own actions move a task into it. Printed under the stage. */
 export const LOCKED_HINT: Partial<Record<TaskColumn, string>> = {
@@ -105,7 +105,7 @@ export default function TaskStageSelect({
       const { data } = await updateTaskStatus(task.id, { status, version: task.version })
       onChanged()
       if (needsNewDeadline(data.deadlinePassed, data.status)) {
-        setDeadlinePrompt({ id: data.id, title: data.title, deadline: data.deadline, version: data.version })
+        setDeadlinePrompt(deadlinePromptTask(data))
       }
     } catch (err) {
       toast.add({

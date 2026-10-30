@@ -173,6 +173,7 @@ export const WORKSPACE_SETTING_NAMES: Readonly<Record<string, string>> = {
   reopenAfterClientFeedback: "Reopen after new feedback",
   autoSubmitRevisedVersions: "Submit revised versions automatically",
   lockStatusForEditors: "Lock task status for editors",
+  requireStartToView: "Require Start before editors see a task",
   remindWhenIdle: "Remind when a task sits still",
   idleManagerReviewEnabled: "Reminder · Waiting for manager review",
   idleManagerReviewDays: "Reminder · Waiting for manager review, days",

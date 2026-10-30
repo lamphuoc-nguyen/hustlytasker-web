@@ -220,3 +220,19 @@ describe("Media & workflow — explanations wait behind a (?)", () => {
     expect(screen.getByText(`Needs "${C2}" to be on.`)).toBeVisible()
   })
 })
+
+describe("Media & workflow — the editor rules kept in Team permissions", () => {
+  it("mirrors T4 and the start gate read-only, each with its own way to Team permissions", async () => {
+    const open = vi.fn()
+    vi.mocked(getWorkspaceSettings).mockResolvedValue(ok(settings({ requireStartToView: true } as Partial<WorkspaceSettingsResponse>)))
+    render(<MediaWorkflowPanel workspaceId="ws-1" canEdit onOpenTeamPermissions={open} />)
+    await screen.findByText(C1, { selector: "label" })
+
+    const t4 = screen.getByRole("button", { name: "Open Team permissions: Lock task status for editors" })
+    const gate = screen.getByRole("button", { name: "Open Team permissions: Require Start before editors see a task" })
+    expect(t4.closest('[data-slot="card"]')).toHaveTextContent("Off")
+    expect(gate.closest('[data-slot="card"]')).toHaveTextContent("On")
+    fireEvent.click(gate)
+    expect(open).toHaveBeenCalledOnce()
+  })
+})

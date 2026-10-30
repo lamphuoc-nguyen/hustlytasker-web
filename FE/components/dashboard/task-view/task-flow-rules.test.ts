@@ -2,15 +2,9 @@ import { describe, expect, it } from "vitest"
 
 import {
   deadlinePromptAfterMove,
-  deadlineValue,
-  formatDeadline,
   guidedActionsFor,
-  isFutureVietnamDeadline,
   needsNewDeadline,
   showsPendingPayNote,
-  splitDeadline,
-  suggestedNewDeadline,
-  vietnamNow,
   type GuidedTaskInput,
 } from "@/components/dashboard/task-view/task-flow-rules"
 
@@ -104,6 +98,25 @@ describe("deadlinePromptAfterMove (AC26 from the board and the list)", () => {
     })
   })
 
+  it("carries how the deadline was set (V103), so the prompt reads it in the manager's zone", () => {
+    const v103 = {
+      ...moved,
+      deadline: "2026-10-01T11:00:00Z",
+      deadlineAllDay: false,
+      deadlineTimeZone: "Asia/Ho_Chi_Minh",
+      deadlineDate: "2026-10-01",
+    }
+    expect(deadlinePromptAfterMove(v103, true)).toEqual({
+      id: "t1",
+      title: "Teaser",
+      deadline: "2026-10-01T11:00:00Z",
+      deadlineAllDay: false,
+      deadlineTimeZone: "Asia/Ho_Chi_Minh",
+      deadlineDate: "2026-10-01",
+      version: 8,
+    })
+  })
+
   it("never asks an editor — the deadline is not theirs to change", () => {
     expect(deadlinePromptAfterMove(moved, false)).toBeNull()
   })
@@ -124,41 +137,5 @@ describe("showsPendingPayNote", () => {
     expect(showsPendingPayNote(overdue, OTHER_EDITOR)).toBe(false)
     expect(showsPendingPayNote({ status: "Đang thực hiện", assigneeId: "u-editor" }, EDITOR)).toBe(false)
     expect(showsPendingPayNote(null, ADMIN)).toBe(false)
-  })
-})
-
-describe("Vietnam time helpers", () => {
-  // 2026-10-08 17:30 UTC = 2026-10-09 00:30 in Vietnam.
-  const now = new Date("2026-10-08T17:30:00Z")
-
-  it("reads now in Vietnam", () => {
-    expect(vietnamNow(now)).toEqual({ date: "2026-10-09", time: "00:30" })
-  })
-
-  it("builds the stored deadline value", () => {
-    expect(deadlineValue("2026-10-10", "18:00")).toBe("2026-10-10T18:00:00")
-    expect(deadlineValue("2026-10-10", "")).toBe("2026-10-10T00:00:00")
-  })
-
-  it("tells a future deadline from a past one, 00:00 meaning the whole day", () => {
-    expect(isFutureVietnamDeadline("2026-10-09", "09:00", now)).toBe(true)
-    expect(isFutureVietnamDeadline("2026-10-09", "00:15", now)).toBe(false)
-    expect(isFutureVietnamDeadline("2026-10-09", "00:00", now)).toBe(true)
-    expect(isFutureVietnamDeadline("2026-10-08", "23:00", now)).toBe(false)
-    expect(isFutureVietnamDeadline("", "10:00", now)).toBe(false)
-  })
-
-  it("splits and writes a stored deadline", () => {
-    expect(splitDeadline("2026-10-10T18:00:00")).toEqual({ date: "2026-10-10", time: "18:00" })
-    expect(splitDeadline(null)).toBeNull()
-    expect(formatDeadline("2026-10-10T18:00:00")).toBe("10 Oct 2026, 18:00")
-    expect(formatDeadline("2026-10-10T00:00:00")).toBe("10 Oct 2026")
-    expect(formatDeadline(null)).toBe("No deadline")
-  })
-
-  it("suggests tomorrow at the old time of day", () => {
-    expect(suggestedNewDeadline("2026-10-01T15:30:00", now)).toEqual({ date: "2026-10-10", time: "15:30" })
-    expect(suggestedNewDeadline("2026-10-01T00:00:00", now)).toEqual({ date: "2026-10-10", time: "18:00" })
-    expect(suggestedNewDeadline(null, new Date("2026-12-31T05:00:00Z"))).toEqual({ date: "2027-01-01", time: "18:00" })
   })
 })

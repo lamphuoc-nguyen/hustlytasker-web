@@ -28,7 +28,7 @@ import type { PortalTask } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { portalPeriodName, usePortal } from "@/lib/hooks/use-portal"
 import { PORTAL_STATUS_LABELS, PORTAL_STATUS_STYLES } from "@/lib/constants/portal"
-import { formatPortalDate, formatPortalDateTime } from "@/lib/portal-format"
+import { formatPortalDeadline, formatPortalDateTime } from "@/lib/portal-format"
 import { decodePortalText } from "@/lib/portal-text"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
@@ -401,7 +401,7 @@ function ActionCard({ task, onDone, primary }: { task: PortalTask; onDone: () =>
   const [changesOpen, setChangesOpen] = useState(false)
   const titleId = useId()
 
-  const deadline = formatPortalDate(task.deadline)
+  const deadline = formatPortalDeadline(task)
   const periodName = portalPeriodName(periods, task.payrollPeriodId)
   const version = deliveredVersionTag(task)
 
@@ -580,7 +580,7 @@ function TaskRow({
 }) {
   const { periods } = usePortal()
   const [rateOpen, setRateOpen] = useState(false)
-  const deadline = formatPortalDate(task.deadline)
+  const deadline = formatPortalDeadline(task)
   const periodName = portalPeriodName(periods, task.payrollPeriodId)
   // WP3.G (CO-23): `clientReviewedAt` dates portal decisions only — a send or a review-link decision clears it — while the
   // portal note is never cleared. So the note is the open request's only while the work is at Changes requested with

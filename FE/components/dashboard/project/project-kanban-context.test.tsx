@@ -160,3 +160,35 @@ describe("Board cards (WP1.B)", () => {
     expect(screen.queryByLabelText("Add a task to Supervisor Approval")).not.toBeInTheDocument()
   })
 })
+
+describe("Board cards — Duplicate", () => {
+  const card = (id: string, workspaceId: string) =>
+    ({ id, title: id, workspaceId, status: "Đang thực hiện", assigneeId: null, type: "Short form", kind: "MEDIA", createdAt: "2026-10-01T00:00:00Z" }) as TaskListItemResponse
+
+  function board(onDuplicate = vi.fn(), onOpen = vi.fn()) {
+    render(
+      <ProjectKanban tasks={[card("Admin card", "admin-folder"), card("Reader card", "reader-folder")]} membersById={new Map()} media={{}}
+        unreadComments={{}} projectNameOf={() => null} density="compact" fields={[]} canManage onOpen={onOpen} onSetStatus={vi.fn()}
+        onCancel={vi.fn()} onDuplicate={onDuplicate} onAddTask={vi.fn()}
+        taskContextOf={row => ({ canManage: row.workspaceId === "admin-folder", members: [], moveActor: { isAdmin: row.workspaceId === "admin-folder", userId: "viewer", editorsLocked: true } })} />
+    )
+    return { onDuplicate, onOpen }
+  }
+
+  it("offers Duplicate… in a creator's card menu (⋯ and right-click), without opening the card", async () => {
+    const { onDuplicate, onOpen } = board()
+    fireEvent.click(screen.getByRole("button", { name: "More actions: Admin card" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate…" }))
+    expect(onDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: "Admin card" }))
+    expect(onOpen).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+    fireEvent.contextMenu(screen.getByText("Admin card"))
+    expect(await screen.findByRole("menuitem", { name: "Duplicate…" })).toBeInTheDocument()
+  })
+
+  it("gives a reader's card no menu at all", () => {
+    board()
+    expect(screen.queryByRole("button", { name: "More actions: Reader card" })).not.toBeInTheDocument()
+    expect(screen.getByText("Reader card").closest('[data-slot="context-menu-trigger"]')).toBeNull()
+  })
+})

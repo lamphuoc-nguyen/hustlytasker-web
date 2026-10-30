@@ -17,9 +17,23 @@ import { toast } from "@/components/ui/toast"
 type Policies = Pick<
   WorkspaceSettingsResponse,
   "extendedEditorPermissions" | "supervisorReviewEveryRound" | "lockStatusForEditors"
->
+> & { requireStartToView: boolean }
 
-const POLICY_KEYS: (keyof Policies)[] = ["extendedEditorPermissions", "supervisorReviewEveryRound", "lockStatusForEditors"]
+const POLICY_KEYS: (keyof Policies)[] = [
+  "extendedEditorPermissions",
+  "supervisorReviewEveryRound",
+  "lockStatusForEditors",
+  "requireStartToView",
+]
+
+/** What "Require Start before editors see a task" does — behind its (?). */
+export const REQUIRE_START_HELP =
+  "An editor opens an assigned task, but its brief, links, pay, properties and files stay hidden until they press Start. Owners, supervisors and the task's manager are never blocked."
+
+/** The loaded settings with the start gate read as off when the server doesn't send it yet (before V102). */
+function withPolicyDefaults(data: WorkspaceSettingsResponse): WorkspaceSettingsResponse & Policies {
+  return { ...data, requireStartToView: data.requireStartToView ?? false }
+}
 
 /**
  * Agency settings → Team permissions (VX-R01): who may put work in front of the client, whether revisions go back
@@ -32,9 +46,12 @@ const POLICY_KEYS: (keyof Policies)[] = ["extendedEditorPermissions", "superviso
  *
  * <p>Status automation v2 (spec 7.3) — T4 "Lock task status for editors" lives here, next to the other rules about what
  * editors may do. Off until an admin turns it on.
+ *
+ * <p>Start gate — "Require Start before editors see a task" (`requireStartToView`) sits next to T4 and saves the same
+ * way; it is a separate switch (T4 only locks status moves). Off until an admin turns it on.
  */
 export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspaceId: string; canEdit: boolean }) {
-  const [saved, setSaved] = useState<WorkspaceSettingsResponse | null>(null)
+  const [saved, setSaved] = useState<(WorkspaceSettingsResponse & Policies) | null>(null)
   const [draft, setDraft] = useState<Policies | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -44,8 +61,8 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
     getWorkspaceSettings(workspaceId)
       .then(({ data }) => {
         if (cancelled) return
-        setSaved(data)
-        setDraft(data)
+        setSaved(withPolicyDefaults(data))
+        setDraft(withPolicyDefaults(data))
       })
       .catch((err) => {
         if (!cancelled) setLoadError(apiErrorMessage(err, "Couldn't load the team permissions."))
@@ -69,8 +86,8 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
       const changes: UpdateWorkspaceSettingsRequest = {}
       for (const k of POLICY_KEYS) if (draft[k] !== saved[k]) changes[k] = draft[k]
       const { data } = await updateWorkspaceSettings(workspaceId, changes)
-      setSaved(data)
-      setDraft(data)
+      setSaved(withPolicyDefaults(data))
+      setDraft(withPolicyDefaults(data))
       toast.add({ type: "success", title: "Team permissions saved" })
     } catch (err) {
       toast.add({
@@ -117,6 +134,13 @@ export default function TeamPermissionsPanel({ workspaceId, canEdit }: { workspa
         checked={draft.lockStatusForEditors}
         disabled={!canEdit || saving}
         onChange={(on) => setDraft({ ...draft, lockStatusForEditors: on })}
+      />
+      <PolicyRow
+        title="Require Start before editors see a task"
+        description={REQUIRE_START_HELP}
+        checked={draft.requireStartToView}
+        disabled={!canEdit || saving}
+        onChange={(on) => setDraft({ ...draft, requireStartToView: on })}
       />
       <PolicyRow
         title="Require two-factor authentication"
