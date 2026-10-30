@@ -17,9 +17,9 @@ import {
   Network,
   Cloud,
   Send,
-  Bot,
-  Gauge,
-  Search,
+  Video,
+  CreditCard,
+  Link2,
   ListChecks,
   CircleCheckBig,
   Archive,
@@ -38,13 +38,12 @@ import {
 import Navbar from "@/components/layout/navbar";
 import Footer from "@/components/layout/footer";
 import { Button } from "@/components/ui/button";
+import { PRIVACY_EMAIL, SUPPORT_EMAIL } from "@/lib/support";
 
 /* ─────────────────────────────────────────────
    Content config
 ───────────────────────────────────────────── */
-const LAST_UPDATED = "08/05/2026";
-const PRIVACY_EMAIL = "privacy@hustlytasker.xyz";
-const SUPPORT_EMAIL = "support@hustlytasker.xyz";
+const LAST_UPDATED = "28/10/2026";
 const PRIVACY_PATH = "/legal/privacy";
 
 interface SectionDef {
@@ -71,7 +70,12 @@ const DATA_GROUPS = [
   {
     icon: UserRound,
     label: "Account information",
-    items: ["Email, display name, password (hashed)", "Phone number (optional)", "Avatar (if you upload one)"],
+    items: [
+      "Email, display name, password (hashed)",
+      "Phone number (optional)",
+      "Avatar (if you upload one)",
+      "Billing: your plan, payments and Paddle customer ID — card details are entered with Paddle and never reach us",
+    ],
   },
   {
     icon: FileText,
@@ -110,12 +114,12 @@ const COOKIES = [
 ];
 
 const VENDORS = [
-  { icon: Cloud, name: "Vercel", role: "Hosting (US, EU)" },
-  { icon: Database, name: "Neon", role: "PostgreSQL database (US)" },
+  { icon: Server, name: "DigitalOcean", role: "Application hosting and database (Singapore)" },
+  { icon: Cloud, name: "Cloudflare R2", role: "File and image storage" },
+  { icon: Video, name: "Mux", role: "Video processing and playback for reviews" },
+  { icon: CreditCard, name: "Paddle", role: "Payments, invoices and sales tax — Merchant of Record for our orders" },
   { icon: Send, name: "Resend", role: "Transactional email delivery" },
-  { icon: Bot, name: "Vercel BotID", role: "Signup bot protection (passive detection)" },
-  { icon: Gauge, name: "Upstash Redis", role: "Rate limiting" },
-  { icon: Search, name: "Have I Been Pwned", role: "Password leak checks (k-anonymity, password never sent)" },
+  { icon: Link2, name: "Google, Dropbox", role: "Sign in with Google and folder connections, only if you connect them" },
 ];
 
 const PDPL_RIGHTS = [

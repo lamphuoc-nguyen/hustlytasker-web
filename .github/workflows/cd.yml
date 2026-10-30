@@ -11,6 +11,11 @@ name: CD
 on:
   push:
     branches: [main]
+    # Chỉ khi đổi thứ nằm trong image (FE/, trừ tài liệu) hoặc chính file này — merge chỉ sửa docs/AGENTS.md... không deploy.
+    paths:
+      - "FE/**"
+      - "!FE/**/*.md"
+      - ".github/workflows/cd.yml"
   workflow_dispatch:
     inputs:
       tag:

@@ -138,6 +138,9 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1270: "Your agency's plan is in its grace period, so changes are paused. Renew the plan to make changes again.",
   1271: "Your agency's plan is locked. Renew it to use this again.",
   1272: "Your agency's plan doesn't include this feature.",
+  // Plans & Billing: Resume (take back a cancellation) and buying again while a cancellation is pending
+  1635: "There's no cancellation to undo — the plan is already active, or its paid period has ended.",
+  1636: "Your plan is set to end with this period. Use Resume plan to keep it instead of buying it again.",
   // Video review R1: creating in a place — a task in a project subfolder (V08), a brand in a brand folder (V07)
   1363: "That sub project no longer exists. Reload the project and try again.",
   1366: "That sub project belongs to another project. Open the project the task is in.",

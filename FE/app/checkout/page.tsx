@@ -89,8 +89,11 @@ function CheckoutContent() {
 }
 
 /**
- * The page PADDLE_CHECKOUT_URL points at. The backend's checkout call returns
+ * The page PADDLE_CHECKOUT_URL and Paddle's "default payment link" point at. The backend's checkout call returns
  * this URL plus `?_ptxn=txn_…`; Paddle.js takes it from there.
+ *
+ * Public on purpose (outside the dashboard, which sends a signed-out visitor to /login): Paddle also emails customers
+ * `_ptxn` links to this page — e.g. to update a card while a renewal is past due — and they may not be signed in.
  */
 export default function PaddleCheckoutPage() {
   return (

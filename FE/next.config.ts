@@ -30,6 +30,18 @@ const NOTIFICATION_LINK_REDIRECTS = [
   { source: "/discussions", destination: "/dashboard/discussions", permanent: false },
 ];
 
+/**
+ * Paddle's pages moved out of the dashboard so a signed-out customer can reach them. The old checkout path stays valid
+ * (PADDLE_CHECKOUT_URL and Paddle's default payment link may still point at it; the `_ptxn` query string is kept), and
+ * the /legal/* spellings of the legal pages land on the real ones.
+ */
+const PUBLIC_PAGE_REDIRECTS = [
+  { source: "/dashboard/settings/billing/checkout", destination: "/checkout", permanent: false },
+  { source: "/legal/terms", destination: "/terms", permanent: false },
+  { source: "/legal/refund", destination: "/refund", permanent: false },
+  { source: "/privacy", destination: "/legal/privacy", permanent: false },
+];
+
 const nextConfig: NextConfig = {
   // Self-contained server (.next/standalone) for the Docker image: `node server.js`, no node_modules install at runtime.
   output: "standalone",
@@ -39,7 +51,7 @@ const nextConfig: NextConfig = {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
   async redirects() {
-    return NOTIFICATION_LINK_REDIRECTS;
+    return [...NOTIFICATION_LINK_REDIRECTS, ...PUBLIC_PAGE_REDIRECTS];
   },
 };
 
