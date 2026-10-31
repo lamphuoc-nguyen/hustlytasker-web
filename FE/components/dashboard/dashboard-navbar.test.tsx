@@ -93,7 +93,7 @@ function givenWorkspace({
 function renderNavbar() {
   return render(
     <TooltipProvider>
-      <DashboardNavbar workspaceName="Tháng 9/2026" />
+      <DashboardNavbar workspaceName="Tháng 9/2026" whatsNewHintHidden />
     </TooltipProvider>
   )
 }

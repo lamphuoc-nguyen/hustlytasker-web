@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 
 import { canManageWorkspace, hasFullAccess } from "@/lib/access"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { useWelcome } from "@/lib/hooks/use-welcome"
 import { useTimeZoneSync } from "@/lib/hooks/use-time-zone-sync"
 import { usePresence } from "@/lib/hooks/use-presence"
 import { ActiveWorkspaceProvider, useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
@@ -21,6 +22,7 @@ import AccountMenu, { useMenuPages } from "@/components/dashboard/account-menu"
 import CreateWorkspaceDialog from "@/components/dashboard/create-workspace-dialog"
 import CreateProfileDialog from "@/components/dashboard/create-profile-dialog"
 import ImpersonateDialog from "@/components/dashboard/impersonate-dialog"
+import WelcomeDialog from "@/components/dashboard/welcome-dialog"
 import ImpersonationBanner from "@/components/dashboard/impersonation-banner"
 import { IDENTITY_CHANGED_KEY } from "@/lib/identity-events"
 import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
@@ -72,6 +74,7 @@ function DashboardShellContent({
   // D2 (WP3.B): one decision per page for every menu that lists it — the account menu, the rail and the Browse sheet —
   // from the same inputs as HQ's tiles.
   const pages = useMenuPages({ user, userLoading: loading })
+  const welcome = useWelcome(user)
 
   useRealtimeNotifications()
   // V103: the account's time zone follows this browser's (deadline notices, e-mails and exports are written in it).
@@ -176,6 +179,7 @@ function DashboardShellContent({
             workspaceName={activeWorkspace?.name ?? null}
             workspacesLoading={workspacesLoading}
             onCreateWorkspace={() => setCreateProfileOpen(true)}
+            whatsNewHintHidden={loading || welcome.pending}
           />
         }
         overlays={
@@ -201,6 +205,7 @@ function DashboardShellContent({
             <TaskViewOverlay />
             {/* Task chats docked in the corner, Messenger-style — above the task view so one opened there stays. */}
             <ChatDock />
+            <WelcomeDialog open={welcome.pending} onFinish={welcome.finish} />
           </>
         }
       >

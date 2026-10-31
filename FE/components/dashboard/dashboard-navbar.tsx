@@ -29,7 +29,7 @@ import AppNavbar, { NavbarSearch } from "@/components/shell/app-navbar"
 import NavSearchDialog from "@/components/dashboard/nav-search-dialog"
 import { GettingStartedChip } from "@/components/dashboard/getting-started-card"
 import NotificationLogDialog from "@/components/dashboard/notification-log-dialog"
-import WhatsNewPopover from "@/components/dashboard/whats-new-popover"
+import WhatsNewPanel from "@/components/dashboard/whats-new-panel"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -45,6 +45,8 @@ interface DashboardNavbarProps {
   workspaceName: string | null
   workspacesLoading?: boolean
   onCreateWorkspace?: () => void
+  /** The pointer to What's New waits while the first-login welcome is up. */
+  whatsNewHintHidden?: boolean
 }
 
 /**
@@ -56,6 +58,7 @@ interface DashboardNavbarProps {
 export default function DashboardNavbar({
   workspacesLoading = false,
   onCreateWorkspace,
+  whatsNewHintHidden = false,
 }: DashboardNavbarProps) {
   const pathname = usePathname()
   const { byId, brandFolders } = useClientTree()
@@ -166,7 +169,7 @@ export default function DashboardNavbar({
             markAllRead={markAllRead}
           />
 
-          <WhatsNewPopover />
+          <WhatsNewPanel hintHidden={whatsNewHintHidden} />
           {/* The same people see the same logs as before (board managers), now behind one button. */}
           {isManager && (
             <LogsMenu
