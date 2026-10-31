@@ -407,7 +407,9 @@ describe("Salary route (D2)", () => {
     state.error = null
     state.workspaceId = null
     rerender(<SalaryRoute />)
-    expect(screen.getByText("You're not in any folder of Velox Studio yet.")).toBeInTheDocument()
+    expect(
+      screen.getByText("You don't have a folder in Velox Studio yet. A folder appears here when a task in it is assigned to you.")
+    ).toBeInTheDocument()
     expectNoAgencyWideRead()
     expect(getMyPendingPay).not.toHaveBeenCalled()
   })

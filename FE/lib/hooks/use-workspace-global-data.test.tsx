@@ -4,6 +4,7 @@ import { getClients, getCommentUnreadCounts, getMyAccess, getProfileMembers, get
 import { ACCESS_DENIED_EVENT } from "@/lib/api/client"
 import { getAllProfileTasks } from "@/lib/api/profile-tasks"
 import { getProfileFolders, type ProfileFolder } from "@/lib/api/profile-folders"
+import { notifyTaskAssigneeSet } from "@/lib/task-events"
 import { commonFolderMembers, useWorkspaceGlobalData, type GlobalFolderContext } from "./use-workspace-global-data"
 
 vi.mock("@/lib/api", () => ({ getClients: vi.fn(), getCommentUnreadCounts: vi.fn(), getMyAccess: vi.fn(), getProfileMembers: vi.fn(), getProjectFolders: vi.fn(), getTaskMediaSummary: vi.fn(), getWorkspaceMembers: vi.fn(), getWorkspaceSettings: vi.fn() }))
@@ -34,6 +35,19 @@ it("combines accessible month folders and enriches each task only in its source 
   expect(getTaskMediaSummary).toHaveBeenCalledWith("oct", ["oct-task"])
   expect(getTaskMediaSummary).toHaveBeenCalledWith("sep", ["sep-task"])
   expect(getMyAccess).not.toHaveBeenCalledWith("private")
+})
+it("reads again when a task goes to someone a folder's roster doesn't hold, so their name shows", async () => {
+  vi.mocked(getWorkspaceMembers).mockImplementation(async id => ok(id === "oct" ? [{ id: "m", userId: "lan", workspaceId: "oct", role: "MEMBER", joinedAt: "" }] : []))
+  const { result } = renderHook(() => useWorkspaceGlobalData("team"))
+  await waitFor(() => expect(result.current.tasks).toHaveLength(2))
+  expect(getAllProfileTasks).toHaveBeenCalledTimes(1)
+
+  act(() => notifyTaskAssigneeSet("oct", "lan"))
+  act(() => notifyTaskAssigneeSet("elsewhere", "minh"))
+  expect(getAllProfileTasks).toHaveBeenCalledTimes(1)
+
+  act(() => notifyTaskAssigneeSet("oct", "minh"))
+  await waitFor(() => expect(getAllProfileTasks).toHaveBeenCalledTimes(2))
 })
 it("clears data on access refusal without an infinite retry loop", async () => {
   const { result } = renderHook(() => useWorkspaceGlobalData("team"))

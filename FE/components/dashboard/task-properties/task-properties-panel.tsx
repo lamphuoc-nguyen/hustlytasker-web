@@ -78,7 +78,7 @@ function TaskProperties({ task, canEdit, canCreatePeriod, members, currentUserId
     }
     if (key === "MANAGER") return <TaskManagerField task={task} members={members} canEdit={canEdit && !busy} currentUserId={currentUserId} onTaskSaved={onTaskSaved} />
     if (key === "PERIOD") return <TaskPeriodField task={task} canEdit={canEdit && !busy} canCreatePeriod={canCreatePeriod} onTaskSaved={onTaskSaved} />
-    if (key === "ASSIGNEE") return canEdit ? <AssigneePicker members={members} value={task.assigneeId} currentUserId={currentUserId}
+    if (key === "ASSIGNEE") return canEdit ? <AssigneePicker members={members} agencyFolderId={task.workspaceId} value={task.assigneeId} currentUserId={currentUserId}
       onValueChange={id => void save(async () => (await (id ? assignTask(task.id, { assigneeId: id, version: task.version }) : unassignTask(task.id, task.version))).data)} />
       : <span>{members.find(m => m.userId === task.assigneeId) ? memberDisplayName(members.find(m => m.userId === task.assigneeId)!) : "—"}</span>
     if (key === "DEADLINE") return <DeadlineCell value={task} canEdit={canEdit && !busy} onSave={deadline => save(async () => (await updateTask(task.id, { ...(deadline ?? { clearDeadline: true }), version: task.version })).data)} />

@@ -194,6 +194,7 @@ export default function ProjectBulkBar({
       <div className={cn("w-44", busy && "pointer-events-none opacity-50")} aria-disabled={busy || undefined}>
         <AssigneePicker
           members={members}
+          agencyFolderId={singleWorkspaceId}
           value={null}
           placeholder="Assign to..."
           onValueChange={(assigneeId) =>

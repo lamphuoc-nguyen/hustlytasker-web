@@ -14,18 +14,28 @@ import { useMyInvitations } from "@/lib/hooks/use-my-invitations"
 
 export default function MyInvitationsView() {
   const router = useRouter()
-  const { switchToWorkspace } = useActiveWorkspace()
+  const { joinTeam, switchToWorkspace } = useActiveWorkspace()
   const { invitations, loading, error, respondingId, accept, decline } = useMyInvitations()
 
   async function handleAccept(invitationId: string) {
     const result = await accept(invitationId)
     if (!result) return
-    toast.add({
-      type: "success",
-      title: "Invitation accepted",
-      description: `You've joined ${result.workspaceName}.`,
-    })
-    await switchToWorkspace(result.workspaceId)
+    if (result.workspaceId) {
+      toast.add({
+        type: "success",
+        title: "Invitation accepted",
+        description: `You've joined ${result.workspaceName}.`,
+      })
+      await switchToWorkspace(result.workspaceId)
+    } else if (result.profileId) {
+      // An agency invitation gives no folder: one appears once a task in it is assigned to them.
+      toast.add({
+        type: "success",
+        title: `You've joined ${result.profileName ?? "the agency"}`,
+        description: "Tasks assigned to you will appear here.",
+      })
+      await joinTeam(result.profileId)
+    }
     router.push("/dashboard")
   }
 
@@ -73,8 +83,8 @@ export default function MyInvitationsView() {
                   </span>
                   <div className="flex flex-col gap-0.5">
                     <span className="text-sm font-medium text-foreground">
-                      {invitation.workspaceName
-                        ? `Join ${invitation.workspaceName} as ${formatRole(invitation.role)}`
+                      {invitation.workspaceName || invitation.profileName
+                        ? `Join ${invitation.workspaceName ?? invitation.profileName} as ${formatRole(invitation.role)}`
                         : `Invitation to join as ${formatRole(invitation.role)}`}
                     </span>
                     {/*
@@ -82,9 +92,13 @@ export default function MyInvitationsView() {
                       expiry alone, under a header still naming the reader's OWN agency — so the accept/decline it
                       asks for had to be made without knowing which organisation it is for.
                     */}
-                    {(invitation.profileName || invitation.invitedByName) && (
+                    {((invitation.workspaceName && invitation.profileName) || invitation.invitedByName) && (
                       <span className="text-xs text-muted-foreground">
-                        {[invitation.profileName, invitation.invitedByName && `invited by ${invitation.invitedByName}`]
+                        {[
+                          // An agency invitation has the agency's name in the line above.
+                          invitation.workspaceName && invitation.profileName,
+                          invitation.invitedByName && `invited by ${invitation.invitedByName}`,
+                        ]
                           .filter(Boolean)
                           .join(" · ")}
                       </span>

@@ -1,21 +1,31 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Check, Copy, Inbox, KeyRound, UserMinus, UserPlus } from "lucide-react"
+import { Ban, Check, Copy, Inbox, KeyRound, UserMinus, UserPlus } from "lucide-react"
 
 import { getInitials } from "@/lib/utils"
-import { formatDateLabel } from "@/lib/format-invitation"
+import { formatDateLabel, formatExpiry } from "@/lib/format-invitation"
 import {
   ApiError,
   approveCrossTeamRequest,
+  getAgencyInvitations,
   getPendingCrossTeamRequests,
   getProfileMembers,
   getProfileWorkspaces,
   rejectCrossTeamRequest,
   removeCrossTeamAccess,
   requestCrossTeamAccess,
+  revokeAgencyInvitation,
 } from "@/lib/api"
-import type { ProfileAccessRequestResponse, ProfileMemberResponse, ProfileResponse, ProfileRole } from "@/lib/api"
+import type {
+  ProfileAccessRequestResponse,
+  ProfileMemberResponse,
+  ProfileResponse,
+  ProfileRole,
+  WorkspaceInvitationResponse,
+} from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
+import InviteDialog from "@/components/dashboard/invite-dialog"
 import { toast } from "@/components/ui/toast"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -64,6 +74,16 @@ function personName(person: { displayName: string | null; username: string | nul
   return person.displayName || person.username || "Unknown user"
 }
 
+function inviteeName(invitation: WorkspaceInvitationResponse): string {
+  return invitation.invitedUserDisplayName || invitation.invitedUsername || invitation.invitedUserEmail || "Unknown user"
+}
+
+/** "Expires in 3 days", or "Expired" for a pending invitation nobody has marked yet. */
+function inviteExpiry(invitation: WorkspaceInvitationResponse): string {
+  const { label, urgency } = formatExpiry("PENDING", invitation.expiresAt, null)
+  return urgency === "expired" || urgency === "today" ? label : `Expires ${label.toLowerCase()}`
+}
+
 interface TeamAccessPanelProps {
   profile: ProfileResponse
   /** OWNER/ADMIN of this team — sees its ID, pending requests and who has access. */
@@ -77,6 +97,8 @@ interface TeamAccessPanelProps {
 export default function TeamAccessPanel({ profile, canManage, canRequest, currentUserId }: TeamAccessPanelProps) {
   const [requests, setRequests] = useState<ProfileAccessRequestResponse[]>([])
   const [members, setMembers] = useState<ProfileMemberResponse[]>([])
+  const [invitations, setInvitations] = useState<WorkspaceInvitationResponse[]>([])
+  const [revokingId, setRevokingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(canManage)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -89,15 +111,22 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
   /** The latest unpaid-pay check asked for — an earlier one that answers later is dropped. */
   const removalCheckSeq = useRef(0)
   const [copied, setCopied] = useState(false)
+  const canInvite = profile.canInviteToAgency === true
 
   useEffect(() => {
     if (!canManage) return
     let cancelled = false
-    Promise.all([getPendingCrossTeamRequests(profile.id), getProfileMembers(profile.id)])
-      .then(([pending, roster]) => {
+    Promise.all([
+      getPendingCrossTeamRequests(profile.id),
+      getProfileMembers(profile.id),
+      // The list below the roster: when it can't be read, everything else here still works.
+      canInvite ? getAgencyInvitations(profile.id, "PENDING").catch(() => null) : null,
+    ])
+      .then(([pending, roster, pendingInvitations]) => {
         if (cancelled) return
         setRequests(pending.data)
         setMembers(roster.data)
+        setInvitations(pendingInvitations?.data ?? [])
         setLoadError(null)
       })
       .catch((err) => {
@@ -109,7 +138,7 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
     return () => {
       cancelled = true
     }
-  }, [canManage, profile.id, reloadKey])
+  }, [canManage, canInvite, profile.id, reloadKey])
 
   const sortedMembers = useMemo(
     () =>
@@ -198,6 +227,23 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
     }
   }
 
+  async function handleRevoke(invitation: WorkspaceInvitationResponse) {
+    setRevokingId(invitation.id)
+    try {
+      await revokeAgencyInvitation(profile.id, invitation.id)
+      setInvitations((prev) => prev.filter((i) => i.id !== invitation.id))
+      toast.add({ type: "success", title: `Invitation to ${inviteeName(invitation)} revoked` })
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Couldn't revoke the invitation",
+        description: apiErrorMessage(err, "Please try again."),
+      })
+    } finally {
+      setRevokingId(null)
+    }
+  }
+
   // Mirrors the backend: nobody removes someone ranked above them. Removing yourself is left out on purpose.
   function canRemove(member: ProfileMemberResponse): boolean {
     if (member.userId === currentUserId) return false
@@ -216,7 +262,7 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
               </h2>
               <HelpTip
                 topic="Agency ID"
-                content={`Someone who runs another agency can use this ID to request access to ${profile.name}. Approved people join as users — they still need a folder invite to see any tasks.`}
+                content={`Someone who runs another agency can use this ID to request access to ${profile.name}. Approved people join as users. They see a folder once a task in it is assigned to them, or once they're invited to it.`}
               />
             </div>
             <div className="flex items-center gap-2">
@@ -301,6 +347,11 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
                     topic="People with access"
                     content={`Everyone in ${profile.name}. Removing someone also removes them from every folder in it.`}
                   />
+                  {canInvite && (
+                    <div className="ml-auto">
+                      <InviteDialog agency={profile} onInvited={() => setReloadKey((k) => k + 1)} />
+                    </div>
+                  )}
                 </div>
                 {loading ? (
                   <p className="px-5 py-8 text-center text-sm text-muted-foreground">Loading…</p>
@@ -378,6 +429,48 @@ export default function TeamAccessPanel({ profile, canManage, canRequest, curren
                   </div>
                 )}
               </Card>
+
+              {invitations.length > 0 && (
+                <Card className="overflow-hidden p-0">
+                  <div className="flex items-center gap-1.5 border-b border-border px-5 py-3">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      Pending invitations
+                      <Badge variant="secondary">{invitations.length}</Badge>
+                    </h2>
+                    <HelpTip
+                      topic="Pending invitations"
+                      content={`People invited into ${profile.name} who haven't answered yet. Accepting uses a seat on your plan.`}
+                    />
+                  </div>
+                  <div className="flex flex-col divide-y divide-border">
+                    {invitations.map((invitation) => (
+                      <div key={invitation.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                        <Avatar className="size-9">
+                          <AvatarFallback>{getInitials(inviteeName(invitation))}</AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-foreground">{inviteeName(invitation)}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {invitation.invitedUsername ? `@${invitation.invitedUsername} · ` : ""}
+                            {inviteExpiry(invitation)}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="shrink-0 gap-1.5 text-muted-foreground"
+                          disabled={revokingId === invitation.id}
+                          aria-label={`Revoke the invitation to ${inviteeName(invitation)}`}
+                          onClick={() => handleRevoke(invitation)}
+                        >
+                          {revokingId === invitation.id ? <Spinner className="size-3.5" /> : <Ban className="size-3.5" />}
+                          Revoke
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              )}
             </>
           )}
         </>

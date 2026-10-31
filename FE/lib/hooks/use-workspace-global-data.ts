@@ -13,7 +13,7 @@ import { getProfileFolders, type ProfileFolder } from "@/lib/api/profile-folders
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import type { ClientNode } from "@/lib/hooks/use-client-tree"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
-import { TASKS_CHANGED_EVENT } from "@/lib/task-events"
+import { TASK_ASSIGNEE_SET_EVENT, TASKS_CHANGED_EVENT, type TaskAssigneeSet } from "@/lib/task-events"
 
 export interface GlobalFolderContext {
   folder: ProfileFolder
@@ -62,6 +62,8 @@ export function useWorkspaceGlobalData(profileId: string | null) {
   const sequence = useRef(0)
   const active = useRef(profileId)
   const publishedAccess = useRef<{ profileId: string; signature: string } | null>(null)
+  /** Each folder's roster on screen: an assignee it doesn't hold was just added to the folder (lib/task-events.ts). */
+  const rosters = useRef<Map<string, Set<string>>>(new Map())
   const reload = useCallback(async () => {
     if (!profileId || active.current !== profileId) return
     const request = ++sequence.current
@@ -115,6 +117,7 @@ export function useWorkspaceGlobalData(profileId: string | null) {
       }))
       if (current()) {
         publishedAccess.current = { profileId, signature: accessSignature }
+        rosters.current = new Map(contexts.map(context => [context.folder.id, new Set(context.members.map(member => member.userId))]))
         setResult({ profileId, contexts, tasks: visible, media, unread, error: null })
       }
     } catch (error) {
@@ -134,16 +137,22 @@ export function useWorkspaceGlobalData(profileId: string | null) {
       setRefreshing(false)
       if (profileId) setResult({ profileId, contexts: [], tasks: [], media: {}, unread: {}, error: "Your access changed. Refresh to load the folders you can still access." })
     }
+    const assigneeSet = (event: Event) => {
+      const { workspaceId, assigneeId } = (event as CustomEvent<TaskAssigneeSet>).detail
+      if (rosters.current.get(workspaceId)?.has(assigneeId) === false) refresh()
+    }
     const timer = window.setInterval(() => { if (!document.hidden) refresh() }, 60_000)
     window.addEventListener("focus", refresh)
     window.addEventListener(ACCESS_DENIED_EVENT, denied)
     window.addEventListener(TASKS_CHANGED_EVENT, refresh)
+    window.addEventListener(TASK_ASSIGNEE_SET_EVENT, assigneeSet)
     return () => {
       active.current = null
       window.clearInterval(timer)
       window.removeEventListener("focus", refresh)
       window.removeEventListener(ACCESS_DENIED_EVENT, denied)
       window.removeEventListener(TASKS_CHANGED_EVENT, refresh)
+      window.removeEventListener(TASK_ASSIGNEE_SET_EVENT, assigneeSet)
     }
   }, [profileId, reload])
   const current = result?.profileId === profileId ? result : null

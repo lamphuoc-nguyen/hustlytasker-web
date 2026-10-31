@@ -37,8 +37,17 @@ export const API_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   1287: "Only a manager can send feedback back for fixing.",
 
   // Assigning (or creating a task with an assignee)
-  1131: "That person isn't in this folder.",
+  1131: "That person isn't an active member of this agency.",
   1256: "That person isn't available at this task's deadline. Check their working hours and time off on the Availability page.",
+
+  // Answering an invitation, to a folder or to the agency
+  1111: "Someone just answered this invitation. Reload and try again.",
+  1112: "This invitation no longer exists.",
+  1113: "This invitation was already answered.",
+  1114: "This invitation has expired. Ask for a new one.",
+  1115: "You're a client of this agency, so you can't join it as a team member.",
+  1227: "This agency is in the trash.",
+  1273: "This agency has no seats left on its plan. Ask its Owner to add seats, then try again.",
 
   // The task's Manager, on create or on the task (QA VQ-16)
   1595: "The chosen manager isn't an Owner or Supervisor of this folder any more. Pick another manager.",

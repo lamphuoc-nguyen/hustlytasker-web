@@ -12,6 +12,8 @@ import type {
   CreateProfileRequest,
   CreateWorkspaceRequest,
   InvitationStatus,
+  InviteToAgencyRequest,
+  InviteToAgencyResponse,
   InviteToWorkspaceRequest,
   InviteToWorkspaceResponse,
   ProfileAccessRequestResponse,
@@ -134,6 +136,44 @@ export async function getInvitationHistory(
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
   return apiFetch<WorkspaceInvitationResponse[]>(
     `/api/v1/profiles/${encodeURIComponent(profileId)}/workspaces/${encodeURIComponent(workspaceId)}/invitations${query}`,
+  );
+}
+
+/**
+ * Invite someone into the agency (no folder), by username or email. Profile ADMIN+. A pending invite for them is refreshed
+ * (`reinvite: true`). 1637 when they are in the agency already.
+ */
+export async function inviteToAgency(
+  profileId: string,
+  payload: InviteToAgencyRequest,
+): Promise<ApiResponse<InviteToAgencyResponse>> {
+  return apiFetch<InviteToAgencyResponse>(
+    `/api/v1/profiles/${encodeURIComponent(profileId)}/invitations`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/**
+ * The agency's own invitations (every status), `scope: "AGENCY"`. Profile ADMIN+. Optionally filter by a single status.
+ */
+export async function getAgencyInvitations(
+  profileId: string,
+  status?: InvitationStatus,
+): Promise<ApiResponse<WorkspaceInvitationResponse[]>> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiFetch<WorkspaceInvitationResponse[]>(
+    `/api/v1/profiles/${encodeURIComponent(profileId)}/invitations${query}`,
+  );
+}
+
+/** Revoke a pending agency invitation. Profile ADMIN+. Idempotent if already resolved. */
+export async function revokeAgencyInvitation(
+  profileId: string,
+  invitationId: string,
+): Promise<ApiResponse<null>> {
+  return apiFetch<null>(
+    `/api/v1/profiles/${encodeURIComponent(profileId)}/invitations/${encodeURIComponent(invitationId)}/revoke`,
+    { method: "POST" },
   );
 }
 

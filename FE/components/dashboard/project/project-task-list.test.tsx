@@ -14,6 +14,7 @@ import { ApiError, getWorkspaceSettings, updateTask, updateTaskPricing } from "@
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { saveTaskPricing } from "@/lib/task-pricing"
 import { getTaskColumns } from "@/lib/api/tasks"
+import { getAssignableOutsiders } from "@/lib/api"
 
 vi.mock("@/lib/api/tasks", async original => ({ ...await original<typeof import("@/lib/api/tasks")>(), getTaskColumns: vi.fn(async () => ({ data: { columns: [], values: [] } })) }))
 
@@ -21,6 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api")>(),
   updateTaskPricing: vi.fn(),
   updateTask: vi.fn(),
+  getAssignableOutsiders: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   getExchangeRates: vi.fn(async () => ({ data: { live: false, rates: [{ code: "USD", vnd: 25000 }, { code: "VND", vnd: 1 }] } })),
 }))
@@ -130,6 +132,7 @@ beforeEach(() => {
   vi.mocked(getTaskColumns).mockReset().mockResolvedValue({ data: { columns: [], values: [] } } as never)
   // Unknown review switches unless a test says otherwise: chips at a review decision then omit the name.
   vi.mocked(getWorkspaceSettings).mockReset().mockRejectedValue(new Error("not loaded in this test"))
+  vi.mocked(getAssignableOutsiders).mockReset().mockResolvedValue({ code: 200, message: "OK", data: [] })
   vi.mocked(updateTask).mockReset().mockResolvedValue({ data: {} } as never)
   vi.mocked(updateTaskPricing).mockReset().mockResolvedValue({ code: 200, message: "OK", data: {} as never })
   localStorage.clear()
@@ -1123,5 +1126,48 @@ describe("ProjectTaskList — Duplicate in the row's menus", () => {
     await waitFor(() => expect(screen.getByRole("menu")).toBeInTheDocument())
     expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Duplicate…" })).not.toBeInTheDocument()
+  })
+})
+
+describe("A row's Assignee picker and the agency's other people", () => {
+  const a = { ...task("a", WAITING, "First task"), workspaceId: "october" }
+  const b = { ...task("b", WAITING, "Second task"), workspaceId: "october" }
+  const c = { ...task("c", WAITING, "Third task"), workspaceId: "september" }
+
+  function openRowPicker(title: string) {
+    fireEvent.click(within(gridOf(screen.getByText(title))).getAllByRole("combobox").find((el) => el.textContent?.includes("No assignee"))!)
+  }
+
+  it("offers them for the row's own folder", async () => {
+    vi.mocked(getAssignableOutsiders).mockResolvedValue({
+      code: 200,
+      message: "OK",
+      data: [{ userId: "nam", username: "nam", displayName: "Nam Pham", avatarUrl: null }],
+    })
+    render(<ProjectTaskList {...props({ tasks: [a], columns: ["assignee"] })} />)
+
+    openRowPicker("First task")
+
+    expect(await screen.findByRole("option", { name: /Nam Pham/ })).toBeInTheDocument()
+    expect(getAssignableOutsiders).toHaveBeenCalledWith("october")
+  })
+
+  it("offers them while the selection stays in one folder", async () => {
+    // Not "october": the answer above is shared for a while.
+    const november = [{ ...a, workspaceId: "november" }, { ...b, workspaceId: "november" }]
+    render(<ProjectTaskList {...props({ tasks: november, columns: ["assignee"], selected: new Set(["a", "b"]) })} />)
+
+    openRowPicker("First task")
+
+    await waitFor(() => expect(getAssignableOutsiders).toHaveBeenCalledWith("november"))
+  })
+
+  it("asks nothing for a selection across folders", async () => {
+    render(<ProjectTaskList {...props({ tasks: [a, c], columns: ["assignee"], selected: new Set(["a", "c"]) })} />)
+
+    openRowPicker("First task")
+
+    await screen.findByRole("listbox")
+    expect(getAssignableOutsiders).not.toHaveBeenCalled()
   })
 })

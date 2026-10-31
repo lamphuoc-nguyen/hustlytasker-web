@@ -281,12 +281,12 @@ describe("no board yet", () => {
     expect(screen.queryByText(/shown/)).not.toBeInTheDocument()
   })
 
-  it("tells everyone else who adds them, without the + hint", () => {
+  it("tells everyone else their tasks will come here, without the + hint", () => {
     mocks.profileRole = "USER"
     mocks.data = data([], [])
     render(<WorkspaceGlobalView />)
-    expect(screen.getByRole("heading", { level: 2, name: "You're not in a folder yet." })).toBeInTheDocument()
-    expect(screen.getByText("Ask your agency's Owner to add you.")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 2, name: "No tasks for you yet." })).toBeInTheDocument()
+    expect(screen.getByText(/^You've joined .+\. Tasks assigned to you will appear here\.$/)).toBeInTheDocument()
     expect(screen.queryByText(/Use the \+/)).not.toBeInTheDocument()
   })
 })

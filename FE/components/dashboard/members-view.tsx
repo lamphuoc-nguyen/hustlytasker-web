@@ -74,6 +74,7 @@ interface MemberRow {
   username: string | null
   displayName: string | null
   avatarUrl: string | null
+  assignedOnly: boolean
 }
 
 function rowName(row: MemberRow): string {
@@ -99,6 +100,21 @@ function RoleTag({ role }: { role: WorkspaceRole }) {
     )
   }
   return <span className="text-sm text-muted-foreground">{formatRole(role)}</span>
+}
+
+/** An Editor who came in through a task assignment rather than an invite to this folder. */
+function AssignedOnlyTag() {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Badge variant="outline" className="rounded-full px-2 py-0.5">
+        Assigned tasks only
+      </Badge>
+      <HelpTip
+        topic="Assigned tasks only"
+        content="They joined when a task here was assigned to them, so they see only the tasks assigned to them in this folder. Inviting them to this folder makes them a full member."
+      />
+    </span>
+  )
 }
 
 // Same three hues as `rolePillStyles`, restyled as bordered badges for the
@@ -248,6 +264,7 @@ export default function MembersView() {
             username: info?.username ?? null,
             displayName: info?.displayName ?? null,
             avatarUrl: info?.avatarUrl ?? null,
+            assignedOnly: m.assignedOnly === true,
           }
         })
         setRows(merged)
@@ -368,9 +385,12 @@ export default function MembersView() {
         id: "role",
         header: ({ column }) => <DataGridColumnHeader title="Role" column={column} />,
         cell: ({ row }: { row: TableRow<DataGridFeatures, MemberRow> }) => (
-          <RoleTag role={row.original.role} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <RoleTag role={row.original.role} />
+            {row.original.assignedOnly && row.original.role === "MEMBER" && <AssignedOnlyTag />}
+          </div>
         ),
-        size: 140,
+        size: 260,
         meta: { skeleton: <Skeleton className="h-6 w-20 rounded-full" /> },
       },
       {
@@ -441,7 +461,11 @@ export default function MembersView() {
                 <EmptyDescription>Invite people to work in this folder.</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <InviteDialog workspaceId={workspaceId} onInvited={reload} />
+                <InviteDialog
+                  workspaceId={workspaceId}
+                  agency={profile.canInviteToAgency ? profile : null}
+                  onInvited={reload}
+                />
               </EmptyContent>
             </Empty>
           </CardContent>

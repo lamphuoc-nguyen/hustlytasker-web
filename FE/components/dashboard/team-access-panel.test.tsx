@@ -3,13 +3,21 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 
 import {
   ApiError,
+  getAgencyInvitations,
   getMemberUnpaidPay,
   getPendingCrossTeamRequests,
   getProfileMembers,
   getProfileWorkspaces,
   removeCrossTeamAccess,
+  revokeAgencyInvitation,
 } from "@/lib/api"
-import type { MemberUnpaidPayResponse, ProfileMemberResponse, ProfileResponse, WorkspaceResponse } from "@/lib/api"
+import type {
+  MemberUnpaidPayResponse,
+  ProfileMemberResponse,
+  ProfileResponse,
+  WorkspaceInvitationResponse,
+  WorkspaceResponse,
+} from "@/lib/api"
 import { okResponse } from "@/lib/test-fixtures/payroll-periods"
 import { toast } from "@/components/ui/toast"
 import TeamAccessPanel from "./team-access-panel"
@@ -18,11 +26,13 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
     ...actual,
+    getAgencyInvitations: vi.fn(),
     getPendingCrossTeamRequests: vi.fn(),
     getProfileMembers: vi.fn(),
     getProfileWorkspaces: vi.fn(),
     getMemberUnpaidPay: vi.fn(),
     removeCrossTeamAccess: vi.fn(),
+    revokeAgencyInvitation: vi.fn(),
   }
 })
 
@@ -56,6 +66,8 @@ beforeEach(() => {
   vi.mocked(getProfileWorkspaces).mockReset().mockResolvedValue(okResponse(WORKSPACES))
   vi.mocked(getMemberUnpaidPay).mockReset()
   vi.mocked(removeCrossTeamAccess).mockReset().mockResolvedValue(okResponse(null))
+  vi.mocked(getAgencyInvitations).mockReset().mockResolvedValue(okResponse([]))
+  vi.mocked(revokeAgencyInvitation).mockReset().mockResolvedValue(okResponse(null))
   toastAdd = vi.spyOn(toast, "add").mockImplementation(() => "toast-id")
 })
 
@@ -131,5 +143,91 @@ describe("TeamAccessPanel — removing someone checks their unpaid pay in every 
     await waitFor(() => expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled())
     expect(screen.queryByText(/not paid yet/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Couldn't check/)).not.toBeInTheDocument()
+  })
+})
+
+describe("TeamAccessPanel — inviting into the agency", () => {
+  const INVITER = { ...PROFILE, canInviteToAgency: true }
+  const PENDING = {
+    id: "inv-1",
+    scope: "AGENCY",
+    workspaceId: null,
+    profileId: "p-1",
+    invitedUserId: "u-minh",
+    invitedUsername: "minh",
+    invitedUserDisplayName: "Minh Le",
+    invitedUserEmail: "minh@example.com",
+    workspaceName: null,
+    profileName: null,
+    invitedByName: null,
+    role: "MEMBER",
+    status: "PENDING",
+    invitedById: "u-owner",
+    message: null,
+    expiresAt: "2099-01-01T00:00:00",
+    respondedAt: null,
+    createdAt: "2026-10-30T00:00:00",
+  } as WorkspaceInvitationResponse
+
+  it("offers the invite and the pending list to someone the API lets invite", async () => {
+    vi.mocked(getAgencyInvitations).mockResolvedValue(okResponse([PENDING]))
+    render(<TeamAccessPanel profile={INVITER} canManage canRequest={false} currentUserId="u-owner" />)
+
+    expect(await screen.findByRole("button", { name: "Invite to agency" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: /Pending invitations/ })).toBeInTheDocument()
+    expect(screen.getByText("Minh Le")).toBeInTheDocument()
+    expect(screen.getByText(/@minh · Expires in \d+ days/)).toBeInTheDocument()
+    expect(getAgencyInvitations).toHaveBeenCalledWith("p-1", "PENDING")
+  })
+
+  it("shows neither to someone it doesn't, whatever their role", async () => {
+    renderPanel()
+    await screen.findByText("Mia")
+    expect(screen.queryByRole("button", { name: "Invite to agency" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: /Pending invitations/ })).not.toBeInTheDocument()
+    expect(getAgencyInvitations).not.toHaveBeenCalled()
+  })
+
+  it("has no empty list, and the roster survives a failed read of the invitations", async () => {
+    vi.mocked(getAgencyInvitations).mockRejectedValue(new Error("nope"))
+    render(<TeamAccessPanel profile={INVITER} canManage canRequest={false} currentUserId="u-owner" />)
+
+    expect(await screen.findByText("Mia")).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: /Pending invitations/ })).not.toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load agency access.")).not.toBeInTheDocument()
+  })
+
+  it("revokes one and takes it off the list", async () => {
+    vi.mocked(getAgencyInvitations).mockResolvedValue(okResponse([PENDING]))
+    render(<TeamAccessPanel profile={INVITER} canManage canRequest={false} currentUserId="u-owner" />)
+
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke the invitation to Minh Le" }))
+
+    await waitFor(() => expect(revokeAgencyInvitation).toHaveBeenCalledWith("p-1", "inv-1"))
+    await waitFor(() => expect(screen.queryByText("Minh Le")).not.toBeInTheDocument())
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: "Invitation to Minh Le revoked" }))
+  })
+
+  it("keeps it on the list, with the reason in English, when the revoke fails", async () => {
+    vi.mocked(getAgencyInvitations).mockResolvedValue(okResponse([PENDING]))
+    vi.mocked(revokeAgencyInvitation).mockRejectedValue(new ApiError(404, "Lời mời không tồn tại", 1112))
+    render(<TeamAccessPanel profile={INVITER} canManage canRequest={false} currentUserId="u-owner" />)
+
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke the invitation to Minh Le" }))
+
+    await waitFor(() =>
+      expect(toastAdd).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "error", description: "This invitation no longer exists." })
+      )
+    )
+    expect(screen.getByText("Minh Le")).toBeInTheDocument()
+  })
+
+  it("says how an approved person gets to see a folder", async () => {
+    renderPanel()
+    await screen.findByText("Mia")
+    expect(
+      screen.getByText(/Approved people join as users\. They see a folder once a task in it is assigned to them, or once they're invited to it\./)
+    ).toBeInTheDocument()
   })
 })

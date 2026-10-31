@@ -1296,6 +1296,7 @@ function TaskRow({
               members={editMembers}
               displayMember={assignee}
               removedPerson={removedAssignee}
+              agencyFolderId={pricingTargets.every(target => target.workspaceId === task.workspaceId) ? task.workspaceId || workspaceId : null}
               value={task.assigneeId}
               onValueChange={(userId) => {
                 if (pricingTargets.length === 1) { onSetAssignee(task, userId); return }

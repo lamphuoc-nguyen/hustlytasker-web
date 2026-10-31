@@ -11,7 +11,7 @@ import {
 } from "@/lib/api"
 import type { AuditLogResponse, PageResponse } from "@/lib/api"
 import { okResponse } from "@/lib/test-fixtures/payroll-periods"
-import AuditLogView, { auditScopeText } from "./audit-log-view"
+import AuditLogView, { actionLabel, auditScopeText, targetLabel } from "./audit-log-view"
 
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => ({
@@ -67,5 +67,17 @@ describe("AuditLogView — what the log covers is the title's tip", () => {
     expect(await screen.findByText("Nothing has been logged for this folder yet.")).toBeVisible()
     // The scope stays printed above the title.
     expect(screen.getByText("Velox Studio · Main agency")).toBeVisible()
+  })
+})
+
+describe("audit log — agency invitations and joining through an assignment", () => {
+  it("names each step", () => {
+    expect(actionLabel("agency.invited")).toBe("Invited someone to the agency")
+    expect(actionLabel("agency.invite_resent")).toBe("Sent an agency invitation again")
+    expect(actionLabel("agency.invite_revoked")).toBe("Revoked an agency invitation")
+    expect(actionLabel("agency.invite_declined")).toBe("Declined an agency invitation")
+    expect(actionLabel("agency.joined")).toBe("Joined the agency")
+    expect(actionLabel("member.added_by_assignment")).toBe("Added to the folder by a task assignment")
+    expect(targetLabel("ProfileInvitation")).toBe("Agency invitation")
   })
 })

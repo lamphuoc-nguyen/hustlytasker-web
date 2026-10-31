@@ -182,6 +182,47 @@ describe("workspace/team and source folder context", () => {
     expect(result.current.profile?.id).toBe("team-a")
     expect(result.current.workspaceId).toBe("oct")
   })
+  it("opens an agency the user just joined, with no folder of theirs in it yet", async () => {
+    const joined: ProfileResponse = { id: "joined", name: "New Agency", role: "USER", status: "ACTIVE", bannerUrl: null, logoUrl: null, createdAt: "2026-10-31T00:00:00Z" }
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.profile?.id).toBe("team-a"))
+
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([...teams, joined]))
+    vi.mocked(selectProfile).mockResolvedValue(ok({ activeProfileId: "joined", accessToken: "" }))
+    await act(() => result.current.joinTeam("joined"))
+
+    expect(selectProfile).toHaveBeenCalledWith({ profileId: "joined" })
+    expect(result.current.profile?.name).toBe("New Agency")
+    expect(result.current.workspaceId).toBeNull()
+    expect(result.current.workspaceRole).toBeNull()
+    expect(result.current.loading).toBe(false)
+    expect(result.current.error).toBeNull()
+    expect(localStorage.getItem("hustlytasker:activeProfileId")).toBe("joined")
+  })
+
+  it("lands on the agency's folder when the user has one there", async () => {
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.profile?.id).toBe("team-a"))
+
+    await act(() => result.current.joinTeam("team-b"))
+
+    expect(result.current.profile?.id).toBe("team-b")
+    expect(result.current.workspaceId).toBe("other")
+    expect(result.current.workspaceRole).toBe("MEMBER")
+    expect(localStorage.getItem("hustlytasker:activeWorkspaceId")).toBe("other")
+  })
+
+  it("says so, and stays where it was, when the agency isn't there or the server refuses", async () => {
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.profile?.id).toBe("team-a"))
+
+    await act(() => result.current.joinTeam("gone"))
+    expect(result.current.error).toBe("This agency is unavailable.")
+    expect(selectProfile).not.toHaveBeenCalled()
+    expect(result.current.profile?.id).toBe("team-a")
+    expect(result.current.loading).toBe(false)
+  })
+
   it("a source folder scope uses that folder's team and refresh callbacks without changing the selected team", async () => {
     const refreshAccess = vi.fn()
     const handleAccessError = vi.fn(() => true)

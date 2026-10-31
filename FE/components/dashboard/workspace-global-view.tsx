@@ -75,15 +75,15 @@ function FolderScope({ context, onRefresh, children }: { context: GlobalFolderCo
  * The agency has no folder this viewer is in. The list holds only the folders the viewer is a member of (the API's
  * `listMyWorkspaces`), so the agency may well have folders — an Owner or Supervisor who left theirs still sees none —
  * and the title says only what is known: "You're not in a folder yet." Only an agency Owner or Supervisor (the sidebar's
- * own check for its "+", `project-tree-panel.tsx` `canCreateFolder`) is pointed at the "+"; everyone else is told who
- * adds them.
+ * own check for its "+", `project-tree-panel.tsx` `canCreateFolder`) is pointed at the "+"; for everyone else a folder
+ * comes with the first task assigned to them, so that is what they are told.
  */
-function NoBoards({ canCreate }: { canCreate: boolean }) {
+function NoBoards({ canCreate, agencyName }: { canCreate: boolean; agencyName: string }) {
   return <Empty className="border border-dashed border-border bg-card py-12">
     <EmptyHeader>
       <EmptyMedia variant="icon"><FolderOpen aria-hidden="true" /></EmptyMedia>
-      <EmptyTitle><h2>{"You're not in a folder yet."}</h2></EmptyTitle>
-      <EmptyDescription>{canCreate ? "Use the + in the sidebar to add one." : "Ask your agency's Owner to add you."}</EmptyDescription>
+      <EmptyTitle><h2>{canCreate ? "You're not in a folder yet." : "No tasks for you yet."}</h2></EmptyTitle>
+      <EmptyDescription>{canCreate ? "Use the + in the sidebar to add one." : `You've joined ${agencyName}. Tasks assigned to you will appear here.`}</EmptyDescription>
     </EmptyHeader>
   </Empty>
 }
@@ -303,7 +303,7 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
       </DropdownMenu>
       <div className="ml-auto"><ViewSwitcher view={view} onChange={setView} moreViews={moreViews} /></div>
     </div>
-    {error ? <WorkspaceError message={error} onRetry={() => void reload()} /> : loading ? <p role="status" className="py-10 text-center text-sm text-muted-foreground">Loading…</p> : contexts.length === 0 ? <NoBoards canCreate={canCreateBoards} /> : showProjectBoard || view === "folders" || view in VIEW_KEYS ? <div className="flex flex-col gap-4">
+    {error ? <WorkspaceError message={error} onRetry={() => void reload()} /> : loading ? <p role="status" className="py-10 text-center text-sm text-muted-foreground">Loading…</p> : contexts.length === 0 ? <NoBoards canCreate={canCreateBoards} agencyName={profile?.name ?? "this agency"} /> : showProjectBoard || view === "folders" || view in VIEW_KEYS ? <div className="flex flex-col gap-4">
       {permittedContexts.map(context => <section key={context.folder.id} className="rounded-xl border p-4">
         <Link href={monthFolderHref(context.folder.id)} className="mb-3 flex items-center gap-2 font-semibold hover:text-primary"><FolderOpen className="size-4" />{context.folder.name}<span className="ml-auto text-xs font-normal text-muted-foreground">Open folder →</span></Link>
         <FolderScope context={context} onRefresh={() => void reload()}>

@@ -39,7 +39,7 @@ export function NoProfile() {
 export function NoWorkspace({ profileName }: { profileName: string }) {
   return (
     <p className="text-sm text-muted-foreground">
-      You&apos;re not in any folder of {profileName} yet.
+      You don&apos;t have a folder in {profileName} yet. A folder appears here when a task in it is assigned to you.
     </p>
   )
 }

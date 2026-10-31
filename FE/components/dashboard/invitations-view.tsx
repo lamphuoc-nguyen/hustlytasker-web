@@ -14,8 +14,10 @@ import { Ban, CircleDot, EllipsisVerticalIcon, Mail, SearchIcon, XCircle, XIcon 
 import { cn, getInitials } from "@/lib/utils"
 import {
   ApiError,
+  getAgencyInvitations,
   getInvitationHistory,
   getProfileMembers,
+  revokeAgencyInvitation,
   revokeInvitation,
 } from "@/lib/api"
 import type {
@@ -208,6 +210,18 @@ function inviteeInfo(
   return { label: named ?? "Someone outside this agency" }
 }
 
+function scopeLabel(invitation: WorkspaceInvitationResponse): string {
+  return invitation.scope === "AGENCY" ? "Agency" : "This folder"
+}
+
+/** The folder's invitations and the agency's own, newest first: this page is where people look for who was invited. */
+function mergeInvitations(
+  folder: WorkspaceInvitationResponse[],
+  agency: WorkspaceInvitationResponse[]
+): WorkspaceInvitationResponse[] {
+  return [...folder, ...agency].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+}
+
 function RoleTag({ role }: { role: WorkspaceRole }) {
   return (
     <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium", rolePillStyles[role])}>
@@ -263,6 +277,7 @@ export default function InvitationsView() {
     error: workspaceError,
     reload: reloadWorkspace,
   } = useActiveWorkspace()
+  const canInviteToAgency = profile?.canInviteToAgency === true
 
   const [items, setItems] = useState<WorkspaceInvitationResponse[]>([])
   const [membersById, setMembersById] = useState<Map<string, ProfileMemberResponse>>(new Map())
@@ -288,12 +303,14 @@ export default function InvitationsView() {
       setLoading(true)
       setError(null)
       try {
-        const [historyRes, membersRes] = await Promise.all([
+        const [historyRes, membersRes, agencyRes] = await Promise.all([
           getInvitationHistory(profile.id, workspaceId),
           getProfileMembers(profile.id),
+          // An addition to the folder's list: when it can't be read, the folder's rows still show.
+          profile.canInviteToAgency === true ? getAgencyInvitations(profile.id).catch(() => null) : null,
         ])
         if (cancelled) return
-        setItems(historyRes.data)
+        setItems(mergeInvitations(historyRes.data, agencyRes?.data ?? []))
         setMembersById(new Map(membersRes.data.map((m) => [m.userId, m])))
       } catch (err) {
         if (cancelled) return
@@ -350,10 +367,16 @@ export default function InvitationsView() {
     setRowSelection({})
   }
 
+  function revokeRow(folderId: string, invitation: WorkspaceInvitationResponse) {
+    return invitation.scope === "AGENCY" && profile
+      ? revokeAgencyInvitation(profile.id, invitation.id)
+      : revokeInvitation(folderId, invitation.id)
+  }
+
   async function revokeOne(invitation: WorkspaceInvitationResponse) {
     if (!workspaceId) return
     try {
-      await revokeInvitation(workspaceId, invitation.id)
+      await revokeRow(workspaceId, invitation)
       reloadInvitations()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to revoke invite.")
@@ -369,7 +392,7 @@ export default function InvitationsView() {
     if (!workspaceId) return
     const targets = items.filter((i) => selectedIds.includes(i.id) && i.status === "PENDING")
     try {
-      await Promise.all(targets.map((i) => revokeInvitation(workspaceId, i.id)))
+      await Promise.all(targets.map((i) => revokeRow(workspaceId, i)))
       reloadInvitations()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to revoke invites.")
@@ -509,9 +532,22 @@ export default function InvitationsView() {
         meta: { skeleton: <Skeleton className="size-8 rounded-md" /> },
       },
     ]
+    // Only someone who may invite into the agency sees rows other than this folder's, so only they need to tell them apart.
+    if (canInviteToAgency) {
+      cols.splice(2, 0, {
+        accessorFn: (invitation) => scopeLabel(invitation),
+        id: "scope",
+        header: ({ column }) => <DataGridColumnHeader title="Scope" column={column} />,
+        cell: ({ row }: { row: TableRow<DataGridFeatures, WorkspaceInvitationResponse> }) => (
+          <span className="text-muted-foreground">{scopeLabel(row.original)}</span>
+        ),
+        size: 120,
+        meta: { skeleton: <Skeleton className="h-4 w-16" /> },
+      })
+    }
     return cols
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [membersById])
+  }, [membersById, canInviteToAgency])
 
   const table = useTable({
     features: dataGridFeatures,
@@ -593,7 +629,11 @@ export default function InvitationsView() {
               />
             </div>
 
-            <InviteDialog workspaceId={workspaceId} onInvited={reloadInvitations} />
+            <InviteDialog
+              workspaceId={workspaceId}
+              agency={canInviteToAgency ? profile : null}
+              onInvited={reloadInvitations}
+            />
           </FrameHeader>
 
           {selectedIds.length > 0 && (

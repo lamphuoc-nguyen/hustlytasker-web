@@ -40,6 +40,11 @@ const ALL = "__all__"
 
 /** The backend stores free-form `module.event` strings with no label of its own. */
 const ACTION_LABELS: Record<string, string> = {
+  "agency.invite_declined": "Declined an agency invitation",
+  "agency.invite_resent": "Sent an agency invitation again",
+  "agency.invite_revoked": "Revoked an agency invitation",
+  "agency.invited": "Invited someone to the agency",
+  "agency.joined": "Joined the agency",
   // History only: error logs were removed in round A2, so nothing writes this action any more, but older entries keep it.
   "analytics.error_log_removed": "Removed an error log entry",
   "billing.cancel_requested": "Cancelled the subscription",
@@ -79,6 +84,7 @@ const ACTION_LABELS: Record<string, string> = {
   // before it only ever went to the AUTH_AUDIT log file, so older actions of these kinds are not in the table.
   "member.access_changed": "Changed a member's access",
   "member.added": "Added someone to the folder",
+  "member.added_by_assignment": "Added to the folder by a task assignment",
   "member.invite_declined": "Declined an invitation",
   "member.invite_resent": "Sent an invitation again",
   "member.invite_revoked": "Revoked an invitation",
@@ -126,8 +132,11 @@ const TARGET_LABELS: Record<string, string> = {
   PayrollLock: "Payroll",
   PlanSubscription: "Subscription",
   Profile: "Agency",
+  ProfileInvitation: "Agency invitation",
   Task: "Task",
   Workspace: "Folder",
+  WorkspaceInvitation: "Folder invitation",
+  WorkspaceMember: "Member",
   WorkspaceSettings: "Folder settings",
 }
 

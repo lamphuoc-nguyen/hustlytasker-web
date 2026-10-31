@@ -124,6 +124,7 @@ export default function StepGeneral({
       <Field label="Editor">
         <AssigneePicker
           members={members}
+          agencyFolderId={workspaceId}
           value={form.assigneeId || null}
           onValueChange={(userId) => onChange({ assigneeId: userId ?? "" })}
           currentUserId={currentUser?.id}
