@@ -62,6 +62,9 @@ export {
   getWorkspaceTrash,
   inviteToWorkspaceViaProfile,
   getInvitationHistory,
+  inviteToAgency,
+  getAgencyInvitations,
+  revokeAgencyInvitation,
   getProfileMembers,
   requestCrossTeamAccess,
   getPendingCrossTeamRequests,
@@ -83,6 +86,7 @@ export {
   // Workspaces (/api/v1/workspaces)
   getLanding,
   getWorkspaceMembers,
+  getAssignableOutsiders,
   deleteWorkspace,
   renameWorkspace,
   restoreWorkspace,
@@ -585,10 +589,14 @@ export type {
   MemberUnpaidPayResponse,
   RemoveMemberResponse,
   // Invitations
+  InvitationScope,
+  InviteToAgencyRequest,
+  InviteToAgencyResponse,
   InviteToWorkspaceRequest,
   InviteToWorkspaceResponse,
   WorkspaceInvitationResponse,
   AcceptInvitationResponse,
+  AssignableOutsiderResponse,
   // Marketplace
   MarketplaceStatusResponse,
   ToggleMarketplaceRequest,

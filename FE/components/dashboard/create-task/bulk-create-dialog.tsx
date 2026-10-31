@@ -525,6 +525,7 @@ function BulkCreateForm({
             <Field label="Editor">
               <AssigneePicker
                 members={members}
+                agencyFolderId={workspaceId}
                 value={assigneeId || null}
                 onValueChange={(userId) => setAssigneeId(userId ?? "")}
                 currentUserId={currentUser?.id}

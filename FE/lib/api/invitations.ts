@@ -1,9 +1,9 @@
 /**
  * invitationService — typed wrappers around every /api/v1/invitations endpoint.
  *
- * These cover the invitee's own view of Workspace invitations (accept/decline).
- * For an admin's view of a Workspace's invitations, see `getInvitationHistory`
- * and `inviteToWorkspace` in `profiles.ts` / `workspaces.ts`.
+ * These cover the invitee's own view of invitations, to a folder or to the agency (accept/decline).
+ * For an admin's view, see `getInvitationHistory` / `getAgencyInvitations` and
+ * `inviteToWorkspace` / `inviteToAgency` in `profiles.ts` / `workspaces.ts`.
  */
 
 import { apiFetch } from "./client";
@@ -23,8 +23,8 @@ export async function getMyPendingInvitations(): Promise<
 }
 
 /**
- * Accept an invitation. Creates a WorkspaceMember and ProfileAccess for the
- * current user.
+ * Accept an invitation. A folder invitation creates a WorkspaceMember and ProfileAccess for the current user; an agency
+ * invitation creates the ProfileAccess only, so the answer names no folder.
  */
 export async function acceptInvitation(
   invitationId: string,

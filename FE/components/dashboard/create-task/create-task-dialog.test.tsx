@@ -8,7 +8,7 @@ import {
   readCreateTaskDraft,
   writeCreateTaskDraft,
 } from "@/lib/create-task-draft"
-import { listPayrollPeriods } from "@/lib/api"
+import { getAssignableOutsiders, listPayrollPeriods } from "@/lib/api"
 import type { ClientResponse } from "@/lib/api"
 import type { WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
@@ -30,7 +30,7 @@ import {
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, listPayrollPeriods: vi.fn() }
+  return { ...actual, getAssignableOutsiders: vi.fn(), listPayrollPeriods: vi.fn() }
 })
 
 /** Newest first: November and October open (November = the default of new tasks), September locked. */
@@ -162,6 +162,7 @@ beforeEach(() => {
   localStorage.clear()
   resetPayrollPeriodsCache()
   vi.mocked(listPayrollPeriods).mockReset().mockResolvedValue(okResponse(PERIODS))
+  vi.mocked(getAssignableOutsiders).mockReset().mockResolvedValue(okResponse([]))
   session.userId = "u-1"
   session.workspaceId = "ws-1"
   // Only the clock is faked: the drafts' 3 minutes are read from Date.now().
@@ -579,5 +580,33 @@ describe("CreateTaskDialog — what each step is for waits behind a (?) (help ti
     expect(within(dialog).getByText(`${title}:`)).toBeVisible()
     expect(within(dialog).getByRole("button", { name: `About ${title}` })).toHaveAccessibleDescription(hint)
     expect(within(dialog).getByText(hint)).not.toBeVisible()
+  })
+})
+
+describe("CreateTaskDialog — who the task can go to", () => {
+  const picker = (dialog: HTMLElement, text: string) =>
+    within(dialog).getAllByRole("combobox").find((el) => el.textContent?.includes(text))!
+
+  it("offers the agency's other people as Editor, for this folder", async () => {
+    vi.mocked(getAssignableOutsiders).mockResolvedValue(
+      okResponse([{ userId: "u-nam", username: "nam", displayName: "Nam Pham", avatarUrl: null }])
+    )
+    render(<Harness onCreate={async () => null} />)
+    const dialog = await openWizard()
+
+    fireEvent.click(picker(dialog, "Leave blank to the task queue"))
+
+    expect(await screen.findByRole("option", { name: /Nam Pham/ })).toBeInTheDocument()
+    expect(getAssignableOutsiders).toHaveBeenCalledWith("ws-1")
+  })
+
+  it("keeps the Manager to the folder's own Owners and Supervisors", async () => {
+    render(<Harness onCreate={async () => null} />)
+    const dialog = await openWizard()
+
+    fireEvent.click(picker(dialog, "You (default)"))
+
+    expect(await screen.findByRole("option", { name: /QA Manager/ })).toBeInTheDocument()
+    expect(getAssignableOutsiders).not.toHaveBeenCalled()
   })
 })

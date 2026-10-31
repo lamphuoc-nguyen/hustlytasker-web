@@ -6,6 +6,7 @@ import { apiFetch } from "./client";
 import type { AgencyNotificationCell, AgencyNotificationChannel, AgencyNotificationEvent } from "./types";
 import type {
   ApiResponse,
+  AssignableOutsiderResponse,
   ChangeMemberRoleRequest,
   InviteToWorkspaceRequest,
   InviteToWorkspaceResponse,
@@ -42,6 +43,17 @@ export async function getWorkspaceMembers(
 ): Promise<ApiResponse<WorkspaceMemberResponse[]>> {
   return apiFetch<WorkspaceMemberResponse[]>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members`,
+  );
+}
+
+/**
+ * Active people in the agency who are not in this folder, by name: assigning one a task here adds them as Editor. ADMIN+.
+ */
+export async function getAssignableOutsiders(
+  workspaceId: string,
+): Promise<ApiResponse<AssignableOutsiderResponse[]>> {
+  return apiFetch<AssignableOutsiderResponse[]>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/assignable-outsiders`,
   );
 }
 

@@ -33,6 +33,8 @@ interface ActiveWorkspaceContextValue extends ActiveWorkspaceState {
   selectWorkspace: (workspaceId: string) => void
   /** Updates the server-side active profile, then the caller opens Global View. */
   selectTeam: (profileId: string) => Promise<void>
+  /** Opens an agency the user just joined: reads their agencies and folders again first. It may hold no folder of theirs. */
+  joinTeam: (profileId: string) => Promise<void>
   addWorkspace: (workspace: WorkspaceResponse) => void
   addProfile: (profile: ProfileResponse) => void
   updateProfile: (profileId: string, changes: Partial<Pick<ProfileResponse, "name" | "logoUrl" | "bannerUrl">>) => void
@@ -218,14 +220,37 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
     }
   }, [])
 
+  const joinTeam = useCallback(async (profileId: string) => {
+    const seq = ++requestSeq.current
+    setState((previous) => ({ ...previous, loading: true, error: null }))
+    try {
+      const { data: candidates } = await getMyProfiles()
+      const { profiles, workspaces } = await fetchAllWorkspaces(candidates)
+      if (seq !== requestSeq.current) return
+      const team = profiles.find((item) => item.id === profileId)
+      if (!team) throw new Error("This agency is unavailable.")
+      await selectProfile({ profileId })
+      if (seq !== requestSeq.current) return
+      const folder = workspaces.find((item) => item.profileId === profileId)
+      writePreference(PROFILE_STORAGE_KEY, profileId)
+      if (folder) writePreference(STORAGE_KEY, folder.id)
+      setState({ profiles, workspaces, profile: team, workspaceId: folder?.id ?? null, workspaceRole: folder?.myRole ?? null,
+        loading: false, error: null })
+    } catch (err) {
+      if (seq !== requestSeq.current) return
+      setState((previous) => ({ ...previous, loading: false,
+        error: err instanceof Error && err.message ? err.message : "Couldn't open the agency." }))
+    }
+  }, [])
+
   const { access, loading: accessLoading, refresh: refreshAccess, handleAccessError } = useEffectiveAccess(workspaceId)
   const profileFolders = useMemo(() => state.workspaces.filter((folder) => folder.profileId === profile?.id), [state.workspaces, profile?.id])
   const value = useMemo<ActiveWorkspaceContextValue>(() => ({ ...state, profile, workspaceId, workspaceRole,
     error: scopeError ?? state.error, profileFolders, selectedFolderId,
     access, accessLoading, refreshAccess, handleAccessError, reload, selectFolder, selectWorkspace: selectFolder,
-    selectTeam, addWorkspace, addProfile, updateProfile, switchToWorkspace,
+    selectTeam, joinTeam, addWorkspace, addProfile, updateProfile, switchToWorkspace,
   }), [state, profile, workspaceId, workspaceRole, scopeError, profileFolders, selectedFolderId, access, accessLoading,
-    refreshAccess, handleAccessError, reload, selectFolder, selectTeam, addWorkspace, addProfile, updateProfile, switchToWorkspace])
+    refreshAccess, handleAccessError, reload, selectFolder, selectTeam, joinTeam, addWorkspace, addProfile, updateProfile, switchToWorkspace])
   return <ActiveWorkspaceContext.Provider value={value}>{children}</ActiveWorkspaceContext.Provider>
 }
 

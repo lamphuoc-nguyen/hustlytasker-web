@@ -40,7 +40,7 @@ export default function ActionItemsView({ section: requested }: { section: Actio
 
   const sections: { key: ActionItemsSection; label: string; icon: typeof Inbox; count: number; shown: boolean }[] = [
     { key: "requests", label: "Client requests", icon: Inbox, count: pendingRequests, shown: isManager },
-    { key: "invitations", label: "Folder invitations", icon: MailCheck, count: invitations.length, shown: true },
+    { key: "invitations", label: "Invitations", icon: MailCheck, count: invitations.length, shown: true },
     { key: "notifications", label: "Notifications", icon: Bell, count: unreadCount, shown: true },
     { key: "billing", label: "Billing & storage", icon: CreditCard, count: 0, shown: isOwner },
   ]

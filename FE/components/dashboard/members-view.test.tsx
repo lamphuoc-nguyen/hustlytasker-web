@@ -50,6 +50,43 @@ describe("MembersView — empty folder", () => {
  * roles in bulk is a permissions decision), so the column came out instead of being wired to one. This pins that: if
  * checkboxes come back, they come back with the action they are for.
  */
+describe("MembersView — someone who joined through a task assignment", () => {
+  const ROSTER = [
+    { userId: "u-1", role: "USER", grantedAt: "2026-01-02T00:00:00Z", username: "jo", displayName: "Jo Lane", avatarUrl: null },
+    { userId: "u-2", role: "USER", grantedAt: "2026-01-02T00:00:00Z", username: "sam", displayName: "Sam Vu", avatarUrl: null },
+  ] as const
+
+  it("marks them, and says what it means behind its (?)", async () => {
+    vi.mocked(getWorkspaceMembers).mockResolvedValue(
+      okResponse([
+        { id: "m-1", userId: "u-1", workspaceId: "ws-1", role: "MEMBER", joinedAt: "2026-01-02T00:00:00Z", assignedOnly: true },
+        { id: "m-2", userId: "u-2", workspaceId: "ws-1", role: "MEMBER", joinedAt: "2026-01-02T00:00:00Z", assignedOnly: false },
+      ])
+    )
+    vi.mocked(getProfileMembers).mockResolvedValue(okResponse([...ROSTER]))
+
+    render(<MembersView />)
+
+    expect(await screen.findByText("Jo Lane")).toBeVisible()
+    expect(screen.getAllByText("Assigned tasks only")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "About Assigned tasks only" })).toHaveAccessibleDescription(
+      "They joined when a task here was assigned to them, so they see only the tasks assigned to them in this folder. Inviting them to this folder makes them a full member."
+    )
+  })
+
+  it("drops the mark once they are no longer an Editor", async () => {
+    vi.mocked(getWorkspaceMembers).mockResolvedValue(
+      okResponse([{ id: "m-1", userId: "u-1", workspaceId: "ws-1", role: "ADMIN", joinedAt: "2026-01-02T00:00:00Z", assignedOnly: true }])
+    )
+    vi.mocked(getProfileMembers).mockResolvedValue(okResponse([...ROSTER]))
+
+    render(<MembersView />)
+
+    expect(await screen.findByText("Jo Lane")).toBeVisible()
+    expect(screen.queryByText("Assigned tasks only")).not.toBeInTheDocument()
+  })
+})
+
 describe("MembersView — no selection without an action (BUG-S6-001)", () => {
   it("shows no row checkboxes to a manager", async () => {
     vi.mocked(getWorkspaceMembers).mockResolvedValue(

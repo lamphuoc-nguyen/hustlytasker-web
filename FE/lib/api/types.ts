@@ -181,6 +181,8 @@ export interface ProfileResponse {
   createdAt: string;
   /** Only set when returned in the context of "the current user's profiles" (e.g. getMyProfiles). */
   role: ProfileRole | null;
+  /** The server's answer to "may I invite people into this agency?": read this, never the role. Only with `role`. */
+  canInviteToAgency?: boolean;
 }
 
 export interface CreateProfileRequest {
@@ -302,6 +304,8 @@ export interface WorkspaceMemberResponse {
   workspaceId: string;
   role: WorkspaceRole;
   joinedAt: string;
+  /** Joined through a task assignment: here they see only the tasks assigned to them, and no marketplace. */
+  assignedOnly?: boolean;
 }
 
 export interface LandingResponse {
@@ -367,9 +371,38 @@ export interface InviteToWorkspaceResponse {
   invitationId: string | null;
 }
 
+/** Into one folder, or into the agency (no folder: one appears when a task in it is assigned to them). */
+export type InvitationScope = "FOLDER" | "AGENCY";
+
+/** One person, by username or email, into the agency. Always as an Editor: no role to choose. */
+export interface InviteToAgencyRequest {
+  usernameOrEmail: string;
+  /** Max 500 characters */
+  message?: string;
+}
+
+export interface InviteToAgencyResponse {
+  invitationId: string;
+  /** A pending invite for them already existed: it was refreshed. */
+  reinvite: boolean;
+}
+
+/** Someone in the agency but not in this folder: assigning them a task here adds them to it as Editor. */
+export interface AssignableOutsiderResponse {
+  userId: string;
+  username: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+}
+
 export interface WorkspaceInvitationResponse {
   id: string;
-  workspaceId: string;
+  /** Absent from an API that has no agency invitations yet: read it as FOLDER. */
+  scope?: InvitationScope;
+  /** Null on an agency invitation. */
+  workspaceId: string | null;
+  /** The agency. Set on agency invitations and on getMyPendingInvitations rows. */
+  profileId?: string | null;
   invitedUserId: string;
   /** Only set by getInvitationHistory (ADMIN+) — null from getMyPendingInvitations. */
   invitedUsername: string | null;
@@ -379,7 +412,7 @@ export interface WorkspaceInvitationResponse {
   invitedUserEmail: string | null;
   /** Only set by getMyPendingInvitations — what the invitee needs to answer (QA S6, BUG-S6-005). */
   workspaceName: string | null;
-  /** The agency the folder belongs to. Only set by getMyPendingInvitations. */
+  /** The agency the invitation belongs to. Only set by getMyPendingInvitations. */
   profileName: string | null;
   /** Who sent it. Only set by getMyPendingInvitations. */
   invitedByName: string | null;
@@ -393,8 +426,12 @@ export interface WorkspaceInvitationResponse {
 }
 
 export interface AcceptInvitationResponse {
-  workspaceId: string;
-  workspaceName: string;
+  scope?: InvitationScope;
+  /** Null after an agency invitation: joining the agency gives no folder. */
+  workspaceId: string | null;
+  workspaceName: string | null;
+  profileId?: string | null;
+  profileName?: string | null;
 }
 
 // ─── Marketplace (/api/v1/workspaces/{id}/marketplace) ─────────────────────

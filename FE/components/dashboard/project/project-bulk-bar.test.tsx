@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import { ApiError } from "@/lib/api/client"
-import { bulkSetTaskPeriod, bulkUpdateTaskStatus, listPayrollPeriods } from "@/lib/api"
+import { bulkSetTaskPeriod, bulkUpdateTaskStatus, getAssignableOutsiders, listPayrollPeriods } from "@/lib/api"
 import type { ApiResponse, TaskBulkResultResponse, TaskListItemResponse } from "@/lib/api"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import { emptyPeriodList, testPeriod, testPeriodList, OCT_2026, SEP_2026, AUG_2026 } from "@/lib/test-fixtures/payroll-periods"
@@ -11,7 +11,13 @@ import ProjectBulkBar from "./project-bulk-bar"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, bulkUpdateTaskStatus: vi.fn(), bulkSetTaskPeriod: vi.fn(), listPayrollPeriods: vi.fn() }
+  return {
+    ...actual,
+    bulkUpdateTaskStatus: vi.fn(),
+    bulkSetTaskPeriod: vi.fn(),
+    getAssignableOutsiders: vi.fn(),
+    listPayrollPeriods: vi.fn(),
+  }
 })
 
 const WAITING = "Đang đợi giao"
@@ -34,6 +40,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(ok(testPeriodList({ periods: [NOV, OCT_2026, SEP_2026, AUG_2026], defaultPeriodId: "pp-nov" })))
   vi.mocked(bulkSetTaskPeriod).mockReset()
+  vi.mocked(getAssignableOutsiders).mockReset().mockResolvedValue(ok([]))
   vi.mocked(bulkUpdateTaskStatus)
     .mockReset()
     .mockResolvedValue(ok({ succeeded: 2, failed: 0, results: [] } as unknown as TaskBulkResultResponse))
@@ -297,5 +304,40 @@ describe("ProjectBulkBar — a status move refused inside a locked period", () =
         })
       )
     )
+  })
+})
+
+describe("ProjectBulkBar — assigning to someone outside the folder", () => {
+  function openAssign() {
+    const trigger = screen.getAllByRole("combobox").find((el) => el.textContent?.includes("Assign to..."))
+    if (!trigger) throw new Error("no Assign to... picker")
+    fireEvent.click(trigger)
+  }
+
+  it("offers the agency's other people for tasks of one folder", async () => {
+    vi.mocked(getAssignableOutsiders).mockResolvedValue(
+      ok([{ userId: "nam", username: "nam", displayName: "Nam Pham", avatarUrl: null }])
+    )
+    renderBar([
+      { ...task("a", WAITING, null), workspaceId: "october" },
+      { ...task("b", WAITING, null), workspaceId: "october" },
+    ])
+
+    openAssign()
+
+    expect(await screen.findByRole("option", { name: /Nam Pham/ })).toBeInTheDocument()
+    expect(getAssignableOutsiders).toHaveBeenCalledWith("october")
+  })
+
+  it("asks nothing for a selection across folders", async () => {
+    renderBar([
+      { ...task("a", WAITING, null), workspaceId: "october" },
+      { ...task("b", WAITING, null), workspaceId: "september" },
+    ])
+
+    openAssign()
+
+    await screen.findByRole("listbox")
+    expect(getAssignableOutsiders).not.toHaveBeenCalled()
   })
 })

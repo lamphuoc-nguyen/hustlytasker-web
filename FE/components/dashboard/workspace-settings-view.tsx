@@ -451,9 +451,9 @@ export default function WorkspaceSettingsView({
           {(canManageTeamAccess || canRequestTeamAccess) && (
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-1.5">
-                <h2 className="font-heading text-lg font-semibold">Access from other agencies</h2>
+                <h2 className="font-heading text-lg font-semibold">Agency access</h2>
                 <HelpTip
-                  topic="Access from other agencies"
+                  topic="Agency access"
                   content="Applies to the whole agency, across its folders."
                 />
               </div>

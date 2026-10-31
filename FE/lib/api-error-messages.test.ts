@@ -136,7 +136,7 @@ describe("apiErrorCode", () => {
 
 describe("assigneeErrorMessage (lib/task-errors.ts)", () => {
   it("keeps the assignee messages", () => {
-    expect(assigneeErrorMessage(new ApiError(400, "x", 1131), "fallback")).toBe("That person isn't in this folder.")
+    expect(assigneeErrorMessage(new ApiError(400, "x", 1131), "fallback")).toBe("That person isn't an active member of this agency.")
   })
 
   it("falls back instead of showing the Vietnamese message", () => {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { ApiResponse, PriceTemplateResponse } from "@/lib/api"
-import { createPriceTemplate, getMyTags, getPriceTemplates, listPayrollPeriods } from "@/lib/api"
+import { createPriceTemplate, getAssignableOutsiders, getMyTags, getPriceTemplates, listPayrollPeriods } from "@/lib/api"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import {
   emptyPeriodList,
@@ -38,7 +38,14 @@ const session = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, getMyTags: vi.fn(), getPriceTemplates: vi.fn(), listPayrollPeriods: vi.fn(), createPriceTemplate: vi.fn() }
+  return {
+    ...actual,
+    getAssignableOutsiders: vi.fn(),
+    getMyTags: vi.fn(),
+    getPriceTemplates: vi.fn(),
+    listPayrollPeriods: vi.fn(),
+    createPriceTemplate: vi.fn(),
+  }
 })
 
 vi.mock("@/components/dashboard/create-task/new-task-menu", async (importOriginal) => {
@@ -867,5 +874,37 @@ describe("Several tasks — copying the notes", () => {
     expect(html).not.toContain("script")
     expect(await item.items["text/plain"].text()).toBe("Hook first\nSee the ref (https://ref.example/a)")
     expect(writeText).not.toHaveBeenCalled()
+  })
+})
+
+describe("BulkCreateDialog — who the tasks can go to", () => {
+  const picker = (dialog: HTMLElement, text: string) =>
+    within(dialog).getAllByRole("combobox").find((el) => el.textContent?.includes(text))!
+
+  beforeEach(() => {
+    vi.mocked(getAssignableOutsiders).mockReset().mockResolvedValue(okResponse([]))
+  })
+
+  it("offers the agency's other people as Editor, for this folder", async () => {
+    vi.mocked(getAssignableOutsiders).mockResolvedValue(
+      okResponse([{ userId: "u-nam", username: "nam", displayName: "Nam Pham", avatarUrl: null }])
+    )
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+
+    fireEvent.click(picker(dialog, "Leave blank — goes to the task queue"))
+
+    expect(await screen.findByRole("option", { name: /Nam Pham/ })).toBeInTheDocument()
+    expect(getAssignableOutsiders).toHaveBeenCalledWith("ws-1")
+  })
+
+  it("keeps the Manager to the folder's own Owners and Supervisors", async () => {
+    render(<Harness scope={PROJECT_12} />)
+    const dialog = await openSeveral()
+
+    fireEvent.click(picker(dialog, "You (default)"))
+
+    expect(await screen.findByRole("option", { name: /QA Manager/ })).toBeInTheDocument()
+    expect(getAssignableOutsiders).not.toHaveBeenCalled()
   })
 })

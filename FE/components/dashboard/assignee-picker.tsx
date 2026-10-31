@@ -1,7 +1,8 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { cn, getInitials } from "@/lib/utils"
+import { useAssignableOutsiders } from "@/lib/hooks/use-assignable-outsiders"
 import { memberDisplayName, type WorkspaceMemberRow } from "@/lib/hooks/use-workspace-members"
 import { REMOVED_MARKER, type RemovedPerson } from "@/lib/removed-member"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -118,7 +119,7 @@ function AssigneeListRow({ option }: { option: AssigneeSelectionItem }) {
       </ItemMedia>
       <ItemContent>
         <ItemTitle className="gap-1 whitespace-nowrap">
-          <span>{option.label}</span>
+          <span className="truncate">{option.label}</span>
           {option.isCurrentUser && <span className="font-normal text-muted-foreground">(You)</span>}
         </ItemTitle>
       </ItemContent>
@@ -136,6 +137,11 @@ export interface AssigneePickerProps {
    * read before the removal still lists them).
    */
   removedPerson?: RemovedPerson | null
+  /**
+   * The folder an Editor pick is for: the list also offers the agency's people who are not in it, since assigning one
+   * adds them to it. Leave it out for a Manager pick (a Manager must be in the folder) and for a selection across folders.
+   */
+  agencyFolderId?: string | null
   /** Selected assignee's userId, or null for unassigned. */
   value: string | null
   onValueChange: (userId: string | null) => void
@@ -154,6 +160,7 @@ export default function AssigneePicker({
   members,
   displayMember,
   removedPerson,
+  agencyFolderId,
   value,
   onValueChange,
   currentUserId,
@@ -162,18 +169,30 @@ export default function AssigneePicker({
 }: AssigneePickerProps) {
   const [query, setQuery] = useState("")
   const markerId = useId()
+  const { outsiders, load: loadOutsiders } = useAssignableOutsiders(agencyFolderId)
   // D13: shown as the current value only while it IS the value; never a pick target.
   const removed = removedPerson && value === removedPerson.userId ? removedPerson : null
   const pickable = removedPerson ? members.filter((m) => m.userId !== removedPerson.userId) : members
   const noAssigneeOption = buildNoAssigneeOption(placeholder)
   const memberOptions = pickable.map((m) => buildMemberOption(m, currentUserId))
-  const allOptions = [noAssigneeOption, ...memberOptions]
+  // Never someone the roster holds (an answer read before they joined), nor the removed person (D13).
+  const outsiderOptions = outsiders
+    .filter((o) => o.userId !== removedPerson?.userId && !members.some((m) => m.userId === o.userId))
+    .map((o) => buildMemberOption(o, currentUserId))
+  const allOptions = [noAssigneeOption, ...memberOptions, ...outsiderOptions]
+  // An outsider stays named once picked: the roster only holds them after the server has added them.
   const selectedOption: AssigneeSelectionItem = removed
     ? buildRemovedOption(removed, currentUserId)
-    : ((value ? memberOptions.find((m) => m.value === value) : undefined) ??
+    : ((value ? [...memberOptions, ...outsiderOptions].find((m) => m.value === value) : undefined) ??
       (value && displayMember?.userId === value && displayMember.userId !== removedPerson?.userId
         ? buildMemberOption(displayMember, currentUserId)
         : noAssigneeOption))
+
+  // A value nobody here can name (a saved draft, a row that remounted after a pick): the outsiders may hold it.
+  const unnamed = Boolean(value) && !removed && selectedOption.type === "none"
+  useEffect(() => {
+    if (unnamed) loadOutsiders()
+  }, [unnamed, loadOutsiders])
 
   // ComboboxGroup's `items` prop renders exactly what it's given rather than
   // pulling from the root's internal filtered list (see base-ui's
@@ -184,11 +203,14 @@ export default function AssigneePicker({
   const filteredMemberOptions = normalizedQuery
     ? memberOptions.filter((m) => m.searchText.toLowerCase().includes(normalizedQuery))
     : memberOptions
+  const filteredOutsiderOptions = normalizedQuery
+    ? outsiderOptions.filter((o) => o.searchText.toLowerCase().includes(normalizedQuery))
+    : outsiderOptions
   const filteredNoAssigneeOptions =
     !normalizedQuery || noAssigneeOption.searchText.toLowerCase().includes(normalizedQuery)
       ? [noAssigneeOption]
       : []
-  const filteredItems = [...filteredNoAssigneeOptions, ...filteredMemberOptions]
+  const filteredItems = [...filteredNoAssigneeOptions, ...filteredMemberOptions, ...filteredOutsiderOptions]
 
   function handleChange(next: AssigneeSelectionItem | null) {
     onValueChange(next && next.type === "member" ? next.value : null)
@@ -199,6 +221,9 @@ export default function AssigneePicker({
       items={allOptions}
       filteredItems={filteredItems}
       onInputValueChange={setQuery}
+      onOpenChange={(open) => {
+        if (open) loadOutsiders()
+      }}
       value={selectedOption}
       onValueChange={handleChange}
       itemToStringValue={(item: AssigneeSelectionItem) => item.searchText}
@@ -226,7 +251,7 @@ export default function AssigneePicker({
         <ComboboxInput showTrigger={false} placeholder="Search members..." className="mb-1" />
         <ComboboxEmpty>No members found.</ComboboxEmpty>
         {/* Caps the open list to ~3 rows before scrolling, instead of growing to fit every member — same rule as other comboboxes in this app (see ComboboxInput usages elsewhere), recomputed for these taller avatar rows. */}
-        <ComboboxList className="max-h-[172px] overflow-y-auto">
+        <ComboboxList className="max-h-[172px] overflow-x-hidden overflow-y-auto">
           {filteredNoAssigneeOptions.map((option) => (
             <ComboboxItem key={option.id} value={option}>
               <AssigneeListRow option={option} />
@@ -238,6 +263,23 @@ export default function AssigneePicker({
               {filteredNoAssigneeOptions.length > 0 && <ComboboxSeparator />}
               <ComboboxGroup items={filteredMemberOptions}>
                 <ComboboxLabel>Team members</ComboboxLabel>
+                <ComboboxCollection>
+                  {(member: MemberOption) => (
+                    <ComboboxItem key={member.id} value={member}>
+                      <AssigneeListRow option={member} />
+                    </ComboboxItem>
+                  )}
+                </ComboboxCollection>
+              </ComboboxGroup>
+            </>
+          )}
+
+          {filteredOutsiderOptions.length > 0 && (
+            <>
+              {(filteredNoAssigneeOptions.length > 0 || filteredMemberOptions.length > 0) && <ComboboxSeparator />}
+              <ComboboxGroup items={filteredOutsiderOptions}>
+                <ComboboxLabel>Others in this agency</ComboboxLabel>
+                <p className="px-2 pb-1 type-meta text-muted-foreground">Picking someone adds them to this folder as Editor.</p>
                 <ComboboxCollection>
                   {(member: MemberOption) => (
                     <ComboboxItem key={member.id} value={member}>

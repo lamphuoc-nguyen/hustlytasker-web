@@ -3,6 +3,7 @@
  * /api/v1/workspaces/{id}/tasks endpoint (task lifecycle + marketplace).
  */
 
+import { notifyTaskAssigneeSet } from "@/lib/task-events";
 import { apiFetch } from "./client";
 import type {
   ExchangeRates,
@@ -57,10 +58,12 @@ export async function createTask(
   workspaceId: string,
   payload: CreateTaskRequest,
 ): Promise<ApiResponse<TaskResponse>> {
-  return apiFetch<TaskResponse>(
+  const response = await apiFetch<TaskResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks`,
     { method: "POST", body: JSON.stringify(payload) },
   );
+  notifyTaskAssigneeSet(workspaceId, payload.assigneeId);
+  return response;
 }
 
 /**
@@ -83,10 +86,12 @@ export async function createTaskBatch(
   workspaceId: string,
   payload: CreateTaskBatchRequest,
 ): Promise<ApiResponse<TaskBatchResultResponse>> {
-  return apiFetch<TaskBatchResultResponse>(
+  const response = await apiFetch<TaskBatchResultResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/batch`,
     { method: "POST", body: JSON.stringify(payload) },
   );
+  new Set(payload.rows.map((row) => row.assigneeId)).forEach((assigneeId) => notifyTaskAssigneeSet(workspaceId, assigneeId));
+  return response;
 }
 
 /**
@@ -165,10 +170,12 @@ export async function assignTask(
   taskId: string,
   payload: AssignTaskRequest,
 ): Promise<ApiResponse<TaskResponse>> {
-  return apiFetch<TaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/assignee`, {
+  const response = await apiFetch<TaskResponse>(`/api/v1/tasks/${encodeURIComponent(taskId)}/assignee`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+  notifyTaskAssigneeSet(response.data?.workspaceId, payload.assigneeId);
+  return response;
 }
 
 /** Unassign a Task (revoke). Requires ADMIN+. */
@@ -198,10 +205,12 @@ export async function bulkAssignTasks(
   workspaceId: string,
   payload: BulkTaskAssignRequest,
 ): Promise<ApiResponse<TaskBulkResultResponse>> {
-  return apiFetch<TaskBulkResultResponse>(
+  const response = await apiFetch<TaskBulkResultResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tasks/bulk/assign`,
     { method: "POST", body: JSON.stringify(payload) },
   );
+  notifyTaskAssigneeSet(workspaceId, payload.assigneeId);
+  return response;
 }
 
 /** Edit fields on many Tasks — the project page uses it for one task's raw-footage link (merges into `resources`). */

@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 import { ApiError, acceptInvitation, declineInvitation, getMyPendingInvitations } from "@/lib/api"
 import type { AcceptInvitationResponse, WorkspaceInvitationResponse } from "@/lib/api"
+import { apiErrorMessage } from "@/lib/api-error-messages"
 import { toast } from "@/components/ui/toast"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 
@@ -23,7 +24,7 @@ interface MyInvitationsContextValue extends MyInvitationsState {
 const MyInvitationsContext = createContext<MyInvitationsContextValue | null>(null)
 
 /**
- * The current user's own pending Workspace invitations — the invitee side of
+ * The current user's own pending invitations, to a folder or to an agency — the invitee side of
  * `lib/api/invitations.ts` (accept/decline), as opposed to `use-active-workspace`
  * which only deals with Workspaces the user already belongs to.
  *
@@ -86,7 +87,7 @@ export function MyInvitationsProvider({ children }: { children: React.ReactNode 
         toast.add({
           type: "error",
           title: "Couldn't accept invitation",
-          description: err instanceof ApiError ? err.message : "Please try again.",
+          description: apiErrorMessage(err, "Please try again."),
         })
         return null
       } finally {
@@ -109,7 +110,7 @@ export function MyInvitationsProvider({ children }: { children: React.ReactNode 
       toast.add({
         type: "error",
         title: "Couldn't decline invitation",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        description: apiErrorMessage(err, "Please try again."),
       })
       return false
     } finally {
