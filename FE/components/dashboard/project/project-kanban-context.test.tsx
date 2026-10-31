@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import ProjectKanban, { ALL_CARD_FIELDS, type ProjectKanbanProps } from "./project-kanban"
 import type { TaskListItemResponse, TaskMediaSummaryResponse, WorkspaceSettingsResponse } from "@/lib/api"
 import { getWorkspaceSettings } from "@/lib/api"
@@ -16,6 +16,29 @@ beforeEach(() => {
   Element.prototype.setPointerCapture = vi.fn()
   Element.prototype.releasePointerCapture = vi.fn()
   Element.prototype.hasPointerCapture = vi.fn(() => true)
+})
+
+it("keeps every sortable card mounted and draws only those near the viewport", () => {
+  let report!: IntersectionObserverCallback
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: IntersectionObserverCallback) { report = callback }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  try {
+    const task = { id: "near", workspaceId: "folder", title: "Near task", status: "Đang thực hiện", type: "Short form", kind: "MEDIA", createdAt: "2026-10-01T00:00:00Z" } as TaskListItemResponse
+    const { container } = render(<ProjectKanban tasks={[task, { ...task, id: "far", title: "Far task" }]} membersById={new Map()} media={{}} unreadComments={{}} projectNameOf={() => "Project"}
+      density="compact" fields={[]} canManage onOpen={vi.fn()} onSetStatus={vi.fn()} onCancel={vi.fn()} onAddTask={vi.fn()}
+      taskContextOf={() => ({ canManage: true, members: [], moveActor: { isAdmin: true, userId: "viewer", editorsLocked: false } })} />)
+    const items = container.querySelectorAll("[data-slot='kanban-item']")
+    expect(items).toHaveLength(2)
+    expect(screen.queryByText("Near task")).not.toBeInTheDocument()
+    const body = items[0].querySelector("[data-slot='kanban-item-handle']")!.firstElementChild!
+    act(() => report([{ target: body, isIntersecting: true, boundingClientRect: { height: 100 } } as never], {} as IntersectionObserver))
+    expect(screen.getByText("Near task")).toBeInTheDocument()
+    expect(screen.queryByText("Far task")).not.toBeInTheDocument()
+  } finally { vi.unstubAllGlobals() }
 })
 
 describe("Global board source-folder permissions", () => {
