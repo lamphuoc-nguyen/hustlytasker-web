@@ -14,7 +14,7 @@ import DashboardSidebar, { TRASH_NAV_ITEM } from "./dashboard-sidebar"
  * Salary is "My pay" for someone who isn't a payroll reader. The rail's Trash, once hidden from non-managers, is locked.
  */
 
-const state = vi.hoisted(() => ({ pathname: "/dashboard/hq", minimized: false }))
+const state = vi.hoisted(() => ({ pathname: "/dashboard/hq", minimized: false, peekOpen: false }))
 vi.mock("next/navigation", () => ({
   usePathname: () => state.pathname,
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -30,7 +30,7 @@ vi.mock("@/lib/hooks/use-sidebar-minimized", async (importOriginal) => ({
   useSidebarMinimized: () => [state.minimized, vi.fn()],
 }))
 vi.mock("@/lib/hooks/use-hover-peek", () => ({
-  useHoverPeek: () => ({ open: false, handlers: {}, close: vi.fn() }),
+  useHoverPeek: () => ({ open: state.peekOpen, handlers: {}, close: vi.fn() }),
 }))
 vi.mock("@/lib/hooks/use-client-tree", () => ({
   useClientTree: () => ({ byId: new Map(), loading: false, enabled: true }),
@@ -295,5 +295,19 @@ describe("Collapsed panel — like the client rail", () => {
     const keepOpen = screen.getByRole("button", { name: "Keep projects open" })
     expect(keepOpen).toHaveAttribute("aria-controls")
     expect(screen.queryByText("Expand projects")).toBeNull()
+  })
+
+  it("a peeked panel sits above the navbar (z-40) and the list's scrollbar, and goes back down once shut", () => {
+    state.pathname = "/dashboard/tasks"
+    state.minimized = true
+    state.peekOpen = true
+    const peeked = renderSidebar(EDITOR)
+    expect(peeked.container.querySelector("aside")).toHaveClass("z-45")
+    peeked.unmount()
+
+    state.peekOpen = false
+    const shut = renderSidebar(EDITOR)
+    expect(shut.container.querySelector("aside")).toHaveClass("z-20")
+    expect(shut.container.querySelector("aside")).not.toHaveClass("z-45")
   })
 })
