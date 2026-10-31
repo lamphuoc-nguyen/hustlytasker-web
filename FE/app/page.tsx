@@ -21,7 +21,7 @@ const STAGES: { title: string; clip: string; clipLabel: string; desc: string; po
     clip: "tl-brief",
     clipLabel: "Brief",
     desc: "Every video is a task with a brief, a deadline and an editor, filed under its client and month.",
-    points: ["Projects by client and month", "Bulk-create a batch of videos", "Task marketplace for open jobs"],
+    points: ["Projects by client and month", "Bulk-create a batch of videos", "Open task board"],
   },
   {
     title: "Get the client's sign-off",
