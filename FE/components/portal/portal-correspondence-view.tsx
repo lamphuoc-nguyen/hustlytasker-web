@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { MessageSquare, Send, SmilePlus } from "lucide-react"
 
 import {
@@ -43,8 +43,10 @@ export default function PortalCorrespondenceView() {
   return (
     <div className="flex flex-col gap-6">
       <Header />
-      <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
-        <ul className="flex h-fit flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+      {/* Wide screens: the page stops at the window (10.5rem = navbar 4 + main's padding 3 + the header 2 + the gap 1.5),
+          so the list scrolls on its own and the open conversation never leaves the screen. */}
+      <div className="grid gap-4 lg:h-[calc(100dvh-10.5rem)] lg:min-h-[28rem] lg:grid-cols-[18rem_1fr] lg:grid-rows-1">
+        <ul className="flex h-fit max-h-64 flex-col divide-y divide-border overflow-y-auto rounded-xl border border-border bg-card lg:max-h-full">
           <li>
             <button
               type="button"
@@ -78,7 +80,9 @@ export default function PortalCorrespondenceView() {
           ))}
         </ul>
 
-        {selected ? <Thread key={selected.id} task={selected} /> : <PortalConversation />}
+        <div className="h-[70dvh] min-w-0 lg:h-full">
+          {selected ? <Thread key={selected.id} task={selected} /> : <PortalConversation />}
+        </div>
       </div>
     </div>
   )
@@ -100,6 +104,8 @@ function Thread({ task }: { task: PortalTask }) {
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState("")
   const [sending, setSending] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const stickToBottom = useRef(true)
 
   const [reloadToken, setReloadToken] = useState(0)
   const reload = useCallback(() => setReloadToken((n) => n + 1), [])
@@ -129,10 +135,16 @@ function Thread({ task }: { task: PortalTask }) {
     }
   }, [token, task.id, reloadToken])
 
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight
+  }, [comments])
+
   async function handleSend() {
     setSending(true)
     try {
       const { data } = await postPortalComment(token, task.id, { body: draft })
+      stickToBottom.current = true
       setComments((prev) => [...prev, data])
       setDraft("")
     } catch (err) {
@@ -168,12 +180,19 @@ function Thread({ task }: { task: PortalTask }) {
   }
 
   return (
-    <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
+    <section className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
       <header className="border-b border-border px-4 py-3">
         <h2 className="truncate text-sm font-semibold text-foreground">{task.title}</h2>
       </header>
 
-      <div className="flex flex-col gap-4 p-4">
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+        }}
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+      >
         {loading ? (
           <>
             <Skeleton className="h-16 w-3/4" />

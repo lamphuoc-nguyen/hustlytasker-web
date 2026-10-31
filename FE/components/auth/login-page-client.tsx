@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { login, getGoogleOAuthUrl, ApiError } from "@/lib/api";
+import { login, getCurrentUser, getGoogleOAuthUrl, ApiError } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/api-error-messages";
 import { FormAlert } from "@/components/ui/form-alert";
 
@@ -61,6 +61,21 @@ export default function LoginPageClient() {
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, [searchParams]);
+
+  // Someone already signed in who opens /login goes back to work with their session as it is (N108).
+  useEffect(() => {
+    let cancelled = false
+    getCurrentUser()
+      .then(() => {
+        if (!cancelled) router.replace("/dashboard/tasks")
+      })
+      .catch(() => {
+        // No session: this page is where they should be.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [router])
 
   function handleGoogleSignIn() {
     window.location.href = getGoogleOAuthUrl();

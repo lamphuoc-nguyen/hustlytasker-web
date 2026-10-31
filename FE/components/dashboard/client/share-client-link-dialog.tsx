@@ -30,6 +30,16 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 
+function withId(ids: ReadonlySet<string>, id: string): Set<string> {
+  return new Set(ids).add(id)
+}
+
+function withoutId(ids: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(ids)
+  next.delete(id)
+  return next
+}
+
 function shareLinkStatus(link: ClientShareLinkResponse): "Active" | "Revoked" | "Expired" {
   if (link.revokedAt) return "Revoked"
   if (link.expiresAt && new Date(link.expiresAt).getTime() <= Date.now()) return "Expired"
@@ -41,9 +51,10 @@ function ShareLinkList({
   links,
   error,
   newLinkId,
-  confirmRevokeId,
-  revokingId,
+  confirmRevokeIds,
+  revokingIds,
   onAskRevoke,
+  onCancelRevoke,
   onRevoke,
   requirePassword,
 }: {
@@ -52,9 +63,11 @@ function ShareLinkList({
   /** VX-R08 — this brand requires a password, so a link without one is shut until someone sets it. */
   requirePassword: boolean
   newLinkId: string | null
-  confirmRevokeId: string | null
-  revokingId: string | null
-  onAskRevoke: (linkId: string | null) => void
+  /** Per link: confirming or revoking one never closes another's confirmation. */
+  confirmRevokeIds: ReadonlySet<string>
+  revokingIds: ReadonlySet<string>
+  onAskRevoke: (linkId: string) => void
+  onCancelRevoke: (linkId: string) => void
   onRevoke: (linkId: string) => void
 }) {
   return (
@@ -73,8 +86,8 @@ function ShareLinkList({
         <ul className="flex max-h-56 flex-col divide-y divide-border overflow-y-auto rounded-lg border border-border">
           {links.map((link) => {
             const status = shareLinkStatus(link)
-            const confirming = confirmRevokeId === link.id
-            const revoking = revokingId === link.id
+            const confirming = confirmRevokeIds.has(link.id)
+            const revoking = revokingIds.has(link.id)
             return (
               <li key={link.id} className="flex items-center justify-between gap-3 px-3 py-2">
                 <div className="flex min-w-0 flex-col gap-0.5">
@@ -103,7 +116,7 @@ function ShareLinkList({
                 {status === "Active" &&
                   (confirming ? (
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <Button variant="ghost" size="sm" disabled={revoking} onClick={() => onAskRevoke(null)}>
+                      <Button variant="ghost" size="sm" disabled={revoking} onClick={() => onCancelRevoke(link.id)}>
                         Cancel
                       </Button>
                       <Button variant="destructive" size="sm" disabled={revoking} onClick={() => onRevoke(link.id)}>
@@ -155,8 +168,8 @@ export function ShareClientLinkDialog({
   const [pendingAcceptsRequests, setPendingAcceptsRequests] = useState<boolean | null>(null)
   const [links, setLinks] = useState<ClientShareLinkResponse[] | null>(null)
   const [linksError, setLinksError] = useState<string | null>(null)
-  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null)
-  const [revokingId, setRevokingId] = useState<string | null>(null)
+  const [confirmRevokeIds, setConfirmRevokeIds] = useState<ReadonlySet<string>>(new Set())
+  const [revokingIds, setRevokingIds] = useState<ReadonlySet<string>>(new Set())
   const [linkId, setLinkId] = useState<string | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -204,7 +217,7 @@ export function ShareClientLinkDialog({
   }
 
   async function handleRevoke(id: string) {
-    setRevokingId(id)
+    setRevokingIds((prev) => withId(prev, id))
     try {
       await revokeClientShareLink(workspaceId, id)
       const revokedAt = new Date().toISOString()
@@ -225,8 +238,8 @@ export function ShareClientLinkDialog({
         description: err instanceof ApiError ? err.message : "Please try again.",
       })
     } finally {
-      setRevokingId(null)
-      setConfirmRevokeId(null)
+      setRevokingIds((prev) => withoutId(prev, id))
+      setConfirmRevokeIds((prev) => withoutId(prev, id))
     }
   }
 
@@ -235,7 +248,7 @@ export function ShareClientLinkDialog({
     if (!next) {
       setLinks(null)
       setLinksError(null)
-      setConfirmRevokeId(null)
+      setConfirmRevokeIds(new Set())
       setLinkId(null)
       setPath(null)
       setPassphrase("")
@@ -391,9 +404,10 @@ export function ShareClientLinkDialog({
           links={links}
           error={linksError}
           newLinkId={linkId}
-          confirmRevokeId={confirmRevokeId}
-          revokingId={revokingId}
-          onAskRevoke={setConfirmRevokeId}
+          confirmRevokeIds={confirmRevokeIds}
+          revokingIds={revokingIds}
+          onAskRevoke={(id) => setConfirmRevokeIds((prev) => withId(prev, id))}
+          onCancelRevoke={(id) => setConfirmRevokeIds((prev) => withoutId(prev, id))}
           onRevoke={handleRevoke}
         />
 

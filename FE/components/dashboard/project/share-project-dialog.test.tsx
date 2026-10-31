@@ -120,7 +120,7 @@ describe("Share project — help tips", () => {
       expect(add).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "success",
-          description: "Editors see the projects that hold their tasks, plus any project shared with them.",
+          description: "This adds them to the folder. Assign them a task here and they'll see this project, with their own tasks in it.",
         })
       )
     )

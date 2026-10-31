@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 
-import { getWorkspaceSettings, startTask, submitTask, updateTaskStatus } from "@/lib/api"
+import { bulkUpdateTaskStatus, getWorkspaceSettings, startTask, submitTask, updateTaskStatus } from "@/lib/api"
 import type { TaskListItemResponse, TaskStatusChangeVia, TaskStatusValue } from "@/lib/api"
 import { apiErrorCode, apiErrorMessage } from "@/lib/api-error-messages"
-import { checkManualMove, returnsToQueue, type TransitionActor } from "@/lib/task-transition-rules"
+import { CLIENT_REVIEW_STATUSES, checkManualMove, isClosedTask, returnsToQueue, type TransitionActor } from "@/lib/task-transition-rules"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
+import { bulkGroups, runTaskBulk, STATUS_WORDS } from "@/components/dashboard/project/task-bulk-run"
 import NewDeadlineDialog from "@/components/dashboard/task-view/new-deadline-dialog"
 import { deadlinePromptAfterMove, type DeadlinePromptTask } from "@/components/dashboard/task-view/task-flow-rules"
 
@@ -25,6 +26,14 @@ interface PendingSend {
   task: TaskListItemResponse
   status: TaskStatusValue
   via: TaskStatusChangeVia
+}
+
+interface PendingMany {
+  tasks: TaskListItemResponse[]
+  /** The ones that really go back to the queue — what the question counts, not the whole selection. */
+  returning: TaskListItemResponse[]
+  status: TaskStatusValue
+  onDone?: () => void
 }
 
 /**
@@ -37,6 +46,9 @@ interface PendingSend {
  *   admin's move into Sent to client is the real send, and an admin's Waiting to assign on a task with an editor is
  *   the return to the queue (the editor and the deadline go — QA VQ-32), so both ask first. The page reloads afterwards
  *   either way, which also puts a card dropped on the wrong column back.
+ * - `setStatusMany`: the ticked rows move together, through the bulk route (each task still goes through the single-task
+ *   rules, and the result toast says which ones failed and why). A send and a cancel stay out of it, as in the selection
+ *   bar: a send is one task at a time, and cancelling has its own confirmed button. A return to the queue asks first.
  * - `start` / `submit`: the guided buttons, which T4 never locks.
  * - `dialog`: render it once on the page — the "Send to the client?" and "Return to the queue?" confirmations, and
  *   AC26's "Set a new deadline?" after a manager's move puts a task (back) into production with its deadline already
@@ -93,6 +105,11 @@ export function useTaskStatusMove({
   // QA VQ-32: an admin's Waiting to assign that takes the editor off and clears the deadline, waiting for "Return to queue".
   const [pendingReturn, setPendingReturn] = useState<PendingSend | null>(null)
   const [returning, setReturning] = useState(false)
+  // The same question for ticked rows.
+  const [pendingMany, setPendingMany] = useState<PendingMany | null>(null)
+  const [movingMany, setMovingMany] = useState(false)
+  const returningMany = pendingMany?.returning ?? []
+  const returningCount = returningMany.length
   // AC26 — the task a manager just moved back into production past its deadline; null = no prompt.
   const [deadlinePrompt, setDeadlinePrompt] = useState<DeadlinePromptTask | null>(null)
 
@@ -148,6 +165,64 @@ export function useTaskStatusMove({
     },
     [actorOf, onChanged, write]
   )
+
+  const writeMany = useCallback(
+    async (tasks: TaskListItemResponse[], status: TaskStatusValue, onDone?: () => void) => {
+      await runTaskBulk(
+        bulkGroups(tasks, workspaceId),
+        "Status changed",
+        (source, items) => bulkUpdateTaskStatus(source, { items, status }),
+        STATUS_WORDS,
+      )
+      onDone?.()
+      await onChanged()
+    },
+    [onChanged, workspaceId]
+  )
+
+  const setStatusMany = useCallback(
+    async (tasks: readonly TaskListItemResponse[], status: TaskStatusValue, onDone?: () => void) => {
+      if (CLIENT_REVIEW_STATUSES.has(status) || status === CANCELLED) {
+        toast.add({
+          type: "error",
+          title: "Can't move these tasks there",
+          description: status === CANCELLED
+            ? "Use Cancel in the selection bar, so it asks first."
+            : "Tasks go to the client one at a time.",
+        })
+        await onChanged()
+        return
+      }
+      const moving = tasks.filter((task) => task.status !== status)
+      if (moving.length === 0) {
+        await onChanged()
+        return
+      }
+      const returning = moving.filter((task) => returnsToQueue(task, status, actorOf(task)) && !isClosedTask(task))
+      if (returning.length > 0) {
+        setPendingMany({ tasks: moving, returning, status, onDone })
+        return
+      }
+      await writeMany(moving, status, onDone)
+    },
+    [actorOf, onChanged, writeMany]
+  )
+
+  async function confirmMany() {
+    const pending = pendingMany
+    if (!pending) return
+    setMovingMany(true)
+    await writeMany(pending.tasks, pending.status, pending.onDone)
+    setMovingMany(false)
+    setPendingMany(null)
+  }
+
+  function dismissMany(open: boolean) {
+    if (open || movingMany) return
+    setPendingMany(null)
+    // Rows dropped on To Do go back to their stage.
+    void onChanged()
+  }
 
   async function confirmSend() {
     const pending = pendingSend
@@ -248,6 +323,32 @@ export function useTaskStatusMove({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <Dialog open={pendingMany !== null} onOpenChange={dismissMany}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Return {returningCount} task{returningCount === 1 ? "" : "s"} to the queue?
+            </DialogTitle>
+            <DialogDescription>
+              {returningMany.some((t) => t.assigneeId)
+                ? returningCount === 1
+                  ? "Its editor is taken off and its deadline is cleared."
+                  : "Their editors are taken off and their deadlines are cleared."
+                : returningCount === 1
+                  ? "Its deadline is cleared."
+                  : "Their deadlines are cleared."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" disabled={movingMany} onClick={() => dismissMany(false)}>
+              Cancel
+            </Button>
+            <Button disabled={movingMany} onClick={() => void confirmMany()}>
+              {movingMany ? "Returning..." : "Return to queue"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <NewDeadlineDialog
         key={deadlinePrompt ? `${deadlinePrompt.id}#${deadlinePrompt.version}` : "closed"}
         task={deadlinePrompt}
@@ -259,5 +360,5 @@ export function useTaskStatusMove({
     </>
   )
 
-  return { actor, actorOf, setStatus, start, submit, dialog }
+  return { actor, actorOf, setStatus, setStatusMany, start, submit, dialog }
 }

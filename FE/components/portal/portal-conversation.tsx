@@ -103,7 +103,7 @@ export default function PortalConversation() {
   }
 
   return (
-    <section className="flex min-h-[26rem] flex-col overflow-hidden rounded-xl border border-border bg-card">
+    <section className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card">
       <header className="flex items-center gap-1.5 border-b border-border px-4 py-3">
         <h2 className="text-sm font-semibold text-foreground">General conversation</h2>
         <HelpTip topic="General conversation" content="Anything not about one piece of work — the team reads it here." />
@@ -115,7 +115,7 @@ export default function PortalConversation() {
           const el = e.currentTarget
           stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
         }}
-        className="flex max-h-[28rem] min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
       >
         {messages === null ? (
           error ? (

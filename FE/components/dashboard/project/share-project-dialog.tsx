@@ -205,9 +205,9 @@ export default function ShareProjectDialog({
       toast.add({
         type: "success",
         title: data.directAdd ? `${who} was added to the folder` : `Invitation sent to ${who}`,
-        // Invited as MEMBER (an Editor): the same scope as the Project members tip — never "every project" (VX-R10), and
-        // never "only their tasks' projects" either (EditorClientScope.navigationClientIds adds the granted projects).
-        description: "Editors see the projects that hold their tasks, plus any project shared with them.",
+        // Invited as MEMBER (an Editor): this adds them to the FOLDER, it grants no project (N113). An Editor's task list is
+        // only ever their own (TaskServiceImpl.getTasks), so a task is the way in: a grant would show the name of an empty project.
+        description: "This adds them to the folder. Assign them a task here and they'll see this project, with their own tasks in it.",
       })
       setMemberQuery("")
     } catch (err) {
