@@ -1,20 +1,38 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 
-import { ApiError, login } from "@/lib/api"
+import { ApiError, login, getCurrentUser } from "@/lib/api"
 import LoginPageClient from "./login-page-client"
 
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => router,
   useSearchParams: () => new URLSearchParams(),
 }))
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, login: vi.fn() }
+  return { ...actual, login: vi.fn(), getCurrentUser: vi.fn() }
 })
 
 beforeEach(() => {
   vi.mocked(login).mockReset()
+  router.replace.mockReset()
+  vi.mocked(getCurrentUser).mockReset()
+  vi.mocked(getCurrentUser).mockRejectedValue(new ApiError(401, "no session", 1005))
+})
+
+describe("/login with a session (N108)", () => {
+  it("sends someone already signed in back to the dashboard", async () => {
+    vi.mocked(getCurrentUser).mockResolvedValue({} as Awaited<ReturnType<typeof getCurrentUser>>)
+    render(<LoginPageClient />)
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/dashboard/tasks"))
+  })
+
+  it("stays on the page with no session", async () => {
+    render(<LoginPageClient />)
+    await waitFor(() => expect(getCurrentUser).toHaveBeenCalled())
+    expect(router.replace).not.toHaveBeenCalled()
+  })
 })
 
 function submit() {

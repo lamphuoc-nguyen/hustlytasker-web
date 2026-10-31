@@ -14,12 +14,15 @@ import TaskPoster from "@/components/dashboard/project/task-poster"
 export default function DeliverableGrid({
   tasks,
   onOpen,
+  canOpen,
   emptyText,
   periodNameOf,
 }: {
   tasks: PortalTask[]
   /** Opens the task's review. The live portal follows `productLink`; the preview shows a sample instead. */
   onOpen: (task: PortalTask) => void
+  /** False for a card with nothing to open. Omitted, every delivered card opens. */
+  canOpen?: (task: PortalTask) => boolean
   emptyText: string
   /** Round C — the task's payroll period name (the snapshot's `periods`); a card without one shows none. */
   periodNameOf?: (task: PortalTask) => string | null
@@ -38,13 +41,14 @@ export default function DeliverableGrid({
         ]
           .filter(Boolean)
           .join(" · ")
-        const openable = task.status !== "IN_PROGRESS"
+        const openable = task.status !== "IN_PROGRESS" && (canOpen?.(task) ?? true)
         const periodName = periodNameOf?.(task) ?? null
         return (
           <li key={task.id}>
             <button
               type="button"
               disabled={!openable}
+              title={openable ? undefined : "This delivery isn't available to open"}
               onClick={() => onOpen(task)}
               className="flex w-full flex-col gap-3 rounded-xl border border-border bg-card p-2.5 text-left transition-colors enabled:hover:border-ring disabled:cursor-default"
             >

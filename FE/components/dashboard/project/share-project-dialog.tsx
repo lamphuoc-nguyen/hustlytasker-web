@@ -205,9 +205,9 @@ export default function ShareProjectDialog({
       toast.add({
         type: "success",
         title: data.directAdd ? `${who} was added to the folder` : `Invitation sent to ${who}`,
-        // Invited as MEMBER (an Editor): the same scope as the Project members tip — never "every project" (VX-R10), and
-        // never "only their tasks' projects" either (EditorClientScope.navigationClientIds adds the granted projects).
-        description: "Editors see the projects that hold their tasks, plus any project shared with them.",
+        // Invited as MEMBER (an Editor): this adds them to the FOLDER, it grants no project (N113). The same scope as the
+        // Project members tip (EditorClientScope.navigationClientIds).
+        description: "This adds them to the folder. They see this project once it holds a task of theirs, or once you grant it in member permissions.",
       })
       setMemberQuery("")
     } catch (err) {

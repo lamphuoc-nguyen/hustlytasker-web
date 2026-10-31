@@ -323,8 +323,8 @@ export default function DashboardSidebar({ pages, account }: DashboardSidebarPro
         />
         {!hasPanel ? null : minimized ? (
           <>
-            {/* The rail stays; this edge strip is the way back — a real button, labelled, reachable by Tab. */}
-            <div className="flex w-6 shrink-0 flex-col items-center border-r border-sidebar-border bg-sidebar pt-3">
+            {/* Collapsed as the client rail is: hovering opens it. This slim edge is the way to keep it open — a real button, labelled, reachable by Tab. */}
+            <div className="flex w-4 shrink-0 flex-col items-center border-r border-sidebar-border bg-sidebar pt-3">
               <button
                 id={EXPAND_BUTTON_ID}
                 type="button"
@@ -332,13 +332,11 @@ export default function DashboardSidebar({ pages, account }: DashboardSidebarPro
                 aria-expanded={peek.open}
                 aria-controls={PANEL_ID}
                 aria-keyshortcuts={SIDEBAR_TOGGLE_SHORTCUT.aria}
+                aria-label={`Keep ${section === "projects" ? "projects" : "pages"} open`}
                 title={`Keep ${section === "projects" ? "projects" : "pages"} open (${SIDEBAR_TOGGLE_SHORTCUT.label})`}
-                className="flex flex-col items-center gap-1.5 rounded-md px-0.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="rounded-md py-1.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <ChevronRight className="size-3.5" aria-hidden="true" />
-                <span className="[writing-mode:vertical-rl]">
-                  Expand {section === "projects" ? "projects" : "pages"}
-                </span>
               </button>
             </div>
 

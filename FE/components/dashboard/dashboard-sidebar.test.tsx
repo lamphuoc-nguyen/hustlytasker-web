@@ -14,7 +14,7 @@ import DashboardSidebar, { TRASH_NAV_ITEM } from "./dashboard-sidebar"
  * Salary is "My pay" for someone who isn't a payroll reader. The rail's Trash, once hidden from non-managers, is locked.
  */
 
-const state = vi.hoisted(() => ({ pathname: "/dashboard/hq" }))
+const state = vi.hoisted(() => ({ pathname: "/dashboard/hq", minimized: false }))
 vi.mock("next/navigation", () => ({
   usePathname: () => state.pathname,
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -27,7 +27,7 @@ vi.mock("@/lib/hooks/use-my-invitations", () => ({ useMyInvitations: () => ({ in
 vi.mock("@/lib/hooks/use-pending-client-request-count", () => ({ usePendingClientRequestCount: vi.fn(() => 0) }))
 vi.mock("@/lib/hooks/use-sidebar-minimized", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/hooks/use-sidebar-minimized")>()),
-  useSidebarMinimized: () => [false, vi.fn()],
+  useSidebarMinimized: () => [state.minimized, vi.fn()],
 }))
 vi.mock("@/lib/hooks/use-hover-peek", () => ({
   useHoverPeek: () => ({ open: false, handlers: {}, close: vi.fn() }),
@@ -283,5 +283,17 @@ describe("Browse sheet — the same pages as HQ (D2, D5)", () => {
     )
     // The menu rule needs no board access: a manager page still locks with its reason.
     expect(within(sheet).getByRole("link", { name: "Task Requests, locked" })).toBeInTheDocument()
+  })
+})
+
+describe("Collapsed panel — like the client rail", () => {
+  it("collapses to a slim edge with a labelled button, no vertical Expand text", () => {
+    state.pathname = "/dashboard/tasks"
+    state.minimized = true
+    renderSidebar(EDITOR)
+
+    const keepOpen = screen.getByRole("button", { name: "Keep projects open" })
+    expect(keepOpen).toHaveAttribute("aria-controls")
+    expect(screen.queryByText("Expand projects")).toBeNull()
   })
 })

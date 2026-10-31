@@ -283,6 +283,7 @@ export default function ActionTrayView() {
         {view === "grid" && deliveredTasks.length > 0 && (
           <DeliverableGrid
             tasks={[...needsAction, ...reviewed]}
+            canOpen={(task) => !!task.productLink}
             // The review page is where approving happens — the same page the list's "View delivery" opens.
             onOpen={(task) => task.productLink && window.open(task.productLink, "_blank", "noopener,noreferrer")}
             emptyText="Nothing here yet."
