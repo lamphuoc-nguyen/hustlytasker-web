@@ -1373,6 +1373,7 @@ export default function ProjectView({
             onSetDeadline={setDeadline}
             moveActor={statusMove.actor}
             onSetStatus={setStatus}
+            onSetStatusMany={statusMove.setStatusMany}
             onStart={(task) => void statusMove.start(task)}
             onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}

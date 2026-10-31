@@ -354,6 +354,8 @@ export interface ProjectTaskListProps {
   onRename: (task: TaskListItemResponse, title: string) => Promise<string | null>
   /** `via`: MENU from a row's status menu, DRAG from a row dropped on another stage (spec v2 §14). */
   onSetStatus: (task: TaskListItemResponse, status: TaskStatusValue, via?: TaskStatusChangeVia) => void
+  /** Ticked rows moving together. `onDone` runs once the move went out; a page without it moves the one row. */
+  onSetStatusMany?: (tasks: TaskListItemResponse[], status: TaskStatusValue, onDone: () => void) => void
   /** The task's editor: guided Start (Assigned → In progress) in the row's menu. */
   onStart?: (task: TaskListItemResponse) => void
   /** The task's editor: guided Submit for review with the uploaded cut. */
@@ -521,6 +523,16 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   const [dragFrom, setDragFrom] = useState<TaskColumn | null>(null)
   const [dragOver, setDragOver] = useState<TaskColumn | null>(null)
 
+  // A ticked row moves everything ticked with it, as its price, deadline and assignee cells do. An unticked row is on its own.
+  const movingWith = (task: TaskListItemResponse) =>
+    props.onSetStatusMany && pricingSelection.some((row) => row.id === task.id) ? pricingSelection : [task]
+
+  function moveStatus(task: TaskListItemResponse, status: TaskStatusValue, via?: TaskStatusChangeVia) {
+    const moving = movingWith(task)
+    if (moving.length > 1) props.onSetStatusMany?.(moving, status, () => onSelectedChange(new Set()))
+    else props.onSetStatus(task, status, via)
+  }
+
   function handleDragStart(event: DragStartEvent) {
     const id = String(event.active.id)
     setDraggingId(id)
@@ -544,7 +556,9 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       setStageRows(sourceGroups)
       return
     }
-    const drop = checkColumnDrop(task, to, contextOf(task).moveActor)
+    // Ticked rows go as long as one of them can: the server answers for the rest, row by row.
+    const drops = movingWith(task).map((row) => checkColumnDrop(row, to, contextOf(row).moveActor))
+    const drop = drops.find((verdict) => verdict.ok) ?? drops[0]
     if (!drop.ok) {
       setStageRows(sourceGroups)
       toast.add({ type: "error", title: "Can't move this task here", description: drop.reason })
@@ -552,7 +566,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
     }
     // The row stays in its new stage until the page reloads tasks — success, failure or a cancelled send, that
     // resyncs the list. A drop on Client Approval is a real send: the page asks first.
-    props.onSetStatus(task, drop.status, "DRAG")
+    moveStatus(task, drop.status, "DRAG")
   }
 
   const draggedTask = draggingId ? tasks.find((t) => t.id === draggingId) : undefined
@@ -572,7 +586,7 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
   const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
   const rowProps = (task: TaskListItemResponse) => {
     const context = contextOf(task)
-    return { canManage: context.canManage, members: context.members, actor: context.moveActor,
+    return { canManage: context.canManage, members: context.members, actor: context.moveActor, onSetStatus: moveStatus,
       membersById: props.taskContextOf ? new Map(context.members.map(m => [m.userId, m])) : membersById }
   }
   // VX-TASK-COLUMN-RESIZE-001 — the same resizable, reorderable header the global task list uses.
@@ -833,8 +847,16 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
       <KanbanOverlay className="rotate-[0.6deg] scale-[1.01] rounded-lg shadow-2xl">
         {({ value }) => {
           const task = tasks.find((t) => t.id === value)
+          const moving = task ? movingWith(task).length : 0
           return task ? (
+            <div className="relative">
+              {moving > 1 && (
+                <span className="absolute -top-2 right-2 z-10 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">
+                  {moving} tasks
+                </span>
+              )}
             <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} shownColumns={shownColumns} turnSettings={turnSettings.get(task.workspaceId || props.workspaceId || "")} />
+            </div>
           ) : null
         }}
       </KanbanOverlay>

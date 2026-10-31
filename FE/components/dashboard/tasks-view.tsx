@@ -772,6 +772,7 @@ export default function TasksView({
             onOpenChat={openTaskChat}
             onRename={renameTask}
             onSetStatus={setStatus}
+            onSetStatusMany={statusMove.setStatusMany}
             onStart={(task) => void statusMove.start(task)}
             onSubmit={(task) => void statusMove.submit(task)}
             onSetAssignee={setAssignee}

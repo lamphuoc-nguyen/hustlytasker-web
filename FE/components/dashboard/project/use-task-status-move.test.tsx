@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react"
 
-import { getWorkspaceSettings, updateTaskStatus } from "@/lib/api"
+import { bulkUpdateTaskStatus, getWorkspaceSettings, updateTaskStatus } from "@/lib/api"
 import type { ApiResponse, TaskListItemResponse, TaskResponse, TaskStatusValue } from "@/lib/api"
 import { toast } from "@/components/ui/toast"
 import { useTaskStatusMove } from "./use-task-status-move"
@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api/client"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, updateTaskStatus: vi.fn(), getWorkspaceSettings: vi.fn() }
+  return { ...actual, updateTaskStatus: vi.fn(), bulkUpdateTaskStatus: vi.fn(), getWorkspaceSettings: vi.fn() }
 })
 
 const WAITING: TaskStatusValue = "Đang đợi giao"
@@ -193,5 +193,124 @@ describe("useTaskStatusMove — Waiting to assign is the return to the queue (QA
       expect(updateTaskStatus).toHaveBeenCalledWith("task-1", { status: ASSIGNED, version: 5, via: "DRAG" })
     )
     expect(screen.queryByRole("heading", { name: "Return to the queue?" })).not.toBeInTheDocument()
+  })
+})
+
+describe("useTaskStatusMove — every ticked task moves together", () => {
+  const IN_PROGRESS: TaskStatusValue = "Đang thực hiện"
+  const SENT: TaskStatusValue = "Đã gửi video (khách)"
+  const done = (count: number) => ok({ requested: count, succeeded: count, failed: 0, results: [] })
+
+  beforeEach(() => {
+    vi.mocked(bulkUpdateTaskStatus).mockReset().mockImplementation(async (_, { items }) => done(items.length))
+  })
+
+  function moveHook(onChanged: () => void) {
+    return renderHook(() => useTaskStatusMove({ workspaceId: "ws-1", isAdmin: true, userId: "admin-1", onChanged })).result
+  }
+
+  it("sends them through the bulk route, per source folder, skipping a task already there", async () => {
+    const onChanged = vi.fn()
+    const onDone = vi.fn()
+    const move = moveHook(onChanged)
+    const rows = [
+      task({ id: "a", status: ASSIGNED, version: 2, workspaceId: "ws-1" }),
+      task({ id: "b", status: ASSIGNED, version: 3, workspaceId: "ws-2" }),
+      task({ id: "c", status: ASSIGNED, version: 4, workspaceId: "ws-1" }),
+      task({ id: "d", status: IN_PROGRESS, version: 5, workspaceId: "ws-1" }),
+    ]
+
+    await act(async () => { await move.current.setStatusMany(rows, IN_PROGRESS, onDone) })
+
+    expect(bulkUpdateTaskStatus).toHaveBeenCalledTimes(2)
+    expect(bulkUpdateTaskStatus).toHaveBeenCalledWith("ws-1", {
+      items: [{ taskId: "a", version: 2 }, { taskId: "c", version: 4 }],
+      status: IN_PROGRESS,
+    })
+    expect(bulkUpdateTaskStatus).toHaveBeenCalledWith("ws-2", { items: [{ taskId: "b", version: 3 }], status: IN_PROGRESS })
+    expect(updateTaskStatus).not.toHaveBeenCalled()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ type: "success", title: "Status changed: 3 tasks" }))
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it("says which tasks failed, and still reloads", async () => {
+    vi.mocked(bulkUpdateTaskStatus).mockResolvedValue(
+      ok({ requested: 2, succeeded: 1, failed: 1, results: [{ taskId: "b", ok: false, code: null, message: null }] }) as never
+    )
+    const onChanged = vi.fn()
+    const move = moveHook(onChanged)
+
+    await act(async () => {
+      await move.current.setStatusMany([task({ id: "a", status: ASSIGNED }), task({ id: "b", status: ASSIGNED })], IN_PROGRESS)
+    })
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ type: "error", title: "Status changed: 1 done, 1 failed" }))
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it("never sends to the client in bulk: that is one task at a time, after a confirmation", async () => {
+    const onChanged = vi.fn()
+    const onDone = vi.fn()
+    const move = moveHook(onChanged)
+
+    await act(async () => { await move.current.setStatusMany([task({ id: "a" }), task({ id: "b" })], SENT, onDone) })
+
+    expect(bulkUpdateTaskStatus).not.toHaveBeenCalled()
+    expect(updateTaskStatus).not.toHaveBeenCalled()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ type: "error", title: "Can't move these tasks there" }))
+    expect(onDone).not.toHaveBeenCalled()
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it("never cancels in bulk from here: that has its own confirmed button", async () => {
+    const onChanged = vi.fn()
+    const move = moveHook(onChanged)
+
+    await act(async () => { await move.current.setStatusMany([task({ id: "a" }), task({ id: "b" })], "Đã huỷ") })
+
+    expect(bulkUpdateTaskStatus).not.toHaveBeenCalled()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ type: "error", title: "Can't move these tasks there" }))
+  })
+
+  function QueueHarness({ onChanged, onDone }: { onChanged: () => void; onDone: () => void }) {
+    const move = useTaskStatusMove({ workspaceId: "ws-1", isAdmin: true, userId: "admin-1", onChanged })
+    const rows = [task({ id: "a" }), task({ id: "b" })]
+    return (
+      <>
+        <button type="button" onClick={() => void move.setStatusMany(rows, WAITING, onDone)}>
+          Move both
+        </button>
+        {move.dialog}
+      </>
+    )
+  }
+
+  it("asks before returning them to the queue", async () => {
+    const onDone = vi.fn()
+    render(<QueueHarness onChanged={vi.fn()} onDone={onDone} />)
+    fireEvent.click(screen.getByRole("button", { name: "Move both" }))
+
+    expect(await screen.findByText("Return 2 tasks to the queue?")).toBeInTheDocument()
+    expect(screen.getByText("Their editors are taken off and their deadlines are cleared.")).toBeInTheDocument()
+    expect(bulkUpdateTaskStatus).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Return to queue" }))
+    await waitFor(() => expect(bulkUpdateTaskStatus).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+  })
+
+  it("Cancel on that question leaves every task where it was", async () => {
+    const onChanged = vi.fn()
+    const onDone = vi.fn()
+    render(<QueueHarness onChanged={onChanged} onDone={onDone} />)
+    fireEvent.click(screen.getByRole("button", { name: "Move both" }))
+    await screen.findByText("Return 2 tasks to the queue?")
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    expect(bulkUpdateTaskStatus).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
   })
 })

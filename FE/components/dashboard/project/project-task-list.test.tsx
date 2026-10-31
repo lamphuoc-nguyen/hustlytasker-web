@@ -17,6 +17,21 @@ import { saveTaskPricing } from "@/lib/task-pricing"
 import { getTaskColumns } from "@/lib/api/tasks"
 import { getAssignableOutsiders } from "@/lib/api"
 
+// Passes through to the real board; a test reads the props to play out a drag, which jsdom can't do with a pointer.
+const board = vi.hoisted(() => ({
+  props: null as null | (Record<string, (arg: unknown) => void> & { value: Record<string, TaskListItemResponse[]> }),
+}))
+vi.mock("@/components/reui/kanban", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/reui/kanban")>()
+  return {
+    ...actual,
+    Kanban: (kanbanProps: Parameters<typeof actual.Kanban>[0]) => {
+      board.props = kanbanProps as never
+      return <actual.Kanban {...kanbanProps} />
+    },
+  }
+})
+
 vi.mock("@/lib/api/tasks", async original => ({ ...await original<typeof import("@/lib/api/tasks")>(), getTaskColumns: vi.fn(async () => ({ data: { columns: [], values: [] } })) }))
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -1218,5 +1233,93 @@ describe("A row's Assignee picker and the agency's other people", () => {
 
     await screen.findByRole("listbox")
     expect(getAssignableOutsiders).not.toHaveBeenCalled()
+  })
+})
+
+describe("ProjectTaskList — ticked rows move together", () => {
+  // Someone is on them: a task with nobody on it can only wait in To Do.
+  const rows = [task("t1", WAITING), task("t2", IN_PROGRESS), task("t3", IN_PROGRESS)].map((row) => ({ ...row, assigneeId: "ed-1" }))
+
+  function dragToRevisions(id: string) {
+    const stages = board.props!.value
+    const dragged = rows.find((row) => row.id === id)!
+    act(() => {
+      board.props!.onDragStart({ active: { id } })
+      board.props!.onValueChange({
+        ...stages,
+        inProgress: stages.inProgress.filter((row) => row.id !== id),
+        revisions: [dragged],
+      })
+    })
+    act(() => {
+      board.props!.onDragEnd({ active: { id } })
+    })
+  }
+
+  async function pickRevisionInMenu(id: string) {
+    fireEvent.click(within(gridOf(screen.getByText(id))).getByRole("combobox", { name: /^Status:/ }))
+    const option = await screen.findByRole("option", { name: /^Revision/ })
+    fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 })
+    fireEvent.click(option, { detail: 1 })
+  }
+
+  it("dragging a ticked row moves every ticked row, and clears the ticks once done", () => {
+    const onSetStatus = vi.fn()
+    const onSetStatusMany = vi.fn()
+    const onSelectedChange = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: rows, selected: new Set(["t2", "t3"]), onSetStatus, onSetStatusMany, onSelectedChange })} />)
+
+    dragToRevisions("t2")
+
+    expect(onSetStatus).not.toHaveBeenCalled()
+    expect(onSetStatusMany).toHaveBeenCalledTimes(1)
+    const [moved, status, onDone] = onSetStatusMany.mock.calls[0]
+    expect(moved.map((row: TaskListItemResponse) => row.id)).toEqual(["t2", "t3"])
+    expect(status).toBe("Revision")
+    onDone()
+    expect(onSelectedChange).toHaveBeenCalledWith(new Set())
+  })
+
+  it("dragging a row that isn't ticked moves only that row", () => {
+    const onSetStatus = vi.fn()
+    const onSetStatusMany = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: rows, selected: new Set(["t3"]), onSetStatus, onSetStatusMany })} />)
+
+    dragToRevisions("t2")
+
+    expect(onSetStatusMany).not.toHaveBeenCalled()
+    expect(onSetStatus).toHaveBeenCalledWith(rows[1], "Revision", "DRAG")
+  })
+
+  it("a page without the bulk move keeps the one-row move", () => {
+    const onSetStatus = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: rows, selected: new Set(["t2", "t3"]), onSetStatus })} />)
+
+    dragToRevisions("t2")
+
+    expect(onSetStatus).toHaveBeenCalledWith(rows[1], "Revision", "DRAG")
+  })
+
+  it("the status menu of a ticked row moves every ticked row", async () => {
+    const onSetStatus = vi.fn()
+    const onSetStatusMany = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: rows, selected: new Set(["t2", "t3"]), onSetStatus, onSetStatusMany })} />)
+
+    await pickRevisionInMenu("t2")
+
+    expect(onSetStatus).not.toHaveBeenCalled()
+    expect(onSetStatusMany.mock.calls[0][0].map((row: TaskListItemResponse) => row.id)).toEqual(["t2", "t3"])
+    expect(onSetStatusMany.mock.calls[0][1]).toBe("Revision")
+  })
+
+  it("the status menu of a row that isn't ticked moves only that row", async () => {
+    const onSetStatus = vi.fn()
+    const onSetStatusMany = vi.fn()
+    render(<ProjectTaskList {...props({ tasks: rows, selected: new Set(["t3"]), onSetStatus, onSetStatusMany })} />)
+
+    await pickRevisionInMenu("t2")
+
+    expect(onSetStatusMany).not.toHaveBeenCalled()
+    expect(onSetStatus).toHaveBeenCalledWith(rows[1], "Revision", "MENU")
   })
 })

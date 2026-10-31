@@ -18,7 +18,6 @@ import type {
   TaskListItemResponse,
   TaskStatusValue,
 } from "@/lib/api"
-import { apiCodeMessage, apiErrorMessage } from "@/lib/api-error-messages"
 import { refreshPayrollPeriods } from "@/lib/hooks/use-payroll-periods"
 import { payrollCodeMessage, payrollErrorMessage } from "@/lib/payroll-errors"
 import { STATUS_ITEMS } from "@/lib/constants/task"
@@ -34,9 +33,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { toast } from "@/components/ui/toast"
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import PeriodSelect from "@/components/dashboard/payroll/period-select"
+import {
+  bulkGroups,
+  DEFAULT_WORDS,
+  runTaskBulk,
+  STATUS_WORDS,
+  type ResultWords,
+  type TaskBulkItems,
+} from "@/components/dashboard/project/task-bulk-run"
 import { DateField } from "@/components/ui/date-field"
 import { deadlinePayload } from "@/lib/deadline"
 
@@ -56,20 +62,6 @@ const BULK_ACTOR = { isAdmin: true }
 
 /** "Move to period" lists the OPEN periods only — the only ones that take tasks (1604 otherwise). */
 const isOpenPeriod = (period: PayrollPeriod) => period.status === "OPEN"
-
-/** How a failed row's code, or a whole-request failure, reads in the result toast. */
-interface ResultWords {
-  code: (code: number | null | undefined, fallback: string) => string
-  error: (err: unknown, fallback: string) => string
-}
-
-const DEFAULT_WORDS: ResultWords = { code: apiCodeMessage, error: apiErrorMessage }
-
-/** Status moves (cancel included): 1197 = a task of a LOCKED period can't enter or leave Completed / cancelled. */
-const STATUS_WORDS: ResultWords = {
-  code: (code, fallback) => payrollCodeMessage(code, "taskStatus", fallback),
-  error: (err, fallback) => payrollErrorMessage(err, "taskStatus", fallback),
-}
 
 const PERIOD_WORDS: ResultWords = {
   code: (code, fallback) => payrollCodeMessage(code, "taskPeriod", fallback),
@@ -109,12 +101,7 @@ export default function ProjectBulkBar({
   const [confirmCancel, setConfirmCancel] = useState(false)
   // The status picked, waiting for "Return to queue"; null = no confirmation open.
   const [confirmQueue, setConfirmQueue] = useState<TaskStatusValue | null>(null)
-  const groups = new Map<string, { taskId: string; version: number }[]>()
-  for (const task of tasks) {
-    const source = task.workspaceId || workspaceId
-    if (!groups.has(source)) groups.set(source, [])
-    groups.get(source)!.push({ taskId: task.id, version: task.version })
-  }
+  const groups = bulkGroups(tasks, workspaceId)
   const singleWorkspaceId = groups.size === 1 ? groups.keys().next().value as string : null
   const crossFolderSelection = groups.size > 1
   // QA VQ-32: bulk Waiting to assign returns each of these to the queue — editor off, deadline cleared. A closed task
@@ -128,45 +115,12 @@ export default function ProjectBulkBar({
 
   async function run(
     action: string,
-    call: (sourceWorkspaceId: string, items: { taskId: string; version: number }[]) => Promise<{ data: TaskBulkResultResponse }>,
-    // Payroll codes are worded per action.
+    call: (sourceWorkspaceId: string, items: TaskBulkItems) => Promise<{ data: TaskBulkResultResponse }>,
     words: ResultWords = DEFAULT_WORDS,
   ) {
     setBusy(true)
     try {
-      const data: TaskBulkResultResponse = { requested: 0, succeeded: 0, failed: 0, results: [] }
-      let firstFailure: string | undefined
-      for (const [source, items] of groups) {
-        try {
-          const result = (await call(source, items)).data
-          data.requested += result.requested ?? items.length
-          data.succeeded += result.succeeded
-          data.failed += result.failed
-          data.results.push(...result.results)
-          const failure = result.results.find(row => !row.ok)
-          if (failure && !firstFailure) firstFailure = words.code(failure.code, "Some tasks couldn't be changed.")
-        } catch (err) {
-          if (groups.size === 1) throw err
-          data.requested += items.length
-          data.failed += items.length
-          firstFailure ??= words.error(err, "Some tasks couldn't be changed.")
-        }
-      }
-      toast.add({
-        type: data.failed === 0 ? "success" : "error",
-        title:
-          data.failed === 0
-            ? `${action}: ${data.succeeded} task${data.succeeded === 1 ? "" : "s"}`
-            : `${action}: ${data.succeeded} done, ${data.failed} failed`,
-        // Row messages are the backend's (Vietnamese) — show the English text for the row's code.
-        description: firstFailure,
-      })
-    } catch (err) {
-      toast.add({
-        type: "error",
-        title: `${action} failed`,
-        description: words.error(err, "Please try again."),
-      })
+      await runTaskBulk(groups, action, call, words)
     } finally {
       setBusy(false)
       onDone()
