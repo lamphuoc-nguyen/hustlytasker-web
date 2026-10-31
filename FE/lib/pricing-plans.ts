@@ -35,7 +35,7 @@ export const TRIAL_DAYS = 14
 
 const STUDIO_FEATURES = [
   "Velox folder scanning",
-  "Task marketplace",
+  "Open task board",
   "Protected review links",
   "Full payroll",
   "Client invoicing",

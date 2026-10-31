@@ -37,6 +37,7 @@ import { getTaskColumns, setTaskColumnValue } from "@/lib/api/tasks"
 import { getWorkspaceSettings } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { canManageWorkspace } from "@/lib/access"
+import { settleLimited } from "@/lib/settle-limited"
 import { cn } from "@/lib/utils"
 import type {
   TaskColumnType,
@@ -82,6 +83,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import AssigneePicker from "@/components/dashboard/assignee-picker"
 import { avatarStyle } from "@/components/dashboard/client-tier"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
+import OnScreen from "@/components/dashboard/project/on-screen"
 import TaskPoster from "@/components/dashboard/project/task-poster"
 import TaskColumnCell from "@/components/dashboard/project/task-column-cell"
 import { type CellSaveFailure } from "@/components/dashboard/project/footage-cell"
@@ -185,6 +187,9 @@ const COLUMN_WIDTHS: Record<ListColumn, number> = {
 
 /** A custom column's starting width — the same for all of them, until someone drags one. */
 const CUSTOM_COLUMN_WIDTH = 140
+const COLUMN_READS_AT_ONCE = 6
+/** A row's usual height, held until the row has been measured. */
+const ROW_HEIGHT_ESTIMATE = 52
 
 /** "09/17" — the day a task was created, first on its subtitle line. */
 function shortDate(iso: string): string {
@@ -463,20 +468,24 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
     const scopes = JSON.parse(projectScopes) as [string, number][]
     if (!scopes.length) return
     let active = true
-    void Promise.all(scopes.map(([workspace, id]) => getTaskColumns(workspace, id))).then(results => {
+    // One read per project and brand: Global View can have hundreds, and a failed one costs only its own columns.
+    void settleLimited(scopes, COLUMN_READS_AT_ONCE, ([workspace, id]) => getTaskColumns(workspace, id), () => active).then(outcomes => {
       if (!active) return
+      const results = outcomes.flatMap((outcome, index) => outcome.status === "fulfilled" ? [{ data: outcome.value.data, workspace: scopes[index][0] }] : [])
+      if (results.length < outcomes.length) toast.add({ type: "error", title: "Could not load custom task columns" })
+      if (results.length === 0) return
       const values = new Map<string, Map<string, string>>()
       const workspaces = new Map<string, Set<string>>()
-      results.forEach((result, index) => result.data.columns.forEach(column => {
+      results.forEach(result => result.data.columns.forEach(column => {
         if (!workspaces.has(column.id)) workspaces.set(column.id, new Set())
-        workspaces.get(column.id)!.add(scopes[index][0])
+        workspaces.get(column.id)!.add(result.workspace)
       }))
       for (const result of results) for (const value of result.data.values) {
         if (!values.has(value.taskId)) values.set(value.taskId, new Map())
         values.get(value.taskId)!.set(value.columnId, value.value)
       }
       setExtraColumns({ key: extraKey, columns: results.flatMap(r => r.data.columns), values, workspaces })
-    }).catch(() => { if (active) toast.add({ type: "error", title: "Could not load custom task columns" }) })
+    })
     return () => { active = false }
   }, [projectScopes, extraKey, revision, props.columnsRevision])
   const extra = extraColumns?.key === extraKey ? extraColumns : null
@@ -800,7 +809,10 @@ export default function ProjectTaskList(props: ProjectTaskListProps) {
                         disabled={!canDragTask(task, contextOf(task).moveActor)}
                         className="rounded-lg outline-none"
                       >
-                        <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} shownColumns={shownColumns} turnSettings={turnSettings.get(task.workspaceId || props.workspaceId || "")} />
+                        {/* The sortable item stays mounted for drag and drop; only the row inside it is drawn on demand. */}
+                        <OnScreen estimate={ROW_HEIGHT_ESTIMATE}>
+                          <TaskRow {...props} {...rowProps(task)} customColumns={customColumns} customWorkspaces={extra?.workspaces} customValues={customValues} onSetColumnValue={saveColumn} pricingSelection={pricingSelection} task={task} layout={layout} shownColumns={shownColumns} turnSettings={turnSettings.get(task.workspaceId || props.workspaceId || "")} />
+                        </OnScreen>
                       </KanbanItem>
                     ))}
                 </KanbanColumnContent>

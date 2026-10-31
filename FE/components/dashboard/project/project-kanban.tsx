@@ -26,6 +26,7 @@ import {
   KanbanItemHandle,
   KanbanOverlay,
 } from "@/components/reui/kanban"
+import OnScreen from "@/components/dashboard/project/on-screen"
 import { TaskContextMenu, TaskMoreMenu, type TaskMenuAction } from "@/components/dashboard/project/task-row-menu"
 import { toast } from "@/components/ui/toast"
 import CommentUnreadBadge from "@/components/dashboard/comment-unread-badge"
@@ -47,6 +48,8 @@ import { hasDeadline } from "@/lib/deadline"
 
 export type BoardDensity = "comfortable" | "compact"
 export const BOARD_DENSITIES: readonly BoardDensity[] = ["comfortable", "compact"]
+/** A card's usual height, held until the card has been measured. */
+const CARD_HEIGHT_ESTIMATES: Record<BoardDensity, number> = { comfortable: 230, compact: 100 }
 
 /** Optional card fields — the title (and, when comfortable, the thumbnail) always show. Order is display order. */
 export type CardField = "type" | "due" | "version" | "assignee" | "feedback"
@@ -258,16 +261,18 @@ export default function ProjectKanban({
                 return (
                   <KanbanItem key={task.id} value={task.id} disabled={!canDragTask(task, actorOf(task))}>
                     <KanbanItemHandle>
-                      <BoardCard
-                        task={task}
-                        {...cardProps}
-                        {...rowCardProps(task)}
-                        onOpen={onOpen}
-                        onCancel={onCancel}
-                        onDuplicate={onDuplicate}
-                        onStart={guided.start ? onStart : undefined}
-                        onSubmit={guided.submit ? onSubmit : undefined}
-                      />
+                      <OnScreen estimate={CARD_HEIGHT_ESTIMATES[density]}>
+                        <BoardCard
+                          task={task}
+                          {...cardProps}
+                          {...rowCardProps(task)}
+                          onOpen={onOpen}
+                          onCancel={onCancel}
+                          onDuplicate={onDuplicate}
+                          onStart={guided.start ? onStart : undefined}
+                          onSubmit={guided.submit ? onSubmit : undefined}
+                        />
+                      </OnScreen>
                     </KanbanItemHandle>
                   </KanbanItem>
                 )

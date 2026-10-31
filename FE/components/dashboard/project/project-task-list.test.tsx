@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
 
+import { toast } from "@/components/ui/toast"
 import ProjectTaskList, {
   ALL_LIST_COLUMNS,
   GLOBAL_LIST_COLUMNS,
@@ -309,6 +310,54 @@ describe("ProjectTaskList", () => {
     fireEvent.click(first.getByRole("checkbox", { name: "ws-1 flag" }))
     await waitFor(() => expect(onSetColumnValue).toHaveBeenCalledTimes(1))
     expect(onSetColumnValue).toHaveBeenCalledWith(tasks[0], expect.objectContaining({ id: "ws-1" }), "true")
+  })
+
+  it("reads custom columns a few at a time, because Global View reads one per project and brand", async () => {
+    let reading = 0
+    let peak = 0
+    vi.mocked(getTaskColumns).mockImplementation(async () => {
+      peak = Math.max(peak, ++reading)
+      await new Promise(resolve => setTimeout(resolve))
+      reading--
+      return { data: { columns: [], values: [] } } as never
+    })
+    const tasks = Array.from({ length: 20 }, (_, index) => ({ ...task(`row-${index}`, WAITING), workspaceId: `folder-${index}` }))
+    render(<ProjectTaskList {...props({ tasks, workspaceId: null, placeOf: () => ({ brand: { id: 1, name: "Jacob" }, project: null, subfolder: null }) })} />)
+    await waitFor(() => expect(getTaskColumns).toHaveBeenCalledTimes(20))
+    expect(peak).toBe(6)
+  })
+
+  it("keeps the custom columns that loaded when one read fails, and says so once", async () => {
+    const failed = vi.spyOn(toast, "add")
+    vi.mocked(getTaskColumns).mockImplementation(async (workspaceId, clientId) => {
+      if (workspaceId !== "ws-1") throw new Error("timeout")
+      return { data: { columns: [{ id: workspaceId, clientId, name: "Flag", type: "CHECKBOX", options: [], sortOrder: 0 }], values: [] } } as never
+    })
+    const tasks = [task("first", WAITING), { ...task("second", WAITING), workspaceId: "september" }, { ...task("third", WAITING), workspaceId: "august" }]
+    render(<ProjectTaskList {...props({ tasks, workspaceId: null, onSetColumnValue: vi.fn(async () => null),
+      placeOf: () => ({ brand: { id: 1, name: "Jacob" }, project: null, subfolder: null }) })} />)
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Flag" })).toBeInTheDocument())
+    expect(failed.mock.calls.filter(([message]) => message.title === "Could not load custom task columns")).toHaveLength(1)
+    failed.mockRestore()
+  })
+
+  it("keeps every sortable item mounted and draws only the rows near the viewport", () => {
+    let report!: IntersectionObserverCallback
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: IntersectionObserverCallback) { report = callback }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    try {
+      const { container } = render(<ProjectTaskList {...props({ tasks: [task("first", WAITING), task("second", WAITING)] })} />)
+      const items = container.querySelectorAll("[data-slot='kanban-item']")
+      expect(items).toHaveLength(2)
+      expect(container.querySelector("[data-task-row]")).toBeNull()
+      act(() => report([{ target: items[0].firstElementChild!, isIntersecting: true, boundingClientRect: { height: 52 } } as never], {} as IntersectionObserver))
+      expect([...container.querySelectorAll("[data-task-row]")].map(row => row.getAttribute("data-task-row"))).toEqual(["first"])
+      expect(container.querySelectorAll("[data-slot='kanban-item']")).toHaveLength(2)
+    } finally { vi.unstubAllGlobals() }
   })
 
   it("keeps reader rows unselectable and removes their prices in a mixed-permission Global View", () => {

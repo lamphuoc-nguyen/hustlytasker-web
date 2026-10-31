@@ -1,16 +1,18 @@
 "use client"
 
-import { useEffect, useId, useMemo, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowRight, BarChart3, CalendarDays, ChevronDown, Columns3, FolderOpen, KanbanSquare, List, MessagesSquare, Plus, Store, Users, type LucideIcon } from "lucide-react"
+import { ArrowRight, BarChart3, CalendarDays, CheckCircle2, ChevronDown, Columns3, FolderOpen, KanbanSquare, List, MessagesSquare, Plus, Store, Users, type LucideIcon } from "lucide-react"
 import { assignTask, getMarketplaceTasks, unassignTask, updateTask, type TaskListItemResponse } from "@/lib/api"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { canManageWorkspace, canSeeMoney, canSeeView, canWritePayroll } from "@/lib/access"
+import { TERMINAL_STATUSES, isKnownTaskStatus } from "@/lib/constants/task"
 import { ActiveFolderProvider, useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { ClientTreeProvider, taskPlace } from "@/lib/hooks/use-client-tree"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
+import { FINISHED_PAGE_SIZE, useGlobalFinishedTasks } from "@/lib/hooks/use-global-finished-tasks"
 import { useOnboarding } from "@/lib/hooks/use-onboarding"
 import { commonFolderMembers, useWorkspaceGlobalData, type GlobalFolderContext } from "@/lib/hooks/use-workspace-global-data"
 import { memberDisplayName } from "@/lib/hooks/use-workspace-members"
@@ -22,6 +24,7 @@ import type { TaskColumn } from "@/lib/task-status"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { FormAlert } from "@/components/ui/form-alert"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -154,6 +157,25 @@ function ViewSwitcher({ view, onChange, moreViews }: { view: View; onChange: (vi
   </ViewIcons>
 }
 
+/**
+ * Under the list: how much of the finished work is on screen. Search reads only the first matches, so "Load more" belongs
+ * to the toggle's pages and a search says when there are more matches than it shows.
+ */
+function FinishedFooter({ finished, showing, searching }: { finished: ReturnType<typeof useGlobalFinishedTasks>; showing: boolean; searching: boolean }) {
+  const { count, listedCount, hasMore, loading, loadingMore, matchCount, failed, loadMore, reload } = finished
+  if (failed) return <p role="status" className="flex flex-wrap items-center justify-center gap-2 text-sm text-muted-foreground">
+    Could not load finished tasks.<Button variant="outline" size="sm" onClick={() => void reload()}>Try again</Button>
+  </p>
+  if (searching) return matchCount !== null && matchCount > FINISHED_PAGE_SIZE && <p role="status" className="text-center text-sm text-muted-foreground">
+    Showing the first {FINISHED_PAGE_SIZE} of {matchCount.toLocaleString("en-US")} finished matches.
+  </p>
+  if (!showing) return null
+  return <div role="status" className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
+    {loading ? "Loading…" : <p>Showing {listedCount.toLocaleString("en-US")} of {(count ?? listedCount).toLocaleString("en-US")} finished tasks</p>}
+    {hasMore && <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Load more"}</Button>}
+  </div>
+}
+
 /** Global is team-wide. Every operation and secondary view retains its source folder's scope. */
 export default function WorkspaceGlobalView({ initialTaskId, projectLevel = false }: { initialTaskId?: string; projectLevel?: boolean }) {
   const active = useActiveWorkspace()
@@ -169,12 +191,26 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
   const { user, loading: userLoading } = useCurrentUser()
   const router = useRouter()
   const titleId = useId()
-  const { contexts, tasks, media, unread, loading, error, reload } = useWorkspaceGlobalData(profileId)
+  // Project Level View places a project from its finished tasks too, so it reads everything and has no toggle.
+  const { contexts, tasks, media, unread, failedFolders, refreshFailed, loading, error, reload } = useWorkspaceGlobalData(profileId, { includeFinished: projectLevel })
   const byFolder = useMemo(() => new Map(contexts.map(context => [context.folder.id, context])), [contexts])
   const members = useMemo(() => [...new Map(contexts.flatMap(context => context.members).map(member => [member.userId, member])).values()], [contexts])
   const membersById = useMemo(() => new Map(members.map(member => [member.userId, member])), [members])
   const [view, setView] = useState<View>("list")
   const [query, setQuery] = useState("")
+  const [showFinished, setShowFinished] = useState(false)
+  const finished = useGlobalFinishedTasks(projectLevel ? null : profileId, { enabled: showFinished, search: query })
+  const { tasks: finishedTasks, media: finishedMedia, unread: finishedUnread, reload: reloadFinished } = finished
+  // A write can move a task between the two lists, so both are read again and a caller's await covers both.
+  const refresh = useCallback(async () => { await Promise.all([reload(), reloadFinished()]) }, [reload, reloadFinished])
+  // Every row the page has. The open list wins a task in both: it was just reopened, or the finished read is older.
+  const listedTasks = useMemo(() => {
+    const open = new Set(tasks.map(task => task.id))
+    return [...tasks, ...finishedTasks.filter(task => !open.has(task.id) && byFolder.has(task.workspaceId))]
+  }, [tasks, finishedTasks, byFolder])
+  const listedMedia = useMemo(() => ({ ...finishedMedia, ...media }), [media, finishedMedia])
+  const listedUnread = useMemo(() => ({ ...finishedUnread, ...unread }), [unread, finishedUnread])
+  const openTasks = useMemo(() => tasks.filter(task => !isKnownTaskStatus(task.status) || !TERMINAL_STATUSES.includes(task.status)), [tasks])
   const [sort, setSort] = useState<TaskSort>(NO_SORT)
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
@@ -196,15 +232,15 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
   // The Editor column is only offered to a viewer who manages a board (as on a board's own page, tasks-view.tsx).
   const appliedFilters = useMemo(() => managesAnyBoard ? filters : withoutPeopleFilter(filters), [managesAnyBoard, filters])
   // S3: the aggregate is read without filter parameters, so assignees and kinds are applied here as well.
-  const visibleTasks = useMemo(() => sortTasks(tasks.filter(task =>
-    task.title.toLowerCase().includes(query.trim().toLowerCase()) && matchesTaskFilters(task, media[task.id], appliedFilters, now)
-    && matchesGlobalOnlyFilters(task, appliedFilters)), sort), [tasks, query, media, appliedFilters, now, sort])
+  const visibleTasks = useMemo(() => sortTasks(listedTasks.filter(task =>
+    task.title.toLowerCase().includes(query.trim().toLowerCase()) && matchesTaskFilters(task, listedMedia[task.id], appliedFilters, now)
+    && matchesGlobalOnlyFilters(task, appliedFilters)), sort), [listedTasks, query, listedMedia, appliedFilters, now, sort])
   const canManageTask = (task: TaskListItemResponse) => canManageWorkspace(byFolder.get(task.workspaceId)?.access.role ?? null)
   const selectedTasks = visibleTasks.filter(task => selected.has(task.id) && canManageTask(task))
   const selectionMembers = commonFolderMembers(contexts, selectedTasks)
   const creatable = contexts.filter(context => canManageWorkspace(context.access.role))
   const createContext = creatable.find(context => context.folder.id === createFolderId)
-  const statusMove = useTaskStatusMove({ workspaceId: null, isAdmin: false, userId: user?.id, onChanged: reload,
+  const statusMove = useTaskStatusMove({ workspaceId: null, isAdmin: false, userId: user?.id, onChanged: refresh,
     taskActorOf: task => ({ isAdmin: canManageTask(task), userId: user?.id,
       editorsLocked: byFolder.get(task.workspaceId)?.settings.lockStatusForEditors ?? true }) })
   const cancelTask = useCancelTaskConfirm(task => statusMove.setStatus(task, "Đã huỷ"))
@@ -218,25 +254,26 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
       const member = byFolder.get(task.workspaceId)?.members.find(candidate => candidate.userId === userId)
       return member ? memberDisplayName(member) : null
     },
-    onDuplicated: () => void reload(), onOpenTask: taskId => openTask(taskId) })
+    onDuplicated: () => void refresh(), onOpenTask: taskId => openTask(taskId) })
   const placeOf = (task: TaskListItemResponse) => {
     const context = byFolder.get(task.workspaceId)
     return taskPlace(context?.byId ?? new Map(), context?.foldersByClient ?? new Map(), task.clientId, task.projectFolderId)
   }
   async function patch(task: TaskListItemResponse, changes: Parameters<typeof updateTask>[1]) {
-    try { await updateTask(task.id, { ...changes, version: task.version }); await reload(); return null }
-    catch (err) { await reload(); return apiErrorMessage(err, "Could not save this task. Please try again.") }
+    try { await updateTask(task.id, { ...changes, version: task.version }); await refresh(); return null }
+    catch (err) { await refresh(); return apiErrorMessage(err, "Could not save this task. Please try again.") }
   }
   async function setAssignee(task: TaskListItemResponse, assigneeId: string | null) {
     try {
       if (assigneeId) await assignTask(task.id, { assigneeId, version: task.version })
       else await unassignTask(task.id, task.version)
     } catch (err) { toast.add({ type: "error", title: "Could not change assignee", description: apiErrorMessage(err, "Please try again.") }) }
-    await reload()
+    await refresh()
   }
   function startCreating(column: TaskColumn | null = null) { setCreateStage(column); setCreateFolderId(""); setCreateOpen(true) }
   const permittedContexts = view in VIEW_KEYS ? contexts.filter(context => canSeeView(context.access, VIEW_KEYS[view as keyof typeof VIEW_KEYS])) : contexts
   const showProjectBoard = projectLevel && !(view in VIEW_KEYS)
+  const finishedApplies = !projectLevel && (view === "list" || view === "kanban")
   // The views that show `visibleTasks`; Folders, Workload, Calendar and Analytics are not narrowed by the toolbar. With
   // no board there is no list to narrow (the empty state shows instead), so no "0 shown" either.
   const filtersShow = contexts.length > 0 && (showProjectBoard || view === "list" || view === "kanban")
@@ -261,9 +298,9 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
   const moreViews = MORE_VIEWS.filter(option => !(option.value in VIEW_KEYS)
     || contexts.some(context => canSeeView(context.access, VIEW_KEYS[option.value as keyof typeof VIEW_KEYS])))
   // D4: one header per viewer, no toggle. No number shows until the rows behind it are loaded.
-  const assignedToYou = user ? tasks.filter(task => task.assigneeId === user.id).length : null
+  const assignedToYou = user ? openTasks.filter(task => task.assigneeId === user.id).length : null
   const heading = error ? { title: profile?.name ?? "", meta: [] as string[] }
-    : managesAnyBoard ? { title: "All tasks", meta: [profile?.name ?? "", countLabel(contexts.length, "folder"), countLabel(tasks.length, "task")] }
+    : managesAnyBoard ? { title: "All tasks", meta: [profile?.name ?? "", countLabel(contexts.length, "folder"), countLabel(openTasks.length, "open task")] }
     // With no board at all, the empty state below says why; a "0 assigned to you" would add nothing.
     : { title: "Your tasks", meta: assignedToYou === null || contexts.length === 0 ? [] : [`${assignedToYou} assigned to you`] }
   const meta = [...heading.meta, ...(narrowed && !error ? [`${visibleTasks.length} shown`] : [])].filter(Boolean)
@@ -281,7 +318,7 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
       <Button variant="outline" size="sm" className="ml-auto gap-1.5" onClick={() => setDiscussionOpen(open => !open)}><MessagesSquare className="size-4" />Discussion</Button>
     </section>
     {/* The card works on its board: the sample project and a first brand are made there, under that board's rights. */}
-    {guideContext && <FolderScope context={guideContext} onRefresh={() => void reload()}>
+    {guideContext && <FolderScope context={guideContext} onRefresh={() => void refresh()}>
       {firstBrand ? <FirstBrandCard workspaceId={guideContext.folder.id} /> : <GettingStartedCard profileId={profileId} workspaceId={guideContext.folder.id} />}
     </FolderScope>}
     {claimLines.length > 0 && <div className="flex flex-col items-start gap-1">
@@ -296,32 +333,40 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
       {/* One lime button per view: while "Create your first brand" holds the page's (Continue), New Task is outline. */}
       {creatable.length > 0 && <Button size="sm" variant={firstBrand ? "outline" : "default"} className={firstBrand ? undefined : "new-task-cta"} onClick={() => startCreating()}><Plus className="mr-1 size-4" />New Task</Button>}
       <ToolbarSearch value={query} onChange={setQuery} />
-      <TaskFilterPopover value={appliedFilters} onApply={setFilters} people={members.map(member => ({ id: member.userId, name: memberDisplayName(member) }))} formats={[...new Set(tasks.map(task => task.type).filter(Boolean))]} showPeople={managesAnyBoard} />
+      <TaskFilterPopover value={appliedFilters} onApply={setFilters} people={members.map(member => ({ id: member.userId, name: memberDisplayName(member) }))} formats={[...new Set(listedTasks.map(task => task.type).filter(Boolean))]} showPeople={managesAnyBoard} />
       <SortPopover value={sort} onChange={setSort} />
       <DropdownMenu><DropdownMenuTrigger render={<Button variant="outline" size="sm" />}><Columns3 className="mr-1 size-4" />Columns</DropdownMenuTrigger>
         <DropdownMenuContent>{COLUMNS.map(column => <DropdownMenuCheckboxItem key={column} checked={columns.includes(column)} onCheckedChange={checked => setColumnVisible(column, checked === true)}>{LIST_COLUMN_LABELS[column]}</DropdownMenuCheckboxItem>)}</DropdownMenuContent>
       </DropdownMenu>
+      {finishedApplies && <Button variant="outline" size="sm" aria-pressed={showFinished} className={showFinished ? viewTabClass(true) : undefined} onClick={() => setShowFinished(shown => !shown)}>
+        <CheckCircle2 className="mr-1 size-4" aria-hidden="true" />Show finished{finished.count !== null && ` (${finished.count.toLocaleString("en-US")})`}
+      </Button>}
       <div className="ml-auto"><ViewSwitcher view={view} onChange={setView} moreViews={moreViews} /></div>
     </div>
-    {error ? <WorkspaceError message={error} onRetry={() => void reload()} /> : loading ? <p role="status" className="py-10 text-center text-sm text-muted-foreground">Loading…</p> : contexts.length === 0 ? <NoBoards canCreate={canCreateBoards} agencyName={profile?.name ?? "this agency"} /> : showProjectBoard || view === "folders" || view in VIEW_KEYS ? <div className="flex flex-col gap-4">
+    {!error && failedFolders.length > 0 && <FormAlert variant="error">
+      Could not load all folders: {failedFolders.map(folder => folder.name).join(", ")}. Some tasks may be missing or out of date. <Button variant="link" size="sm" className="h-auto p-0 align-baseline" onClick={() => void refresh()}>Try again</Button>
+    </FormAlert>}
+    {!error && refreshFailed && <p role="status" className="text-sm text-muted-foreground">{"Couldn't refresh. Showing the last loaded tasks."}</p>}
+    {error ? <WorkspaceError message={error} onRetry={() => void refresh()} /> : loading ? <p role="status" className="py-10 text-center text-sm text-muted-foreground">Loading…</p> : contexts.length === 0 ? <NoBoards canCreate={canCreateBoards} agencyName={profile?.name ?? "this agency"} /> : showProjectBoard || view === "folders" || view in VIEW_KEYS ? <div className="flex flex-col gap-4">
       {permittedContexts.map(context => <section key={context.folder.id} className="rounded-xl border p-4">
         <Link href={monthFolderHref(context.folder.id)} className="mb-3 flex items-center gap-2 font-semibold hover:text-primary"><FolderOpen className="size-4" />{context.folder.name}<span className="ml-auto text-xs font-normal text-muted-foreground">Open folder →</span></Link>
-        <FolderScope context={context} onRefresh={() => void reload()}>
-          {showProjectBoard ? <ProjectLevelBoard workspaceId={context.folder.id} tasks={visibleTasks.filter(task => task.workspaceId === context.folder.id)} members={context.members} canEdit={canManageWorkspace(context.access.role)} /> : view === "workload" ? <TeamPerformanceView /> : view === "calendar" ? <CalendarView /> : view === "analytics" ? <ReportsView tab="production" /> : <p className="text-sm text-muted-foreground">{countLabel(context.clients.length, "brand")} · {countLabel(tasks.filter(task => task.workspaceId === context.folder.id).length, "task")}</p>}
+        <FolderScope context={context} onRefresh={() => void refresh()}>
+          {showProjectBoard ? <ProjectLevelBoard workspaceId={context.folder.id} tasks={visibleTasks.filter(task => task.workspaceId === context.folder.id)} members={context.members} canEdit={canManageWorkspace(context.access.role)} /> : view === "workload" ? <TeamPerformanceView /> : view === "calendar" ? <CalendarView /> : view === "analytics" ? <ReportsView tab="production" /> : <p className="text-sm text-muted-foreground">{countLabel(context.clients.length, "brand")} · {countLabel(openTasks.filter(task => task.workspaceId === context.folder.id).length, "open task")}</p>}
         </FolderScope>
       </section>)}
       {permittedContexts.length === 0 && <p className="text-sm text-muted-foreground">You do not have access to this view in any folder.</p>}
-    </div> : view === "kanban" ? <ProjectKanban projectNameOf={id => contexts.flatMap(context => [...context.byId.values()]).find(client => client.id === id)?.name ?? null} tasks={visibleTasks} membersById={membersById} media={media} unreadComments={unread} fields={ALL_CARD_FIELDS} density="comfortable" canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} onOpen={openTask} onSetStatus={statusMove.setStatus} onCancel={cancelTask.ask} onDuplicate={duplicate.ask} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onAddTask={column => startCreating(column)} /> : <>
-      {selectedTasks.length > 0 && <ProjectBulkBar workspaceId={selectedTasks[0].workspaceId} tasks={selectedTasks} members={selectionMembers} currentUserId={user?.id} onDone={() => { setSelected(new Set()); void reload() }} onClear={() => setSelected(new Set())} />}
-      <ProjectTaskList workspaceId={null} tasks={visibleTasks} members={members} selectionMembers={selectionMembers} currentUserId={user?.id} media={media} unreadComments={unread} columns={columns} canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} folderNameOf={task => byFolder.get(task.workspaceId)?.folder.name ?? null} placeOf={placeOf} selected={selected} onSelectedChange={setSelected} onOpen={openTask} onOpenChat={openChat} onRename={(task, title) => patch(task, { title, version: task.version })} onSetStatus={statusMove.setStatus} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onSetAssignee={setAssignee} onCancel={cancelTask.ask} onDuplicate={duplicate.ask} onSetPricing={(rows, pricing, fields) => saveTaskPricing(rows, pricing, fields, reload)} onSetDeadline={(task, deadline) => patch(task, { ...(deadline ?? { clearDeadline: true }), version: task.version })} layoutKey={`hustly-global:${profileId}`} onReloadTasks={() => void reload()} onAddToGroup={creatable.length ? column => startCreating(column) : undefined} />
+    </div> : view === "kanban" ? <ProjectKanban projectNameOf={id => contexts.flatMap(context => [...context.byId.values()]).find(client => client.id === id)?.name ?? null} tasks={visibleTasks} membersById={membersById} media={listedMedia} unreadComments={listedUnread} fields={ALL_CARD_FIELDS} density="comfortable" canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} onOpen={openTask} onSetStatus={statusMove.setStatus} onCancel={cancelTask.ask} onDuplicate={duplicate.ask} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onAddTask={column => startCreating(column)} /> : <>
+      {selectedTasks.length > 0 && <ProjectBulkBar workspaceId={selectedTasks[0].workspaceId} tasks={selectedTasks} members={selectionMembers} currentUserId={user?.id} onDone={() => { setSelected(new Set()); void refresh() }} onClear={() => setSelected(new Set())} />}
+      <ProjectTaskList workspaceId={null} tasks={visibleTasks} members={members} selectionMembers={selectionMembers} currentUserId={user?.id} media={listedMedia} unreadComments={listedUnread} columns={columns} canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} folderNameOf={task => byFolder.get(task.workspaceId)?.folder.name ?? null} placeOf={placeOf} selected={selected} onSelectedChange={setSelected} onOpen={openTask} onOpenChat={openChat} onRename={(task, title) => patch(task, { title, version: task.version })} onSetStatus={statusMove.setStatus} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onSetAssignee={setAssignee} onCancel={cancelTask.ask} onDuplicate={duplicate.ask} onSetPricing={(rows, pricing, fields) => saveTaskPricing(rows, pricing, fields, refresh)} onSetDeadline={(task, deadline) => patch(task, { ...(deadline ?? { clearDeadline: true }), version: task.version })} layoutKey={`hustly-global:${profileId}`} onReloadTasks={() => void refresh()} onAddToGroup={creatable.length ? column => startCreating(column) : undefined} />
     </>}
+    {finishedApplies && !error && !loading && contexts.length > 0 && <FinishedFooter finished={finished} showing={showFinished} searching={query.trim() !== ""} />}
     <Dialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Create task</DialogTitle><DialogDescription>Choose the folder where these tasks belong.</DialogDescription></DialogHeader>
       <select aria-label="Folder for new tasks" className="h-10 rounded-lg border bg-background px-3 text-sm" value={createFolderId} onChange={event => setCreateFolderId(event.target.value)}><option value="">Choose a folder</option>{creatable.map(context => <option key={context.folder.id} value={context.folder.id}>{context.folder.name}</option>)}</select>
-      {createContext && <FolderScope context={createContext} onRefresh={() => void reload()}><NewTaskMenu workspaceId={createContext.folder.id} members={createContext.members} canCreatePeriod={canWritePayroll(createContext.access.role, profile?.role)} onCreated={async ids => { if (createStage) await moveTasksToStage(createContext.folder.id, ids, createStage); setCreateOpen(false); await reload() }} /></FolderScope>}
+      {createContext && <FolderScope context={createContext} onRefresh={() => void refresh()}><NewTaskMenu workspaceId={createContext.folder.id} members={createContext.members} canCreatePeriod={canWritePayroll(createContext.access.role, profile?.role)} onCreated={async ids => { if (createStage) await moveTasksToStage(createContext.folder.id, ids, createStage); setCreateOpen(false); await refresh() }} /></FolderScope>}
     </DialogContent></Dialog>
     {statusMove.dialog}
     {cancelTask.dialog}
     {duplicate.dialog}
-    {discussionOpen && <DiscussionDock profileId={profileId} channelKey="global" projectName="Global" subtitle="Synced with Discussions" emptyHint="Talk to your agency." members={members} currentUserId={user?.id ?? null} tasks={tasks} onOpenTask={openTask} onClose={() => setDiscussionOpen(false)} onRead={() => {}} />}
+    {discussionOpen && <DiscussionDock profileId={profileId} channelKey="global" projectName="Global" subtitle="Synced with Discussions" emptyHint="Talk to your agency." members={members} currentUserId={user?.id ?? null} tasks={listedTasks} onOpenTask={openTask} onClose={() => setDiscussionOpen(false)} onRead={() => {}} />}
   </div>
 }
