@@ -296,7 +296,9 @@ export default function DashboardSidebar({ pages, account }: DashboardSidebarPro
       </Sheet>
 
       <aside
-        className="sticky top-0 z-20 hidden h-dvh shrink-0 md:flex"
+        // A peeked panel floats over the page, and this box is the layer it paints in: above the navbar (z-40) and the
+        // list's scrollbar (z-20), which would cover its top and bottom, but under dialogs and menus (z-50).
+        className={cn("sticky top-0 hidden h-dvh shrink-0 md:flex", minimized && peek.open ? "z-45" : "z-20")}
         // The whole region holds the peek open: the rail, the strip, and the panel floating beside them.
         {...peek.handlers}
       >
