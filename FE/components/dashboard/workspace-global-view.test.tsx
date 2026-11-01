@@ -297,6 +297,30 @@ describe("finished tasks", () => {
     expect(toggle()).toHaveAccessibleName("Show finished")
   })
 
+  it("says finished work exists when nothing is open, so an empty list doesn't read as lost tasks", () => {
+    mocks.data = data([context("oct", "MEMBER")], [])
+    mocks.finished = finishedData({ count: 12 })
+    render(<WorkspaceGlobalView />)
+    expect(screen.getByText("No open tasks.")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Show 12 finished" }))
+
+    expect(toggle()).toHaveAttribute("aria-pressed", "true")
+    expect(screen.queryByText("No open tasks.")).not.toBeInTheDocument()
+  })
+
+  it("stays quiet with open tasks on screen, or with nothing finished either", () => {
+    mocks.finished = finishedData({ count: 12 })
+    const { unmount } = render(<WorkspaceGlobalView />)
+    expect(screen.queryByText("No open tasks.")).not.toBeInTheDocument()
+    unmount()
+
+    mocks.data = data([context("oct", "MEMBER")], [])
+    mocks.finished = finishedData({ count: 0 })
+    render(<WorkspaceGlobalView />)
+    expect(screen.queryByText("No open tasks.")).not.toBeInTheDocument()
+  })
+
   it("has no toggle in Project Level View, which reads every task itself", () => {
     render(<WorkspaceGlobalView projectLevel />)
     expect(screen.queryByRole("button", { name: /^Show finished/ })).not.toBeInTheDocument()

@@ -161,7 +161,7 @@ function ViewSwitcher({ view, onChange, moreViews }: { view: View; onChange: (vi
  * Under the list: how much of the finished work is on screen. Search reads only the first matches, so "Load more" belongs
  * to the toggle's pages and a search says when there are more matches than it shows.
  */
-function FinishedFooter({ finished, showing, searching }: { finished: ReturnType<typeof useGlobalFinishedTasks>; showing: boolean; searching: boolean }) {
+function FinishedFooter({ finished, showing, searching, noOpenTasks, onShow }: { finished: ReturnType<typeof useGlobalFinishedTasks>; showing: boolean; searching: boolean; noOpenTasks: boolean; onShow: () => void }) {
   const { count, listedCount, hasMore, loading, loadingMore, matchCount, failed, loadMore, reload } = finished
   if (failed) return <p role="status" className="flex flex-wrap items-center justify-center gap-2 text-sm text-muted-foreground">
     Could not load finished tasks.<Button variant="outline" size="sm" onClick={() => void reload()}>Try again</Button>
@@ -169,7 +169,10 @@ function FinishedFooter({ finished, showing, searching }: { finished: ReturnType
   if (searching) return matchCount !== null && matchCount > FINISHED_PAGE_SIZE && <p role="status" className="text-center text-sm text-muted-foreground">
     Showing the first {FINISHED_PAGE_SIZE} of {matchCount.toLocaleString("en-US")} finished matches.
   </p>
-  if (!showing) return null
+  // At the start of a month everything can be finished: an empty list must not read as lost work.
+  if (!showing) return noOpenTasks && count ? <p role="status" className="flex flex-wrap items-center justify-center gap-2 text-sm text-muted-foreground">
+    No open tasks.<Button variant="outline" size="sm" onClick={onShow}>Show {count.toLocaleString("en-US")} finished</Button>
+  </p> : null
   return <div role="status" className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
     {loading ? "Loading…" : <p>Showing {listedCount.toLocaleString("en-US")} of {(count ?? listedCount).toLocaleString("en-US")} finished tasks</p>}
     {hasMore && <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Load more"}</Button>}
@@ -359,7 +362,7 @@ function GlobalContents({ profileId, initialTaskId, projectLevel }: { profileId:
       {selectedTasks.length > 0 && <ProjectBulkBar workspaceId={selectedTasks[0].workspaceId} tasks={selectedTasks} members={selectionMembers} currentUserId={user?.id} onDone={() => { setSelected(new Set()); void refresh() }} onClear={() => setSelected(new Set())} />}
       <ProjectTaskList workspaceId={null} tasks={visibleTasks} members={members} selectionMembers={selectionMembers} currentUserId={user?.id} media={listedMedia} unreadComments={listedUnread} columns={columns} canManage={creatable.length > 0} taskContextOf={rowContext} moveActor={statusMove.actor} folderNameOf={task => byFolder.get(task.workspaceId)?.folder.name ?? null} placeOf={placeOf} selected={selected} onSelectedChange={setSelected} onOpen={openTask} onOpenChat={openChat} onRename={(task, title) => patch(task, { title, version: task.version })} onSetStatus={statusMove.setStatus} onSetStatusMany={statusMove.setStatusMany} onStart={task => void statusMove.start(task)} onSubmit={task => void statusMove.submit(task)} onSetAssignee={setAssignee} onCancel={cancelTask.ask} onDuplicate={duplicate.ask} onSetPricing={(rows, pricing, fields) => saveTaskPricing(rows, pricing, fields, refresh)} onSetDeadline={(task, deadline) => patch(task, { ...(deadline ?? { clearDeadline: true }), version: task.version })} layoutKey={`hustly-global:${profileId}`} onReloadTasks={() => void refresh()} onAddToGroup={creatable.length ? column => startCreating(column) : undefined} />
     </>}
-    {finishedApplies && !error && !loading && contexts.length > 0 && <FinishedFooter finished={finished} showing={showFinished} searching={query.trim() !== ""} />}
+    {finishedApplies && !error && !loading && contexts.length > 0 && <FinishedFooter finished={finished} showing={showFinished} searching={query.trim() !== ""} noOpenTasks={openTasks.length === 0} onShow={() => setShowFinished(true)} />}
     <Dialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Create task</DialogTitle><DialogDescription>Choose the folder where these tasks belong.</DialogDescription></DialogHeader>
       <select aria-label="Folder for new tasks" className="h-10 rounded-lg border bg-background px-3 text-sm" value={createFolderId} onChange={event => setCreateFolderId(event.target.value)}><option value="">Choose a folder</option>{creatable.map(context => <option key={context.folder.id} value={context.folder.id}>{context.folder.name}</option>)}</select>
       {createContext && <FolderScope context={createContext} onRefresh={() => void refresh()}><NewTaskMenu workspaceId={createContext.folder.id} members={createContext.members} canCreatePeriod={canWritePayroll(createContext.access.role, profile?.role)} onCreated={async ids => { if (createStage) await moveTasksToStage(createContext.folder.id, ids, createStage); setCreateOpen(false); await refresh() }} /></FolderScope>}

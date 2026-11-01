@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { ApiError, getMyProfiles, selectProfile } from "@/lib/api"
 import { getProfileFolders, type FolderResponse } from "@/lib/api/profile-folders"
+import { getProfileTasks } from "@/lib/api/profile-tasks"
 import type { MyAccessResponse, ProfileResponse } from "@/lib/api"
 import { ActiveFolderProvider, ActiveWorkspaceProvider, useActiveWorkspace } from "./use-active-workspace"
 
@@ -11,6 +12,7 @@ let query = ""
 vi.mock("next/navigation", () => ({ usePathname: () => pathname, useSearchParams: () => new URLSearchParams(query) }))
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), getMyProfiles: vi.fn(), selectProfile: vi.fn() }))
 vi.mock("@/lib/api/profile-folders", () => ({ getProfileFolders: vi.fn() }))
+vi.mock("@/lib/api/profile-tasks", () => ({ getProfileTasks: vi.fn() }))
 vi.mock("@/lib/hooks/use-effective-access", () => ({
   useEffectiveAccess: () => ({ access: null, loading: false, refresh: vi.fn(), handleAccessError: vi.fn() }),
 }))
@@ -27,6 +29,7 @@ const folders = [
 ] as FolderResponse[]
 const wrapper = ({ children }: { children: ReactNode }) => <ActiveWorkspaceProvider>{children}</ActiveWorkspaceProvider>
 const ok = <T,>(data: T) => ({ code: 200, message: "OK", data })
+const page = (totalElements: number) => ok({ content: [], totalElements, totalPages: 1, number: 0, size: 1, first: true, last: true, empty: true })
 
 beforeEach(() => {
   localStorage.clear()
@@ -35,6 +38,73 @@ beforeEach(() => {
   vi.mocked(getMyProfiles).mockResolvedValue(ok(teams))
   vi.mocked(getProfileFolders).mockImplementation(async (profileId) => ok(folders.filter((folder) => folder.profileId === profileId)))
   vi.mocked(selectProfile).mockReset().mockResolvedValue(ok({ activeProfileId: "team-b", accessToken: "" }))
+  vi.mocked(getProfileTasks).mockReset().mockImplementation(async () => page(0))
+})
+
+describe("the team a browser with no remembered choice opens", () => {
+  // thien nhan on hustlytasker.com: an empty team of their own, 6 open tasks in one team, 12 finished in another.
+  const own: ProfileResponse = { ...teams[0], id: "own", name: "My Profile", role: "OWNER" }
+  const flow: ProfileResponse = { ...teams[0], id: "flow", name: "Flow Studio", role: "USER" }
+  const hustly: ProfileResponse = { ...teams[0], id: "hustly", name: "Hustly Team", role: "USER" }
+  const theirFolders = [
+    { id: "own-folder", profileId: "own", myRole: "OWNER" },
+    { id: "flow-folder", profileId: "flow", myRole: "MEMBER" },
+    { id: "october", profileId: "hustly", myRole: "MEMBER" },
+  ] as FolderResponse[]
+  function given(open: Record<string, number>, all: Record<string, number>) {
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([own, flow, hustly]))
+    vi.mocked(getProfileFolders).mockImplementation(async (id) => ok(theirFolders.filter((folder) => folder.profileId === id)))
+    vi.mocked(getProfileTasks).mockImplementation(async (id, params) => page((params?.finished === false ? open : all)[id] ?? 0))
+  }
+
+  it("opens the team with the most open tasks, not the empty one they own", async () => {
+    given({ flow: 6 }, { flow: 6, hustly: 12 })
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.profile?.id).toBe("flow"))
+    expect(result.current.workspaceId).toBe("flow-folder")
+  })
+  it("with nothing open anywhere, opens the team that holds their finished work", async () => {
+    given({}, { hustly: 12 })
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.profile?.id).toBe("hustly"))
+  })
+  it("keeps the team they run when there is no work anywhere or the counts are tied", async () => {
+    given({}, {})
+    const empty = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(empty.result.current.profile?.id).toBe("own"))
+    empty.unmount()
+    localStorage.clear()
+    given({ own: 3, flow: 3 }, {})
+    const tied = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(tied.result.current.profile?.id).toBe("own"))
+  })
+  it("remembers the choice, and a remembered choice costs no count", async () => {
+    given({ flow: 6 }, {})
+    const first = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(first.result.current.profile?.id).toBe("flow"))
+    first.unmount()
+    vi.mocked(getProfileTasks).mockClear()
+    given({ hustly: 50 }, {})
+
+    const second = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(second.result.current.loading).toBe(false))
+
+    expect(second.result.current.profile?.id).toBe("flow")
+    expect(getProfileTasks).not.toHaveBeenCalled()
+  })
+  it("still opens a team when the counts can't be read", async () => {
+    given({}, {})
+    vi.mocked(getProfileTasks).mockRejectedValue(new ApiError(500, "Server error"))
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.profile?.id).toBe("own"))
+    expect(result.current.error).toBeNull()
+  })
+  it("asks nothing for someone with one team, or for a team with no folder of theirs", async () => {
+    vi.mocked(getMyProfiles).mockResolvedValue(ok([teams[0], teams[2]]))
+    const { result } = renderHook(useActiveWorkspace, { wrapper })
+    await waitFor(() => expect(result.current.profile?.id).toBe("team-a"))
+    expect(getProfileTasks).not.toHaveBeenCalled()
+  })
 })
 
 describe("workspace/team and source folder context", () => {

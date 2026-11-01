@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { ApiError, getMyProfiles, selectProfile } from "@/lib/api"
 import type { MyAccessResponse, ProfileResponse, WorkspaceResponse, WorkspaceRole } from "@/lib/api"
 import { getProfileFolders, type FolderResponse } from "@/lib/api/profile-folders"
+import { getProfileTasks, type ProfileTasksParams } from "@/lib/api/profile-tasks"
 import { folderScopeFromLocation } from "@/lib/folder-navigation"
 import { useEffectiveAccess } from "@/lib/hooks/use-effective-access"
 
@@ -84,11 +85,35 @@ async function fetchAllWorkspaces(candidates: ProfileResponse[]): Promise<{ prof
   }
   return { profiles: accessible.map((result) => result.profile), workspaces: accessible.flatMap((result) => result.workspaces) }
 }
-function initialSelection(profiles: ProfileResponse[], workspaces: FolderResponse[]) {
+const runsTeam = (team: ProfileResponse) => team.role === "OWNER" || team.role === "ADMIN"
+/** The team with the most tasks this person can read, or null if none has any. A count that fails counts as none. */
+async function teamWithMostTasks(teams: ProfileResponse[], params: ProfileTasksParams) {
+  const counts = await Promise.all(teams.map((team) => getProfileTasks(team.id, { ...params, size: 1 })
+    .then(({ data }) => data.totalElements, () => 0)))
+  const most = Math.max(...counts)
+  return most > 0 ? teams[counts.indexOf(most)] : null
+}
+/**
+ * The team to open in a browser that remembers none. Many people own an empty team from signup while their work sits in
+ * someone else's, so the first team they run says nothing: open the one with the most to do, else the one with any work.
+ * On a tie a team they run comes first. The choice is remembered, so the page doesn't move as the counts do.
+ */
+async function busiestTeam(profiles: ProfileResponse[], workspaces: FolderResponse[]) {
+  const remembered = profiles.some((team) => team.id === readPreference(PROFILE_STORAGE_KEY))
+    || workspaces.some((folder) => folder.id === readPreference(STORAGE_KEY))
+  const teams = profiles.filter((team) => workspaces.some((folder) => folder.profileId === team.id))
+  if (remembered || teams.length < 2) return null
+  const ordered = [...teams.filter(runsTeam), ...teams.filter((team) => !runsTeam(team))]
+  const busiest = await teamWithMostTasks(ordered, { finished: false }) ?? await teamWithMostTasks(ordered, {})
+  if (busiest) writePreference(PROFILE_STORAGE_KEY, busiest.id)
+  return busiest
+}
+function initialSelection(profiles: ProfileResponse[], workspaces: FolderResponse[], busiest: ProfileResponse | null = null) {
   const preferred = workspaces.find((folder) => folder.id === readPreference(STORAGE_KEY))
   const profile = profiles.find((team) => team.id === readPreference(PROFILE_STORAGE_KEY))
     ?? profiles.find((team) => team.id === preferred?.profileId)
-    ?? profiles.find((team) => team.role === "OWNER" || team.role === "ADMIN")
+    ?? busiest
+    ?? profiles.find(runsTeam)
     ?? profiles[0] ?? null
   const folder = preferred?.profileId === profile?.id ? preferred : workspaces.find((item) => item.profileId === profile?.id)
   return { profile, workspaceId: folder?.id ?? null, workspaceRole: folder?.myRole ?? null }
@@ -113,8 +138,9 @@ export function ActiveWorkspaceProvider({ children }: { children: React.ReactNod
       try {
         const { data: candidates } = await getMyProfiles()
         const { profiles, workspaces } = await fetchAllWorkspaces(candidates)
+        const busiest = await busiestTeam(profiles, workspaces)
         if (cancelled || seq !== requestSeq.current) return
-        setState({ profiles, workspaces, ...initialSelection(profiles, workspaces), loading: false, error: null })
+        setState({ profiles, workspaces, ...initialSelection(profiles, workspaces, busiest), loading: false, error: null })
       } catch (err) {
         if (cancelled || seq !== requestSeq.current) return
         setState({ profiles: [], profile: null, workspaces: [], workspaceId: null, workspaceRole: null, loading: false,
