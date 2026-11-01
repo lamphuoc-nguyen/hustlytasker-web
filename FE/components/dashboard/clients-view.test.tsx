@@ -56,6 +56,56 @@ const NORTHWIND = {
 
 const DELETE_HELP = "Move the selected clients to trash. They can be restored within 30 days."
 
+describe("ClientsView — folder revenue", () => {
+  it("shows completed revenue after Deposit balance, with positive in-progress revenue and a help tip", async () => {
+    vi.mocked(getClients).mockResolvedValue(ok([{ ...NORTHWIND, revenueUSD: 1250, openRevenueUSD: 450 }]))
+    render(<ClientsView />)
+    await screen.findByText("Northwind")
+    const headers = screen.getAllByRole("columnheader")
+    const depositIndex = headers.findIndex((header) => header.textContent?.includes("Deposit balance"))
+    expect(headers[depositIndex + 1]).toHaveTextContent("Revenue")
+    const row = screen.getByText("Northwind").closest("tr")!
+    expect(within(row).getByText("$1,250")).toBeVisible()
+    expect(within(row).getByText("+$450 in progress")).toHaveClass("text-xs", "text-muted-foreground")
+    expect(screen.getByRole("button", { name: "About Revenue" })).toHaveAccessibleDescription(
+      "Completed tasks in this folder, in USD. A parent brand includes its sub-brands."
+    )
+  })
+
+  it.each([null, undefined])("shows an em dash for %s revenue without an in-progress line", async (revenueUSD) => {
+    vi.mocked(getClients).mockResolvedValue(ok([{ ...NORTHWIND, revenueUSD, openRevenueUSD: null }]))
+    render(<ClientsView />)
+    await screen.findByText("Northwind")
+    expect(within(screen.getByText("Northwind").closest("tr")!).getByText("—")).toBeVisible()
+    expect(screen.queryByText(/in progress/)).not.toBeInTheDocument()
+  })
+
+  it.each([0, null, undefined])("does not show an in-progress line for %s open revenue", async (openRevenueUSD) => {
+    vi.mocked(getClients).mockResolvedValue(ok([{ ...NORTHWIND, depositBalance: 500, revenueUSD: 0, openRevenueUSD }]))
+    render(<ClientsView />)
+    await screen.findByText("Northwind")
+    expect(within(screen.getByText("Northwind").closest("tr")!).getByText("$0")).toBeVisible()
+    expect(screen.queryByText(/in progress/)).not.toBeInTheDocument()
+  })
+
+  it("sorts numerically by completed revenue, independently of open revenue", async () => {
+    vi.mocked(getClients).mockResolvedValue(ok([
+      { ...NORTHWIND, id: 1, name: "High revenue", revenueUSD: 1000, openRevenueUSD: 1 },
+      { ...NORTHWIND, id: 2, name: "Low revenue", revenueUSD: 20, openRevenueUSD: 9000 },
+      { ...NORTHWIND, id: 3, name: "Mid revenue", revenueUSD: 300, openRevenueUSD: 400 },
+    ]))
+    render(<ClientsView />)
+    await screen.findByText("High revenue")
+    const names = () => screen.getAllByRole("row").slice(1).map((row) =>
+      within(row).getByRole("button", { name: /^(High|Low|Mid) revenue$/ }).textContent
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Revenue" }))
+    await waitFor(() => expect(names()).toEqual(["Low revenue", "Mid revenue", "High revenue"]))
+    fireEvent.click(screen.getByRole("button", { name: "Revenue" }))
+    await waitFor(() => expect(names()).toEqual(["High revenue", "Mid revenue", "Low revenue"]))
+  })
+})
+
 beforeEach(() => {
   vi.mocked(getClients).mockReset().mockResolvedValue(ok([NORTHWIND]))
   treeReload.mockReset()

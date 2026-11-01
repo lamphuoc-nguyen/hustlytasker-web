@@ -3453,6 +3453,8 @@ export interface ClientResponse {
   inputQuality: number;
   paymentRating: number;
   depositBalance: number | null;
+  revenueUSD?: number | null;
+  openRevenueUSD?: number | null;
   /** Whether the client can submit new task requests from their portal. */
   acceptsRequests: boolean;
   /**

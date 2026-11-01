@@ -486,6 +486,35 @@ function ClientsContent() {
         size: 160,
       },
       {
+        accessorKey: "revenueUSD",
+        id: "revenue",
+        header: ({ column }) => (
+          <div className="flex items-center gap-1.5">
+            <DataGridColumnHeader title="Revenue" column={column} />
+            <HelpTip
+              topic="Revenue"
+              content="Completed tasks in this folder, in USD. A parent brand includes its sub-brands."
+            />
+          </div>
+        ),
+        cell: ({ row }: { row: TableRow<DataGridFeatures, ClientTableRow> }) => (
+          <DraggableCell {...dragPropsFor(row.original)}>
+            <div className="flex flex-col tabular-nums">
+              <span className="font-semibold text-foreground">
+                {row.original.revenueUSD == null ? "—" : USD_FORMATTER.format(row.original.revenueUSD)}
+              </span>
+              {row.original.revenueUSD != null && row.original.openRevenueUSD != null && row.original.openRevenueUSD > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  +{USD_FORMATTER.format(row.original.openRevenueUSD)} in progress
+                </span>
+              )}
+            </div>
+          </DraggableCell>
+        ),
+        sortingFn: "basic",
+        size: 170,
+      },
+      {
         accessorKey: "paymentRating",
         id: "paymentRating",
         header: ({ column }) => <DataGridColumnHeader title="Payment rating" column={column} />,

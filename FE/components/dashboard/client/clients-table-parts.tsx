@@ -43,6 +43,8 @@ export interface ClientTableRow {
   inputQuality: number
   paymentRating: number
   depositBalance: number | null
+  revenueUSD: number | null
+  openRevenueUSD: number | null
   isSubBrand: boolean
   /** The ready-made example brand (the project tree marks it too). */
   sample?: boolean
@@ -59,6 +61,8 @@ export function toTableRow(client: ClientResponse, isSubBrand: boolean): ClientT
     inputQuality: client.inputQuality,
     paymentRating: client.paymentRating,
     depositBalance: client.depositBalance,
+    revenueUSD: client.revenueUSD ?? null,
+    openRevenueUSD: client.openRevenueUSD ?? null,
     isSubBrand,
     sample: client.sample === true,
     subRows: isSubBrand
