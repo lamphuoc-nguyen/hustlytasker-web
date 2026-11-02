@@ -73,6 +73,8 @@ export function reviewCommentErrorMessage(err: unknown, fallback: string): strin
     if (err.status === 429) return "Too many attempts in the last hour. Try again later."
     return (err.code !== undefined && REVIEW_COMMENT_ERRORS[err.code]) || err.message
   }
+  // fetch's own TypeError ("Failed to fetch") names nothing a reviewer can act on.
+  if (err instanceof TypeError) return "Couldn't reach the server. Check your connection and try again."
   return err instanceof Error ? err.message : fallback
 }
 

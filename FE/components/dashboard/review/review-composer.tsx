@@ -10,6 +10,7 @@ import { ImageIcon, ImagePlus, Loader2, Lock, Mic, Send, Smile, Square, X } from
 
 import { cn } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
+import { isImeKey } from "@/lib/ime"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -253,7 +254,7 @@ export default function ReviewComposer({
         maxLength={maxLength}
         onChange={(e) => onDraftChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) {
             e.preventDefault()
             if (canSend) onSubmit()
           }

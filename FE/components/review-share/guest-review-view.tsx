@@ -17,6 +17,7 @@ import {
 import { cn } from "@/lib/utils"
 import { formatClockMs } from "@/lib/format-timecode"
 import { reopenNoticeText } from "@/lib/client-review-time"
+import { useBoxSize } from "@/lib/hooks/use-box-size"
 import { useNowAt } from "@/lib/hooks/use-now-at"
 import {
   COMPOSER_ID,
@@ -64,6 +65,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { GuestCenteredSpinner, GuestFrame, GuestMessageCard } from "@/components/review-share/guest-frame"
+import { aspectOf, fitOne } from "@/components/dashboard/review/compare-layout"
 import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
 import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
 import ToolButton from "@/components/dashboard/review/tool-button"
@@ -79,6 +81,9 @@ import {
 
 /** The link itself stopped working mid-session (e.g. the team uploaded a new cut, which revokes it). */
 const LINK_LOST_CODES = new Set([SHARE_UNAVAILABLE, SHARE_EXPIRED, SHARE_PASSWORD_REQUIRED])
+
+/** The black box a version plays in. */
+const STAGE = "flex items-center justify-center overflow-hidden rounded-2xl bg-black"
 
 // Backend messages are Vietnamese; this page is client-facing, so map every code it can hit.
 
@@ -119,7 +124,7 @@ export default function GuestReviewView({ slug }: { slug: string }) {
   const [brand, setBrand] = useState<ShareContentBrand | null>(null)
 
   return (
-    <GuestFrame brand={brand}>
+    <GuestFrame brand={brand} fill={current?.status === "OK"}>
       {!current ? (
         <GuestCenteredSpinner />
       ) : current.status === "OK" ? (
@@ -396,7 +401,7 @@ function ReviewBoard({
     compareVersions.find((v) => v.id === compareVersionId)?.id ?? compareVersions[0]?.id ?? null
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4">
+    <div className="flex w-full flex-1 flex-col gap-4 lg:min-h-0">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           {asset.projectName && <p className="truncate text-xs text-muted-foreground">{asset.projectName}</p>}
@@ -478,9 +483,9 @@ function ReviewBoard({
         />
       )}
 
-      <div className="flex flex-1 flex-col gap-4 lg:min-h-[560px] lg:flex-row">
+      <div className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row">
         {content.assets.length > 1 && (
-          <nav aria-label="Items in this review" className="flex shrink-0 flex-col gap-1 lg:w-56">
+          <nav aria-label="Items in this review" className="flex shrink-0 flex-col gap-1 lg:w-56 lg:overflow-y-auto">
             {content.assets.map((a) => (
               <button
                 key={a.id}
@@ -500,9 +505,15 @@ function ReviewBoard({
           </nav>
         )}
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <div className={compareOn && compareVersions.length > 0 ? "grid flex-1 grid-cols-2 gap-2" : "flex flex-1"}>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-3 lg:min-h-0">
+          <div
+            className={
+              compareOn && compareVersions.length > 0
+                ? "grid flex-1 grid-cols-2 gap-2 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]"
+                : "flex flex-1 lg:min-h-0"
+            }
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
               {compareOn && compareVersions.length > 0 && (
                 <span className="text-xs font-medium text-muted-foreground">V{version.versionNumber ?? "?"}</span>
               )}
@@ -551,7 +562,10 @@ function ReviewBoard({
                 icon={MessageSquare}
                 label="Comment"
                 disabled={!content.allowComments}
-                onClick={() => document.getElementById(COMPOSER_ID)?.focus()}
+                onClick={() => {
+                  videoRef.current?.pause()
+                  document.getElementById(COMPOSER_ID)?.focus()
+                }}
               />
               {content.allowComments && (
                 <>
@@ -614,13 +628,15 @@ function ReviewBoard({
         </div>
 
         <CommentsPanel
-          key={`${version.id}:${commentsToken}`}
+          key={version.id}
           slug={slug}
           version={version}
           allowComments={content.allowComments}
           identity={identity}
+          reloadToken={commentsToken}
           currentTimeMs={currentTimeMs}
           onSeek={seek}
+          onComposerFocus={() => videoRef.current?.pause()}
           section={section}
           drawing={drawing}
           onExtrasPosted={() => {
@@ -752,7 +768,7 @@ function MediaStage({
     }
   }, [slug, versionId, ready, isVideo, onLinkLost])
 
-  const frame = "flex flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black min-h-[320px]"
+  const frame = cn(STAGE, "min-h-[320px] flex-1 lg:min-h-0")
 
   if (!ready) {
     return (
@@ -774,21 +790,9 @@ function MediaStage({
 
   if (isVideo) {
     return (
-      <div className={cn(frame, "relative")}>
-        {playbackError ? (
-          <p className="px-6 text-center text-sm text-white/80">{playbackError}</p>
-        ) : (
-          <video
-            ref={videoRef}
-            controls
-            playsInline
-            className="max-h-full max-w-full"
-            onPlay={onPlay}
-            onTimeUpdate={(e) => onTimeUpdate(Math.round(e.currentTarget.currentTime * 1000))}
-          />
-        )}
-        {!playbackError && children}
-      </div>
+      <VideoStage version={version} videoRef={videoRef} error={playbackError} onTimeUpdate={onTimeUpdate} onPlay={onPlay}>
+        {children}
+      </VideoStage>
     )
   }
 
@@ -802,6 +806,62 @@ function MediaStage({
       ) : (
         <Spinner className="size-6 text-white/70" />
       )}
+    </div>
+  )
+}
+
+/**
+ * The video in the room it has: the picture is sized for the box it sits in, never for its own pixels, so a portrait cut
+ * can't grow past the window and push the controls and the comment box out of reach. From `lg` up that box is whatever
+ * the page leaves; below it, the box takes the picture's shape, up to 60% of the screen. The drawing overlay measures
+ * the <video>, and this keeps that element exactly the size of the picture.
+ */
+function VideoStage({
+  version,
+  videoRef,
+  error,
+  onTimeUpdate,
+  onPlay,
+  children,
+}: {
+  version: ShareContentVersion
+  videoRef: React.RefObject<HTMLVideoElement | null>
+  error: string | null
+  onTimeUpdate: (ms: number) => void
+  onPlay?: () => void
+  children?: React.ReactNode
+}) {
+  const stageRef = useRef<HTMLDivElement>(null)
+  const stage = useBoxSize(stageRef)
+  // The decoded picture, once there is one. It knows about a phone's rotation, which the stored size doesn't.
+  const [picture, setPicture] = useState<{ width: number; height: number } | null>(null)
+  const aspect = aspectOf(picture?.width ?? version.width, picture?.height ?? version.height)
+  const fit = fitOne(stage.width, stage.height, aspect)
+
+  return (
+    <div
+      ref={stageRef}
+      data-testid="video-stage"
+      className={cn(STAGE, "relative aspect-(--media-aspect) max-h-[60dvh] w-full lg:aspect-auto lg:max-h-none lg:min-h-0 lg:flex-1")}
+      style={{ "--media-aspect": aspect } as React.CSSProperties}
+    >
+      {error ? (
+        <p className="px-6 text-center text-sm text-white/80">{error}</p>
+      ) : (
+        <video
+          ref={videoRef}
+          controls
+          playsInline
+          style={{ width: fit.width, height: fit.height }}
+          onLoadedMetadata={(e) => {
+            const { videoWidth: width, videoHeight: height } = e.currentTarget
+            if (width > 0 && height > 0) setPicture({ width, height })
+          }}
+          onPlay={onPlay}
+          onTimeUpdate={(e) => onTimeUpdate(Math.round(e.currentTarget.currentTime * 1000))}
+        />
+      )}
+      {!error && children}
     </div>
   )
 }
@@ -862,7 +922,7 @@ function CompareStage({
   }, [mainRef, value])
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -875,7 +935,7 @@ function CompareStage({
           </option>
         ))}
       </select>
-      <div className="flex min-h-[320px] flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black">
+      <div className={cn(STAGE, "min-h-[320px] flex-1 lg:min-h-0")}>
         {error ? (
           <p className="px-6 text-center text-sm text-white/80">{error}</p>
         ) : (

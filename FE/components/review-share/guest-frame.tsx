@@ -5,6 +5,7 @@ import { LinkIcon } from "lucide-react"
 import type { ShareContentBrand } from "@/lib/api"
 import { ProductLogo } from "@/components/brand/product-logo"
 import { accentVariables } from "@/lib/portal-appearance"
+import { cn } from "@/lib/utils"
 import { ThemeToggleTabs } from "@/components/shell/app-navbar"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -14,11 +15,25 @@ import { Spinner } from "@/components/ui/spinner"
  *
  * <p>VX-R03 — the agency's own mark and accent, once the link's content says what they are (the gate, before that,
  * knows nothing about the agency on purpose). White label leaves no HustlyTasker mark here either.
+ *
+ * <p>`fill` — the review board: from `lg` up the page is exactly as tall as the window, so what's inside can size itself
+ * to it instead of pushing the controls off screen. A window too short for that scrolls, it never cuts anything off.
  */
-export function GuestFrame({ brand, children }: { brand?: ShareContentBrand | null; children: React.ReactNode }) {
+export function GuestFrame({
+  brand,
+  fill = false,
+  children,
+}: {
+  brand?: ShareContentBrand | null
+  fill?: boolean
+  children: React.ReactNode
+}) {
   const branded = !!brand?.showAgencyBranding && !!brand.agencyName
   return (
-    <div className="flex min-h-dvh flex-col bg-muted/30 dark:bg-background" style={accentVariables(brand?.accent) ?? undefined}>
+    <div
+      className={cn("flex min-h-dvh flex-col bg-muted/30 dark:bg-background", fill && "lg:h-dvh lg:min-h-[600px]")}
+      style={accentVariables(brand?.accent) ?? undefined}
+    >
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-4 sm:px-6">
         {branded ? (
           <span className="flex min-w-0 items-center gap-2">
@@ -38,7 +53,7 @@ export function GuestFrame({ brand, children }: { brand?: ShareContentBrand | nu
         )}
         <ThemeToggleTabs className="w-28" />
       </header>
-      <main className="flex flex-1 flex-col p-4 sm:p-6">{children}</main>
+      <main className={cn("flex flex-1 flex-col p-4 sm:p-6", fill && "lg:min-h-0")}>{children}</main>
     </div>
   )
 }

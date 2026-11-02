@@ -7,7 +7,8 @@ import type { NextConfig } from "next";
  *    another site only ever sees our origin, never the token. (Browsers default to this; saying so pins it.)
  *  - frame-ancestors 'self' + X-Frame-Options: nothing embeds the app from another origin, so no one can frame a
  *    signed-in page to clickjack an Approve, Send or Delete.
- *  - Permissions-Policy: the app uses no camera, microphone or location.
+ *  - Permissions-Policy: the app uses no camera or location. The microphone is the review composer's voice notes, on this
+ *    origin only; `microphone=()` would make the browser refuse them before it even asks the user.
  * A full Content-Security-Policy and HSTS belong on the TLS proxy in front (Caddy), which sees every response —
  * see the frontend security report.
  */
@@ -16,7 +17,7 @@ const SECURITY_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
   { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), browsing-topics=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(), browsing-topics=()" },
 ];
 
 /**

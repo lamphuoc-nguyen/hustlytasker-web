@@ -5,13 +5,14 @@ import { Pause, Play, Upload, Volume2, VolumeX, X } from "lucide-react"
 
 import { ApiError, getReviewPlaybackTicket } from "@/lib/api"
 import type { ReviewAssetVersionItem } from "@/lib/api"
+import { useBoxSize } from "@/lib/hooks/use-box-size"
 import { useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
 import { cn } from "@/lib/utils"
 import { formatPrecise } from "@/lib/format-timecode"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
 import VersionSelect, { versionLabel } from "@/components/dashboard/review/version-select"
-import { aspectOf, fitCompare, fitOne, type Box } from "@/components/dashboard/review/compare-layout"
+import { aspectOf, fitCompare, fitOne } from "@/components/dashboard/review/compare-layout"
 
 type Side = "left" | "right"
 type Mode = "split" | "overlay"
@@ -32,21 +33,6 @@ function usePlayer(ref: RefObject<HTMLVideoElement | null>, versionId: string | 
     }
   }, [versionId])
   return useSignedHlsPlayback(ref, versionId, loadTicket)
-}
-
-/** The stage's size, re-measured whenever it changes (the side panel collapsing or being dragged, the window). */
-function useBoxSize(ref: RefObject<HTMLElement | null>): Box {
-  const [size, setSize] = useState<Box>({ width: 0, height: 0 })
-  useEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const measure = () => setSize({ width: element.clientWidth, height: element.clientHeight })
-    // A ResizeObserver reports the starting size on its own right after observe().
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [ref])
-  return size
 }
 
 /**

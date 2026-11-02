@@ -20,15 +20,18 @@ import {
 import { cn, getInitials } from "@/lib/utils"
 import { formatDateLabel } from "@/lib/format-invitation"
 import { formatClockMs } from "@/lib/format-timecode"
+import { isImeKey } from "@/lib/ime"
 import { drawingTooLarge, parseDrawing, toAnnotation } from "@/lib/review-drawing"
 import { clampRangeToVersion } from "@/lib/review-range"
 import type { DrawingShape } from "@/lib/review-drawing"
 import {
   COMMENT_ATTACHMENT_ACCEPT,
   COMMENT_ATTACHMENT_MAX_COUNT,
+  COMMENT_NOT_SENT,
   commentAttachmentProblem,
   isVoiceNote,
   uploadGuestCommentAttachment,
+  uploadMissing,
 } from "@/lib/review-comment-attachments"
 import {
   ApiError,
@@ -44,6 +47,7 @@ import {
 } from "@/lib/api"
 import type {
   ReviewCommentAttachment,
+  ReviewCommentAttachmentInput,
   ReviewCommentResponse,
   ShareContentVersion,
 } from "@/lib/api"
@@ -91,8 +95,10 @@ export function CommentsPanel({
   version,
   allowComments,
   identity,
+  reloadToken = 0,
   currentTimeMs,
   onSeek,
+  onComposerFocus,
   section,
   drawing,
   onExtrasPosted,
@@ -107,8 +113,12 @@ export function CommentsPanel({
   version: ShareContentVersion
   allowComments: boolean
   identity: StoredGuestIdentity | null
+  /** Changes when the comments may have moved on the server (a decision's note): read them again. */
+  reloadToken?: number
   currentTimeMs: number
   onSeek: (ms: number) => void
+  /** The comment box took the cursor: the moment has to hold still while it's written. */
+  onComposerFocus?: () => void
   /** The next top-level comment's range and drawing, made with the tools under the player. */
   section: Section | null
   drawing: PendingDrawing | null
@@ -130,6 +140,8 @@ export function CommentsPanel({
   const [postError, setPostError] = useState<string | null>(null)
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const attachmentInputRef = useRef<HTMLInputElement>(null)
+  // What already reached storage: sending again after a failure uploads only the rest.
+  const uploadedRef = useRef(new Map<File, ReviewCommentAttachmentInput>())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState("")
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -153,7 +165,7 @@ export function CommentsPanel({
     return () => {
       cancelled = true
     }
-  }, [slug, versionId, onLinkLost])
+  }, [slug, versionId, reloadToken, onLinkLost])
 
   const threads = useMemo(() => buildThreads(comments ?? []), [comments])
   const openCount = threads.filter((t) => !t.root.resolvedAt).length
@@ -205,8 +217,7 @@ export function CommentsPanel({
       setPostError(null)
       try {
         // Uploading needs the guest session, which is why this only runs once a name is on file.
-        const attachments = []
-        for (const file of files) attachments.push(await uploadGuestCommentAttachment(slug, file))
+        const attachments = await uploadMissing(files, uploadedRef.current, (file) => uploadGuestCommentAttachment(slug, file))
         const { data } = await createGuestComment(slug, {
           ...payload,
           attachments: attachments.length > 0 ? attachments : undefined,
@@ -215,16 +226,20 @@ export function CommentsPanel({
         setDraft("")
         setReplyTo(null)
         setPendingFiles([])
+        uploadedRef.current.clear()
         if (usedExtras) onExtrasPosted()
         onCommentPosted?.(data)
       } catch (err) {
         if (err instanceof ApiError && err.code === GUEST_IDENTITY_REQUIRED) {
           reidentify(reason, send)
         } else if (!onLinkLost(err)) {
+          // fetch's TypeError ("Failed to fetch") names nothing a client can act on; our own upload errors do.
           setPostError(
-            !(err instanceof ApiError) && err instanceof Error
-              ? err.message
-              : describeGuestError(err, "Couldn't post your comment.")
+            err instanceof TypeError
+              ? COMMENT_NOT_SENT
+              : !(err instanceof ApiError) && err instanceof Error
+                ? err.message
+                : describeGuestError(err, "Couldn't post your comment.")
           )
         }
       } finally {
@@ -379,7 +394,7 @@ export function CommentsPanel({
   }
 
   return (
-    <aside className="flex max-h-[70dvh] shrink-0 flex-col rounded-2xl border border-border bg-card lg:max-h-none lg:w-[360px]">
+    <aside className="flex max-h-[70dvh] shrink-0 flex-col rounded-2xl border border-border bg-card lg:max-h-none lg:min-h-0 lg:w-[360px]">
       <div className="flex flex-col gap-2 border-b border-border px-4 py-3">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
           <MessageSquare className="size-4" />
@@ -506,8 +521,9 @@ export function CommentsPanel({
                 id={COMPOSER_ID}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onFocus={onComposerFocus}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) {
                     e.preventDefault()
                     submit()
                   }

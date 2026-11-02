@@ -108,8 +108,10 @@ import { formatRangeLabel, formatTenths, frameMs, isPointRange, type TimeRange }
 import {
   COMMENT_ATTACHMENT_ACCEPT,
   COMMENT_ATTACHMENT_MAX_COUNT,
+  COMMENT_NOT_SENT,
   commentAttachmentProblem,
   uploadCommentAttachment,
+  uploadMissing,
 } from "@/lib/review-comment-attachments"
 import {
   abortReviewUpload,
@@ -139,6 +141,7 @@ import {
 import type {
   ProductLinkSource,
   ReviewAssetVersionItem,
+  ReviewCommentAttachmentInput,
   ReviewCommentResponse,
   TaskReviewAssetResponse,
   TaskResponse,
@@ -538,6 +541,8 @@ export default function VideoReviewView({
   const [composerError, setComposerError] = useState<string | null>(null)
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const attachmentInputRef = useRef<HTMLInputElement>(null)
+  // What already reached storage: sending again after a failure uploads only the rest.
+  const uploadedRef = useRef(new Map<File, ReviewCommentAttachmentInput>())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState("")
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -1508,8 +1513,9 @@ export default function VideoReviewView({
     setPosting(true)
     try {
       // Images go straight to storage first; the comment then claims them.
-      const attachments = []
-      for (const file of pendingFiles) attachments.push(await uploadCommentAttachment(workspaceId, file))
+      const attachments = await uploadMissing(pendingFiles, uploadedRef.current, (file) =>
+        uploadCommentAttachment(workspaceId, file)
+      )
       // Root comments carry where they point: a section's range, else the drawing's frame, else the pinned playhead.
       const isRoot = replyTo === null
       // R6 (V12): the range never ends past this version (the server refuses that: 1295); equal handles are a point.
@@ -1549,12 +1555,13 @@ export default function VideoReviewView({
       setComposerOpen(false)
       setRecordToken(0)
       setPendingFiles([])
+      uploadedRef.current.clear()
       setSection(null)
       setDrawing(null)
       setActiveCommentId(res.data.parentId ?? res.data.id)
       setFeedbackRevision((n) => n + 1)
     } catch (err) {
-      setComposerError(reviewCommentErrorMessage(err, "Failed to post comment."))
+      setComposerError(err instanceof TypeError ? COMMENT_NOT_SENT : reviewCommentErrorMessage(err, "Failed to post comment."))
     } finally {
       setPosting(false)
     }
