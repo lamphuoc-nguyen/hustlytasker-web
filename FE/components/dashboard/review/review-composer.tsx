@@ -1,9 +1,9 @@
 "use client"
 
 /**
- * The note being written, floating over the player where the moment is — Timeliner-style: what it points at in the
- * title, Timecoded or General, the text, then emoji, images, who will see it and send. Leaf component: the review
- * page decides where a note points and posts it.
+ * The note being written, Timeliner-style: what it points at in the title, Timecoded or General, the text, then emoji,
+ * images, who will see it and send. Leaf component: the review page decides where it sits (the foot of the panel, or
+ * floating over the player when there's no panel), where a note points, and posts it.
  */
 import { useEffect, useRef, useState } from "react"
 import { ImageIcon, ImagePlus, Loader2, Lock, Mic, Send, Smile, Square, X } from "lucide-react"
@@ -120,6 +120,11 @@ export default function ReviewComposer({
   onRemoveFile,
   chips,
   audience,
+  onTextFocus,
+  onAnchorClick,
+  retargetLabel,
+  onRetarget,
+  onDiscard,
   onSubmit,
   onClose,
   className,
@@ -151,6 +156,15 @@ export default function ReviewComposer({
   chips?: React.ReactNode
   /** Who reads it: the team only, or the client too (a reply on the client's thread). */
   audience: "internal" | "client"
+  /** The text box took the cursor: the moment has to hold still while it's written. */
+  onTextFocus?: () => void
+  /** Clicking the moment goes back to it. */
+  onAnchorClick?: () => void
+  /** The playhead has moved off the note's moment: "Use 0:20" points the note there instead. */
+  retargetLabel?: string | null
+  onRetarget?: () => void
+  /** Present when there's something to throw away. */
+  onDiscard?: () => void
   onSubmit: () => void
   onClose: () => void
   className?: string
@@ -191,8 +205,9 @@ export default function ReviewComposer({
 
   return (
     <div
-      role="dialog"
+      role="group"
       aria-label={title}
+      data-review-composer=""
       className={cn(
         "flex w-80 max-w-[calc(100%-2rem)] flex-col gap-2 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl",
         className
@@ -209,10 +224,30 @@ export default function ReviewComposer({
       <div className="flex items-center justify-between gap-2">
         <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
           <span className="truncate">{title}</span>
-          {anchor && mode !== "general" && (
-            <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-primary-ink">
-              {anchor}
-            </span>
+          {anchor &&
+            mode !== "general" &&
+            (onAnchorClick ? (
+              <button
+                type="button"
+                title="Go to this moment"
+                onClick={onAnchorClick}
+                className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-primary-ink hover:bg-primary/25"
+              >
+                {anchor}
+              </button>
+            ) : (
+              <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-primary-ink">
+                {anchor}
+              </span>
+            ))}
+          {retargetLabel && mode !== "general" && (
+            <button
+              type="button"
+              onClick={onRetarget}
+              className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              Use {retargetLabel}
+            </button>
           )}
         </p>
         <button
@@ -253,6 +288,7 @@ export default function ReviewComposer({
         value={draft}
         maxLength={maxLength}
         onChange={(e) => onDraftChange(e.target.value)}
+        onFocus={onTextFocus}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) {
             e.preventDefault()
@@ -371,6 +407,17 @@ export default function ReviewComposer({
             e.target.value = ""
           }}
         />
+
+        {onDiscard && (
+          <button
+            type="button"
+            disabled={posting}
+            onClick={onDiscard}
+            className="ml-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+          >
+            Discard
+          </button>
+        )}
 
         <span
           className="ml-auto inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground"

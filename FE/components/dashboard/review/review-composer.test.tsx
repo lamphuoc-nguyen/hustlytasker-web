@@ -39,6 +39,65 @@ function renderComposer(overrides: Partial<React.ComponentProps<typeof ReviewCom
 const limeButtons = () =>
   [...document.querySelectorAll("button")].filter((button) => button.className.split(/\s+/).includes("bg-primary"))
 
+describe("ReviewComposer — the note's moment", () => {
+  it("the moment is a button when it can go somewhere", () => {
+    const onAnchorClick = vi.fn()
+    renderComposer({ anchor: "0:12", onAnchorClick })
+
+    fireEvent.click(screen.getByRole("button", { name: "0:12" }))
+
+    expect(onAnchorClick).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers the playhead's moment only when given one, and uses it on request", () => {
+    const onRetarget = vi.fn()
+    renderComposer({ anchor: "0:12", retargetLabel: "0:20", onRetarget })
+
+    fireEvent.click(screen.getByRole("button", { name: "Use 0:20" }))
+
+    expect(onRetarget).toHaveBeenCalledTimes(1)
+  })
+
+  it("a General note has no moment to move", () => {
+    renderComposer({ anchor: "0:12", mode: "general", retargetLabel: "0:20", onRetarget: vi.fn() })
+
+    expect(screen.queryByRole("button", { name: "Use 0:20" })).toBeNull()
+    expect(screen.queryByText("0:12")).toBeNull()
+  })
+
+  it("Discard shows only when there's something to throw away", () => {
+    const onDiscard = vi.fn()
+    renderComposer({ onDiscard })
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+    expect(onDiscard).toHaveBeenCalledTimes(1)
+  })
+
+  it("no Discard on an empty note", () => {
+    renderComposer()
+
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
+  })
+
+  it("isn't a dialog: an open note must not silence the player's keys", () => {
+    renderComposer()
+
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.getByRole("group", { name: "New note" })).toHaveAttribute("data-review-composer")
+  })
+
+  it("Enter sends; Enter while an input method is composing doesn't", () => {
+    const props = renderComposer({ canSend: true, draft: "Sửa đoạn này" })
+    const box = screen.getByPlaceholderText("Leave a note")
+
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true })
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 })
+    expect(props.onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(box, { key: "Enter" })
+    expect(props.onSubmit).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe("ReviewComposer — Send comment", () => {
   it("is outline, not lime, while nothing can be sent (disabled)", () => {
     renderComposer({ canSend: false })

@@ -61,6 +61,7 @@ export default function ReviewVersionsPopover({
   value,
   onChange,
   uploaderName,
+  draftVersionIds,
   footer,
 }: {
   versions: ReviewAssetVersionItem[]
@@ -70,6 +71,8 @@ export default function ReviewVersionsPopover({
   value: string | null
   onChange: (versionId: string) => void
   uploaderName: (userId: string | null) => string | null
+  /** Versions holding a note that hasn't been sent. */
+  draftVersionIds?: ReadonlySet<string>
   footer?: React.ReactNode
 }) {
   const sorted = [...versions].sort((a, b) => b.versionNumber - a.versionNumber)
@@ -132,6 +135,11 @@ export default function ReviewVersionsPopover({
                         )}
                         {versionStatusText(v)}
                       </span>
+                      {draftVersionIds?.has(v.id) && (
+                        <span data-slot="version-draft" className="rounded-md bg-muted px-1.5 text-xs font-medium text-foreground">
+                          Draft
+                        </span>
+                      )}
                     </span>
                     {/* R6 (V14): each version keeps its own original file name, uploader, date and comments. */}
                     <span className="truncate text-xs text-foreground/80" title={v.fileName}>

@@ -50,15 +50,21 @@ export function setQualityLevel(video: HTMLVideoElement | null, index: number) {
  *
  * `sourceKey` identifies the stream (use the version id); pass `null` while there's nothing to play. The
  * `<video>` must be mounted whenever `sourceKey` is non-null. Returns a user-facing error, or `null`.
+ *
+ * `getResumeAt` is asked when a recovered stream is back: someone may have opened a note while it was down, and that
+ * moment beats the one playback was at. Absent, or answering null, the stream resumes where it stopped.
  */
 export function useSignedHlsPlayback(
   videoRef: RefObject<HTMLVideoElement | null>,
   sourceKey: string | null,
   loadTicket: () => Promise<SignedPlaybackTicket>,
+  getResumeAt?: () => number | null,
 ): string | null {
   const loadTicketRef = useRef(loadTicket)
+  const getResumeAtRef = useRef(getResumeAt)
   useEffect(() => {
     loadTicketRef.current = loadTicket
+    getResumeAtRef.current = getResumeAt
   })
 
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
@@ -70,6 +76,8 @@ export function useSignedHlsPlayback(
     let cancelled = false
     let hls: import("hls.js").default | null = null
     let recoveries = 0
+    // The pending resume of a recovery: it must die with this source, or it lands on the next version's clock.
+    let resume: (() => void) | null = null
 
     const fail = (message: string) => {
       if (!cancelled) setFailure({ key, message })
@@ -87,7 +95,11 @@ export function useSignedHlsPlayback(
 
       const src = `https://stream.mux.com/${encodeURIComponent(ticket.playbackId)}.m3u8?token=${encodeURIComponent(ticket.token)}`
       if (resumeAt > 0) {
-        video.addEventListener("loadedmetadata", () => (video.currentTime = resumeAt), { once: true })
+        resume = () => {
+          resume = null
+          video.currentTime = getResumeAtRef.current?.() ?? resumeAt
+        }
+        video.addEventListener("loadedmetadata", resume, { once: true })
       }
 
       // hls.js whenever the browser has Media Source Extensions; native HLS only where it doesn't (iOS Safari).
@@ -145,6 +157,7 @@ export function useSignedHlsPlayback(
       cancelled = true
       hls?.destroy()
       players.delete(video)
+      if (resume) video.removeEventListener("loadedmetadata", resume)
       video.removeEventListener("error", onNativeError)
       video.removeEventListener("playing", onPlaying)
     }

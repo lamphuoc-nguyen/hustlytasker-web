@@ -35,9 +35,17 @@ const hlsMock = vi.hoisted(() => {
 })
 vi.mock("hls.js", () => ({ default: hlsMock.FakeHls }))
 
-function Player({ sourceKey, loadTicket }: { sourceKey: string | null; loadTicket: () => Promise<SignedPlaybackTicket> }) {
+function Player({
+  sourceKey,
+  loadTicket,
+  getResumeAt,
+}: {
+  sourceKey: string | null
+  loadTicket: () => Promise<SignedPlaybackTicket>
+  getResumeAt?: () => number | null
+}) {
   const ref = useRef<HTMLVideoElement>(null)
-  const error = useSignedHlsPlayback(ref, sourceKey, loadTicket)
+  const error = useSignedHlsPlayback(ref, sourceKey, loadTicket, getResumeAt)
   return (
     <>
       <video ref={ref} data-testid="video" />
@@ -119,6 +127,19 @@ describe("useSignedHlsPlayback", () => {
     expect(screen.queryByText(/Playback stopped/)).toBeNull()
   })
 
+  it("a moment asked for while the stream was down beats the one playback stopped at", async () => {
+    render(<Player sourceKey="v1" loadTicket={ticket()} getResumeAt={() => 12} />)
+    await waitFor(() => expect(hlsMock.instances).toHaveLength(1))
+    const video = screen.getByTestId("video") as HTMLVideoElement
+    video.currentTime = 42
+
+    act(() => latest().onError!("hlsError", fatalNetwork))
+    await waitFor(() => expect(hlsMock.instances).toHaveLength(2))
+    act(() => void video.dispatchEvent(new Event("loadedmetadata")))
+
+    expect(video.currentTime).toBe(12)
+  })
+
   it("a ticket that can't be read says why", async () => {
     render(<Player sourceKey="v1" loadTicket={() => Promise.reject(new Error("This link isn't available anymore."))} />)
 
@@ -135,7 +156,7 @@ describe("useSignedHlsPlayback", () => {
     expect(hlsMock.instances[0].destroyed).toBe(true)
   })
 
-  it.fails("a recovery that never finished doesn't throw the next version to the old moment", async () => {
+  it("a recovery that never finished doesn't throw the next version to the old moment", async () => {
     const { rerender } = render(<Player sourceKey="v1" loadTicket={ticket()} />)
     await waitFor(() => expect(hlsMock.instances).toHaveLength(1))
     const video = screen.getByTestId("video") as HTMLVideoElement
