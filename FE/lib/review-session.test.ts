@@ -4,6 +4,8 @@ import type { DrawingShape } from "@/lib/review-drawing"
 import {
   EMPTY_SESSION,
   anchorOf,
+  canRetarget,
+  draftDrawingShown,
   draftKey,
   emptyDraft,
   focusedDrawing,
@@ -124,6 +126,47 @@ describe("the moment a note points at", () => {
   })
 })
 
+describe("moving a note to the playhead", () => {
+  const written = { ...emptyDraft("v1"), body: "Trim", anchorMs: 12_000 }
+
+  it("is offered once the playhead has visibly left the note's moment", () => {
+    expect(canRetarget(written, 20_000, FRAME)).toBe(true)
+    expect(canRetarget(written, 12_020, FRAME)).toBe(false)
+  })
+
+  it.each([
+    ["an empty note, which follows the playhead anyway", { anchorMs: null }],
+    ["a reply, which has no moment", { parentId: "c1" }],
+    ["a General note", { general: true }],
+    ["a finished range", { section: { startMs: 1_000, endMs: 2_000 } }],
+    [
+      "a drawing, which belongs to its frame",
+      { drawing: { atMs: 12_000, shapes: [SHAPE], redo: [], base: [], editing: false } },
+    ],
+  ])("isn't offered on %s", (_name, change) => {
+    expect(canRetarget({ ...written, ...change }, 20_000, FRAME)).toBe(false)
+  })
+})
+
+describe("a drawing being written", () => {
+  const drawing = { atMs: 7_000, shapes: [SHAPE], redo: [], base: [], editing: false }
+  const at = { playheadMs: 7_000, toleranceMs: FRAME, paused: true }
+
+  it("stays while the pen is down, wherever the playhead is", () => {
+    expect(draftDrawingShown({ ...drawing, editing: true }, { ...at, playheadMs: 20_000, paused: false })).toBe(true)
+  })
+
+  it("once done, shows on its own frame only", () => {
+    expect(draftDrawingShown(drawing, at)).toBe(true)
+    expect(draftDrawingShown(drawing, { ...at, playheadMs: 20_000 })).toBe(false)
+    expect(draftDrawingShown(drawing, { ...at, paused: false })).toBe(false)
+  })
+
+  it("none, nothing to show", () => {
+    expect(draftDrawingShown(null, at)).toBe(false)
+  })
+})
+
 describe("drafts", () => {
   it("are per version: a note can't reach another cut", () => {
     const v1 = typed(composing, "Meant for V1", 1_000)
@@ -159,6 +202,19 @@ describe("drafts", () => {
     expect(closed.drafts[ROOT]).toMatchObject({ body: "Half", section })
   })
 
+  it("the cursor arriving in the box keeps the note it shows: a reply stays a reply", () => {
+    const reply = reduce(EMPTY_SESSION, { type: "open-composer", versionId: "v1", parentId: "c1" })
+
+    const held = reduce(reply, { type: "hold-composer", versionId: "v1", autoPaused: true })
+
+    expect(held.composer).toBe(draftKey("v1", "c1"))
+    expect(held.drafts[draftKey("v1", "c1")].autoPaused).toBe(true)
+  })
+
+  it("with no note yet, the cursor arriving starts this version's new one", () => {
+    expect(reduce(EMPTY_SESSION, { type: "hold-composer", versionId: "v1" }).composer).toBe(ROOT)
+  })
+
   it("remembers that opening one stopped the video, whichever opening did", () => {
     const opened = reduce(EMPTY_SESSION, { type: "open-composer", versionId: "v1", autoPaused: true })
     const reopened = reduce(opened, { type: "open-composer", versionId: "v1" })
@@ -192,6 +248,13 @@ describe("drafts", () => {
 
     expect(hydrated.drafts[ROOT].body).toBe("Newer")
     expect(hydrated.drafts[draftKey("v2")].body).toBe("From before")
+  })
+
+  it("Not you? takes every note and closes the composer: the next person finds nothing", () => {
+    const cleared = reduce(typed(composing, "Mine", 1_000), { type: "clear-drafts" })
+
+    expect(cleared.drafts).toEqual({})
+    expect(cleared.composer).toBeNull()
   })
 
   it("whitespace isn't content", () => {

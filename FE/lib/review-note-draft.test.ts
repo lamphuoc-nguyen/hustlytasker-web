@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   REVIEW_NOTE_DRAFT_PREFIX,
   REVIEW_NOTE_DRAFT_TTL_MS,
-  clearGuestNoteDrafts,
   clearStaffNoteDrafts,
   readNoteDrafts,
   writeNoteDrafts,
@@ -116,15 +115,5 @@ describe("review note drafts", () => {
     clearStaffNoteDrafts(null)
 
     expect(readNoteDrafts("staff:u2:task-1", 2_000)).toEqual({})
-  })
-
-  it("Not you? clears that link's notes only", () => {
-    writeNoteDrafts("guest:a", { [KEY]: note() }, 1_000)
-    writeNoteDrafts("guest:b", { [KEY]: note() }, 1_000)
-
-    clearGuestNoteDrafts("a")
-
-    expect(readNoteDrafts("guest:a", 2_000)).toEqual({})
-    expect(readNoteDrafts("guest:b", 2_000)[KEY]).toBeDefined()
   })
 })

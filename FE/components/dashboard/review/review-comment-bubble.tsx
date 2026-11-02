@@ -21,27 +21,6 @@ import {
 import { PERSON_CHIP_TONES } from "@/components/ui/person-chip"
 import { SourceChip, TimecodeChip } from "@/components/dashboard/review/feedback-cue-chips"
 
-export interface CommentThread {
-  root: ReviewCommentResponse
-  replies: ReviewCommentResponse[]
-}
-
-export function buildThreads(comments: ReviewCommentResponse[]): CommentThread[] {
-  const roots = comments.filter((c) => c.parentId === null)
-  return roots
-    .map((root) => ({
-      root,
-      replies: comments
-        .filter((c) => c.parentId === root.id)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    }))
-    .sort((a, b) => {
-      const ta = a.root.timecodeMs ?? Number.POSITIVE_INFINITY
-      const tb = b.root.timecodeMs ?? Number.POSITIVE_INFINITY
-      return ta - tb
-    })
-}
-
 const QUICK_REACTIONS = ["👍", "🎉", "❤️", "👀"]
 export const COMMENT_BODY_MAX = 5000
 const ICON_BUTTON =

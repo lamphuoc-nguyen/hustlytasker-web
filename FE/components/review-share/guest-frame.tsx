@@ -4,7 +4,7 @@ import { LinkIcon } from "lucide-react"
 
 import type { ShareContentBrand } from "@/lib/api"
 import { ProductLogo } from "@/components/brand/product-logo"
-import { accentVariables } from "@/lib/portal-appearance"
+import { accentInkVariable, accentVariables } from "@/lib/portal-appearance"
 import { cn } from "@/lib/utils"
 import { ThemeToggleTabs } from "@/components/shell/app-navbar"
 import { Button } from "@/components/ui/button"
@@ -32,7 +32,7 @@ export function GuestFrame({
   return (
     <div
       className={cn("flex min-h-dvh flex-col bg-muted/30 dark:bg-background", fill && "lg:h-dvh lg:min-h-[600px]")}
-      style={accentVariables(brand?.accent) ?? undefined}
+      style={{ ...accentVariables(brand?.accent), ...accentInkVariable(brand?.accent) }}
     >
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-4 sm:px-6">
         {branded ? (

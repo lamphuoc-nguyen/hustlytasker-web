@@ -2,28 +2,25 @@
 
 /** The guest review page's comment column: the threads, one comment bubble and its
  *  attachments. Everything it can do arrives as a prop — the board owns the data. */
-import { Fragment, useEffect, useMemo, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import {
   Check,
   Image as ImageIcon,
-  ImagePlus,
   MessageSquare,
   PenLine,
   Pencil,
   Reply,
   RotateCcw,
-  Send,
   Trash2,
-  X,
 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
 import { formatDateLabel } from "@/lib/format-invitation"
-import { formatClockMs } from "@/lib/format-timecode"
-import { isImeKey } from "@/lib/ime"
+import { formatClock, formatClockMs } from "@/lib/format-timecode"
 import { drawingTooLarge, parseDrawing, toAnnotation } from "@/lib/review-drawing"
 import { clampRangeToVersion } from "@/lib/review-range"
-import type { DrawingShape } from "@/lib/review-drawing"
+import { anchorOf, canRetarget, hasContent, type NoteDraft } from "@/lib/review-session"
+import type { CommentThread } from "@/lib/review-threads"
 import {
   COMMENT_ATTACHMENT_ACCEPT,
   COMMENT_ATTACHMENT_MAX_COUNT,
@@ -40,7 +37,6 @@ import {
   createGuestComment,
   deleteGuestComment,
   editGuestComment,
-  getGuestComments,
   guestAttachmentSrc,
   removeGuestReaction,
   setGuestThreadResolved,
@@ -52,13 +48,8 @@ import type {
   ShareContentVersion,
 } from "@/lib/api"
 import type { StoredGuestIdentity } from "@/lib/api/guest-review"
-import {
-  COMPOSER_ID,
-  QUICK_REACTIONS,
-  describeGuestError,
-  type PendingDrawing,
-  type Section,
-} from "@/components/review-share/guest-review-shared"
+import { QUICK_REACTIONS, describeGuestError } from "@/components/review-share/guest-review-shared"
+import ReviewComposer, { NoteChips } from "@/components/dashboard/review/review-composer"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble"
@@ -68,26 +59,32 @@ import { Marker, MarkerContent } from "@/components/ui/marker"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 
-interface Thread {
-  root: ReviewCommentResponse
-  replies: ReviewCommentResponse[]
-}
-
-function buildThreads(comments: ReviewCommentResponse[]): Thread[] {
-  return comments
-    .filter((c) => c.parentId === null)
-    .map((root) => ({ root, replies: comments.filter((c) => c.parentId === root.id) }))
-    .sort((a, b) => {
-      const ta = a.root.timecodeMs ?? Number.POSITIVE_INFINITY
-      const tb = b.root.timecodeMs ?? Number.POSITIVE_INFINITY
-      return ta === tb ? a.root.createdAt.localeCompare(b.root.createdAt) : ta - tb
-    })
-}
-
 /** Guests never see staff names — anything not written by a guest is "the team". */
-function authorLabel(comment: ReviewCommentResponse): string {
+export function authorLabel(comment: ReviewCommentResponse): string {
   if (comment.mine) return "You"
   return comment.guestName ?? "Team"
+}
+
+/** The note in the composer, as the board holds it, and what can be done to it. */
+export interface GuestNote {
+  key: string | null
+  draft: NoteDraft | null
+  playheadMs: number
+  toleranceMs: number
+  /** The exact moment, for a write. */
+  playheadNow: () => number
+  change: (change: Partial<NoteDraft>) => void
+  /** A thread went away: so did any reply still being written to it. */
+  removeReply: (commentId: string) => void
+  retarget: () => void
+  discard: () => void
+  close: () => void
+  /** The text box took the cursor: the moment holds still. */
+  hold: () => void
+  goTo: (ms: number) => void
+  addRange: () => void
+  clearRange: () => void
+  clearDrawing: () => void
 }
 
 export function CommentsPanel({
@@ -95,14 +92,17 @@ export function CommentsPanel({
   version,
   allowComments,
   identity,
-  reloadToken = 0,
-  currentTimeMs,
-  onSeek,
-  onComposerFocus,
-  section,
-  drawing,
-  onExtrasPosted,
-  onShowDrawing,
+  threads,
+  loaded,
+  loadError,
+  threadListRef,
+  composerRef,
+  note,
+  activeCommentId,
+  onOpenNote,
+  onReply,
+  onCommentsChange,
+  onSent,
   withIdentity,
   reidentify,
   onForgetIdentity,
@@ -113,17 +113,19 @@ export function CommentsPanel({
   version: ShareContentVersion
   allowComments: boolean
   identity: StoredGuestIdentity | null
-  /** Changes when the comments may have moved on the server (a decision's note): read them again. */
-  reloadToken?: number
-  currentTimeMs: number
-  onSeek: (ms: number) => void
-  /** The comment box took the cursor: the moment has to hold still while it's written. */
-  onComposerFocus?: () => void
-  /** The next top-level comment's range and drawing, made with the tools under the player. */
-  section: Section | null
-  drawing: PendingDrawing | null
-  onExtrasPosted: () => void
-  onShowDrawing: (commentId: string, atMs: number | null, shapes: DrawingShape[]) => void
+  threads: CommentThread[]
+  /** This version's comments have been read. */
+  loaded: boolean
+  loadError: string | null
+  threadListRef?: React.RefObject<HTMLDivElement | null>
+  composerRef?: React.RefObject<HTMLTextAreaElement | null>
+  note: GuestNote
+  activeCommentId: string | null
+  onOpenNote: (comment: ReviewCommentResponse) => void
+  onReply: (commentId: string) => void
+  onCommentsChange: (change: (comments: ReviewCommentResponse[]) => ReviewCommentResponse[]) => void
+  /** Saved: the note is done, and if writing it is what stopped the video, it plays on. */
+  onSent: (key: string, comment: ReviewCommentResponse, autoPaused: boolean) => void
   withIdentity: (reason: string, action: () => Promise<void>) => void
   reidentify: (reason: string, action: () => Promise<void>) => void
   onForgetIdentity: () => void
@@ -131,15 +133,8 @@ export function CommentsPanel({
   onCommentPosted?: (comment: ReviewCommentResponse) => void
   onLinkLost: (err: unknown) => boolean
 }) {
-  const [comments, setComments] = useState<ReviewCommentResponse[] | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [draft, setDraft] = useState("")
-  const [pinToTime, setPinToTime] = useState(true)
-  const [replyTo, setReplyTo] = useState<ReviewCommentResponse | null>(null)
   const [posting, setPosting] = useState(false)
   const [postError, setPostError] = useState<string | null>(null)
-  const [pendingFiles, setPendingFiles] = useState<File[]>([])
-  const attachmentInputRef = useRef<HTMLInputElement>(null)
   // What already reached storage: sending again after a failure uploads only the rest.
   const uploadedRef = useRef(new Map<File, ReviewCommentAttachmentInput>())
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -148,54 +143,47 @@ export function CommentsPanel({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [filter, setFilter] = useState<"all" | "open" | "resolved">("all")
 
-  const versionId = version.id
   const isVideo = version.mediaKind === "VIDEO"
   const canComment = allowComments && version.pipelineStatus === "READY"
 
-  useEffect(() => {
-    let cancelled = false
-    getGuestComments(slug, versionId)
-      .then(({ data }) => {
-        if (!cancelled) setComments(data)
-      })
-      .catch((err) => {
-        if (cancelled || onLinkLost(err)) return
-        setLoadError(describeGuestError(err, "Couldn't load comments."))
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [slug, versionId, reloadToken, onLinkLost])
-
-  const threads = useMemo(() => buildThreads(comments ?? []), [comments])
   const openCount = threads.filter((t) => !t.root.resolvedAt).length
   const shownThreads = threads.filter((t) =>
     filter === "all" ? true : filter === "open" ? !t.root.resolvedAt : !!t.root.resolvedAt
   )
-  const isRoot = !replyTo
+
+  const draft = note.draft
+  const body = draft?.body ?? ""
+  const pendingFiles = draft?.files ?? NO_FILES
+  const parentId = draft?.parentId ?? null
+  const replyTo = parentId ? (threads.find((t) => t.root.id === parentId)?.root ?? null) : null
+  const isRoot = parentId === null
+  const section = isRoot && isVideo ? (draft?.section ?? null) : null
+  const drawing = isRoot && isVideo ? (draft?.drawing ?? null) : null
   // The range never ends past this version: the player's media length can run a few ms past the stored one, and the
   // server refuses a range that does (1295) — the same clamp as the staff page. Clamped to nothing, it is a point.
   const clampedSection =
-    isRoot && isVideo && section?.endMs != null
-      ? clampRangeToVersion({ startMs: section.startMs, endMs: section.endMs }, version.durationMs)
-      : null
+    section?.endMs != null ? clampRangeToVersion({ startMs: section.startMs, endMs: section.endMs }, version.durationMs) : null
   const ranged = clampedSection?.range ?? null
   const sectionPointMs = clampedSection && !clampedSection.range ? clampedSection.pointMs : null
-  const hasDrawing = isRoot && isVideo && !!drawing && drawing.shapes.length > 0
+  const hasDrawing = !!drawing && drawing.shapes.length > 0
+  const canSend = canComment && !posting && (!!body.trim() || pendingFiles.length > 0 || hasDrawing)
+  const atMs = hasDrawing ? drawing.atMs : draft ? anchorOf(draft, note.playheadMs) : note.playheadMs
+  const pointed = isRoot && isVideo && !ranged && sectionPointMs == null
 
   function submit() {
-    const body = draft.trim()
-    if ((!body && pendingFiles.length === 0 && !hasDrawing) || posting) return
-    if (hasDrawing && drawingTooLarge(drawing!.shapes)) {
+    if (!draft || !note.key || !canSend) return
+    if (hasDrawing && drawingTooLarge(drawing.shapes)) {
       setPostError("That drawing is too detailed to save — undo a few shapes.")
       return
     }
+    const key = note.key
+    const text = body.trim()
     const files = pendingFiles
-    // A top-level comment points at a section's range, else the drawing's frame, else (if pinned) the playhead.
+    // A top-level comment points at a section's range, else the drawing's frame, else (if pinned) its moment.
     const payload = {
-      versionId,
-      body: body || undefined,
-      parentId: replyTo?.id,
+      versionId: draft.versionId,
+      body: text || undefined,
+      parentId: parentId ?? undefined,
       timecodeMs: !isRoot || !isVideo
         ? undefined
         : ranged
@@ -203,14 +191,14 @@ export function CommentsPanel({
           : sectionPointMs != null
             ? sectionPointMs
             : hasDrawing
-            ? drawing!.atMs
-            : pinToTime
-              ? currentTimeMs
-              : undefined,
+              ? drawing.atMs
+              : draft.general
+                ? undefined
+                : anchorOf(draft, note.playheadNow()),
       durationMs: ranged ? ranged.endMs - ranged.startMs : undefined,
-      annotation: hasDrawing ? toAnnotation(drawing!.shapes) : undefined,
+      // A range's moment is its start; the drawing keeps its own frame, which can be anywhere inside it.
+      annotation: hasDrawing ? toAnnotation(drawing.shapes, ranged ? drawing.atMs : undefined) : undefined,
     }
-    const usedExtras = !!ranged || sectionPointMs != null || hasDrawing
     const reason = "Add your name so the team knows who left this comment."
     const send = async () => {
       setPosting(true)
@@ -222,12 +210,9 @@ export function CommentsPanel({
           ...payload,
           attachments: attachments.length > 0 ? attachments : undefined,
         })
-        setComments((prev) => [...(prev ?? []), data])
-        setDraft("")
-        setReplyTo(null)
-        setPendingFiles([])
+        onCommentsChange((prev) => [...prev, data])
         uploadedRef.current.clear()
-        if (usedExtras) onExtrasPosted()
+        onSent(key, data, draft.autoPaused)
         onCommentPosted?.(data)
       } catch (err) {
         if (err instanceof ApiError && err.code === GUEST_IDENTITY_REQUIRED) {
@@ -265,13 +250,12 @@ export function CommentsPanel({
       }
       next.push(file)
     }
-    setPendingFiles(next)
+    note.change({ files: next, lostFiles: 0 })
     setPostError(problem)
-    if (attachmentInputRef.current) attachmentInputRef.current.value = ""
   }
 
   function updateComment(commentId: string, change: (comment: ReviewCommentResponse) => ReviewCommentResponse) {
-    setComments((prev) => prev?.map((c) => (c.id === commentId ? change(c) : c)) ?? prev)
+    onCommentsChange((prev) => prev.map((c) => (c.id === commentId ? change(c) : c)))
   }
 
   async function runAction(commentId: string, run: () => Promise<void>, failureTitle: string) {
@@ -338,14 +322,11 @@ export function CommentsPanel({
   }
 
   function actionsFor(comment: ReviewCommentResponse, hasReplies: boolean): GuestCommentActions {
-    const drawingShown = isVideo ? parseDrawing(comment.annotation) : null
     return {
       busy: busyId === comment.id,
       canResolve: allowComments && comment.parentId === null && (comment.mine || comment.guestName !== null),
       onToggleResolved: () => toggleResolved(comment),
-      onShowDrawing: drawingShown
-        ? () => onShowDrawing(comment.id, comment.timecodeMs, drawingShown.items)
-        : undefined,
+      onShowDrawing: isVideo && parseDrawing(comment.annotation) ? () => onOpenNote(comment) : undefined,
       // Reacting, editing and deleting all count as commenting, which the link may turn off.
       canReact: allowComments,
       canModify: allowComments && Boolean(comment.mine),
@@ -361,12 +342,12 @@ export function CommentsPanel({
       },
       onCancelEdit: () => setEditingId(null),
       onSubmitEdit: () => {
-        const body = editDraft.trim()
-        if (!body) return
+        const edited = editDraft.trim()
+        if (!edited) return
         void runAction(
           comment.id,
           async () => {
-            const { data } = await editGuestComment(slug, comment.id, body)
+            const { data } = await editGuestComment(slug, comment.id, edited)
             updateComment(comment.id, () => data)
             setEditingId(null)
           },
@@ -383,14 +364,21 @@ export function CommentsPanel({
           comment.id,
           async () => {
             await deleteGuestComment(slug, comment.id)
-            setComments((prev) => prev?.filter((c) => c.id !== comment.id && c.parentId !== comment.id) ?? prev)
+            onCommentsChange((prev) => prev.filter((c) => c.id !== comment.id && c.parentId !== comment.id))
             setConfirmDeleteId(null)
-            if (replyTo?.id === comment.id) setReplyTo(null)
+            note.removeReply(comment.id)
           },
           "Couldn't delete your comment"
         ),
       onReact: (emoji, reactedByMe) => react(comment, emoji, reactedByMe),
     }
+  }
+
+  /** A click anywhere on a thread opens its comment. Its buttons keep their own jobs, and selecting text stays selecting. */
+  function openFromThread(event: React.MouseEvent, comment: ReviewCommentResponse) {
+    if ((event.target as Element).closest("button, a, input, textarea, audio")) return
+    if (window.getSelection()?.toString()) return
+    onOpenNote(comment)
   }
 
   return (
@@ -424,10 +412,10 @@ export function CommentsPanel({
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+      <div ref={threadListRef} className="flex flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
         {loadError ? (
           <p className="text-sm text-destructive">{loadError}</p>
-        ) : !comments ? (
+        ) : !loaded ? (
           <div className="flex justify-center py-8">
             <Spinner className="size-5 text-muted-foreground" />
           </div>
@@ -448,11 +436,19 @@ export function CommentsPanel({
           </Empty>
         ) : (
           shownThreads.map(({ root, replies }) => (
-            <div key={root.id} className="flex flex-col gap-2">
+            <div
+              key={root.id}
+              data-thread-id={root.id}
+              onClick={(event) => openFromThread(event, root)}
+              className={cn(
+                "flex cursor-pointer flex-col gap-2 rounded-xl p-1.5 transition-colors hover:bg-muted/40",
+                activeCommentId === root.id && "bg-primary/5 ring-1 ring-primary/30"
+              )}
+            >
               <GuestCommentBubble
                 comment={root}
-                onSeek={isVideo ? onSeek : undefined}
-                onReply={canComment ? () => setReplyTo(root) : undefined}
+                onOpen={isVideo ? () => onOpenNote(root) : undefined}
+                onReply={canComment ? () => onReply(root.id) : undefined}
                 actions={actionsFor(root, replies.length > 0)}
               />
               {replies.length > 0 && (
@@ -467,9 +463,9 @@ export function CommentsPanel({
         )}
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-border p-3">
+      <div className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
         {!allowComments ? (
-          <p className="px-1 text-xs text-muted-foreground">Comments are turned off for this link.</p>
+          <p className="px-1 py-1 text-xs text-muted-foreground">Comments are turned off for this link.</p>
         ) : (
           <>
             {identity && (
@@ -480,117 +476,69 @@ export function CommentsPanel({
                 </button>
               </p>
             )}
-            {replyTo && (
-              <div className="flex items-center justify-between rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
-                <span className="truncate">
-                  Replying to <span className="font-medium text-foreground">{authorLabel(replyTo)}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setReplyTo(null)}
-                  className="shrink-0 font-medium text-foreground hover:underline"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-            {pendingFiles.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 px-1">
-                {pendingFiles.map((file, index) => (
-                  <span
-                    key={`${file.name}-${index}`}
-                    className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground"
-                  >
-                    <ImageIcon className="size-3 shrink-0 text-muted-foreground" />
-                    <span className="max-w-36 truncate">{file.name}</span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${file.name}`}
-                      disabled={posting}
-                      onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="flex items-end gap-2">
-              <textarea
-                id={COMPOSER_ID}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onFocus={onComposerFocus}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) {
-                    e.preventDefault()
-                    submit()
-                  }
-                }}
-                disabled={!canComment}
-                maxLength={5000}
-                placeholder={
-                  replyTo
-                    ? "Write a reply..."
-                    : ranged
-                      ? `Add a comment on ${formatClockMs(ranged.startMs)} – ${formatClockMs(ranged.endMs)}...`
-                      : hasDrawing
-                        ? `Add a note to your drawing at ${formatClockMs(drawing!.atMs)}...`
-                        : isVideo && pinToTime
-                          ? `Add a comment at ${formatClockMs(currentTimeMs)}...`
-                          : "Leave a comment..."
-                }
-                rows={2}
-                className="min-h-9 flex-1 resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
-              />
-              <div className="mb-1 flex shrink-0 flex-col gap-1">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  onClick={() => attachmentInputRef.current?.click()}
-                  disabled={!canComment || posting || pendingFiles.length >= COMMENT_ATTACHMENT_MAX_COUNT}
-                  aria-label="Attach images"
-                  title="Attach images"
-                >
-                  <ImagePlus className="size-3.5" />
-                </Button>
-                <Button
-                  size="icon-sm"
-                  onClick={submit}
-                  disabled={(!draft.trim() && pendingFiles.length === 0 && !hasDrawing) || posting || !canComment}
-                  aria-label="Send comment"
-                >
-                  {posting ? <Spinner className="size-3.5" /> : <Send className="size-3.5" />}
-                </Button>
-              </div>
-            </div>
-            <input
-              ref={attachmentInputRef}
-              type="file"
-              accept={COMMENT_ATTACHMENT_ACCEPT}
-              multiple
-              className="hidden"
-              onChange={(e) => addPendingFiles(e.target.files)}
+            <ReviewComposer
+              textareaRef={composerRef}
+              autoFocus={false}
+              title={replyTo ? `Reply to ${authorLabel(replyTo)}` : "Comment"}
+              anchor={pointed ? formatClock(atMs / 1000) : null}
+              mode={pointed && !hasDrawing ? (draft?.general ? "general" : "timecoded") : undefined}
+              onModeChange={(mode) => note.change({ general: mode === "general" })}
+              onTextFocus={note.hold}
+              onAnchorClick={pointed ? () => note.goTo(atMs) : undefined}
+              retargetLabel={
+                draft && isVideo && canRetarget(draft, note.playheadMs, note.toleranceMs)
+                  ? formatClockMs(note.playheadMs)
+                  : null
+              }
+              onRetarget={note.retarget}
+              onDiscard={hasContent(draft) ? note.discard : undefined}
+              draft={body}
+              onDraftChange={(next) => note.change({ body: next })}
+              placeholder={
+                replyTo
+                  ? "Write a reply..."
+                  : ranged
+                    ? `Add a comment on ${formatClockMs(ranged.startMs)} – ${formatClockMs(ranged.endMs)}...`
+                    : hasDrawing
+                      ? `Add a note to your drawing at ${formatClockMs(drawing.atMs)}...`
+                      : isVideo && !draft?.general
+                        ? `Add a comment at ${formatClockMs(atMs)}...`
+                        : "Leave a comment..."
+              }
+              maxLength={5000}
+              posting={posting}
+              disabled={!canComment}
+              error={postError}
+              canSend={canSend}
+              pendingFiles={pendingFiles}
+              attachAccept={COMMENT_ATTACHMENT_ACCEPT}
+              canAttachMore={canComment && pendingFiles.length < COMMENT_ATTACHMENT_MAX_COUNT}
+              onAddFiles={addPendingFiles}
+              onRemoveFile={(index) => note.change({ files: pendingFiles.filter((_, i) => i !== index) })}
+              chips={
+                isRoot && isVideo && canComment ? (
+                  <NoteChips
+                    lostFiles={draft?.lostFiles}
+                    range={section?.endMs != null ? { startMs: section.startMs, endMs: section.endMs } : null}
+                    onAddRange={note.addRange}
+                    onClearRange={note.clearRange}
+                    shapeCount={hasDrawing ? drawing.shapes.length : 0}
+                    onClearDrawing={note.clearDrawing}
+                  />
+                ) : null
+              }
+              onSubmit={submit}
+              onClose={replyTo ? note.close : undefined}
+              className="w-full max-w-none border-0 bg-transparent p-1 shadow-none"
             />
-            {postError && <p className="px-1 text-xs text-destructive">{postError}</p>}
-            {isVideo && !replyTo && canComment && !ranged && sectionPointMs == null && !hasDrawing && (
-              <label className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground select-none">
-                <input
-                  type="checkbox"
-                  checked={pinToTime}
-                  onChange={(e) => setPinToTime(e.target.checked)}
-                  className="size-3.5 accent-primary"
-                />
-                Pin to {formatClockMs(currentTimeMs)}
-              </label>
-            )}
           </>
         )}
       </div>
     </aside>
   )
 }
+
+const NO_FILES: File[] = []
 
 interface GuestCommentActions {
   busy: boolean
@@ -621,12 +569,12 @@ const FOOTER_BUTTON =
 
 function GuestCommentBubble({
   comment,
-  onSeek,
+  onOpen,
   onReply,
   actions,
 }: {
   comment: ReviewCommentResponse
-  onSeek?: (ms: number) => void
+  onOpen?: () => void
   onReply?: () => void
   actions: GuestCommentActions
 }) {
@@ -655,8 +603,8 @@ function GuestCommentBubble({
             <Marker>
               <MarkerContent
                 asChild
-                onClick={onSeek ? () => onSeek(comment.timecodeMs as number) : undefined}
-                className={cn("bg-primary/10 text-primary-ink", onSeek && "cursor-pointer hover:bg-primary/15")}
+                onClick={onOpen}
+                className={cn("bg-primary/10 text-primary-ink", onOpen && "cursor-pointer hover:bg-primary/15")}
               >
                 {comment.durationMs
                   ? `${formatClockMs(comment.timecodeMs)} – ${formatClockMs(comment.timecodeMs + comment.durationMs)}`

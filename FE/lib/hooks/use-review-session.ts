@@ -35,12 +35,14 @@ export function useReviewSession(scope: string | null) {
       clearFocus: () => dispatch({ type: "clear-focus" }),
       openComposer: (versionId: string, parentId: string | null = null, autoPaused = false) =>
         dispatch({ type: "open-composer", versionId, parentId, autoPaused }),
+      holdComposer: (versionId: string, autoPaused = false) => dispatch({ type: "hold-composer", versionId, autoPaused }),
       closeComposer: () => dispatch({ type: "close-composer" }),
       updateDraft: (key: string, change: Partial<NoteDraft>, playheadMs: number) =>
         dispatch({ type: "update-draft", key, change, playheadMs }),
       retarget: (key: string, atMs: number) => dispatch({ type: "retarget", key, atMs }),
       removeDraft: (key: string) => dispatch({ type: "remove-draft", key }),
       restoreDraft: (key: string, draft: NoteDraft) => dispatch({ type: "restore-draft", key, draft }),
+      clearDrafts: () => dispatch({ type: "clear-drafts" }),
     }),
     []
   )

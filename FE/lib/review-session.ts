@@ -124,6 +124,8 @@ export type ReviewSessionAction =
   | { type: "open-note"; note: NoteTarget }
   | { type: "clear-focus" }
   | { type: "open-composer"; versionId: string; parentId?: string | null; autoPaused?: boolean }
+  /** The cursor arrived in an always-present box: whichever note it shows stays; none yet, it's this version's new one. */
+  | { type: "hold-composer"; versionId: string; autoPaused?: boolean }
   | { type: "close-composer" }
   /** A change to a draft. `playheadMs` is where the note lands if this change is its first content. */
   | { type: "update-draft"; key: string; change: Partial<NoteDraft>; playheadMs: number }
@@ -134,6 +136,8 @@ export type ReviewSessionAction =
   | { type: "restore-draft"; key: string; draft: NoteDraft }
   /** Drafts read back from storage. One already being written here wins over its stored copy. */
   | { type: "hydrate"; drafts: Record<string, NoteDraft> }
+  /** Someone else is at the keyboard now ("Not you?"): nothing written so far is theirs. */
+  | { type: "clear-drafts" }
 
 function applyChange(draft: NoteDraft, change: Partial<NoteDraft>, playheadMs: number): NoteDraft {
   const next = { ...draft, ...change }
@@ -153,6 +157,15 @@ export function reviewSessionReducer(state: ReviewSessionState, action: ReviewSe
       const key = draftKey(action.versionId, action.parentId ?? null)
       const existing = state.drafts[key]
       const draft = existing ?? emptyDraft(action.versionId, action.parentId ?? null)
+      return {
+        ...state,
+        composer: key,
+        drafts: { ...state.drafts, [key]: { ...draft, autoPaused: draft.autoPaused || !!action.autoPaused } },
+      }
+    }
+    case "hold-composer": {
+      const key = state.composer ?? draftKey(action.versionId)
+      const draft = state.drafts[key] ?? emptyDraft(action.versionId)
       return {
         ...state,
         composer: key,
@@ -181,12 +194,38 @@ export function reviewSessionReducer(state: ReviewSessionState, action: ReviewSe
       return { ...state, drafts: { ...state.drafts, [action.key]: action.draft }, composer: action.key }
     case "hydrate":
       return { ...state, drafts: { ...action.drafts, ...state.drafts } }
+    case "clear-drafts":
+      return { ...state, drafts: {}, composer: null }
   }
 }
 
 /** Where a draft points right now: its own moment once it has one, else the playhead. */
 export function anchorOf(draft: NoteDraft, playheadMs: number): number {
   return draft.anchorMs ?? playheadMs
+}
+
+/** How near the playhead must be to a frame to count as on it: a seek lands on the nearest frame, not the exact ms. */
+export function frameTolerance(frameDurationMs: number): number {
+  return Math.max(frameDurationMs, 50)
+}
+
+/**
+ * The composer offers to move a note to the playhead only when that would change something: a new note that has its own
+ * moment, with the playhead visibly elsewhere. A drawing belongs to its frame and a range to its handles.
+ */
+export function canRetarget(draft: NoteDraft, playheadMs: number, toleranceMs: number): boolean {
+  if (draft.anchorMs === null || draft.parentId !== null || draft.general) return false
+  if ((draft.drawing?.shapes.length ?? 0) > 0 || draft.section?.endMs != null) return false
+  return Math.abs(playheadMs - draft.anchorMs) > toleranceMs
+}
+
+/** A drawing being written stays on the picture while the pen is down, and on its own frame once it's done. */
+export function draftDrawingShown(
+  drawing: DraftDrawing | null,
+  at: { playheadMs: number; toleranceMs: number; paused: boolean }
+): boolean {
+  if (!drawing) return false
+  return drawing.editing || (at.paused && Math.abs(at.playheadMs - drawing.atMs) <= at.toleranceMs)
 }
 
 /**

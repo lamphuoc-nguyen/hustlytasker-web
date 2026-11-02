@@ -73,6 +73,7 @@ export default function ReviewPlayerBar({
   onRangeChange,
   tools,
   extra,
+  shortcuts = REVIEW_SHORTCUTS,
   quality,
   onSeek,
   onTogglePlay,
@@ -108,6 +109,8 @@ export default function ReviewPlayerBar({
   tools?: React.ReactNode
   /** Anything else the player offers (Compare), before speed. */
   extra?: React.ReactNode
+  /** The keys this screen answers to. */
+  shortcuts?: { keys: string; action: string }[]
   /** The stream's renditions, read when the picker opens (none when the browser plays HLS itself). */
   quality?: { read: () => QualityLevels | null; select: (index: number) => void }
   onSeek: (seconds: number) => void
@@ -395,7 +398,7 @@ export default function ReviewPlayerBar({
             <PopoverContent side="top" align="end" className="w-64 gap-1.5">
               <p className="text-xs font-semibold text-muted-foreground">Keyboard shortcuts</p>
               <ul className="flex flex-col gap-1">
-                {REVIEW_SHORTCUTS.map((shortcut) => (
+                {shortcuts.map((shortcut) => (
                   <li key={shortcut.keys} className="flex items-center justify-between gap-3 text-xs">
                     <span className="text-muted-foreground">{shortcut.action}</span>
                     <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">

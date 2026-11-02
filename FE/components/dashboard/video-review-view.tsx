@@ -62,10 +62,10 @@ import ReviewHistory, {
   useReviewHistory,
 } from "@/components/dashboard/review/review-history"
 import { StatusHistorySection, TaskStatusHistorySection } from "@/components/dashboard/task-view/task-status-history"
+import { buildThreads } from "@/lib/review-threads"
 import {
   COMMENT_BODY_MAX,
   CommentBubble,
-  buildThreads,
   reviewCommentErrorMessage,
   type CommentActions,
 } from "@/components/dashboard/review/review-comment-bubble"
@@ -109,8 +109,11 @@ import {
 import { formatRangeLabel, formatTenths, frameMs, isPointRange, type TimeRange } from "@/lib/review-range"
 import {
   anchorOf,
+  canRetarget,
+  draftDrawingShown,
   draftKey,
   focusedDrawing,
+  frameTolerance,
   hasContent,
   noteTargetOf,
   type DraftDrawing,
@@ -190,7 +193,7 @@ import CompareComments from "@/components/dashboard/review/compare-comments"
 import { versionLabel } from "@/components/dashboard/review/version-select"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
 import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
-import ReviewComposer from "@/components/dashboard/review/review-composer"
+import ReviewComposer, { NoteChips } from "@/components/dashboard/review/review-composer"
 import ProjectFilePanel from "@/components/dashboard/review/project-file-panel"
 import PdfPageView from "@/components/dashboard/review/pdf-page-view"
 import VersionCompare from "@/components/dashboard/review/version-compare"
@@ -521,8 +524,6 @@ export default function VideoReviewView({
   const [searchOpen, setSearchOpen] = useState(false)
   // Bumped by the player's mic button: the composer opens and starts recording a voice note.
   const [recordToken, setRecordToken] = useState(0)
-  const [speed, setSpeed] = useState(1)
-  const [fullscreen, setFullscreen] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [panelWidth, setPanelWidth] = useState(storedPanelWidth)
   const [resizing, setResizing] = useState(false)
@@ -543,8 +544,6 @@ export default function VideoReviewView({
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const [volume, setVolume] = useState(1)
-  const [muted, setMuted] = useState(false)
   const [posting, setPosting] = useState(false)
   const [composerError, setComposerError] = useState<string | null>(null)
   const attachmentInputRef = useRef<HTMLInputElement>(null)
@@ -801,8 +800,18 @@ export default function VideoReviewView({
     playing,
     currentTime,
     duration,
+    speed,
+    setSpeed,
+    volume,
+    setVolume,
+    muted,
+    toggleMute,
+    fullscreen,
+    toggleFullscreen,
     seekTo,
     pause,
+    togglePlay: togglePlayback,
+    skip,
     seekWhenAttached,
     getResumeAt,
   } = useReviewTransport(activeVersionId && !uploadingFileName && !isPdf && playerMounted ? activeVersionId : null)
@@ -1076,21 +1085,9 @@ export default function VideoReviewView({
   /* ---- player controls ---- */
 
   function togglePlay() {
-    const video = videoRef.current
-    if (!video) return
-    if (video.paused) {
-      // Playing puts the pen down — the strokes stay with their frame and still go out with the next comment.
-      if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
-      void video.play()
-    } else {
-      video.pause()
-    }
-  }
-
-  function skip(deltaSeconds: number) {
-    const video = videoRef.current
-    if (!video) return
-    seekTo(Math.min(Math.max(video.currentTime + deltaSeconds, 0), duration || video.currentTime))
+    // Playing puts the pen down — the strokes stay with their frame and still go out with the next comment.
+    if (videoRef.current?.paused && drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
+    togglePlayback()
   }
 
   /* ---- review tools ---- */
@@ -1172,11 +1169,6 @@ export default function VideoReviewView({
         ?.querySelector(`[data-thread-id="${marker.id}"]`)
         ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
     )
-  }
-
-  function toggleFullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen()
-    else void stageColumnRef.current?.requestFullscreen?.()
   }
 
   async function downloadVersion() {
@@ -1358,37 +1350,6 @@ export default function VideoReviewView({
     rememberPanelCollapsed(next)
   }
 
-  function handleVolumeChange(next: number) {
-    const video = videoRef.current
-    setVolume(next)
-    if (video) video.volume = next
-    if (next > 0 && muted) {
-      setMuted(false)
-      if (video) video.muted = false
-    }
-  }
-
-  function toggleMute() {
-    const video = videoRef.current
-    const next = !muted
-    setMuted(next)
-    if (video) video.muted = next
-  }
-
-  // The chosen speed survives a new stream being attached (a newer cut, a re-minted ticket).
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-    video.defaultPlaybackRate = speed
-    video.playbackRate = speed
-  }, [speed, playerKey, videoRef])
-
-  useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement)
-    document.addEventListener("fullscreenchange", onChange)
-    return () => document.removeEventListener("fullscreenchange", onChange)
-  }, [])
-
   // Timeliner's keys.
   useReviewShortcuts({
     onKey: (key) => {
@@ -1412,7 +1373,7 @@ export default function VideoReviewView({
       else if (key === "d") toggleDraw()
       else if (key === "s") toggleSection()
       else if (key === "m") toggleMute()
-      else if (key === "f") toggleFullscreen()
+      else if (key === "f") toggleFullscreen(stageColumnRef.current)
       else if (key === "0" && videoRef.current) seekTo(0)
       else return false
       return true
@@ -1471,7 +1432,7 @@ export default function VideoReviewView({
   const activeCommentId = session.state.focus?.commentId ?? null
   // What's on the picture is read from the note and the playhead, never switched on and off. A new note starts clean,
   // so an open note's drawing steps aside for it; a reply is about that very note, so it stays.
-  const drawingFrameMs = Math.max(frameSeconds * 1000, 50)
+  const drawingFrameMs = frameTolerance(frameSeconds * 1000)
   const focusShapes = composerOpen
     ? null
     : focusedDrawing(session.state.focus, {
@@ -1481,9 +1442,8 @@ export default function VideoReviewView({
         paused: !playing,
         page: isPdf ? pdfPage : undefined,
       })
-  const draftOnFrame =
-    !!drawing && (drawing.editing || (!playing && Math.abs(playheadMs - drawing.atMs) <= drawingFrameMs))
-  const overlayShapes = draftOnFrame ? drawing.shapes : focusShapes
+  const draftOnFrame = draftDrawingShown(drawing, { playheadMs, toleranceMs: drawingFrameMs, paused: !playing })
+  const overlayShapes = draftOnFrame ? drawing!.shapes : focusShapes
   // VX-E14: the nearest earlier version that has feedback, for a new version that starts without any.
   const previousWithNotes = activeVersion
     ? ([...versions]
@@ -2358,15 +2318,7 @@ export default function VideoReviewView({
     </>
   )
 
-  // A moment the note could move to: only a note with its own moment, with the playhead visibly somewhere else.
-  const offerRetarget =
-    !!composerDraft &&
-    !replyTarget &&
-    !isPdf &&
-    !hasDrawing &&
-    section?.endMs == null &&
-    composerDraft.anchorMs !== null &&
-    Math.abs(playheadMs - composerDraft.anchorMs) > drawingFrameMs
+  const offerRetarget = !!composerDraft && !isPdf && canRetarget(composerDraft, playheadMs, drawingFrameMs)
   // The note sits at the foot of the panel, where it never covers the picture. With no panel to sit in, it floats.
   const composerDocked = !panelCollapsed && !fullscreen && sidebarTab === "comments"
 
@@ -2399,50 +2351,15 @@ export default function VideoReviewView({
       audience={replyTarget && !replyTarget.internal ? "client" : "internal"}
       chips={
         !replyTarget && (section?.endMs != null || hasDrawing || !isPdf || versions.length > 1) ? (
-          <div className="flex flex-wrap gap-1.5 text-xs">
-            {!!composerDraft?.lostFiles && (
-              <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-foreground">
-                {composerDraft.lostFiles} {composerDraft.lostFiles === 1 ? "file" : "files"} weren&apos;t kept. Attach again.
-              </span>
-            )}
-            {/* R6 (spec §5.1): which version this note goes to — it stays there even if a newer cut arrives. */}
-            {activeVersion && versions.length > 1 && (
-              <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">
-                Draft on v{activeVersion.versionNumber}
-              </span>
-            )}
-            {section?.endMs != null ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
-                <UnfoldHorizontal className="size-3" />
-                {formatRangeLabel({ startMs: section.startMs, endMs: section.endMs })}
-                {/* Clearing the range keeps the text and the drawing. */}
-                <button type="button" aria-label="Remove the range" onClick={() => setSection(null)}>
-                  <X className="size-3" />
-                </button>
-              </span>
-            ) : (
-              !isPdf && (
-                <button
-                  type="button"
-                  onClick={addRangeAtPlayhead}
-                  title="Comment on a stretch of the video — then drag the two handles on the timeline"
-                  className="inline-flex items-center gap-1 rounded-md border border-dashed border-sky-500/50 px-1.5 py-0.5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
-                >
-                  <UnfoldHorizontal className="size-3" />
-                  Range
-                </button>
-              )
-            )}
-            {hasDrawing && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary-ink">
-                <PenLine className="size-3" />
-                Drawing · {drawing!.shapes.length} shape{drawing!.shapes.length === 1 ? "" : "s"}
-                <button type="button" aria-label="Discard the drawing" onClick={() => setDrawing(null)}>
-                  <X className="size-3" />
-                </button>
-              </span>
-            )}
-          </div>
+          <NoteChips
+            versionNote={activeVersion && versions.length > 1 ? `Draft on v${activeVersion.versionNumber}` : null}
+            lostFiles={composerDraft?.lostFiles}
+            range={section?.endMs != null ? { startMs: section.startMs, endMs: section.endMs } : null}
+            onAddRange={isPdf ? undefined : addRangeAtPlayhead}
+            onClearRange={() => setSection(null)}
+            shapeCount={hasDrawing ? drawing!.shapes.length : 0}
+            onClearDrawing={() => setDrawing(null)}
+          />
         ) : null
       }
       onSubmit={() => void submitComment()}
@@ -3147,9 +3064,9 @@ export default function VideoReviewView({
           onTogglePlay={togglePlay}
           onRestart={() => seekTo(0)}
           onToggleMute={toggleMute}
-          onVolume={handleVolumeChange}
+          onVolume={setVolume}
           onSpeed={setSpeed}
-          onToggleFullscreen={toggleFullscreen}
+          onToggleFullscreen={() => toggleFullscreen(stageColumnRef.current)}
           onMarker={pickMarker}
         />
       )}

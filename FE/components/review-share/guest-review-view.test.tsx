@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import type { ReviewCommentResponse, ShareContentResponse, ShareContentVersion, ShareGateStatus } from "@/lib/api"
 import {
@@ -21,10 +21,16 @@ import GuestReviewView from "@/components/review-share/guest-review-view"
  * test states the behaviour we want and turns red once it is fixed, so the fix has to drop the `.fails`.
  */
 
-vi.mock("@/lib/hooks/use-signed-hls", () => ({ useSignedHlsPlayback: () => null }))
+vi.mock("@/lib/hooks/use-signed-hls", () => ({
+  useSignedHlsPlayback: () => null,
+  qualityLevels: () => null,
+  setQualityLevel: vi.fn(),
+}))
 vi.mock("@/components/shell/app-navbar", () => ({ ThemeToggleTabs: () => null }))
 vi.mock("@/components/dashboard/review/drawing-overlay", () => ({
-  default: ({ shapes }: { shapes: unknown[] }) => <div data-testid="overlay" data-shapes={shapes.length} />,
+  default: ({ shapes, editable }: { shapes: unknown[]; editable?: boolean }) => (
+    <div data-testid="overlay" data-shapes={shapes.length} data-editable={String(!!editable)} />
+  ),
 }))
 vi.mock("@/lib/review-comment-attachments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/review-comment-attachments")>()),
@@ -128,17 +134,23 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(private report: () => void) {}
+      constructor(private report: (entries: unknown[]) => void) {}
       observe(element: HTMLElement) {
         Object.defineProperties(element, {
           clientWidth: { configurable: true, get: () => stage.width },
           clientHeight: { configurable: true, get: () => stage.height },
         })
-        this.report()
+        this.report([])
       }
+      unobserve() {}
       disconnect() {}
     }
   )
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callback(0)
+    return 0
+  })
+  Element.prototype.scrollIntoView = vi.fn()
   localStorage.clear()
   storeGuestIdentity("s", { token: "t", name: "Mai", email: "", invited: true })
   vi.mocked(getShareGate).mockResolvedValue(ok({ status: "OK" as ShareGateStatus }) as never)
@@ -189,6 +201,110 @@ describe("GuestReviewView — the gate decides what the page shows", () => {
     fireEvent.keyDown(composer(), { key: "Enter" })
 
     expect(await screen.findByRole("heading", { name: "This link isn't available" })).toBeVisible()
+  })
+})
+
+describe("GuestReviewView — the agency's accent", () => {
+  it("reaches text and icons too, not only fills", async () => {
+    vi.mocked(getShareContent).mockResolvedValue(
+      ok({ ...CONTENT, brand: { agencyName: "Blue", logoUrl: null, accent: "#2563eb", showAgencyBranding: true, hideProductMark: false } })
+    )
+    await openBoard()
+
+    const frame = screen.getByRole("main").parentElement as HTMLElement
+    expect(frame.style.getPropertyValue("--primary")).toBe("#2563eb")
+    expect(frame.style.getPropertyValue("--primary-ink")).toContain("#2563eb")
+  })
+
+  it("no accent: the product's own colours", async () => {
+    await openBoard()
+
+    expect((screen.getByRole("main").parentElement as HTMLElement).style.getPropertyValue("--primary-ink")).toBe("")
+  })
+})
+
+describe("GuestReviewView — the keyboard", () => {
+  const press = (key: string, target: Element | Window = window) => act(() => void fireEvent.keyDown(target, { key }))
+
+  it("the player's keys work here too", async () => {
+    const video = await openBoard()
+
+    press(" ")
+    expect(video.paused).toBe(false)
+    press("k")
+    expect(video.paused).toBe(true)
+    act(() => fake.tick(video, 10))
+    press("l")
+    expect(video.currentTime).toBe(15)
+    press("ArrowRight")
+    expect(video.currentTime).toBeCloseTo(15 + 1 / 30)
+  })
+
+  it("steps by this version's own frame once the server says what it is", async () => {
+    vi.mocked(getShareContent).mockResolvedValue(
+      ok({
+        ...CONTENT,
+        assets: [{ ...CONTENT.assets[0], versions: [{ ...VERSION, fpsNumerator: 25, fpsDenominator: 1 }] }],
+      })
+    )
+    const video = await openBoard()
+
+    press("ArrowRight")
+
+    expect(video.currentTime).toBeCloseTo(0.04)
+  })
+
+  it("C puts the cursor in the comment box", async () => {
+    await openBoard()
+
+    press("c")
+
+    expect(document.activeElement).toBe(composer())
+  })
+
+  it("D picks up the pen", async () => {
+    await openBoard()
+
+    press("d")
+
+    expect(screen.getByTestId("overlay")).toHaveAttribute("data-editable", "true")
+  })
+
+  it("keys typed into the comment box stay in the box", async () => {
+    const video = await openBoard()
+
+    press(" ", composer())
+
+    expect(video.paused).toBe(true)
+  })
+
+  it("Escape walks back: the pen, the note, the open comment", async () => {
+    await openBoard([comment("c1", { timecodeMs: 8_000, body: "Look here" })])
+    fireEvent.click(await screen.findByText("Look here"))
+    const thread = (await screen.findByText("Look here")).closest("[data-thread-id]") as HTMLElement
+    press("d")
+    expect(screen.getByTestId("overlay")).toBeVisible()
+
+    press("Escape")
+    expect(screen.queryByTestId("overlay")).toBeNull()
+
+    press("Escape")
+    expect(thread).toHaveClass("ring-1")
+
+    press("Escape")
+    expect(thread).not.toHaveClass("ring-1")
+  })
+
+  it("comments off: nothing that would write answers, and the list of keys says so", async () => {
+    vi.mocked(getShareContent).mockResolvedValue(ok({ ...CONTENT, allowComments: false }))
+    await openBoard()
+
+    press("d")
+    expect(screen.queryByTestId("overlay")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }))
+    const list = await screen.findByText("Play or pause")
+    expect(list.closest("ul")).not.toHaveTextContent("Comment at the playhead")
   })
 })
 
@@ -299,12 +415,180 @@ describe("GuestReviewView — the board", () => {
     expect(createGuestComment).not.toHaveBeenCalled()
   })
 
-  it.fails("a timecode shows the comment's drawing without a second click", async () => {
-    await openBoard([comment("c1", { timecodeMs: 3_000, body: "Circled", annotation: DRAWING })])
+  it("a timecode stops the video, and shows the comment's drawing without a second click", async () => {
+    const video = await openBoard([comment("c1", { timecodeMs: 3_000, body: "Circled", annotation: DRAWING })])
+    await act(async () => void (await video.play()))
 
     fireEvent.click(await screen.findByText("0:03"))
 
+    expect(video.paused).toBe(true)
     expect(screen.getByTestId("overlay")).toHaveAttribute("data-shapes", "1")
+  })
+
+  it("clicking a comment's text opens it, as a timecode does", async () => {
+    const video = await openBoard([comment("c1", { timecodeMs: 8_000, body: "Look here" })])
+
+    fireEvent.click(await screen.findByText("Look here"))
+
+    expect(video.currentTime).toBe(8)
+    expect((await screen.findByText("Look here")).closest("[data-thread-id]")).toHaveClass("ring-1")
+  })
+
+  it("a comment's buttons keep their own jobs", async () => {
+    const video = await openBoard([comment("c1", { timecodeMs: 8_000, body: "Look here" })])
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }))
+
+    expect(video.currentTime).toBe(0)
+    expect(screen.getByRole("group", { name: "Reply to Mai" })).toBeVisible()
+  })
+
+  it("the timeline shows each comment, and a marker opens it", async () => {
+    const video = await openBoard([comment("c1", { timecodeMs: 3_000, body: "Circled", annotation: DRAWING })])
+    fireEvent.loadedMetadata(video)
+
+    fireEvent.click(await screen.findByRole("button", { name: /Go to 0:03 — Mai: Circled/ }))
+
+    expect(video.currentTime).toBe(3)
+    expect(screen.getByTestId("overlay")).toHaveAttribute("data-shapes", "1")
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+  })
+
+  it("a marker never names staff: the team is the Team", async () => {
+    const video = await openBoard([
+      comment("c1", { guestName: null, authorId: "staff-1", timecodeMs: 3_000, body: "From the team" }),
+    ])
+    fireEvent.loadedMetadata(video)
+
+    const marker = await screen.findByRole("button", { name: /Go to 0:03/ })
+    expect(marker.getAttribute("aria-label")).toContain("Team: From the team")
+    expect(marker.textContent).not.toContain("staff")
+  })
+
+  it("the drawing goes when the playhead leaves its frame, and when the video plays", async () => {
+    const video = await openBoard([comment("c1", { timecodeMs: 3_000, body: "Circled", annotation: DRAWING })])
+    fireEvent.click(await screen.findByText("0:03"))
+    expect(screen.getByTestId("overlay")).toBeVisible()
+
+    act(() => fake.tick(video, 9))
+    expect(screen.queryByTestId("overlay")).toBeNull()
+
+    act(() => fake.tick(video, 3))
+    expect(screen.getByTestId("overlay")).toBeVisible()
+
+    await act(async () => void (await video.play()))
+    expect(screen.queryByTestId("overlay")).toBeNull()
+  })
+
+  it("starting a comment on an open comment's frame starts clean", async () => {
+    await openBoard([comment("c1", { timecodeMs: 3_000, body: "Circled", annotation: DRAWING })])
+    fireEvent.click(await screen.findByText("0:03"))
+
+    fireEvent.focus(composer())
+
+    expect(screen.queryByTestId("overlay")).toBeNull()
+  })
+
+  it("a comment that stopped the video plays on when sent; one written on a stopped video stays stopped", async () => {
+    const video = await openBoard()
+    await act(async () => void (await video.play()))
+    fireEvent.focus(composer())
+    type("While watching")
+    fireEvent.keyDown(composer(), { key: "Enter" })
+    await waitFor(() => expect(video.paused).toBe(false))
+
+    act(() => video.pause())
+    fireEvent.focus(composer())
+    type("While stopped")
+    fireEvent.keyDown(composer(), { key: "Enter" })
+    await waitFor(() => expect(createGuestComment).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(composer().value).toBe(""))
+    expect(video.paused).toBe(true)
+  })
+
+  it("opening the page starts nothing: the box is there, the video isn't stopped and no note has the screen", async () => {
+    const video = await openBoard()
+    await act(async () => void (await video.play()))
+
+    expect(document.activeElement).not.toBe(composer())
+    expect(video.paused).toBe(false)
+    expect(screen.queryByRole("slider", { name: "Range start" })).toBeNull()
+  })
+
+  it("the moment stays put once the note has words, and Use moves it", async () => {
+    const video = await openBoard()
+    act(() => fake.tick(video, 12))
+    fireEvent.focus(composer())
+    type("Trim this")
+    act(() => fake.tick(video, 20))
+
+    fireEvent.click(screen.getByRole("button", { name: "Use 0:20" }))
+    fireEvent.keyDown(composer(), { key: "Enter" })
+
+    await waitFor(() => expect(createGuestComment).toHaveBeenCalled())
+    expect(vi.mocked(createGuestComment).mock.calls[0][1]).toMatchObject({ timecodeMs: 20_000 })
+  })
+
+  it("a note survives a reload, and comes back to the same moment", async () => {
+    const video = await openBoard()
+    act(() => fake.tick(video, 12))
+    type("Don't lose me")
+    await waitFor(() => expect(localStorage.getItem("velox-review-note-draft:guest:s")).not.toBeNull())
+    cleanup()
+
+    const again = await openBoard()
+    act(() => fake.tick(again, 30))
+
+    expect(composer().value).toBe("Don't lose me")
+    fireEvent.keyDown(composer(), { key: "Enter" })
+    await waitFor(() => expect(createGuestComment).toHaveBeenCalled())
+    expect(vi.mocked(createGuestComment).mock.calls[0][1]).toMatchObject({ timecodeMs: 12_000 })
+  })
+
+  it("a link lost mid-note keeps the note for when it opens again", async () => {
+    await openBoard()
+    vi.mocked(getShareGate).mockResolvedValue(ok({ status: "UNAVAILABLE" as ShareGateStatus }) as never)
+    vi.mocked(createGuestComment).mockRejectedValue(new ApiError(410, "gone", SHARE_UNAVAILABLE))
+    type("Still mine")
+    fireEvent.keyDown(composer(), { key: "Enter" })
+    await screen.findByRole("heading", { name: "This link isn't available" })
+    cleanup()
+
+    vi.mocked(getShareGate).mockResolvedValue(ok({ status: "OK" as ShareGateStatus }) as never)
+    await openBoard()
+
+    expect(composer().value).toBe("Still mine")
+  })
+
+  it("Not you? leaves nothing for the next person", async () => {
+    await openBoard()
+    type("Private thought")
+    await waitFor(() => expect(localStorage.getItem("velox-review-note-draft:guest:s")).not.toBeNull())
+
+    fireEvent.click(screen.getByRole("button", { name: "Not you?" }))
+
+    await waitFor(() => expect(composer().value).toBe(""))
+    await waitFor(() => expect(localStorage.getItem("velox-review-note-draft:guest:s")).toBeNull())
+  })
+
+  it("switching version leaves the note on its version, and asks nothing", async () => {
+    vi.mocked(getShareContent).mockResolvedValue(
+      ok({
+        ...CONTENT,
+        showAllVersions: true,
+        assets: [{ ...CONTENT.assets[0], versions: [VERSION, { ...VERSION, id: "v2", versionNumber: 2 }] }],
+      })
+    )
+    await openBoard()
+    type("About V1")
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Version" }), { target: { value: "v1" } })
+    fireEvent.change(screen.getByRole("combobox", { name: "Version" }), { target: { value: "v2" } })
+    await waitFor(() => expect(composer().value).toBe(""))
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Version" }), { target: { value: "v1" } })
+    await waitFor(() => expect(composer().value).toBe("About V1"))
   })
 
   it("a failed upload says what happened in words, never the browser's raw error", async () => {

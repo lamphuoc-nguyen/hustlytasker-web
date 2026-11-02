@@ -106,12 +106,3 @@ export function clearStaffNoteDrafts(userId?: string | null): void {
     // Storage unavailable: nothing was kept there either.
   }
 }
-
-/** "Not you?" on a review link: the next person there mustn't find this one's notes. */
-export function clearGuestNoteDrafts(slug: string): void {
-  try {
-    storage()?.removeItem(keyOf(`guest:${slug}`))
-  } catch {
-    // Storage unavailable: nothing was kept there either.
-  }
-}

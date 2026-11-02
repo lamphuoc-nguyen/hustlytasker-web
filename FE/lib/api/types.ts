@@ -1885,6 +1885,9 @@ export interface ShareContentVersion {
   durationMs: number | null;
   width: number | null;
   height: number | null;
+  /** The frame rate Mux reported (absent from a server before these fields, null until READY and for images/PDFs). */
+  fpsNumerator?: number | null;
+  fpsDenominator?: number | null;
   commentCount: number | null;
   readyAt: string | null;
 }

@@ -1,6 +1,5 @@
 /**
- * What the guest review page shares with the panels it is built from: the backend error
- * copy, the two shapes a pending comment can point at, and the ids both halves name.
+ * What the guest review page shares with the panels it is built from: the backend error copy.
  */
 import {
   ApiError,
@@ -10,7 +9,6 @@ import {
   SHARE_PASSWORD_REQUIRED,
   SHARE_UNAVAILABLE,
 } from "@/lib/api"
-import type { DrawingShape } from "@/lib/review-drawing"
 
 const GUEST_ERROR_MESSAGES: Record<number, string> = {
   1152: "This version is still processing. Try again in a few minutes.",
@@ -49,20 +47,3 @@ export function describeGuestError(err: unknown, fallback: string): string {
   return fallback
 }
 
-/** The comment box's id — the Comment tool puts the cursor there. */
-export const COMPOSER_ID = "guest-review-composer"
-
-/** What the next top-level comment points at beyond the playhead: a time range and/or a drawing on a frame. */
-export interface Section {
-  startMs: number
-  /** null while only the in-point is set. */
-  endMs: number | null
-}
-export interface PendingDrawing {
-  atMs: number
-  /** Video-review R6: v2 shapes (pen, line, arrow, rectangle) — and the undone ones Redo puts back. */
-  shapes: DrawingShape[]
-  redo: DrawingShape[]
-  /** Pen down on the paused frame. */
-  editing: boolean
-}
