@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Globe, Lock, MessageSquare } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -13,16 +13,17 @@ import { HelpTip } from "@/components/ui/help-tip"
 
 export type CompareScope = "left" | "right" | "both"
 
-interface Row {
+export interface CompareCommentRow {
   comment: ReviewCommentResponse
   client: boolean
 }
+type Row = CompareCommentRow
 
 /**
  * Video-review R6 (V13, spec §5.3) — while two versions are compared, the review panel's Comments tab shows THIS list
  * instead of a second list under the players: Left / Right / Both, each note with its version badge. Clicking a note
- * moves the shared playhead to its moment; it never swaps the sides. Read-only — replying and resolving happen in the
- * normal review, where each note sits on its own version.
+ * moves the shared playhead to its moment and makes its side the one notes land on; it never swaps the sides. Replying
+ * and resolving happen in the normal review, where each note sits on its own version: Open goes there.
  */
 export default function CompareComments({
   versions,
@@ -30,12 +31,23 @@ export default function CompareComments({
   rightId,
   authorName,
   onSeek,
+  onPick,
+  onOpen,
+  onLoaded,
+  refreshKey = 0,
 }: {
   versions: ReviewAssetVersionItem[]
   leftId: string
   rightId: string
   authorName: (comment: ReviewCommentResponse) => string
   onSeek: (ms: number) => void
+  onPick?: (comment: ReviewCommentResponse) => void
+  /** Leaves Compare for this note, in the normal review. */
+  onOpen?: (comment: ReviewCommentResponse) => void
+  /** Both sides' notes, as read: the timeline shows the notes of the side in focus. */
+  onLoaded?: (rows: CompareCommentRow[]) => void
+  /** Changes when a note was written here. */
+  refreshKey?: number
 }) {
   const [scope, setScope] = useState<CompareScope>("both")
   const [loaded, setLoaded] = useState<{ key: string; rows: Row[] } | null>(null)
@@ -46,7 +58,11 @@ export default function CompareComments({
   const right = byId.get(rightId)
   const leftReady = left?.pipelineStatus === "READY"
   const rightReady = right?.pipelineStatus === "READY"
-  const key = `${leftId}:${leftReady}|${rightId}:${rightReady}`
+  const key = `${leftId}:${leftReady}|${rightId}:${rightReady}|${refreshKey}`
+  const onLoadedRef = useRef(onLoaded)
+  useEffect(() => {
+    onLoadedRef.current = onLoaded
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -61,7 +77,9 @@ export default function CompareComments({
     }
     Promise.all([read(leftId, leftReady), read(rightId, rightReady)])
       .then(([a, b]) => {
-        if (!cancelled) setLoaded({ key, rows: [...a, ...b] })
+        if (cancelled) return
+        setLoaded({ key, rows: [...a, ...b] })
+        onLoadedRef.current?.([...a, ...b])
       })
       .catch((err) => {
         if (!cancelled) setError({ key, message: apiErrorMessage(err, "Couldn't load the comments.") })
@@ -133,14 +151,17 @@ export default function CompareComments({
             const v = byId.get(comment.versionId)
             const at = comment.timecodeMs
             return (
-              <li key={comment.id}>
+              <li key={comment.id} className="flex items-start gap-1">
                 <button
                   type="button"
                   disabled={at === null}
-                  onClick={() => at !== null && onSeek(at)}
+                  onClick={() => {
+                    if (at !== null) onSeek(at)
+                    onPick?.(comment)
+                  }}
                   title={at !== null ? "Go to this moment in both versions" : undefined}
                   className={cn(
-                    "flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/60 disabled:cursor-default",
+                    "flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/60 disabled:cursor-default",
                     comment.resolvedAt && "opacity-70"
                   )}
                 >
@@ -161,6 +182,16 @@ export default function CompareComments({
                   </span>
                   {comment.resolvedAt && <span className="shrink-0 text-xs text-muted-foreground">Resolved</span>}
                 </button>
+                {onOpen && (
+                  <button
+                    type="button"
+                    aria-label={`Open this note from ${authorName(comment)}`}
+                    onClick={() => onOpen(comment)}
+                    className="shrink-0 rounded-md px-1.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    Open
+                  </button>
+                )}
               </li>
             )
           })

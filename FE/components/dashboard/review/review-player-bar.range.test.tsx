@@ -293,6 +293,41 @@ describe("ReviewPlayerBar dragging the whole range", () => {
     expect(document.querySelector("[data-range-gesture]")).not.toBeNull()
   })
 
+  it("handles that leave mid-drag end it: a drag left on would hold the page's keys for good", () => {
+    function Vanishing({ range }: { range: TimeRange | null }) {
+      return (
+        <ReviewPlayerBar
+          duration={20}
+          currentTime={6.1}
+          playing={false}
+          muted={false}
+          volume={1}
+          speed={1}
+          fullscreen={false}
+          markers={[]}
+          section={null}
+          range={range}
+          onRangeChange={() => {}}
+          onSeek={() => {}}
+          onTogglePlay={() => {}}
+          onRestart={() => {}}
+          onToggleMute={() => {}}
+          onVolume={() => {}}
+          onSpeed={() => {}}
+          onMarker={() => {}}
+        />
+      )
+    }
+    const { rerender } = render(<Vanishing range={RANGE} />)
+    sizeTrack()
+    fireEvent.pointerDown(body(), { pointerId: 1, clientX: 80 })
+    expect(document.querySelector("[data-range-gesture]")).not.toBeNull()
+
+    rerender(<Vanishing range={null} />)
+
+    expect(document.querySelector("[data-range-gesture]")).toBeNull()
+  })
+
   it("arrow keys move it one frame, Shift one second, and show where it lands", () => {
     const onRange = vi.fn()
     const onPreview = vi.fn()

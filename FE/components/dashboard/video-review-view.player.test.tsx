@@ -87,6 +87,7 @@ vi.mock("@/lib/hooks/use-signed-hls", () => ({
 }))
 // The bar has its own tests: here it hands the test the props the page gave it, and the tools as plain buttons.
 vi.mock("@/components/dashboard/review/review-player-bar", () => ({
+  REVIEW_SHORTCUTS: [],
   default: (props: { tools?: React.ReactNode }) => {
     page.bar = props
     return <div data-testid="player-bar">{props.tools}</div>
@@ -1027,6 +1028,59 @@ describe("VideoReviewView player — Compare", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Compare versions" }))
     await screen.findByRole("region", { name: "Compare versions" })
   }
+
+  it("a note goes on the side picked, at the shared moment, and says which cut it's on", async () => {
+    await renderPlayer({ team: [] })
+    seek(12)
+    await openCompare()
+
+    fireEvent.click(screen.getByRole("button", { name: "Comment on Version 1" }))
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+
+    expect(screen.getByText("Commenting on V1 · launch-v1.mp4")).toBeVisible()
+    type("Better in the first cut")
+    await send()
+    expect(sent()[0]).toBe("v-1")
+    expect(sent()[1]).toMatchObject({ body: "Better in the first cut", timecodeMs: 12_000 })
+  })
+
+  it("changing side takes the note along", async () => {
+    await renderPlayer({ team: [] })
+    await openCompare()
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+    type("Half a thought")
+
+    fireEvent.click(screen.getByRole("button", { name: "Comment on Version 1" }))
+
+    expect(screen.getByText("Commenting on V1 · launch-v1.mp4")).toBeVisible()
+    expect(composerBox().value).toBe("Half a thought")
+  })
+
+  it("a moment past the end of the side can't be sent there, and says so", async () => {
+    vi.mocked(getReviewAssetVersions).mockImplementation(async () =>
+      ok({ versions: [V2, { ...V1, durationMs: 5_000 }] } as ReviewAssetVersionsResponse)
+    )
+    await renderPlayer({ team: [] })
+    seek(12)
+    await openCompare()
+    fireEvent.click(screen.getByRole("button", { name: "Comment on Version 1" }))
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+    type("Too late for this one")
+
+    expect(screen.getByText(/V1 ends before this moment/)).toBeVisible()
+    fireEvent.keyDown(composerBox(), { key: "Enter" })
+    expect(createReviewComment).not.toHaveBeenCalled()
+  })
+
+  it("Open leaves Compare for the note", async () => {
+    await renderPlayer({ byVersion: { "v-2": [PLAIN] } })
+    await openCompare()
+
+    fireEvent.click(await screen.findByRole("button", { name: /Open this note/ }))
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Compare versions" })).toBeNull())
+    await waitFor(() => expect(bar().activeMarkerId).toBe(PLAIN.id))
+  })
 
   it("closing comes back to the version it was opened from, at the moment left", async () => {
     await renderPlayer({ team: [] })

@@ -194,7 +194,7 @@ import ReviewAssetStatus from "@/components/dashboard/review-asset-status"
 import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
 import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
 import { reviewPanelCollapseClass } from "@/components/dashboard/review/review-panel-layout"
-import CompareComments from "@/components/dashboard/review/compare-comments"
+import CompareComments, { type CompareCommentRow } from "@/components/dashboard/review/compare-comments"
 import { versionLabel } from "@/components/dashboard/review/version-select"
 import ReviewFilterBar from "@/components/dashboard/review/review-filter-bar"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
@@ -202,7 +202,7 @@ import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/d
 import ReviewComposer, { NoteChips } from "@/components/dashboard/review/review-composer"
 import ProjectFilePanel from "@/components/dashboard/review/project-file-panel"
 import PdfPageView from "@/components/dashboard/review/pdf-page-view"
-import VersionCompare from "@/components/dashboard/review/version-compare"
+import VersionCompare, { type CompareSide } from "@/components/dashboard/review/version-compare"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
 import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
@@ -579,6 +579,11 @@ export default function VideoReviewView({
   // The open note and every note being written (lib/review-session.ts), the drafts kept in this browser per task.
   const session = useReviewSession(currentUser ? `staff:${currentUser.id}:${taskId}` : null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  // While comparing: the side a new note lands on, the notes of both sides, and the shared playhead when it last settled.
+  const [compareTarget, setCompareTarget] = useState<CompareSide>("right")
+  const [compareRows, setCompareRows] = useState<CompareCommentRow[]>([])
+  const [compareMomentMs, setCompareMomentMs] = useState(0)
+  const compareMomentRef = useRef(0)
   const [clientLinkInvites, setClientLinkInvites] = useState<ClientLinkSummary["invites"]>(null)
   // VX-E07 — the PDF page on screen, and the canvas the drawing layer sits on.
   const [pdfPage, setPdfPage] = useState(1)
@@ -833,9 +838,10 @@ export default function VideoReviewView({
   // Re-mints the signed ticket if it expires mid-session (they last ~2h) and resumes where playback was.
   const playbackError = useSignedHlsPlayback(videoRef, playerKey, loadPlaybackTicket, getResumeAt)
 
-  const playheadMs = Math.round(currentTime * 1000)
+  const playheadMs = compareOn ? compareMomentMs : Math.round(currentTime * 1000)
   /** The exact moment, for a write: the rendered clock only refreshes a few times a second. */
-  const playheadNow = () => Math.round((videoRef.current?.currentTime ?? currentTime) * 1000)
+  const playheadNow = () =>
+    compareOn ? compareMomentRef.current : Math.round((videoRef.current?.currentTime ?? currentTime) * 1000)
   /** A change to the note in the composer (else this cut's new note). */
   function changeNote(change: Partial<NoteDraft>) {
     const key = composerKey ?? rootKey
@@ -861,6 +867,9 @@ export default function VideoReviewView({
           .filter((v) => v.id !== compareRightId)
           .sort((a, b) => b.versionNumber - a.versionNumber)[0]?.id ?? null)
   const compareAvailable = canCompare && compareVersions.length >= 2 && readyVersions.length >= 1 && !!compareLeftId
+  const compareTargetId = compareSides ? (compareTarget === "left" ? compareSides.leftId : compareSides.rightId) : null
+  // The note's own cut, which a side's version picker may have left behind.
+  const noteVersion = versions.find((v) => v.id === composerDraft?.versionId)
   // CO-05: why Compare is off, said under it (the button's old title= lines, in the same order).
   const compareOffReason = compareAvailable
     ? null
@@ -1158,7 +1167,9 @@ export default function VideoReviewView({
     pause()
     setSidebarTab("comments")
     setCommentFilter((f) => (f === "resolved" ? "all" : f))
-    if (activeVersionId) session.openComposer(activeVersionId, null, wasPlaying)
+    if (compareOn && panelCollapsed) togglePanel()
+    const versionId = compareOn ? compareTargetId : activeVersionId
+    if (versionId) session.openComposer(versionId, null, wasPlaying)
     requestAnimationFrame(() => composerRef.current?.focus())
   }
 
@@ -1357,8 +1368,8 @@ export default function VideoReviewView({
 
   /** R6 (V12): the composer's Range chip — a 5-second range from the playhead, its two handles ready to drag. */
   function addRangeAtPlayhead() {
-    const nowMs = Math.round(currentTime * 1000)
-    const endMs = duration > 0 ? Math.round(duration * 1000) : nowMs + 5000
+    const nowMs = playheadNow()
+    const endMs = !compareOn && duration > 0 ? Math.round(duration * 1000) : nowMs + 5000
     const startMs = Math.max(0, Math.min(nowMs, endMs - 5000))
     setSection({ startMs, endMs: Math.min(startMs + 5000, endMs) })
   }
@@ -1368,7 +1379,8 @@ export default function VideoReviewView({
     setSection(isPointRange(next) ? null : { startMs: next.startMs, endMs: next.endMs })
     if (composerOpen) holdForNote()
     else startComment()
-    scrubTo(previewMs / 1000)
+    if (compareOn) compareSeekRef.current?.(previewMs / 1000)
+    else scrubTo(previewMs / 1000)
   }
 
   /** I: the range starts at the playhead. Once its end is known too, the note is ready to be written. */
@@ -1409,6 +1421,34 @@ export default function VideoReviewView({
     if (target && hasContent(session.state.drafts[draftKey(target)])) session.openComposer(target)
   }
 
+  /** The side a note lands on. The note in hand moves with it, words, images and range, unless it's already there. */
+  function changeCompareTarget(side: CompareSide) {
+    setCompareTarget(side)
+    if (!compareSides) return
+    const nextId = side === "left" ? compareSides.leftId : compareSides.rightId
+    if (!composerKey || !composerDraft || composerDraft.parentId || composerDraft.versionId === nextId) return
+    const nextKey = draftKey(nextId)
+    if (hasContent(session.state.drafts[nextKey])) {
+      session.openComposer(nextId)
+      return
+    }
+    session.removeDraft(composerKey)
+    session.restoreDraft(nextKey, { ...composerDraft, versionId: nextId })
+  }
+
+  /** Leaves Compare for a note in the normal review, where it can be answered. */
+  function openFromCompare(comment: ReviewCommentResponse) {
+    setCompareOn(false)
+    setCompareSides(null)
+    setCompareEntry(null)
+    const note = noteTargetOf(comment)
+    session.openNote(note)
+    revealNote(comment)
+    const at = note.frameMs ?? note.atMs
+    if (at !== null) seekWhenAttached(comment.versionId, at / 1000)
+    requestVersion(comment.versionId === readyVersionId ? null : comment.versionId)
+  }
+
   /** VX-E09 / R6: Compare remembers where it was opened from — the version on screen and the moment. */
   function openCompare() {
     if (!compareLeftId || !compareRightId) return
@@ -1416,6 +1456,8 @@ export default function VideoReviewView({
     closeComposer()
     setCompareEntry({ versionId: activeVersionId, timeSec: currentTime })
     setCompareSides({ leftId: compareLeftId, rightId: compareRightId })
+    setCompareRows([])
+    setCompareTarget("right")
     setCompareOn(true)
   }
 
@@ -1425,6 +1467,8 @@ export default function VideoReviewView({
     setCompareOn(false)
     setCompareSides(null)
     setCompareEntry(null)
+    // The note stays on its side, in its draft: the page goes back to where Compare was opened from.
+    closeComposer()
     if (!entry) return
     setViewVersionId(entry.versionId && entry.versionId !== readyVersionId ? entry.versionId : null)
     const entryVersion = versions.find((v) => v.id === entry.versionId)
@@ -1955,23 +1999,30 @@ export default function VideoReviewView({
     : null
 
   // Each note's author under the moment it is about.
+  function markerOf(root: ReviewCommentResponse, client: boolean): TimelineMarker {
+    const author = commentAuthor(root)
+    return {
+      id: root.id,
+      atMs: root.timecodeMs as number,
+      durationMs: root.durationMs ?? null,
+      title: `${author.name}: ${root.body ?? (root.attachments.length > 0 ? "Image" : "Drawing")}`,
+      authorName: author.name,
+      avatarUrl: author.avatarUrl,
+      resolved: root.resolvedAt !== null,
+      client,
+    }
+  }
   const markers: TimelineMarker[] = isPdf
     ? []
-    : visibleThreads
-        .filter((t) => t.root.timecodeMs !== null)
-        .map(({ root, client }) => {
-          const author = commentAuthor(root)
-          return {
-            id: root.id,
-            atMs: root.timecodeMs as number,
-            durationMs: root.durationMs ?? null,
-            title: `${author.name}: ${root.body ?? (root.attachments.length > 0 ? "Image" : "Drawing")}`,
-            authorName: author.name,
-            avatarUrl: author.avatarUrl,
-            resolved: root.resolvedAt !== null,
-            client,
-          }
-        })
+    : visibleThreads.filter((t) => t.root.timecodeMs !== null).map(({ root, client }) => markerOf(root, client))
+  // While comparing, the timeline carries the notes of the side a new one would join.
+  const compareMarkers = compareRows
+    .filter(({ comment }) => comment.parentId === null && comment.versionId === compareTargetId && comment.timecodeMs !== null)
+    .map(({ comment, client }) => markerOf(comment, client))
+  const compareLockedReason =
+    composerOpen && (drawing?.shapes.length ?? 0) > 0
+      ? `This note's drawing belongs to V${noteVersion?.versionNumber}: finish it there, or take the drawing off to move it.`
+      : null
 
   // PLAN-REVIEW #12: from the buttons actually rendered, so an empty decision area is never a group of nothing.
   const hasDecision = showRequestChanges || showConfirmFix || showApproveAndSend || showConfirmComplete
@@ -2092,7 +2143,9 @@ export default function VideoReviewView({
       : isPdf
         ? `Page ${hasDrawing ? (drawing!.page ?? pdfPage) : pdfPage}`
         : formatClock((hasDrawing ? drawing!.atMs : composerAtMs) / 1000)
-  const canSend = !posting && (!!draft.trim() || pendingFiles.length > 0 || (hasDrawing && !replyTarget))
+  // A moment past the end of the note's cut isn't a moment of that cut: the server would refuse it.
+  const pastCompareEnd = compareOn && composerOpen && noteVersion?.durationMs != null && composerAtMs > noteVersion.durationMs
+  const canSend = !posting && !pastCompareEnd && (!!draft.trim() || pendingFiles.length > 0 || (hasDrawing && !replyTarget))
 
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
@@ -2448,7 +2501,7 @@ export default function VideoReviewView({
       onModeChange={(mode) => changeNote({ general: mode === "general" })}
       onTextFocus={holdForNote}
       onAnchorClick={replyTarget || isPdf ? undefined : () => userSeek((hasDrawing ? drawing!.atMs : composerAtMs) / 1000)}
-      retargetLabel={offerRetarget ? formatClock(currentTime) : null}
+      retargetLabel={offerRetarget ? formatClock(playheadMs / 1000) : null}
       onRetarget={() => composerKey && session.retarget(composerKey, playheadNow())}
       onDiscard={hasContent(composerDraft) ? discardNote : undefined}
       draft={draft}
@@ -2597,6 +2650,20 @@ export default function VideoReviewView({
         seekRef={compareSeekRef}
         panelToggle={panelToggleButton}
         onClose={closeCompare}
+        target={compareTarget}
+        onTargetChange={changeCompareTarget}
+        targetLockedReason={compareLockedReason}
+        markers={compareMarkers}
+        activeMarkerId={activeCommentId}
+        onMarker={(marker) => compareSeekRef.current?.(marker.atMs / 1000)}
+        range={composerOpen ? barRange : null}
+        onRangeChange={changeRange}
+        commenting={composerOpen}
+        onMoment={(seconds) => {
+          compareMomentRef.current = Math.round(seconds * 1000)
+          setCompareMomentMs(compareMomentRef.current)
+        }}
+        onComment={startComment}
       />
     ) : reviewAsset?.pipelineStatus === "PROCESSING" && !pinnedVersionId ? (
       <ProcessingPanel
@@ -2753,13 +2820,32 @@ export default function VideoReviewView({
         </Empty>
       ) : compareOn && compareSides ? (
         // R6 (V13): one comment area while comparing — the panel's own list, scoped Left / Right / Both.
-        <CompareComments
-          versions={compareVersions}
-          leftId={compareSides.leftId}
-          rightId={compareSides.rightId}
-          authorName={(c) => commentAuthor(c).name}
-          onSeek={(ms) => compareSeekRef.current?.(ms / 1000)}
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <CompareComments
+            versions={compareVersions}
+            leftId={compareSides.leftId}
+            rightId={compareSides.rightId}
+            authorName={(c) => commentAuthor(c).name}
+            onSeek={(ms) => compareSeekRef.current?.(ms / 1000)}
+            onPick={(comment) => setCompareTarget(comment.versionId === compareSides.leftId ? "left" : "right")}
+            onOpen={openFromCompare}
+            onLoaded={setCompareRows}
+            refreshKey={feedbackRevision}
+          />
+          {composerOpen && (
+            <div className="shrink-0 border-t border-border p-2">
+              <p className="truncate px-1 pb-1 text-xs font-medium text-foreground">
+                Commenting on V{noteVersion?.versionNumber} · {noteVersion?.fileName}
+              </p>
+              {pastCompareEnd && (
+                <p className="px-1 pb-1 text-xs text-muted-foreground">
+                  V{noteVersion?.versionNumber} ends before this moment. Move the playhead back, or comment on the other version.
+                </p>
+              )}
+              {composer}
+            </div>
+          )}
+        </div>
       ) : (
         <>
           <div className="flex items-center gap-1 border-b border-border px-2 py-2">

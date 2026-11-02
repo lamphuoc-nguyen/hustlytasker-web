@@ -131,6 +131,9 @@ export default function ReviewPlayerBar({
   onSpeed,
   onToggleFullscreen,
   onMarker,
+  playLabel = "Play",
+  pauseLabel = "Pause",
+  seekLabel = "Seek",
 }: {
   duration: number
   currentTime: number
@@ -180,8 +183,13 @@ export default function ReviewPlayerBar({
   onToggleMute: () => void
   onVolume: (volume: number) => void
   onSpeed: (speed: number) => void
-  onToggleFullscreen: () => void
+  /** Without it, no full screen button. */
+  onToggleFullscreen?: () => void
   onMarker: (marker: TimelineMarker) => void
+  /** What the transport does here, for a player driving more than one video. */
+  playLabel?: string
+  pauseLabel?: string
+  seekLabel?: string
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
@@ -224,6 +232,11 @@ export default function ReviewPlayerBar({
 
   const durationMs = Math.round(duration * 1000)
   const showHandles = !!range && !!onRangeChange && duration > 0
+  // The handles can go mid-drag (the note was sent, the version changed), and then no pointer event ever says it ended.
+  if (dragging && !showHandles) setDragging(null)
+  useEffect(() => {
+    if (!showHandles) gestureRef.current = null
+  }, [showHandles])
 
   function labelXAt(clientX: number) {
     return clientX - (rootRef.current?.getBoundingClientRect().left ?? 0)
@@ -436,7 +449,7 @@ export default function ReviewPlayerBar({
         ref={trackRef}
         role="slider"
         tabIndex={0}
-        aria-label="Seek"
+        aria-label={seekLabel}
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(currentTime)}
@@ -570,7 +583,7 @@ export default function ReviewPlayerBar({
           <button
             type="button"
             className={cn(ICON_BUTTON, "text-foreground")}
-            aria-label={playing ? "Pause" : "Play"}
+            aria-label={playing ? pauseLabel : playLabel}
             title={playing ? "Pause (Space)" : "Play (Space)"}
             onClick={onTogglePlay}
           >
@@ -766,15 +779,17 @@ export default function ReviewPlayerBar({
               ))}
             </PopoverContent>
           </Popover>
-          <button
-            type="button"
-            className={ICON_BUTTON}
-            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
-            title="Full screen (F)"
-            onClick={onToggleFullscreen}
-          >
-            {fullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
-          </button>
+          {onToggleFullscreen && (
+            <button
+              type="button"
+              className={ICON_BUTTON}
+              aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+              title="Full screen (F)"
+              onClick={onToggleFullscreen}
+            >
+              {fullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+            </button>
+          )}
         </div>
       </div>
     </div>

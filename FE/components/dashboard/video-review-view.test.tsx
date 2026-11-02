@@ -86,7 +86,8 @@ vi.mock("@/lib/hooks/use-signed-hls", () => ({
   qualityLevels: () => [],
   setQualityLevel: vi.fn(),
 }))
-vi.mock("@/components/dashboard/review/review-player-bar", () => ({ default: () => null, PlayerTool: () => null }))
+vi.mock("@/components/dashboard/review/review-player-bar", () => ({
+  REVIEW_SHORTCUTS: [], default: () => null, PlayerTool: () => null }))
 // The versions popover has its own tests; here it lays out the per-cut tools this page passes in (Compare, CO-05).
 vi.mock("@/components/dashboard/review/review-versions-popover", () => ({
   default: ({ footer }: { footer?: React.ReactNode }) => <div data-testid="versions-popover">{footer}</div>,

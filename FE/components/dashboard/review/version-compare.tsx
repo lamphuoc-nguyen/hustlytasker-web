@@ -1,27 +1,33 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
-import { Pause, Play, Upload, Volume2, VolumeX, X } from "lucide-react"
+import { MessageSquare, Play, Upload, Volume2, VolumeX, X } from "lucide-react"
 
 import { ApiError, getReviewPlaybackTicket } from "@/lib/api"
 import type { ReviewAssetVersionItem } from "@/lib/api"
 import { useBoxSize } from "@/lib/hooks/use-box-size"
 import { useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
 import { cn } from "@/lib/utils"
-import { formatPrecise } from "@/lib/format-timecode"
+import { formatClock } from "@/lib/format-timecode"
+import { useReviewShortcuts } from "@/lib/hooks/use-review-shortcuts"
+import { FALLBACK_FRAME_MS, frameMs, type TimeRange } from "@/lib/review-range"
 import { Button } from "@/components/ui/button"
 import { HelpTip } from "@/components/ui/help-tip"
+import ReviewPlayerBar, { PlayerTool, REVIEW_SHORTCUTS, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
 import VersionSelect, { versionLabel } from "@/components/dashboard/review/version-select"
 import { aspectOf, fitCompare, fitOne } from "@/components/dashboard/review/compare-layout"
 
-type Side = "left" | "right"
+export type CompareSide = "left" | "right"
+type Side = CompareSide
 type Mode = "split" | "overlay"
 
 /** How far the follower may drift before it is pulled back (seconds). Measured sync, not a frame-exact promise. */
 const MAX_DRIFT_S = 0.1
-const SPEEDS = [0.5, 1, 1.5, 2]
 /** Space between the two panes, in px. */
 const PANE_GAP = 8
+/** The keys that do something here: no drawing or range marks between two videos. */
+const COMPARE_SHORTCUT_KEYS = new Set(["Space / K", "L", "J", "← / →", "Shift ← / →", "C", "M", "0", "?"])
+const COMPARE_SHORTCUTS = REVIEW_SHORTCUTS.filter((shortcut) => COMPARE_SHORTCUT_KEYS.has(shortcut.keys))
 
 function usePlayer(ref: RefObject<HTMLVideoElement | null>, versionId: string | null) {
   const loadTicket = useCallback(async () => {
@@ -55,6 +61,17 @@ export default function VersionCompare({
   seekRef,
   panelToggle,
   onClose,
+  target = "right",
+  onTargetChange,
+  targetLockedReason = null,
+  markers = [],
+  activeMarkerId = null,
+  onMarker,
+  range = null,
+  onRangeChange,
+  commenting = false,
+  onMoment,
+  onComment,
 }: {
   /**
    * The output's versions that can be compared: READY ones, and (VX-E13) one still uploading or processing — shown as a
@@ -73,11 +90,29 @@ export default function VersionCompare({
   panelToggle?: React.ReactNode
   /** Closing hands back the shared playhead, so the review player can resume there. */
   onClose: (timeSeconds: number) => void
+  /** The side a new note lands on. Without `onTargetChange` nothing here writes notes. */
+  target?: Side
+  onTargetChange?: (side: Side) => void
+  /** Why the note in hand can't change side, in words. */
+  targetLockedReason?: string | null
+  /** The notes of the side in `target`, on the shared timeline. */
+  markers?: TimelineMarker[]
+  activeMarkerId?: string | null
+  onMarker?: (marker: TimelineMarker) => void
+  range?: TimeRange | null
+  onRangeChange?: (range: TimeRange, previewMs: number) => void
+  /** A note is being written here: Comment shows as on. */
+  commenting?: boolean
+  /** The shared playhead each time it settles (a seek, or stopping): a note takes its moment from it. */
+  onMoment?: (timeSeconds: number) => void
+  onComment?: () => void
 }) {
   const [mode, setMode] = useState<Mode>("split")
   const [audio, setAudio] = useState<Side | null>("right")
+  const [volume, setVolume] = useState(1)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [time, setTime] = useState(initialTimeSec)
   const [durations, setDurations] = useState<{ left: number; right: number }>({ left: 0, right: 0 })
   const [wipe, setWipe] = useState(50)
@@ -95,6 +130,13 @@ export default function VersionCompare({
   const rightRef = useRef<HTMLVideoElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const timeRef = useRef(initialTimeSec)
+  const speedBeforeDoubleRef = useRef<number | null>(null)
+  const onMomentRef = useRef(onMoment)
+  useEffect(() => {
+    onMomentRef.current = onMoment
+  })
+  const settle = useCallback(() => onMomentRef.current?.(timeRef.current), [])
+  useEffect(() => settle(), [settle])
   const leftError = usePlayer(leftRef, leftReady ? leftId : null)
   const rightError = usePlayer(rightRef, rightReady ? rightId : null)
   // Overlay needs two pictures; while one is processing the layout stays split (the choice is kept for later).
@@ -122,7 +164,10 @@ export default function VersionCompare({
   useEffect(() => {
     if (leftRef.current) leftRef.current.muted = audio !== "left"
     if (rightRef.current) rightRef.current.muted = audio !== "right"
-  }, [audio, leftId, rightId, leftReady, rightReady, shownMode])
+    for (const video of [leftRef.current, rightRef.current]) {
+      if (video) video.volume = volume
+    }
+  }, [audio, volume, leftId, rightId, leftReady, rightReady, shownMode])
   useEffect(() => {
     // defaultPlaybackRate too: loading a new source resets playbackRate to it.
     for (const video of [leftRef.current, rightRef.current]) {
@@ -191,9 +236,21 @@ export default function VersionCompare({
       }
       void lead.play()
     } else {
-      lead.pause()
-      follow.pause()
+      stopBoth()
     }
+  }
+
+  function stopBoth() {
+    const pair = players()
+    if (!pair) return
+    // Only a playing clock has news: a paused one may be mid-load, and the shared moment is the one that holds.
+    if (!pair.lead.paused) timeRef.current = pair.lead.currentTime
+    pair.lead.pause()
+    pair.follow.pause()
+    setTime(timeRef.current)
+    if (speedBeforeDoubleRef.current !== null) setSpeed(speedBeforeDoubleRef.current)
+    speedBeforeDoubleRef.current = null
+    settle()
   }
 
   const seek = useCallback(
@@ -203,8 +260,9 @@ export default function VersionCompare({
       for (const video of [leftRef.current, rightRef.current]) {
         if (video) video.currentTime = Math.min(timeRef.current, video.duration || timeRef.current)
       }
+      settle()
     },
-    []
+    [settle]
   )
   useEffect(() => {
     if (!seekRef) return
@@ -220,6 +278,50 @@ export default function VersionCompare({
   }
 
   const duration = Math.max(durations.left, durations.right)
+  const targetVersion = target === "left" ? left : right
+  // Stepping goes by the side a note would land on: two cuts can run at different rates.
+  const frameSeconds =
+    (targetVersion ? frameMs(targetVersion.fpsNumerator, targetVersion.fpsDenominator) : FALLBACK_FRAME_MS) / 1000
+
+  function stepFrames(frames: number) {
+    stopBoth()
+    seek(timeRef.current + frames * frameSeconds)
+  }
+
+  /** L, as on the review player: plays, then doubles until it stops. */
+  function shuttle() {
+    if (!playing) {
+      togglePlay()
+    } else if (speed < 2) {
+      speedBeforeDoubleRef.current = speed
+      setSpeed(2)
+    }
+  }
+
+  function comment() {
+    stopBoth()
+    onComment?.()
+  }
+
+  useReviewShortcuts({
+    keys: bothReady
+      ? {
+          " ": togglePlay,
+          k: togglePlay,
+          l: shuttle,
+          j: () => seek(Math.max(timeRef.current - 5, 0)),
+          arrowleft: () => stepFrames(-1),
+          arrowright: () => stepFrames(1),
+          "shift+arrowleft": () => stepFrames(-10),
+          "shift+arrowright": () => stepFrames(10),
+          m: () => setAudio(audio ? null : target),
+          "0": () => seek(0),
+          "?": () => setShortcutsOpen(true),
+          ...(onComment && { c: comment }),
+        }
+      : {},
+    onEscape: () => false,
+  })
 
   // The same two <video> elements serve both layouts (the streaming hook stays attached); only their boxes change.
   function pane(side: Side) {
@@ -229,13 +331,15 @@ export default function VersionCompare({
     const ready = side === "left" ? leftReady : rightReady
     const size = fit.panes[side === "left" ? 0 : 1]
     const audible = audio === side
+    const isTarget = !!onTargetChange && target === side
+    const ownDuration = side === "left" ? durations.left : durations.right
     return (
       <div
         data-compare-pane={side}
         className={cn(
           "flex items-center justify-center overflow-hidden bg-black",
           shownMode === "split" ? "relative shrink-0 rounded-xl" : "absolute inset-0",
-          audible && shownMode === "split" && "ring-2 ring-primary/70"
+          shownMode === "split" && (isTarget ? "ring-2 ring-sky-500" : audible && "ring-2 ring-primary/70")
         )}
         style={
           shownMode === "split"
@@ -283,7 +387,28 @@ export default function VersionCompare({
           >
             {audible ? <Volume2 className="size-3.5 text-primary" /> : <VolumeX className="size-3.5 text-white/70" />}
           </button>
+          {onTargetChange && v && (
+            <button
+              type="button"
+              aria-pressed={isTarget}
+              aria-label={`Comment on ${versionLabel(v)}`}
+              disabled={!isTarget && !!targetLockedReason}
+              onClick={() => onTargetChange(side)}
+              className={cn(
+                "ml-0.5 inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 disabled:opacity-50",
+                isTarget ? "bg-sky-500 text-white" : "hover:bg-white/15"
+              )}
+            >
+              <MessageSquare className="size-3.5" />
+              {isTarget ? "Comments here" : "Comment here"}
+            </button>
+          )}
         </span>
+        {v && ownDuration > 0 && time > ownDuration + MAX_DRIFT_S && (
+          <span className="absolute bottom-2 left-2 rounded bg-black/65 px-1.5 py-0.5 text-xs text-white">
+            V{v.versionNumber} ended at {formatClock(ownDuration)}
+          </span>
+        )}
       </div>
     )
   }
@@ -358,48 +483,62 @@ export default function VersionCompare({
         />
       )}
 
-      {/* One transport for both. */}
-      <div className="flex h-14 shrink-0 items-center gap-3 rounded-xl border border-border bg-card px-3">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={playing ? "Pause both" : "Play both"}
-          disabled={!bothReady}
-          onClick={togglePlay}
-        >
-          {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-        </Button>
-        <input
-          type="range"
-          min={0}
-          max={duration || 0}
-          step={0.01}
-          value={Math.min(time, duration || time)}
-          onChange={(e) => seek(Number(e.target.value))}
-          disabled={!bothReady}
-          aria-label="Seek both"
-          className="h-1 flex-1 accent-primary"
-        />
-        <span
-          className="font-mono text-xs tabular-nums text-muted-foreground"
-          title="Approximate sync — the two players stay within about a tenth of a second, not frame-exact."
-        >
-          {bothReady ? `${formatPrecise(time)} / ${formatPrecise(duration)}` : "Playback compares once both versions are ready"}
-        </span>
-        <select
-          aria-label="Playback speed"
-          disabled={!bothReady}
-          value={speed}
-          onChange={(e) => setSpeed(Number(e.target.value))}
-          className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
-        >
-          {SPEEDS.map((s) => (
-            <option key={s} value={s}>
-              {s}×
-            </option>
-          ))}
-        </select>
-      </div>
+      {targetLockedReason && <p className="shrink-0 text-xs text-muted-foreground">{targetLockedReason}</p>}
+
+      {/* One transport for both: the review player's own, on the longer cut's timeline. */}
+      {bothReady ? (
+        <div className="shrink-0 rounded-xl border border-border bg-card">
+          <ReviewPlayerBar
+            duration={duration}
+            currentTime={time}
+            playing={playing}
+            muted={audio === null}
+            volume={volume}
+            speed={speed}
+            fullscreen={false}
+            markers={markers}
+            section={null}
+            activeMarkerId={activeMarkerId}
+            range={range}
+            frameDurationMs={frameSeconds * 1000}
+            onRangeChange={onRangeChange}
+            tools={
+              onComment ? (
+                <PlayerTool icon={MessageSquare} label="Comment" active={commenting} title="Comment here (C)" onClick={comment} />
+              ) : undefined
+            }
+            extra={
+              <span className="flex items-center gap-1 pr-1 text-xs text-muted-foreground">
+                Approximate sync
+                <HelpTip
+                  topic="approximate sync"
+                  content="The two players stay within about a tenth of a second, not frame-exact."
+                />
+              </span>
+            }
+            shortcuts={COMPARE_SHORTCUTS}
+            shortcutsOpen={shortcutsOpen}
+            onShortcutsOpenChange={setShortcutsOpen}
+            onSeek={seek}
+            onTogglePlay={togglePlay}
+            onRestart={() => seek(0)}
+            onToggleMute={() => setAudio(audio ? null : target)}
+            onVolume={setVolume}
+            onSpeed={setSpeed}
+            onMarker={(marker) => onMarker?.(marker)}
+            playLabel="Play both"
+            pauseLabel="Pause both"
+            seekLabel="Seek both"
+          />
+        </div>
+      ) : (
+        <div className="flex h-14 shrink-0 items-center gap-3 rounded-xl border border-border bg-card px-3">
+          <Button variant="ghost" size="icon-sm" aria-label="Play both" disabled>
+            <Play className="size-4" />
+          </Button>
+          <span className="text-xs text-muted-foreground">Playback compares once both versions are ready</span>
+        </div>
+      )}
     </section>
   )
 }
