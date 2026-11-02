@@ -477,9 +477,6 @@ export {
   removeGuestReaction,
   initiateGuestCommentAttachment,
   guestAttachmentSrc,
-  requestGuestPin,
-  verifyGuestPin,
-  getGuestNotificationStatus,
   readShareUnlockToken,
   readGuestIdentity,
   storeGuestIdentity,
@@ -698,8 +695,6 @@ export type {
   SubmitGuestDecisionRequest,
   GuestDecisionResponse,
   UnsubscribePreviewResponse,
-  GuestSubscriptionResponse,
-  GuestNotificationStatusResponse,
   // Review file explorer + trash
   ReviewItemType,
   ReviewTreeNode,

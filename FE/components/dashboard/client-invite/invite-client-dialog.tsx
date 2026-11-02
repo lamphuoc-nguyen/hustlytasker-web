@@ -1,10 +1,9 @@
 "use client"
 
 import { useEffect, useId, useState } from "react"
-import Link from "next/link"
 import { Send, UserPlus } from "lucide-react"
 
-import { canManageWorkspace } from "@/lib/access"
+import { canEdit, canManageWorkspace } from "@/lib/access"
 import { apiErrorMessage } from "@/lib/api-error-messages"
 import { createClientInvites, getClientContacts, getClientInvites, getFolderResources, revokeClientInvite } from "@/lib/api"
 import type { ClientContactResponse, ClientInviteResponse } from "@/lib/api"
@@ -24,6 +23,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { LetterAvatar } from "@/components/dashboard/create-task/search-picker"
 import { ChannelBadges } from "@/components/dashboard/client-contacts/channel-badges"
+import { ClientContactsSheet } from "@/components/dashboard/client-contacts/client-contacts-sheet"
 import { INVITE_BATCH_MAX } from "@/components/dashboard/client-contacts/contact-form"
 import {
   INVITE_STATUS_LABELS,
@@ -102,7 +102,7 @@ export function InviteClientDialog({
   projectFolderId?: string | null
 }) {
   const listId = useId()
-  const { workspaceId, workspaceRole } = useActiveWorkspace()
+  const { workspaceId, workspaceRole, access } = useActiveWorkspace()
   const { byId } = useClientTree()
   const isWorkspaceAdmin = canManageWorkspace(workspaceRole)
   const scope = taskClientScope(clientId, byId)
@@ -138,6 +138,11 @@ export function InviteClientDialog({
     }
   }
 
+  // The sheet takes the screen while it's open; this dialog comes back with whoever was just added.
+  const [addingContact, setAddingContact] = useState(false)
+  const [contactsRevision, setContactsRevision] = useState(0)
+  const canAddContact = clientId !== null && canEdit(access, "CONTACTS", clientId)
+
   const canLoad = open && isWorkspaceAdmin && !!workspaceId && clientId !== null && !blocked
   useEffect(() => {
     if (!canLoad || !workspaceId || clientId === null) return
@@ -159,7 +164,7 @@ export function InviteClientDialog({
     return () => {
       cancelled = true
     }
-  }, [canLoad, workspaceId, clientId, taskId, projectFolderId])
+  }, [canLoad, workspaceId, clientId, taskId, projectFolderId, contactsRevision])
 
   if (!isWorkspaceAdmin) return null
 
@@ -226,7 +231,24 @@ export function InviteClientDialog({
   const loading = !loadError && (contacts === null || invites === null)
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !sending && onOpenChange(next)}>
+    <>
+    {workspaceId && clientId !== null && scope && (
+      <ClientContactsSheet
+        open={open && addingContact}
+        onOpenChange={(next) => {
+          setAddingContact(next)
+          if (!next) setContactsRevision((n) => n + 1)
+        }}
+        workspaceId={workspaceId}
+        clientId={clientId}
+        folderId={projectFolderId}
+        pageName={brandName}
+        brandName={brandName}
+        projects={(byId.get(scope.brandId)?.children ?? []).map((child) => ({ id: child.id, name: child.name }))}
+        defaultProjectId={scope.projectId}
+      />
+    )}
+    <Dialog open={open && !addingContact} onOpenChange={(next) => !sending && onOpenChange(next)}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-0 sm:max-w-lg">
         <DialogHeader>
           <div className="flex items-center gap-1.5">
@@ -253,15 +275,15 @@ export function InviteClientDialog({
                 <legend className="mb-2 text-xs font-medium text-muted-foreground">People at {brandName}</legend>
                 {contactList.length === 0 ? (
                   <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
-                    No client contacts yet. Add them under Client contacts in this task&apos;s folder or project.
-                    {clientId !== null && (
-                      <Link
-                        href={`/dashboard/projects/${scope?.brandId ?? clientId}`}
-                        className="text-sm font-medium text-primary-ink hover:underline"
-                        onClick={() => onOpenChange(false)}
-                      >
-                        Open {brandName}
-                      </Link>
+                    {canAddContact ? (
+                      <>
+                        No client contacts yet.
+                        <Button size="sm" variant="outline" onClick={() => setAddingContact(true)}>
+                          Add a contact
+                        </Button>
+                      </>
+                    ) : (
+                      "No client contacts yet. Ask someone who can edit this folder's client contacts to add one."
                     )}
                   </div>
                 ) : candidates.length === 0 ? (
@@ -401,5 +423,6 @@ export function InviteClientDialog({
         </div>
       </DialogContent>
     </Dialog>
+    </>
   )
 }

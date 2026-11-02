@@ -1876,6 +1876,8 @@ export interface UnlockShareResponse {
 }
 
 export interface ShareContentVersion {
+  /** May this guest download this version now: the server's answer, a decision in the portal included. */
+  canDownload?: boolean;
   id: string;
   versionNumber: number | null;
   fileName: string | null;
@@ -1888,7 +1890,6 @@ export interface ShareContentVersion {
   /** The frame rate Mux reported (absent from a server before these fields, null until READY and for images/PDFs). */
   fpsNumerator?: number | null;
   fpsDenominator?: number | null;
-  commentCount: number | null;
   readyAt: string | null;
 }
 
@@ -1958,20 +1959,6 @@ export interface CreateGuestCommentRequest {
   parentId?: string;
   /** Up to 6 images uploaded with `initiateGuestCommentAttachment` by the same guest session. */
   attachments?: ReviewCommentAttachmentInput[];
-}
-
-/** `status`: VERIFIED, UNSUBSCRIBED, or NONE — the code was right but nothing was waiting to be confirmed. */
-export interface GuestSubscriptionResponse {
-  status: string;
-  affected: number;
-  message: string | null;
-}
-
-/** Whether this guest gets emails about an asset — only true once the emailed code has been confirmed. */
-export interface GuestNotificationStatusResponse {
-  assetId: string;
-  email: string;
-  subscribed: boolean;
 }
 
 export type GuestDecision = "APPROVE" | "REQUEST_CHANGES";

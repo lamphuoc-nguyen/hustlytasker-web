@@ -14,7 +14,6 @@ const VIDEO = {
   durationMs: 42_000,
   width: 1920,
   height: 1080,
-  commentCount: 0,
   readyAt: null,
 } as unknown as ShareContentVersion
 

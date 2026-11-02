@@ -24,8 +24,6 @@ const GUEST_ERROR_MESSAGES: Record<number, string> = {
   1305: "Downloads are turned off for this link.",
   1306: "You can download this version once it's approved.",
   1403: "The team hasn't opened downloads for this yet.",
-  1168: "That code isn't right, or it has expired.",
-  1169: "Too many wrong tries. Ask for a new code.",
   1294: "Write something or attach an image.",
   1295: "That moment is outside the video.",
   1296: "The comment you're replying to is gone.",

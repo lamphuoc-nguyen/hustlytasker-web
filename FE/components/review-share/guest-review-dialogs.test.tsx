@@ -1,16 +1,14 @@
 import { describe, expect, it, vi } from "vitest"
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 import type { ShareContentVersion } from "@/lib/api"
-import { getGuestNotificationStatus } from "@/lib/api"
-import { DecisionDialog, EmailUpdatesStrip } from "./guest-review-dialogs"
+import { createGuestIdentity } from "@/lib/api"
+import { DecisionDialog, IdentityDialog } from "./guest-review-dialogs"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, getGuestNotificationStatus: vi.fn() }
+  return { ...actual, createGuestIdentity: vi.fn() }
 })
-
-const IDENTITY = { token: "g-1", name: "Jane", email: "jane@client.test" }
 
 const VERSION = {
   id: "v2",
@@ -22,17 +20,8 @@ const VERSION = {
   durationMs: 42_000,
   width: 1920,
   height: 1080,
-  commentCount: 0,
   readyAt: null,
 } as unknown as ShareContentVersion
-
-function givenSubscribed(subscribed: boolean) {
-  vi.mocked(getGuestNotificationStatus).mockResolvedValue({
-    code: 200,
-    message: "OK",
-    data: { subscribed },
-  } as unknown as Awaited<ReturnType<typeof getGuestNotificationStatus>>)
-}
 
 function renderDecision(decision: "APPROVE" | "REQUEST_CHANGES", notesPending = false) {
   render(
@@ -50,29 +39,25 @@ function renderDecision(decision: "APPROVE" | "REQUEST_CHANGES", notesPending = 
   )
 }
 
-describe("EmailUpdatesStrip — the state and the step printed, the how in a (?) (help tips)", () => {
-  it("subscribed: says updates are on for which address; what they bring is in the tip", async () => {
-    givenSubscribed(true)
-    render(<EmailUpdatesStrip slug="s" assetId="a" identity={IDENTITY} onLinkLost={() => false} />)
+describe("IdentityDialog", () => {
+  it("a name is all it asks for: nothing about an email or a code", async () => {
+    const stored = { token: "g-1", name: "Jane", email: "" }
+    vi.mocked(createGuestIdentity).mockResolvedValue(stored as never)
+    const onIdentified = vi.fn()
+    render(<IdentityDialog slug="s" reason="Add your name." onClose={vi.fn()} onIdentified={onIdentified} onLinkLost={() => false} />)
 
-    const tip = await screen.findByRole("button", { name: "About email updates" })
-    expect(tip).toHaveAccessibleDescription(
-      "You'll get an email at jane@client.test when there's news about this video."
-    )
-    expect(screen.getByText(/^Email updates are on for/)).toBeVisible()
-    expect(screen.getByText("jane@client.test")).toBeVisible()
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "  Jane " } })
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+
+    await waitFor(() => expect(onIdentified).toHaveBeenCalledWith(stored))
+    expect(createGuestIdentity).toHaveBeenCalledWith("s", { name: "Jane" })
   })
 
-  it("not subscribed: the step to take stays printed, when the code comes is in the tip", async () => {
-    givenSubscribed(false)
-    render(<EmailUpdatesStrip slug="s" assetId="a" identity={IDENTITY} onLinkLost={() => false} />)
+  it("no name, no going on", async () => {
+    render(<IdentityDialog slug="s" reason="Add your name." onClose={vi.fn()} onIdentified={vi.fn()} onLinkLost={() => false} />)
 
-    const tip = await screen.findByRole("button", { name: "About email updates" })
-    expect(tip).toHaveAccessibleDescription(
-      "After you approve or request changes we email a code to jane@client.test. Enter it here."
-    )
-    expect(screen.getByText(/^Want emails about new versions\? Enter the code we send to/)).toBeVisible()
-    expect(screen.getByRole("textbox", { name: "Code from the email" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
   })
 })
 

@@ -610,12 +610,52 @@ export function ClientDownloadRow({
 }
 
 /** The /r/ link the client reviews on — shown right after approve & send, and on demand from "Client link". */
+/** The agency's download rule for this task, in the words of the Client downloads row. */
+export function downloadRuleInWords(policy: ClientDownloadPolicy, granted: boolean) {
+  if (policy === "ALWAYS") return "Always"
+  if (policy === "AFTER_APPROVAL") return "After approval"
+  return granted ? "Open for this task" : "Closed"
+}
+
+/** What the client gets through this link, read out of what the server said about it. */
+export interface ClientLinkSummary {
+  /** "V3 · latest". Links follow the head, so this is the cut they see today. */
+  version: string | null
+  /** The agency's rule for this task, in words. Null while it's being read. */
+  downloads: string | null
+  /** The contacts invited to this task, when this person may see them. */
+  invites: { id: string; name: string; opened: boolean }[] | null
+  /** Offered when nobody is invited yet and this person can invite. */
+  onInvite?: () => void
+}
+
+function clientLinkState(share: ReviewShareLinkResponse) {
+  if (share.revokedAt) return "Revoked"
+  if (share.expiresAt && new Date(share.expiresAt) < new Date()) return "Expired"
+  const expiry = share.expiresAt
+    ? ` until ${new Date(share.expiresAt).toLocaleDateString([], { day: "numeric", month: "short" })}`
+    : ""
+  const views = share.viewCount > 0 ? ` · opened ${share.viewCount} ${share.viewCount === 1 ? "time" : "times"}` : ""
+  return `Live${expiry}${views}`
+}
+
+function SummaryRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-foreground">{children}</dd>
+    </>
+  )
+}
+
 export function ClientLinkDialog({
   link,
+  summary,
   onClose,
   onShareChange,
 }: {
   link: { share: ReviewShareLinkResponse; justSent: boolean } | null
+  summary?: ClientLinkSummary
   onClose: () => void
   onShareChange: (share: ReviewShareLinkResponse) => void
 }) {
@@ -688,6 +728,36 @@ export function ClientLinkDialog({
             {copied ? "Copied" : "Copy"}
           </Button>
         </div>
+
+        {link && summary && (
+          <dl aria-label="What the client gets" className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg bg-muted/40 px-3 py-2.5 text-sm">
+            <SummaryRow label="Link">{clientLinkState(link.share)}</SummaryRow>
+            {summary.version && (
+              <SummaryRow label="Version">{link.share.showAllVersions ? "Every version" : summary.version}</SummaryRow>
+            )}
+            <SummaryRow label="Comments">{link.share.allowComments ? "On" : "Off"}</SummaryRow>
+            {summary.downloads && <SummaryRow label="Downloads">{summary.downloads}</SummaryRow>}
+            {summary.invites && (
+              <SummaryRow label="People">
+                {summary.invites.length > 0 ? (
+                  summary.invites.map((invite) => `${invite.name}${invite.opened ? " (opened)" : ""}`).join(", ")
+                ) : (
+                  <span className="text-muted-foreground">
+                    No one invited yet.
+                    {summary.onInvite && (
+                      <>
+                        {" "}
+                        <button type="button" onClick={summary.onInvite} className="font-medium text-foreground hover:underline">
+                          Invite client
+                        </button>
+                      </>
+                    )}
+                  </span>
+                )}
+              </SummaryRow>
+            )}
+          </dl>
+        )}
 
         {/* VX-R08 — a password for this link. A brand that requires one keeps its links shut until this is set. */}
         <div className="flex flex-col gap-1.5">

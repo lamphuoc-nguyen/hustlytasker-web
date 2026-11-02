@@ -61,7 +61,6 @@ const VERSION = {
   durationMs: 60_000,
   width: 1080,
   height: 1920,
-  commentCount: 0,
   readyAt: null,
 } as ShareContentVersion
 
@@ -373,6 +372,42 @@ describe("GuestReviewView — the keyboard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }))
     const list = await screen.findByText("Play or pause")
     expect(list.closest("ul")).not.toHaveTextContent("Comment at the playhead")
+  })
+})
+
+describe("GuestReviewView — after a decision", () => {
+  it("nothing on the page asks for an email or a code any more", async () => {
+    await openBoard()
+
+    expect(screen.queryByText(/Enter the code/)).toBeNull()
+    expect(screen.queryByText(/Email updates/)).toBeNull()
+  })
+})
+
+describe("GuestReviewView — downloads", () => {
+  const withDownloads = (version: Partial<ShareContentVersion>) =>
+    ok({
+      ...CONTENT,
+      allowDownload: true,
+      downloadRule: "AFTER_APPROVAL" as const,
+      assets: [{ ...CONTENT.assets[0], versions: [{ ...VERSION, ...version }] }],
+    })
+
+  it("goes by the server: a cut approved in the portal downloads here though this page never saw the decision", async () => {
+    vi.mocked(getShareContent).mockResolvedValue(withDownloads({ canDownload: true }))
+
+    await openBoard()
+
+    expect(screen.getByRole("button", { name: "Download" })).toBeVisible()
+  })
+
+  it("not allowed yet, it says what would allow it", async () => {
+    vi.mocked(getShareContent).mockResolvedValue(withDownloads({ canDownload: false }))
+
+    await openBoard()
+
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull()
+    expect(screen.getByText("Downloadable once you approve this version.")).toBeVisible()
   })
 })
 

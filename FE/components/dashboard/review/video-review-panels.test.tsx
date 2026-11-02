@@ -158,6 +158,68 @@ describe("ClientDownloadRow — the Share menu's download card", () => {
   })
 })
 
+describe("ClientLinkDialog — what the client gets", () => {
+  const SHARE = {
+    id: "l-1",
+    url: "https://hustlytasker.com/r/abc",
+    allowComments: true,
+    showAllVersions: false,
+    hasPassword: false,
+    expiresAt: null,
+    revokedAt: null,
+    viewCount: 3,
+  } as ReviewShareLinkResponse
+  const SUMMARY = { version: "V3 · latest", downloads: "After approval", invites: [] }
+
+  function renderSummary(share: Partial<ReviewShareLinkResponse> = {}, summary: Partial<typeof SUMMARY> & { onInvite?: () => void } = {}) {
+    render(
+      <ClientLinkDialog
+        link={{ share: { ...SHARE, ...share }, justSent: false }}
+        summary={{ ...SUMMARY, ...summary }}
+        onClose={vi.fn()}
+        onShareChange={vi.fn()}
+      />
+    )
+    return screen.getByLabelText("What the client gets")
+  }
+
+  it("says the link's state, the cut, comments and downloads in one place", () => {
+    const summary = renderSummary()
+
+    expect(summary).toHaveTextContent("Live · opened 3 times")
+    expect(summary).toHaveTextContent("V3 · latest")
+    expect(summary).toHaveTextContent("CommentsOn")
+    expect(summary).toHaveTextContent("DownloadsAfter approval")
+  })
+
+  it("names who was invited, and who has opened it", () => {
+    const summary = renderSummary({}, { invites: [{ id: "1", name: "Linh", opened: true }, { id: "2", name: "Bao", opened: false }] } as never)
+
+    expect(summary).toHaveTextContent("Linh (opened), Bao")
+  })
+
+  it("nobody invited: says so, with the way to do it right there", () => {
+    const onInvite = vi.fn()
+    renderSummary({}, { onInvite })
+
+    expect(screen.getByText(/No one invited yet/)).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Invite client" }))
+    expect(onInvite).toHaveBeenCalled()
+  })
+
+  it("a link that stopped working says so first", () => {
+    expect(renderSummary({ revokedAt: "2026-10-01T00:00:00Z" })).toHaveTextContent("LinkRevoked")
+  })
+
+  it("a link on every version says that instead of one cut", () => {
+    expect(renderSummary({ showAllVersions: true })).toHaveTextContent("Every version")
+  })
+
+  it("comments off reads off", () => {
+    expect(renderSummary({ allowComments: false })).toHaveTextContent("CommentsOff")
+  })
+})
+
 describe("ClientLinkDialog", () => {
   const share = {
     id: "share-1",

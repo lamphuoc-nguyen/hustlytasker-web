@@ -42,7 +42,6 @@ import { describeGuestError } from "@/components/review-share/guest-review-share
 import { CommentsPanel, authorLabel } from "@/components/review-share/guest-comments-panel"
 import {
   DecisionDialog,
-  EmailUpdatesStrip,
   IdentityDialog,
 } from "@/components/review-share/guest-review-dialogs"
 import { qualityLevels, setQualityLevel, useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
@@ -259,8 +258,6 @@ function ReviewBoard({
   const [identity, setIdentity] = useState<StoredGuestIdentity | null>(() => readGuestIdentity(slug))
   const [identityRequest, setIdentityRequest] = useState<IdentityRequest | null>(null)
   const [decisionOpen, setDecisionOpen] = useState<GuestDecision | null>(null)
-  // A decision can start an email-update subscription, so the email strip re-reads after one.
-  const [notificationsToken, setNotificationsToken] = useState(0)
   // T2 (spec v2 §7.2) — when the client's comments reach the team by themselves: the board's value on load, then the
   // time each new comment restarted. Null when T2 is off, nothing is waiting, or they already decided.
   const [reopensAt, setReopensAt] = useState<string | null>(null)
@@ -609,7 +606,7 @@ function ReviewBoard({
     },
   })
 
-  /** Runs `action` with a guest identity, asking for name + email first if this browser has none. */
+  /** Runs `action` with a guest identity, asking for a name first if this browser has none. */
   function withIdentity(reason: string, action: () => Promise<void>) {
     if (identity) {
       void action()
@@ -658,7 +655,7 @@ function ReviewBoard({
 
   const stateCopy = REVIEW_STATE_COPY[version.reviewState]
   // "After approval" is decided per version; the other rules are the same for every cut on the link.
-  const downloadableNow = content.downloadRule !== "AFTER_APPROVAL" || version.reviewState === "APPROVED"
+  const downloadableNow = version.canDownload ?? (content.downloadRule !== "AFTER_APPROVAL" || version.reviewState === "APPROVED")
   // Compare needs a second playable cut — only a link that shows every version has one.
   const compareVersions = versions.filter(
     (v) => v.id !== version.id && v.pipelineStatus === "READY" && v.mediaKind === "VIDEO"
@@ -807,17 +804,6 @@ function ReviewBoard({
       </div>
 
       {reopenText && <ReopenNotice text={reopenText} />}
-
-      {/* A personal link's contact hears through the channels the agency set up for them, not this email-code strip. */}
-      {identity && !identity.invited && identity.email && (
-        <EmailUpdatesStrip
-          key={`${asset.id}:${identity.token}:${notificationsToken}`}
-          slug={slug}
-          assetId={asset.id}
-          identity={identity}
-          onLinkLost={handleLinkLost}
-        />
-      )}
 
       <div className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row">
         {content.assets.length > 1 && (
@@ -1054,7 +1040,6 @@ function ReviewBoard({
             setContentToken((t) => t + 1)
             // A decision note is saved as a comment.
             setCommentsToken((t) => t + 1)
-            setNotificationsToken((t) => t + 1)
           }}
           onLinkLost={handleLinkLost}
         />

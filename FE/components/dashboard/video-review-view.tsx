@@ -71,6 +71,8 @@ import {
 import {
   ClientDownloadRow,
   ClientLinkDialog,
+  downloadRuleInWords,
+  type ClientLinkSummary,
   ClientReviewBanner,
   EmptyState,
   FailedState,
@@ -148,6 +150,7 @@ import {
   getReviewComments,
   getReviewPlaybackTicket,
   getReviewVersionDownloadUrl,
+  getClientInvites,
   getTask,
   getWorkspaceSettings,
   markReviewFeedbackDone,
@@ -576,6 +579,7 @@ export default function VideoReviewView({
   // The open note and every note being written (lib/review-session.ts), the drafts kept in this browser per task.
   const session = useReviewSession(currentUser ? `staff:${currentUser.id}:${taskId}` : null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [clientLinkInvites, setClientLinkInvites] = useState<ClientLinkSummary["invites"]>(null)
   // VX-E07 — the PDF page on screen, and the canvas the drawing layer sits on.
   const [pdfPage, setPdfPage] = useState(1)
   const pdfCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -1092,6 +1096,31 @@ export default function VideoReviewView({
       "Failed to confirm the fix."
     )
   }
+
+  // Who the link's dialog can say the client is: read each time it opens, for someone who may invite.
+  const clientLinkOpen = clientLink !== null
+  useEffect(() => {
+    if (!clientLinkOpen || !isWorkspaceAdmin) return
+    let cancelled = false
+    getClientInvites(taskId)
+      .then(({ data }) => {
+        if (cancelled) return
+        setClientLinkInvites(
+          data
+            .filter((invite) => invite.status !== "REVOKED")
+            .map((invite) => ({ id: invite.id, name: invite.contactName, opened: invite.lastOpenedAt !== null }))
+        )
+      })
+      .catch(() => {
+        // The summary goes without its People row; the link itself is what the dialog is for.
+        if (!cancelled) setClientLinkInvites(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [clientLinkOpen, isWorkspaceAdmin, taskId])
+  const headNumber = reviewAsset?.headVersionNumber ?? reviewAsset?.versionNumber ?? null
+  const clientLinkVersion = headNumber !== null ? `V${headNumber} · latest` : null
 
   /* ---- comment filters ---- */
 
@@ -3432,6 +3461,15 @@ export default function VideoReviewView({
 
       <ClientLinkDialog
         link={clientLink}
+        summary={{
+          version: clientLinkVersion,
+          downloads: reviewRules ? downloadRuleInWords(reviewRules.clientDownloadPolicy, !!task?.clientDownloadGranted) : null,
+          invites: clientLinkInvites,
+          onInvite: () => {
+            setClientLink(null)
+            setInviteClientOpen(true)
+          },
+        }}
         onClose={() => setClientLink(null)}
         onShareChange={(share) => setClientLink((prev) => (prev ? { ...prev, share } : prev))}
       />
