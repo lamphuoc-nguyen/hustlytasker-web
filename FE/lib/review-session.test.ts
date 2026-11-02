@@ -10,6 +10,9 @@ import {
   emptyDraft,
   focusedDrawing,
   hasContent,
+  markIn,
+  markOut,
+  playWindowOn,
   reviewSessionReducer as reduce,
   type NoteTarget,
   type ReviewSessionState,
@@ -88,6 +91,80 @@ describe("a focused note's drawing", () => {
   it("no focus, no shapes: nothing to draw", () => {
     expect(focusedDrawing(null, at)).toBeNull()
     expect(focusedDrawing({ ...focus!, shapes: [] }, at)).toBeNull()
+  })
+})
+
+describe("a range note's play window", () => {
+  const RANGE: NoteTarget = { ...NOTE, atMs: 8_000, endMs: 12_000, frameMs: 8_000 }
+  const opened = reduce(EMPTY_SESSION, { type: "open-note", note: RANGE })
+
+  it("opens with the note, on that note's version", () => {
+    expect(opened.playWindow).toEqual({ versionId: "v1", startMs: 8_000, endMs: 12_000, loop: false })
+    expect(playWindowOn(opened, "v1")).toBe(opened.playWindow)
+    expect(playWindowOn(opened, "v2")).toBeNull()
+  })
+
+  it("a note at one moment has none, and takes away the one before", () => {
+    expect(reduce(opened, { type: "open-note", note: NOTE }).playWindow).toBeNull()
+  })
+
+  it("a note lit up where the viewer already is leaves playback theirs", () => {
+    const state = reduce(EMPTY_SESSION, { type: "open-note", note: RANGE, inPlace: true })
+
+    expect(state.focus?.commentId).toBe("c1")
+    expect(state.playWindow).toBeNull()
+  })
+
+  it("Loop goes on from note to note", () => {
+    const looping = reduce(opened, { type: "toggle-loop" })
+
+    expect(reduce(looping, { type: "open-note", note: RANGE }).playWindow?.loop).toBe(true)
+  })
+
+  it("closing it leaves the note open", () => {
+    const closed = reduce(opened, { type: "close-window" })
+
+    expect(closed.playWindow).toBeNull()
+    expect(closed.focus?.commentId).toBe("c1")
+  })
+
+  it("with none, there's nothing to loop or close", () => {
+    expect(reduce(EMPTY_SESSION, { type: "toggle-loop" })).toBe(EMPTY_SESSION)
+    expect(reduce(EMPTY_SESSION, { type: "close-window" })).toBe(EMPTY_SESSION)
+  })
+})
+
+describe("marking a range with I and O", () => {
+  it("I starts one, and the end follows the playhead until it's set", () => {
+    expect(markIn(null, 8_000)).toEqual({ startMs: 8_000, endMs: null })
+  })
+
+  it("I moves the start and keeps the end", () => {
+    expect(markIn({ startMs: 2_000, endMs: 12_000 }, 8_000)).toEqual({ startMs: 8_000, endMs: 12_000 })
+  })
+
+  it("I past the end drops that end", () => {
+    expect(markIn({ startMs: 2_000, endMs: 5_000 }, 8_000)).toEqual({ startMs: 8_000, endMs: null })
+  })
+
+  it("O finishes one", () => {
+    expect(markOut({ startMs: 8_000, endMs: null }, 12_000)).toEqual({ startMs: 8_000, endMs: 12_000 })
+  })
+
+  it("O moves the end of a finished one", () => {
+    expect(markOut({ startMs: 8_000, endMs: 12_000 }, 15_000)).toEqual({ startMs: 8_000, endMs: 15_000 })
+  })
+
+  it("O with nothing marked runs from the beginning, like an editor's out-point", () => {
+    expect(markOut(null, 12_000)).toEqual({ startMs: 0, endMs: 12_000 })
+  })
+
+  it("O before a start with no end yet: the two swap roles", () => {
+    expect(markOut({ startMs: 12_000, endMs: null }, 8_000)).toEqual({ startMs: 8_000, endMs: 12_000 })
+  })
+
+  it("O before a finished range's start: that start no longer applies", () => {
+    expect(markOut({ startMs: 12_000, endMs: 15_000 }, 8_000)).toEqual({ startMs: 0, endMs: 8_000 })
   })
 })
 

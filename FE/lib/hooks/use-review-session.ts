@@ -31,8 +31,10 @@ export function useReviewSession(scope: string | null) {
 
   const actions = useMemo(
     () => ({
-      openNote: (note: NoteTarget) => dispatch({ type: "open-note", note }),
+      openNote: (note: NoteTarget, inPlace = false) => dispatch({ type: "open-note", note, inPlace }),
       clearFocus: () => dispatch({ type: "clear-focus" }),
+      closeWindow: () => dispatch({ type: "close-window" }),
+      toggleLoop: () => dispatch({ type: "toggle-loop" }),
       openComposer: (versionId: string, parentId: string | null = null, autoPaused = false) =>
         dispatch({ type: "open-composer", versionId, parentId, autoPaused }),
       holdComposer: (versionId: string, autoPaused = false) => dispatch({ type: "hold-composer", versionId, autoPaused }),

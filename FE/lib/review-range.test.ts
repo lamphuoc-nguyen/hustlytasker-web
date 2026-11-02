@@ -4,6 +4,7 @@ import {
   FALLBACK_FRAME_MS,
   clampRangeToVersion,
   dragHandle,
+  dragRange,
   formatRangeLabel,
   formatSmpte,
   formatTenths,
@@ -100,5 +101,35 @@ describe("clampRangeToVersion (guest and staff comments)", () => {
       pointMs: 1000,
     })
     expect(clampRangeToVersion({ startMs: 1000, endMs: 5000 }, 9000).range).toEqual({ startMs: 1000, endMs: 5000 })
+  })
+})
+
+describe("dragRange", () => {
+  const RANGE = { startMs: 6_100, endMs: 11_500 }
+
+  it("moves both ends together", () => {
+    expect(dragRange(RANGE, 1_000, 20_000)).toEqual({ startMs: 7_100, endMs: 12_500 })
+  })
+
+  it("keeps the length exact to the ms, whatever the drag's fractions", () => {
+    const moved = dragRange(RANGE, 333.337, 20_000)
+
+    expect(moved.endMs - moved.startMs).toBe(5_400)
+  })
+
+  it("stops at the end of the video rather than shrinking", () => {
+    expect(dragRange(RANGE, 50_000, 20_000)).toEqual({ startMs: 14_600, endMs: 20_000 })
+  })
+
+  it("stops at the start of the video rather than shrinking", () => {
+    expect(dragRange(RANGE, -50_000, 20_000)).toEqual({ startMs: 0, endMs: 5_400 })
+  })
+
+  it("a range longer than a shorter media still starts inside it", () => {
+    expect(dragRange({ startMs: 0, endMs: 30_000 }, 500, 20_000).startMs).toBe(0)
+  })
+
+  it("an unknown length only stops at the start", () => {
+    expect(dragRange(RANGE, 50_000, 0)).toEqual({ startMs: 56_100, endMs: 61_500 })
   })
 })

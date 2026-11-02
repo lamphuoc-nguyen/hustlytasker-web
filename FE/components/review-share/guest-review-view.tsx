@@ -22,14 +22,17 @@ import { useNowAt } from "@/lib/hooks/use-now-at"
 import { useReviewSession } from "@/lib/hooks/use-review-session"
 import { useReviewShortcuts } from "@/lib/hooks/use-review-shortcuts"
 import { useReviewTransport } from "@/lib/hooks/use-review-transport"
-import { formatRangeLabel, formatTenths, frameMs, type TimeRange } from "@/lib/review-range"
+import { formatRangeLabel, formatTenths, frameMs, isPointRange, type TimeRange } from "@/lib/review-range"
 import {
   anchorOf,
   draftDrawingShown,
   draftKey,
   focusedDrawing,
   frameTolerance,
+  markIn,
+  markOut,
   noteTargetOf,
+  playWindowOn,
   type DraftDrawing,
   type DraftSection,
   type NoteDraft,
@@ -96,7 +99,7 @@ const LINK_LOST_CODES = new Set([SHARE_UNAVAILABLE, SHARE_EXPIRED, SHARE_PASSWOR
 /** The black box a version plays in. */
 const STAGE = "flex items-center justify-center overflow-hidden rounded-2xl bg-black"
 /** The keys of a link with comments off: nothing that would write. */
-const WATCHING_SHORTCUTS = REVIEW_SHORTCUTS.filter((shortcut) => !/^[CDS]$|handle/.test(shortcut.keys))
+const WATCHING_SHORTCUTS = REVIEW_SHORTCUTS.filter((shortcut) => !shortcut.writing)
 
 // Backend messages are Vietnamese; this page is client-facing, so map every code it can hit.
 
@@ -274,6 +277,7 @@ function ReviewBoard({
   const [compareVersionId, setCompareVersionId] = useState<string | null>(null)
   // The open comment and everything being written (lib/review-session.ts), the drafts kept in this browser per link.
   const session = useReviewSession(`guest:${slug}`)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   /** Returns true when the error meant the link itself is gone — the gate takes over. */
   const handleLinkLost = useCallback(
@@ -340,6 +344,7 @@ function ReviewBoard({
   const comments = commentsRead.versionId === versionId ? commentsRead.list : null
   const threads = useMemo(() => buildThreads(comments ?? []), [comments])
 
+  const playWindow = playWindowOn(session.state, versionId)
   const {
     videoRef,
     attachVideo,
@@ -349,6 +354,7 @@ function ReviewBoard({
     duration,
     speed,
     setSpeed,
+    doubleSpeed,
     volume,
     setVolume,
     muted,
@@ -356,11 +362,16 @@ function ReviewBoard({
     fullscreen,
     toggleFullscreen,
     seekTo,
+    userSeek,
+    scrubTo,
     pause,
     togglePlay: togglePlayback,
     skip,
     getResumeAt,
-  } = useReviewTransport(versionId && ready && isVideo ? versionId : null)
+  } = useReviewTransport(versionId && ready && isVideo ? versionId : null, {
+    playWindow,
+    onLeaveWindow: session.closeWindow,
+  })
 
   const loadTicket = useCallback(async () => {
     if (!versionId) throw new Error("This version isn't ready yet.")
@@ -492,11 +503,41 @@ function ReviewBoard({
     setSection({ startMs, endMs: Math.min(startMs + 5000, endMs) })
   }
 
-  /** A handle dragged on the timeline: the note's range — never a seek. */
-  function changeRange(next: TimeRange) {
-    pause()
-    setSection({ startMs: next.startMs, endMs: next.endMs })
+  /** A note being written takes the moment; none yet, this starts one. */
+  function holdForRange() {
     if (!writing) startComment()
+    else if (stopForNote()) changeNote({ autoPaused: true })
+  }
+
+  /** The range dragged or nudged on the timeline: the note's range, with the frame it landed on in view. */
+  function changeRange(next: TimeRange, previewMs: number) {
+    setSection(isPointRange(next) ? null : { startMs: next.startMs, endMs: next.endMs })
+    holdForRange()
+    scrubTo(previewMs / 1000)
+  }
+
+  /** I: the range starts at the playhead. Once its end is known too, the note is ready to be written. */
+  function markRangeStart() {
+    const next = markIn(rootDraft?.section ?? null, playheadNow())
+    setSection(next)
+    if (next.endMs !== null) holdForRange()
+  }
+
+  /** O: the range ends at the playhead. */
+  function markRangeEnd() {
+    setSection(markOut(rootDraft?.section ?? null, playheadNow()))
+    holdForRange()
+  }
+
+  /** Shift+I / Shift+O: an end of the range being marked, else of the one playing. */
+  function goToRange(end: "startMs" | "endMs") {
+    const range = section?.endMs != null ? { startMs: section.startMs, endMs: section.endMs } : playWindow
+    if (range) userSeek(range[end] / 1000)
+  }
+
+  function stepFrames(frames: number) {
+    pause()
+    skip((frames * frameDurationMs) / 1000)
   }
 
   /** Draw → pen down on the paused frame; press again when done. A kept drawing reopens on its own frame. */
@@ -521,31 +562,45 @@ function ReviewBoard({
     setDrawing(drawing.base.length > 0 ? { ...drawing, shapes: drawing.base, redo: [], editing: false } : null)
   }
 
+  // Frame.io's keys where a browser can do the same. J stays 5 seconds back: video doesn't play backwards reliably here.
+  const openNoteHere = session.state.focus?.versionId === versionId ? session.state.focus : null
   useReviewShortcuts({
-    onKey: (key) => {
-      if (!streamKey) return false
-      if (key === " " || key === "k") togglePlay()
-      else if (key === "j") skip(-5)
-      else if (key === "l") skip(5)
-      else if (key === "arrowleft") {
-        pause()
-        skip(-frameDurationMs / 1000)
-      } else if (key === "arrowright") {
-        pause()
-        skip(frameDurationMs / 1000)
-      } else if (key === "c" && canWrite) startComment()
-      else if (key === "d" && canWrite) toggleDraw()
-      else if (key === "s" && canWrite) toggleSection()
-      else if (key === "m") toggleMute()
-      else if (key === "f") toggleFullscreen(stageColumnRef.current)
-      else if (key === "0") seekTo(0)
-      else return false
-      return true
-    },
-    // One step back at a time: the pen, then the note, then the open comment.
+    keys: streamKey
+      ? {
+          " ": togglePlay,
+          k: togglePlay,
+          l: () => (videoRef.current?.paused ? togglePlay() : doubleSpeed()),
+          j: () => skip(-5),
+          arrowleft: () => stepFrames(-1),
+          arrowright: () => stepFrames(1),
+          "shift+arrowleft": () => stepFrames(-10),
+          "shift+arrowright": () => stepFrames(10),
+          "shift+i": () => goToRange("startMs"),
+          "shift+o": () => goToRange("endMs"),
+          m: toggleMute,
+          f: () => toggleFullscreen(stageColumnRef.current),
+          "0": () => userSeek(0),
+          "?": () => setShortcutsOpen(true),
+          ...(canWrite && {
+            c: startComment,
+            d: toggleDraw,
+            p: toggleDraw,
+            s: toggleSection,
+            i: markRangeStart,
+            o: markRangeEnd,
+            ...(openNoteHere && { "shift+r": () => startReply(openNoteHere.commentId) }),
+            ...(drawing?.editing && {
+              "mod+z": () => setDrawing({ ...drawing, ...undoShape(drawing) }),
+              "mod+shift+z": () => setDrawing({ ...drawing, ...redoShape(drawing) }),
+            }),
+          }),
+        }
+      : {},
+    // One step back at a time: the pen, the note, the range playing, the open comment.
     onEscape: () => {
       if (drawing?.editing) cancelDrawing()
       else if (session.state.composer) closeComposer()
+      else if (playWindow) session.closeWindow()
       else if (session.state.focus) session.clearFocus()
       else return false
       return true
@@ -867,6 +922,9 @@ function ReviewBoard({
                 section={section}
                 activeMarkerId={activeCommentId}
                 range={barRange}
+                playWindow={playWindow}
+                onToggleLoop={session.toggleLoop}
+                onCloseWindow={session.closeWindow}
                 frameDurationMs={frameDurationMs}
                 fps={
                   version.fpsNumerator && version.fpsDenominator
@@ -887,13 +945,16 @@ function ReviewBoard({
                   ) : undefined
                 }
                 shortcuts={canWrite ? undefined : WATCHING_SHORTCUTS}
+                shortcutsOpen={shortcutsOpen}
+                onShortcutsOpenChange={setShortcutsOpen}
                 quality={{
                   read: () => qualityLevels(videoRef.current),
                   select: (index) => setQualityLevel(videoRef.current, index),
                 }}
-                onSeek={seekTo}
+                onSeek={userSeek}
+                onScrub={scrubTo}
                 onTogglePlay={togglePlay}
-                onRestart={() => seekTo(0)}
+                onRestart={() => userSeek(0)}
                 onToggleMute={toggleMute}
                 onVolume={setVolume}
                 onSpeed={setSpeed}
@@ -927,7 +988,7 @@ function ReviewBoard({
             discard: discardNote,
             close: closeComposer,
             hold: () => session.holdComposer(version.id, stopForNote()),
-            goTo: (ms) => seekTo(ms / 1000),
+            goTo: (ms) => userSeek(ms / 1000),
             addRange: addRangeAtPlayhead,
             clearRange: () => setSection(null),
             clearDrawing: () => setDrawing(null),
@@ -941,7 +1002,7 @@ function ReviewBoard({
           onSent={(key, comment, autoPaused) => {
             session.removeDraft(key)
             const root = comment.parentId ? comments?.find((c) => c.id === comment.parentId) : comment
-            if (root) session.openNote(noteTargetOf(root))
+            if (root) session.openNote(noteTargetOf(root), true)
             if (autoPaused) void videoRef.current?.play()
           }}
           withIdentity={withIdentity}

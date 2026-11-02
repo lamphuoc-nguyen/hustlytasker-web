@@ -234,10 +234,78 @@ describe("GuestReviewView — the keyboard", () => {
     press("k")
     expect(video.paused).toBe(true)
     act(() => fake.tick(video, 10))
-    press("l")
-    expect(video.currentTime).toBe(15)
+    press("j")
+    expect(video.currentTime).toBe(5)
     press("ArrowRight")
-    expect(video.currentTime).toBeCloseTo(15 + 1 / 30)
+    expect(video.currentTime).toBeCloseTo(5 + 1 / 30)
+  })
+
+  it("L plays, then doubles, and stopping puts the speed back", async () => {
+    const video = await openBoard()
+
+    press("l")
+    expect(video.paused).toBe(false)
+
+    press("l")
+    expect(screen.getByRole("button", { name: "Playback speed 2x" })).toBeVisible()
+
+    press("k")
+    expect(screen.getByRole("button", { name: "Playback speed 1x" })).toBeVisible()
+  })
+
+  it("I and O mark a range, and the note opens on it", async () => {
+    const video = await openBoard()
+    act(() => fake.loadMetadata(video))
+    act(() => fake.tick(video, 8))
+    press("i")
+    act(() => fake.tick(video, 12))
+
+    press("o")
+
+    expect(screen.getByRole("slider", { name: "Range start" })).toHaveAttribute("aria-valuenow", "8000")
+    expect(screen.getByRole("slider", { name: "Range end" })).toHaveAttribute("aria-valuenow", "12000")
+  })
+
+  it("? opens the list of keys", async () => {
+    await openBoard()
+
+    press("?")
+
+    expect(await screen.findByText("Play or pause")).toBeVisible()
+  })
+
+  it("Shift+R answers the open comment", async () => {
+    await openBoard([comment("c-1", { timecodeMs: 3_000, body: "Is this right?" })])
+    fireEvent.click(screen.getByText("Is this right?"))
+
+    act(() => void fireEvent.keyDown(window, { key: "R", shiftKey: true }))
+
+    expect(composer().placeholder).toMatch(/Write a reply/)
+  })
+
+  it("a range comment plays within its range, stops at its end, and Escape lets go", async () => {
+    const video = await openBoard([comment("c-1", { timecodeMs: 8_000, durationMs: 4_000, body: "This stretch" })])
+    fireEvent.click(screen.getByText("This stretch"))
+    expect(screen.getByText("Playing 0:08–0:12")).toBeVisible()
+    expect(video.paused).toBe(true)
+
+    await act(async () => void video.play())
+    act(() => fake.tick(video, 12.1))
+    expect(video.paused).toBe(true)
+    expect(video.currentTime).toBe(12)
+
+    press("Escape")
+    expect(screen.queryByText("Playing 0:08–0:12")).toBeNull()
+  })
+
+  it("a comment's range stays open to someone who can only watch", async () => {
+    vi.mocked(getShareContent).mockResolvedValue(ok({ ...CONTENT, allowComments: false }))
+    await openBoard([comment("c-1", { timecodeMs: 8_000, durationMs: 4_000, body: "This stretch" })])
+
+    fireEvent.click(screen.getByText("This stretch"))
+
+    expect(screen.getByRole("button", { name: "Loop" })).toBeVisible()
+    expect(screen.queryByRole("slider", { name: "Range" })).toBeNull()
   })
 
   it("steps by this version's own frame once the server says what it is", async () => {

@@ -3,6 +3,7 @@ import { vi } from "vitest"
 interface FakeState {
   paused: boolean
   currentTime: number
+  seeking: boolean
 }
 
 /**
@@ -11,10 +12,12 @@ interface FakeState {
  */
 export function installFakeVideo({ durationSec = 60 }: { durationSec?: number } = {}) {
   const states = new WeakMap<HTMLMediaElement, FakeState>()
+  /** Every seek asked of any element, in order. */
+  const seeks: number[] = []
   const stateOf = (video: HTMLMediaElement) => {
     let state = states.get(video)
     if (!state) {
-      state = { paused: true, currentTime: 0 }
+      state = { paused: true, currentTime: 0, seeking: false }
       states.set(video, state)
     }
     return state
@@ -29,6 +32,10 @@ export function installFakeVideo({ durationSec = 60 }: { durationSec?: number } 
   })
   vi.spyOn(proto, "currentTime", "set").mockImplementation(function (this: HTMLMediaElement, seconds: number) {
     stateOf(this).currentTime = seconds
+    seeks.push(seconds)
+  })
+  vi.spyOn(proto, "seeking", "get").mockImplementation(function (this: HTMLMediaElement) {
+    return stateOf(this).seeking
   })
   vi.spyOn(proto, "duration", "get").mockReturnValue(durationSec)
   vi.spyOn(proto, "play").mockImplementation(function (this: HTMLMediaElement) {
@@ -48,6 +55,10 @@ export function installFakeVideo({ durationSec = 60 }: { durationSec?: number } 
   })
 
   return {
+    seeks,
+    setSeeking(video: HTMLMediaElement, seeking: boolean) {
+      stateOf(video).seeking = seeking
+    },
     /** The stream attached: the element knows its length. */
     loadMetadata(video: HTMLMediaElement) {
       video.dispatchEvent(new Event("loadedmetadata"))

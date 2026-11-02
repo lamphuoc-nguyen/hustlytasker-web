@@ -36,12 +36,18 @@ import VideoReviewView from "@/components/dashboard/video-review-view"
 
 interface BarProps {
   currentTime: number
+  speed: number
   markers: TimelineMarker[]
   activeMarkerId?: string | null
   range?: TimeRange | null
+  playWindow?: { startMs: number; endMs: number; loop: boolean } | null
+  shortcutsOpen?: boolean
+  onToggleLoop?: () => void
+  onCloseWindow?: () => void
   onSeek: (seconds: number) => void
+  onScrub?: (seconds: number) => void
   onMarker: (marker: TimelineMarker) => void
-  onRangeChange?: (range: TimeRange) => void
+  onRangeChange?: (range: TimeRange, previewMs: number) => void
 }
 
 const page = vi.hoisted(() => ({
@@ -493,7 +499,7 @@ describe("VideoReviewView player — writing a note", () => {
   it("a range goes out as its start and its length", async () => {
     await renderPlayer({ team: [] })
     fireEvent.click(screen.getByRole("button", { name: "Comment" }))
-    act(() => bar().onRangeChange!({ startMs: 2_000, endMs: 5_000 }))
+    act(() => bar().onRangeChange!({ startMs: 2_000, endMs: 5_000 }, 5_000))
     type("This stretch")
     await send()
 
@@ -518,7 +524,7 @@ describe("VideoReviewView player — writing a note", () => {
     seek(10)
     fireEvent.click(screen.getByRole("button", { name: "Draw" }))
     act(() => page.addShape!(RECT))
-    act(() => bar().onRangeChange!({ startMs: 8_000, endMs: 12_000 }))
+    act(() => bar().onRangeChange!({ startMs: 8_000, endMs: 12_000 }, 10_000))
     type("Inside the range")
     await send()
 
@@ -553,7 +559,7 @@ describe("VideoReviewView player — writing a note", () => {
   it("Escape closes the composer: the note waits, range and all, for the next Comment", async () => {
     await renderPlayer({ team: [] })
     fireEvent.click(screen.getByRole("button", { name: "Comment" }))
-    act(() => bar().onRangeChange!({ startMs: 2_000, endMs: 5_000 }))
+    act(() => bar().onRangeChange!({ startMs: 2_000, endMs: 5_000 }, 5_000))
     type("Half a thought")
 
     fireEvent.keyDown(composerBox(), { key: "Escape" })
@@ -721,6 +727,122 @@ describe("VideoReviewView player — writing a note", () => {
   })
 })
 
+describe("VideoReviewView player — a range note plays within its range", () => {
+  const openRange = () => act(() => bar().onMarker(bar().markers.find((m) => m.id === PLAIN.id)!))
+
+  it("opening it holds playback to the range and never starts it", async () => {
+    const video = await renderPlayer()
+
+    openRange()
+
+    expect(bar().playWindow).toEqual({ versionId: "v-2", startMs: 8_000, endMs: 12_000, loop: false })
+    expect(video.paused).toBe(true)
+    expect(video.currentTime).toBe(8)
+  })
+
+  it("stops at the end of the range", async () => {
+    const video = await renderPlayer()
+    openRange()
+    await act(async () => void video.play())
+
+    act(() => fake.tick(video, 12.1))
+
+    expect(video.paused).toBe(true)
+    expect(video.currentTime).toBe(12)
+  })
+
+  it("Loop goes round, and × ends it from the bar", async () => {
+    const video = await renderPlayer()
+    openRange()
+    act(() => bar().onToggleLoop!())
+    await act(async () => void video.play())
+
+    act(() => fake.tick(video, 12.1))
+    expect(video.currentTime).toBe(8)
+    expect(video.paused).toBe(false)
+
+    act(() => bar().onCloseWindow!())
+    act(() => fake.tick(video, 13))
+    expect(video.paused).toBe(false)
+    expect(bar().playWindow).toBeNull()
+  })
+
+  it("a seek outside it ends it, and one inside doesn't", async () => {
+    await renderPlayer()
+    openRange()
+
+    seek(9)
+    expect(bar().playWindow).not.toBeNull()
+
+    seek(30)
+    expect(bar().playWindow).toBeNull()
+    expect(bar().activeMarkerId).toBe(PLAIN.id)
+  })
+
+  it("a note at one moment holds nothing", async () => {
+    await renderPlayer()
+
+    act(() => bar().onMarker(bar().markers.find((m) => m.id === WITH_DRAWING.id)!))
+
+    expect(bar().playWindow).toBeNull()
+  })
+
+  it("a range note just sent doesn't take the playback over", async () => {
+    await renderPlayer({ team: [] })
+    vi.mocked(createReviewComment).mockImplementation(async (versionId) =>
+      ok(note("n-new", versionId, { body: "Sent", timecodeMs: 2_000, durationMs: 3_000 }))
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+    act(() => bar().onRangeChange!({ startMs: 2_000, endMs: 5_000 }, 5_000))
+    type("Sent")
+
+    await send()
+
+    await waitFor(() => expect(bar().activeMarkerId).toBe("n-new"))
+    expect(bar().playWindow).toBeNull()
+  })
+})
+
+describe("VideoReviewView player — dragging a range", () => {
+  it("shows the frame in hand, and stops the video", async () => {
+    const video = await renderPlayer({ team: [] })
+    await act(async () => void video.play())
+
+    act(() => bar().onRangeChange!({ startMs: 2_000, endMs: 5_000 }, 5_000))
+
+    expect(video.currentTime).toBe(5)
+    expect(video.paused).toBe(true)
+    expect(bar().currentTime).toBe(5)
+  })
+
+  it("that stopped the video, so sending plays on", async () => {
+    const video = await renderPlayer({ team: [] })
+    await act(async () => void video.play())
+    act(() => bar().onRangeChange!({ startMs: 2_000, endMs: 5_000 }, 5_000))
+    type("This stretch")
+
+    await send()
+
+    await waitFor(() => expect(video.paused).toBe(false))
+  })
+
+  it("called off, a range that wasn't there leaves nothing behind", async () => {
+    const video = await renderPlayer({ team: [] })
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+    const point = bar().range!
+    act(() => bar().onRangeChange!({ startMs: point.startMs, endMs: 5_000 }, 5_000))
+
+    act(() => bar().onRangeChange!(point, 0))
+    act(() => void video.dispatchEvent(new Event("seeked")))
+
+    expect(bar().range).toEqual(point)
+    type("Just here")
+    await send()
+    expect(sent()[1].timecodeMs).toBe(0)
+    expect(sent()[1].durationMs).toBeUndefined()
+  })
+})
+
 describe("VideoReviewView player — Compare", () => {
   // Compare keeps its own frame loop going: a stub that runs at once would never come back.
   beforeEach(() => vi.stubGlobal("requestAnimationFrame", () => 0))
@@ -779,7 +901,7 @@ describe("VideoReviewView player — Compare", () => {
 describe("VideoReviewView player — keyboard", () => {
   const press = (key: string, target: Element | Window = window) => act(() => void fireEvent.keyDown(target, { key }))
 
-  it("Space and K play and pause, ← and → step, J and L jump five seconds, 0 goes to the start", async () => {
+  it("Space and K play and pause, ← and → step, J goes back five seconds, 0 goes to the start", async () => {
     const video = await renderPlayer({ team: [] })
 
     press(" ")
@@ -787,14 +909,139 @@ describe("VideoReviewView player — keyboard", () => {
     press("k")
     expect(video.paused).toBe(true)
     seek(10)
-    press("l")
-    expect(video.currentTime).toBe(15)
     press("j")
-    expect(video.currentTime).toBe(10)
+    expect(video.currentTime).toBe(5)
     press("ArrowRight")
-    expect(video.currentTime).toBeCloseTo(10 + 1 / 30)
+    expect(video.currentTime).toBeCloseTo(5 + 1 / 30)
     press("0")
     expect(video.currentTime).toBe(0)
+  })
+
+  it("L plays, doubles on the next press, and stopping puts the speed back", async () => {
+    const video = await renderPlayer({ team: [] })
+
+    press("l")
+    expect(video.paused).toBe(false)
+    expect(bar().speed).toBe(1)
+
+    press("l")
+    expect(bar().speed).toBe(2)
+
+    press("k")
+    expect(video.paused).toBe(true)
+    expect(bar().speed).toBe(1)
+  })
+
+  it("Shift with an arrow steps ten frames, and stops the video", async () => {
+    const video = await renderPlayer({ team: [] })
+    seek(10)
+    press(" ")
+
+    act(() => void fireEvent.keyDown(window, { key: "ArrowLeft", shiftKey: true }))
+
+    expect(video.currentTime).toBeCloseTo(10 - 10 / 30)
+    expect(video.paused).toBe(true)
+  })
+
+  it("I then O mark a range at the playhead and open the note on it", async () => {
+    const video = await renderPlayer({ team: [] })
+    seek(8)
+    press("i")
+    expect(screen.queryByPlaceholderText(/Add a comment/)).toBeNull()
+    seek(12)
+    press(" ")
+
+    press("o")
+
+    expect(bar().range).toEqual({ startMs: 8_000, endMs: 12_000 })
+    expect(composerBox()).toBeVisible()
+    expect(video.paused).toBe(true)
+    type("This stretch")
+    await send()
+    expect(sent()[1]).toMatchObject({ timecodeMs: 8_000, durationMs: 4_000 })
+  })
+
+  it("Shift+I and Shift+O go to the ends of the range being marked", async () => {
+    const video = await renderPlayer({ team: [] })
+    seek(8)
+    press("i")
+    seek(12)
+    press("o")
+    press("Escape", composerBox())
+    press("c")
+    fireEvent.blur(composerBox())
+    act(() => (document.activeElement as HTMLElement | null)?.blur())
+
+    act(() => void fireEvent.keyDown(window, { key: "I", shiftKey: true }))
+    expect(video.currentTime).toBe(8)
+
+    act(() => void fireEvent.keyDown(window, { key: "O", shiftKey: true }))
+    expect(video.currentTime).toBe(12)
+  })
+
+  it("Shift+I and Shift+O go to the ends of the range playing", async () => {
+    const video = await renderPlayer()
+    act(() => bar().onMarker(bar().markers.find((m) => m.id === PLAIN.id)!))
+    seek(10)
+
+    act(() => void fireEvent.keyDown(window, { key: "O", shiftKey: true }))
+
+    expect(video.currentTime).toBe(12)
+    expect(bar().playWindow).not.toBeNull()
+  })
+
+  it("P is the pen too", async () => {
+    await renderPlayer({ team: [] })
+
+    press("p")
+
+    expect(overlay()).toHaveAttribute("data-editable", "true")
+  })
+
+  it("Shift+R answers the open note, and means nothing with none open", async () => {
+    await renderPlayer()
+    act(() => void fireEvent.keyDown(window, { key: "R", shiftKey: true }))
+    expect(screen.queryByPlaceholderText(/Write a reply/)).toBeNull()
+
+    act(() => bar().onMarker(bar().markers.find((m) => m.id === PLAIN.id)!))
+    act(() => void fireEvent.keyDown(window, { key: "R", shiftKey: true }))
+
+    expect(screen.getByPlaceholderText(/Write a reply/)).toBeVisible()
+  })
+
+  it("Ctrl+Z takes back a stroke while the pen is down, and Shift brings it back", async () => {
+    await renderPlayer({ team: [] })
+    press("d")
+    act(() => page.addShape!(RECT))
+    expect(overlay()).toHaveAttribute("data-shapes", "1")
+    act(() => (document.activeElement as HTMLElement | null)?.blur())
+
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }))
+    expect(overlay()).toHaveAttribute("data-shapes", "0")
+
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true }))
+    expect(overlay()).toHaveAttribute("data-shapes", "1")
+  })
+
+  it("Ctrl+Z stays the browser's when there's no pen down", async () => {
+    await renderPlayer({ team: [] })
+
+    expect(fireEvent.keyDown(window, { key: "z", ctrlKey: true })).toBe(true)
+  })
+
+  it("other browser combinations are left alone: Ctrl+L still goes to the address bar", async () => {
+    const video = await renderPlayer({ team: [] })
+
+    expect(fireEvent.keyDown(window, { key: "l", ctrlKey: true })).toBe(true)
+    expect(video.paused).toBe(true)
+  })
+
+  it("? opens the list of keys", async () => {
+    await renderPlayer({ team: [] })
+
+    press("?")
+
+    expect(bar().shortcutsOpen).toBe(true)
   })
 
   it("C opens the composer and D the pen", async () => {
@@ -807,7 +1054,7 @@ describe("VideoReviewView player — keyboard", () => {
     expect(overlay()).toHaveAttribute("data-editable", "true")
   })
 
-  it("Escape walks back one step at a time: the pen, the note, the open note", async () => {
+  it("Escape walks back one step at a time: the pen, the note, the range playing, the open note", async () => {
     const onBehind = vi.fn()
     window.addEventListener("keydown", onBehind)
     await renderPlayer()
@@ -822,6 +1069,10 @@ describe("VideoReviewView player — keyboard", () => {
 
     press("Escape")
     expect(screen.queryByPlaceholderText(/Add a comment/)).toBeNull()
+    expect(bar().playWindow).not.toBeNull()
+
+    press("Escape")
+    expect(bar().playWindow).toBeNull()
     expect(bar().activeMarkerId).toBe(PLAIN.id)
 
     press("Escape")

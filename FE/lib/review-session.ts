@@ -64,14 +64,23 @@ export interface FocusedNote {
   shapes: DrawingShape[]
 }
 
+/** The stretch a range note plays within, from opening it until someone leaves. */
+export interface PlayWindow {
+  versionId: string
+  startMs: number
+  endMs: number
+  loop: boolean
+}
+
 export interface ReviewSessionState {
   focus: FocusedNote | null
+  playWindow: PlayWindow | null
   /** The draft the composer shows; null while it's closed. */
   composer: string | null
   drafts: Record<string, NoteDraft>
 }
 
-export const EMPTY_SESSION: ReviewSessionState = { focus: null, composer: null, drafts: {} }
+export const EMPTY_SESSION: ReviewSessionState = { focus: null, playWindow: null, composer: null, drafts: {} }
 
 export function draftKey(versionId: string, parentId: string | null = null): string {
   return `${versionId}|${parentId ?? "root"}`
@@ -121,8 +130,11 @@ export function noteTargetOf(comment: ReviewCommentResponse): NoteTarget {
 }
 
 export type ReviewSessionAction =
-  | { type: "open-note"; note: NoteTarget }
+  /** `inPlace`: the note lights up where the viewer already is (one just sent), and playback stays theirs. */
+  | { type: "open-note"; note: NoteTarget; inPlace?: boolean }
   | { type: "clear-focus" }
+  | { type: "close-window" }
+  | { type: "toggle-loop" }
   | { type: "open-composer"; versionId: string; parentId?: string | null; autoPaused?: boolean }
   /** The cursor arrived in an always-present box: whichever note it shows stays; none yet, it's this version's new one. */
   | { type: "hold-composer"; versionId: string; autoPaused?: boolean }
@@ -139,6 +151,12 @@ export type ReviewSessionAction =
   /** Someone else is at the keyboard now ("Not you?"): nothing written so far is theirs. */
   | { type: "clear-drafts" }
 
+/** A range note plays within its range; a note at one moment has nothing to hold to. Loop carries over to the next one. */
+function windowOf(note: NoteTarget, previous: PlayWindow | null): PlayWindow | null {
+  if (note.atMs === null || note.endMs === null) return null
+  return { versionId: note.versionId, startMs: note.atMs, endMs: note.endMs, loop: previous?.loop ?? false }
+}
+
 function applyChange(draft: NoteDraft, change: Partial<NoteDraft>, playheadMs: number): NoteDraft {
   const next = { ...draft, ...change }
   // The first content sets the moment; emptied again, the note is free to follow the playhead once more.
@@ -149,10 +167,16 @@ function applyChange(draft: NoteDraft, change: Partial<NoteDraft>, playheadMs: n
 
 export function reviewSessionReducer(state: ReviewSessionState, action: ReviewSessionAction): ReviewSessionState {
   switch (action.type) {
-    case "open-note":
-      return { ...state, focus: { ...action.note, token: (state.focus?.token ?? 0) + 1 } }
+    case "open-note": {
+      const focus = { ...action.note, token: (state.focus?.token ?? 0) + 1 }
+      return action.inPlace ? { ...state, focus } : { ...state, focus, playWindow: windowOf(action.note, state.playWindow) }
+    }
     case "clear-focus":
       return state.focus ? { ...state, focus: null } : state
+    case "close-window":
+      return state.playWindow ? { ...state, playWindow: null } : state
+    case "toggle-loop":
+      return state.playWindow ? { ...state, playWindow: { ...state.playWindow, loop: !state.playWindow.loop } } : state
     case "open-composer": {
       const key = draftKey(action.versionId, action.parentId ?? null)
       const existing = state.drafts[key]
@@ -197,6 +221,27 @@ export function reviewSessionReducer(state: ReviewSessionState, action: ReviewSe
     case "clear-drafts":
       return { ...state, drafts: {}, composer: null }
   }
+}
+
+/** The window on this version, if any. It waits on its own version rather than holding another cut to its times. */
+export function playWindowOn(state: ReviewSessionState, versionId: string | null): PlayWindow | null {
+  return state.playWindow && state.playWindow.versionId === versionId ? state.playWindow : null
+}
+
+/** I: the range starts here. An end already set stays, unless it would now come first. */
+export function markIn(section: DraftSection | null, atMs: number): DraftSection {
+  const end = section?.endMs ?? null
+  return { startMs: atMs, endMs: end !== null && end > atMs ? end : null }
+}
+
+/**
+ * O: the range ends here. With no start marked it runs from the beginning, like an out-point in an editor. Before a start
+ * that has no end yet, the two simply swap roles; before a finished range's start, that start no longer applies.
+ */
+export function markOut(section: DraftSection | null, atMs: number): DraftSection {
+  if (!section) return { startMs: 0, endMs: atMs }
+  if (section.startMs <= atMs) return { startMs: section.startMs, endMs: atMs }
+  return section.endMs === null ? { startMs: atMs, endMs: section.startMs } : { startMs: 0, endMs: atMs }
 }
 
 /** Where a draft points right now: its own moment once it has one, else the playhead. */

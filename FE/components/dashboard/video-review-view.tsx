@@ -32,7 +32,6 @@ import {
   Share2,
   UnfoldHorizontal,
   Upload,
-  X,
 } from "lucide-react"
 
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
@@ -115,7 +114,10 @@ import {
   focusedDrawing,
   frameTolerance,
   hasContent,
+  markIn,
+  markOut,
   noteTargetOf,
+  playWindowOn,
   type DraftDrawing,
   type DraftSection,
   type NoteDraft,
@@ -572,6 +574,7 @@ export default function VideoReviewView({
   const [commentFilter, setCommentFilter] = useState<"all" | "open" | "resolved">("all")
   // The open note and every note being written (lib/review-session.ts), the drafts kept in this browser per task.
   const session = useReviewSession(currentUser ? `staff:${currentUser.id}:${taskId}` : null)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   // VX-E07 — the PDF page on screen, and the canvas the drawing layer sits on.
   const [pdfPage, setPdfPage] = useState(1)
   const pdfCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -793,6 +796,7 @@ export default function VideoReviewView({
   // (The workspace gate below returns early too — on a fresh load the workspace is often the last thing to arrive.)
   const playerMounted =
     !workspaceLoading && !!profile && !!workspaceId && task !== null && reviewAsset !== undefined && !compareOn
+  const playWindow = playWindowOn(session.state, activeVersionId)
   const {
     videoRef,
     attachVideo,
@@ -802,6 +806,7 @@ export default function VideoReviewView({
     duration,
     speed,
     setSpeed,
+    doubleSpeed,
     volume,
     setVolume,
     muted,
@@ -809,12 +814,17 @@ export default function VideoReviewView({
     fullscreen,
     toggleFullscreen,
     seekTo,
+    userSeek,
+    scrubTo,
     pause,
     togglePlay: togglePlayback,
     skip,
     seekWhenAttached,
     getResumeAt,
-  } = useReviewTransport(activeVersionId && !uploadingFileName && !isPdf && playerMounted ? activeVersionId : null)
+  } = useReviewTransport(activeVersionId && !uploadingFileName && !isPdf && playerMounted ? activeVersionId : null, {
+    playWindow,
+    onLeaveWindow: session.closeWindow,
+  })
   // Re-mints the signed ticket if it expires mid-session (they last ~2h) and resumes where playback was.
   const playbackError = useSignedHlsPlayback(videoRef, playerKey, loadPlaybackTicket, getResumeAt)
 
@@ -1302,11 +1312,39 @@ export default function VideoReviewView({
     setSection({ startMs, endMs: Math.min(startMs + 5000, endMs) })
   }
 
-  /** A handle dragged on the timeline: the note's range — never a seek. */
-  function changeRange(next: TimeRange) {
+  /** The range dragged or nudged on the timeline: the note's range, with the frame it landed on in view. */
+  function changeRange(next: TimeRange, previewMs: number) {
+    setSection(isPointRange(next) ? null : { startMs: next.startMs, endMs: next.endMs })
+    if (composerOpen) holdForNote()
+    else startComment()
+    scrubTo(previewMs / 1000)
+  }
+
+  /** I: the range starts at the playhead. Once its end is known too, the note is ready to be written. */
+  function markRangeStart() {
+    const next = markIn(rootDraft?.section ?? null, playheadNow())
+    setSection(next)
+    if (next.endMs === null) return
+    if (composerOpen) holdForNote()
+    else startComment()
+  }
+
+  /** O: the range ends at the playhead. */
+  function markRangeEnd() {
+    setSection(markOut(rootDraft?.section ?? null, playheadNow()))
+    if (composerOpen) holdForNote()
+    else startComment()
+  }
+
+  /** Shift+I / Shift+O: an end of the range being marked, else of the one playing. */
+  function goToRange(end: "startMs" | "endMs") {
+    const range = section?.endMs != null ? { startMs: section.startMs, endMs: section.endMs } : playWindow
+    if (range) userSeek(range[end] / 1000)
+  }
+
+  function stepFrames(frames: number) {
     pause()
-    setSection({ startMs: next.startMs, endMs: next.endMs })
-    if (!composerOpen) startComment()
+    skip(frames * frameSeconds)
   }
 
   /**
@@ -1350,38 +1388,48 @@ export default function VideoReviewView({
     rememberPanelCollapsed(next)
   }
 
-  // Timeliner's keys.
+  // Frame.io's keys where a browser can do the same. J stays 5 seconds back: video doesn't play backwards reliably here.
+  const openNoteHere = session.state.focus?.versionId === activeVersionId ? session.state.focus : null
+  const noteKeys: Record<string, () => void> = {
+    c: startComment,
+    d: toggleDraw,
+    p: toggleDraw,
+    ...(openNoteHere && { "shift+r": () => startReply(openNoteHere.commentId) }),
+    ...(drawing?.editing && {
+      "mod+z": () => setDrawing({ ...drawing, ...undoShape(drawing) }),
+      "mod+shift+z": () => setDrawing({ ...drawing, ...redoShape(drawing) }),
+    }),
+  }
   useReviewShortcuts({
-    onKey: (key) => {
-      if (!playerKey && !isPdf) return false
-      if (isPdf) {
-        if (key === "c") startComment()
-        else if (key === "d") toggleDraw()
-        else return false
-        return true
-      }
-      if (key === " " || key === "k") togglePlay()
-      else if (key === "j") skip(-5)
-      else if (key === "l") skip(5)
-      else if (key === "arrowleft") {
-        pause()
-        skip(-frameSeconds)
-      } else if (key === "arrowright") {
-        pause()
-        skip(frameSeconds)
-      } else if (key === "c") startComment()
-      else if (key === "d") toggleDraw()
-      else if (key === "s") toggleSection()
-      else if (key === "m") toggleMute()
-      else if (key === "f") toggleFullscreen(stageColumnRef.current)
-      else if (key === "0" && videoRef.current) seekTo(0)
-      else return false
-      return true
-    },
-    // One step back at a time: the pen, then the note, then the open note. Nothing left: Escape closes the task view.
+    keys: isPdf
+      ? noteKeys
+      : playerKey
+        ? {
+            ...noteKeys,
+            " ": togglePlay,
+            k: togglePlay,
+            l: () => (videoRef.current?.paused ? togglePlay() : doubleSpeed()),
+            j: () => skip(-5),
+            arrowleft: () => stepFrames(-1),
+            arrowright: () => stepFrames(1),
+            "shift+arrowleft": () => stepFrames(-10),
+            "shift+arrowright": () => stepFrames(10),
+            s: toggleSection,
+            i: markRangeStart,
+            o: markRangeEnd,
+            "shift+i": () => goToRange("startMs"),
+            "shift+o": () => goToRange("endMs"),
+            m: toggleMute,
+            f: () => toggleFullscreen(stageColumnRef.current),
+            "0": () => userSeek(0),
+            "?": () => setShortcutsOpen(true),
+          }
+        : {},
+    // One step back at a time: the pen, the note, the range playing, the open note. Nothing left: Escape closes the task view.
     onEscape: () => {
       if (drawing?.editing) cancelDrawing()
       else if (composerKey) closeComposer()
+      else if (playWindow) session.closeWindow()
       else if (session.state.focus) session.clearFocus()
       else return false
       return true
@@ -1514,7 +1562,7 @@ export default function VideoReviewView({
       setRecordToken(0)
       uploadedRef.current.clear()
       const posted = res.data.parentId ? [...comments, ...clientComments].find((c) => c.id === res.data.parentId) : res.data
-      if (posted) session.openNote(noteTargetOf(posted))
+      if (posted) session.openNote(noteTargetOf(posted), true)
       setFeedbackRevision((n) => n + 1)
       if (note.autoPaused) void videoRef.current?.play()
     } catch (err) {
@@ -2330,7 +2378,7 @@ export default function VideoReviewView({
       mode={!replyTarget && section?.endMs == null && !hasDrawing ? (attachTimestamp ? "timecoded" : "general") : undefined}
       onModeChange={(mode) => changeNote({ general: mode === "general" })}
       onTextFocus={holdForNote}
-      onAnchorClick={replyTarget || isPdf ? undefined : () => seekTo((hasDrawing ? drawing!.atMs : composerAtMs) / 1000)}
+      onAnchorClick={replyTarget || isPdf ? undefined : () => userSeek((hasDrawing ? drawing!.atMs : composerAtMs) / 1000)}
       retargetLabel={offerRetarget ? formatClock(currentTime) : null}
       onRetarget={() => composerKey && session.retarget(composerKey, playheadNow())}
       onDiscard={hasContent(composerDraft) ? discardNote : undefined}
@@ -3047,6 +3095,9 @@ export default function VideoReviewView({
           section={section}
           activeMarkerId={activeCommentId}
           range={barRange}
+          playWindow={playWindow}
+          onToggleLoop={session.toggleLoop}
+          onCloseWindow={session.closeWindow}
           frameDurationMs={frameSeconds * 1000}
           fps={
             activeVersion?.fpsNumerator && activeVersion.fpsDenominator
@@ -3056,13 +3107,16 @@ export default function VideoReviewView({
           onRangeChange={changeRange}
           tools={toolButtons}
           extra={panelToggleButton}
+          shortcutsOpen={shortcutsOpen}
+          onShortcutsOpenChange={setShortcutsOpen}
           quality={{
             read: () => qualityLevels(videoRef.current),
             select: (index) => setQualityLevel(videoRef.current, index),
           }}
-          onSeek={seekTo}
+          onSeek={userSeek}
+          onScrub={scrubTo}
           onTogglePlay={togglePlay}
-          onRestart={() => seekTo(0)}
+          onRestart={() => userSeek(0)}
           onToggleMute={toggleMute}
           onVolume={setVolume}
           onSpeed={setSpeed}
