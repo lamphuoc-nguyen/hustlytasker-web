@@ -5,7 +5,9 @@
  *
  * Two formats exist:
  * - v1 `{kind:"freehand", v:1, strokes}` — every comment saved before video-review R6. Still read, never written.
- * - v2 `{kind:"shapes", v:2, items}` — Pen, Line, Arrow and Rectangle (R6, spec §5.2). What new comments carry.
+ * - v2 `{kind:"shapes", v:2, items, atMs?}` — Pen, Line, Arrow and Rectangle (R6, spec §5.2). What new comments carry.
+ *   `atMs` is the frame it was drawn on, when that isn't the comment's own moment: a range note's `timecodeMs` is the
+ *   range's start, which says nothing about where inside the range the drawing belongs.
  *
  * `parseDrawing` reads both into the v2 shape list, so every screen renders one format.
  */
@@ -30,6 +32,7 @@ export interface Drawing {
   kind: "shapes"
   v: 2
   items: DrawingShape[]
+  atMs?: number
 }
 
 /** The format comments were saved in before R6 — read only. */
@@ -112,8 +115,8 @@ export function drawingTooLarge(shapes: DrawingShape[]) {
 }
 
 /** What a new comment saves: always v2. */
-export function toAnnotation(shapes: DrawingShape[]): Drawing {
-  return { kind: "shapes", v: 2, items: shapes }
+export function toAnnotation(shapes: DrawingShape[], atMs?: number): Drawing {
+  return atMs === undefined ? { kind: "shapes", v: 2, items: shapes } : { kind: "shapes", v: 2, items: shapes, atMs }
 }
 
 const isNum = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n)
@@ -148,7 +151,7 @@ function isShape(s: unknown): s is DrawingShape {
  */
 export function parseDrawing(annotation: unknown): Drawing | null {
   if (!annotation || typeof annotation !== "object") return null
-  const a = annotation as { kind?: unknown; strokes?: unknown; items?: unknown }
+  const a = annotation as { kind?: unknown; strokes?: unknown; items?: unknown; atMs?: unknown }
   let items: DrawingShape[] = []
   if (a.kind === "freehand" && Array.isArray(a.strokes)) {
     items = a.strokes.filter(isStroke).map((s) => ({ tool: "pen" as const, color: s.color, width: s.width, points: s.points }))
@@ -157,7 +160,7 @@ export function parseDrawing(annotation: unknown): Drawing | null {
   } else {
     return null
   }
-  return items.length > 0 ? toAnnotation(items) : null
+  return items.length > 0 ? toAnnotation(items, isNum(a.atMs) ? a.atMs : undefined) : null
 }
 
 /* ─────────────────────────────────────────────

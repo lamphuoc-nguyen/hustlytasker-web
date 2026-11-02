@@ -29,6 +29,7 @@ import { clearDiscussionDrafts } from "@/lib/discussion-drafts"
 import { clearCreateTaskDrafts, pruneExpiredCreateTaskDrafts } from "@/lib/create-task-draft"
 import { resetPayrollPeriodsCache } from "@/lib/hooks/use-payroll-periods"
 import { clearBriefDrafts } from "@/components/dashboard/project/brief-autosave"
+import { clearStaffNoteDrafts } from "@/lib/review-note-draft"
 import TaskViewOverlay from "@/components/dashboard/task-view/task-view-overlay"
 import { ChatDock, ChatDockProvider } from "@/components/dashboard/chat/chat-dock"
 import { monthFolderHref } from "@/lib/folder-navigation"
@@ -138,6 +139,7 @@ function DashboardShellContent({
       // VQ-20: this user's unsent create-task forms go too (without a loaded user, every one of them).
       clearCreateTaskDrafts(user?.id)
       clearBriefDrafts(user?.id)
+      clearStaffNoteDrafts(user?.id)
       // The cached period lists carry admin-only totals: the next account must not see them.
       resetPayrollPeriodsCache()
       router.push("/login")

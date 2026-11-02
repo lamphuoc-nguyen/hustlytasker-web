@@ -1,14 +1,8 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { render, screen, within } from "@testing-library/react"
 
 import type { ShareContentVersion } from "@/lib/api"
-import { getGuestComments } from "@/lib/api"
-import { CommentsPanel } from "./guest-comments-panel"
-
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, getGuestComments: vi.fn() }
-})
+import { CommentsPanel, type GuestNote } from "./guest-comments-panel"
 
 const VIDEO = {
   id: "v1",
@@ -20,26 +14,44 @@ const VIDEO = {
   durationMs: 42_000,
   width: 1920,
   height: 1080,
-  commentCount: 0,
   readyAt: null,
 } as unknown as ShareContentVersion
 
 function renderPanel(version: ShareContentVersion, allowComments: boolean) {
-  vi.mocked(getGuestComments).mockResolvedValue({ code: 200, message: "OK", data: [] } as unknown as Awaited<
-    ReturnType<typeof getGuestComments>
-  >)
+  const note: GuestNote = {
+    key: "v1|root",
+    draft: null,
+    playheadMs: 0,
+    toleranceMs: 50,
+    playheadNow: () => 0,
+    change: () => {},
+    removeReply: () => {},
+    retarget: () => {},
+    discard: () => {},
+    close: () => {},
+    hold: () => {},
+    goTo: () => {},
+    addRange: () => {},
+    clearRange: () => {},
+    clearDrawing: () => {},
+  }
   render(
     <CommentsPanel
       slug="s"
       version={version}
       allowComments={allowComments}
       identity={null}
-      currentTimeMs={0}
-      onSeek={() => {}}
-      section={null}
-      drawing={null}
-      onExtrasPosted={() => {}}
-      onShowDrawing={() => {}}
+      threads={[]}
+      loaded
+      loadError={null}
+      note={note}
+      activeCommentId={null}
+      filter="all"
+      onFilterChange={() => {}}
+      onOpenNote={() => {}}
+      onReply={() => {}}
+      onCommentsChange={() => {}}
+      onSent={() => {}}
       withIdentity={() => {}}
       reidentify={() => {}}
       onForgetIdentity={() => {}}

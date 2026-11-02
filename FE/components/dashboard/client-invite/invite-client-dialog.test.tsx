@@ -22,8 +22,21 @@ vi.mock("@/lib/api", async (importOriginal) => {
   }
 })
 
+const permissions = vi.hoisted(() => ({ canEditContacts: true }))
 vi.mock("@/lib/hooks/use-active-workspace", () => ({
-  useActiveWorkspace: () => ({ workspaceId: "ws-1", workspaceRole: "OWNER" }),
+  useActiveWorkspace: () => ({ workspaceId: "ws-1", workspaceRole: "OWNER", access: null }),
+}))
+vi.mock("@/lib/access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access")>()),
+  canEdit: () => permissions.canEditContacts,
+}))
+vi.mock("@/components/dashboard/client-contacts/client-contacts-sheet", () => ({
+  ClientContactsSheet: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) =>
+    open ? (
+      <button type="button" onClick={() => onOpenChange(false)}>
+        Close contacts
+      </button>
+    ) : null,
 }))
 
 vi.mock("@/lib/hooks/use-client-tree", async (importOriginal) => {
@@ -81,6 +94,34 @@ const REVOKE_HELP =
 beforeEach(() => {
   vi.mocked(getClientContacts).mockReset().mockResolvedValue(ok([CONTACT]))
   vi.mocked(getClientInvites).mockReset().mockResolvedValue(ok([INVITE]))
+})
+
+describe("Invite client — no contacts yet", () => {
+  it("adds one right here, and comes back to the list with them in it", async () => {
+    permissions.canEditContacts = true
+    vi.mocked(getClientContacts).mockResolvedValueOnce(ok([]))
+    vi.mocked(getClientInvites).mockResolvedValue(ok([]))
+    render(<InviteClientDialog open onOpenChange={vi.fn()} taskId="t-1" clientId={7} />)
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add a contact" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Close contacts" }))
+
+    expect(await screen.findByText(CONTACT.name)).toBeVisible()
+  })
+
+  it("someone who can't edit contacts is told who can, and sent nowhere", async () => {
+    permissions.canEditContacts = false
+    vi.mocked(getClientContacts).mockResolvedValueOnce(ok([]))
+    vi.mocked(getClientInvites).mockResolvedValue(ok([]))
+    render(<InviteClientDialog open onOpenChange={vi.fn()} taskId="t-1" clientId={7} />)
+
+    expect(await screen.findByText(/Ask someone who can edit/)).toBeVisible()
+    expect(screen.queryByRole("link")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Add a contact" })).toBeNull()
+    permissions.canEditContacts = true
+  })
 })
 
 describe("Invite client — help tips", () => {

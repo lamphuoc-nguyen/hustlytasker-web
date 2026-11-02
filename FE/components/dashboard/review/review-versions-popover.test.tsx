@@ -84,7 +84,7 @@ describe("versionStatusText", () => {
 })
 
 describe("ReviewVersionsPopover", () => {
-  function open(versions: ReviewAssetVersionItem[]) {
+  function open(versions: ReviewAssetVersionItem[], draftVersionIds?: ReadonlySet<string>) {
     render(
       <ReviewVersionsPopover
         versions={versions}
@@ -92,6 +92,7 @@ describe("ReviewVersionsPopover", () => {
         value="v3"
         onChange={vi.fn()}
         uploaderName={() => null}
+        draftVersionIds={draftVersionIds}
       />
     )
     fireEvent.click(screen.getByRole("button", { name: /versions$/ }))
@@ -120,6 +121,14 @@ describe("ReviewVersionsPopover", () => {
     // A version that can't be opened yet stays readable: not dimmed.
     expect(within(rows[1]).getByRole("button")).toBeDisabled()
     expect(within(rows[1]).getByRole("button").className).not.toMatch(/opacity/)
+  })
+
+  it("says which versions hold a note that hasn't been sent, at 12 px", async () => {
+    const panel = await open([version("v1", 1), version("v3", 3)], new Set(["v1"]))
+
+    const rows = within(panel).getAllByRole("listitem")
+    expect(within(rows[0]).queryByText("Draft")).toBeNull()
+    expect(within(rows[1]).getByText("Draft")).toHaveClass("text-xs")
   })
 
   it("the trigger reads >= 4.5:1 in light and dark, resting and hovered — an older version included (CO-03)", () => {

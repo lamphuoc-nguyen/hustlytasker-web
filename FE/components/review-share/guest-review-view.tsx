@@ -6,38 +6,51 @@ import {
   Check,
   Clock,
   Columns2,
-  PenLine,
-  Scan,
   Download,
   Lock,
   MessageSquare,
+  PenLine,
+  UnfoldHorizontal,
   X,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { formatClockMs } from "@/lib/format-timecode"
 import { reopenNoticeText } from "@/lib/client-review-time"
+import { useBoxSize } from "@/lib/hooks/use-box-size"
 import { useNowAt } from "@/lib/hooks/use-now-at"
+import { useReviewSession } from "@/lib/hooks/use-review-session"
+import { useReviewShortcuts } from "@/lib/hooks/use-review-shortcuts"
+import { useReviewTransport } from "@/lib/hooks/use-review-transport"
+import { formatRangeLabel, formatTenths, frameMs, isPointRange, type TimeRange } from "@/lib/review-range"
 import {
-  COMPOSER_ID,
-  describeGuestError,
-  type PendingDrawing,
-  type Section,
-} from "@/components/review-share/guest-review-shared"
-import { CommentsPanel } from "@/components/review-share/guest-comments-panel"
+  anchorOf,
+  draftDrawingShown,
+  draftKey,
+  focusedDrawing,
+  frameTolerance,
+  markIn,
+  markOut,
+  noteTargetOf,
+  playWindowOn,
+  type DraftDrawing,
+  type DraftSection,
+  type NoteDraft,
+} from "@/lib/review-session"
+import { buildThreads, filterThreads, type ThreadStatusFilter } from "@/lib/review-threads"
+import { describeGuestError } from "@/components/review-share/guest-review-shared"
+import { CommentsPanel, authorLabel } from "@/components/review-share/guest-comments-panel"
 import {
   DecisionDialog,
-  EmailUpdatesStrip,
   IdentityDialog,
 } from "@/components/review-share/guest-review-dialogs"
-import { useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
-import {
-} from "@/lib/review-comment-attachments"
+import { qualityLevels, setQualityLevel, useSignedHlsPlayback } from "@/lib/hooks/use-signed-hls"
 import {
   ApiError,
   SHARE_EXPIRED,
   SHARE_PASSWORD_REQUIRED,
   SHARE_UNAVAILABLE,
+  getGuestComments,
   getGuestDownloadUrl,
   getGuestImageViewUrl,
   getGuestPlaybackTicket,
@@ -58,27 +71,34 @@ import type {
   StoredGuestIdentity,
 } from "@/lib/api"
 import { Button } from "@/components/ui/button"
-import {
-} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { GuestCenteredSpinner, GuestFrame, GuestMessageCard } from "@/components/review-share/guest-frame"
+import { aspectOf, fitOne } from "@/components/dashboard/review/compare-layout"
 import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
 import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
-import ToolButton from "@/components/dashboard/review/tool-button"
+import ReviewPlayerBar, {
+  PlayerTool,
+  REVIEW_SHORTCUTS,
+  type TimelineMarker,
+} from "@/components/dashboard/review/review-player-bar"
 import {
   DRAWING_COLORS,
   DRAWING_STROKE_WIDTH,
   addShape,
   redoShape,
   undoShape,
-  type DrawingShape,
   type DrawingTool,
 } from "@/lib/review-drawing"
 
 /** The link itself stopped working mid-session (e.g. the team uploaded a new cut, which revokes it). */
 const LINK_LOST_CODES = new Set([SHARE_UNAVAILABLE, SHARE_EXPIRED, SHARE_PASSWORD_REQUIRED])
+
+/** The black box a version plays in. */
+const STAGE = "flex items-center justify-center overflow-hidden rounded-2xl bg-black"
+/** The keys of a link with comments off: nothing that would write. */
+const WATCHING_SHORTCUTS = REVIEW_SHORTCUTS.filter((shortcut) => !shortcut.writing)
 
 // Backend messages are Vietnamese; this page is client-facing, so map every code it can hit.
 
@@ -119,7 +139,7 @@ export default function GuestReviewView({ slug }: { slug: string }) {
   const [brand, setBrand] = useState<ShareContentBrand | null>(null)
 
   return (
-    <GuestFrame brand={brand}>
+    <GuestFrame brand={brand} fill={current?.status === "OK"}>
       {!current ? (
         <GuestCenteredSpinner />
       ) : current.status === "OK" ? (
@@ -210,6 +230,12 @@ interface IdentityRequest {
   resume: () => Promise<void>
 }
 
+/** A version's comments, with the version they were read for: a slow answer can never sit under another cut. */
+interface CommentsRead {
+  versionId: string | null
+  list: ReviewCommentResponse[]
+}
+
 function ReviewBoard({
   slug,
   onLinkLost,
@@ -225,13 +251,13 @@ function ReviewBoard({
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null)
   const [commentsToken, setCommentsToken] = useState(0)
+  const [commentsRead, setCommentsRead] = useState<CommentsRead>({ versionId: null, list: [] })
+  const [commentsError, setCommentsError] = useState<{ versionId: string; message: string } | null>(null)
 
   // Only rendered after the gate fetch resolved on the client, so reading storage here can't mismatch SSR.
   const [identity, setIdentity] = useState<StoredGuestIdentity | null>(() => readGuestIdentity(slug))
   const [identityRequest, setIdentityRequest] = useState<IdentityRequest | null>(null)
   const [decisionOpen, setDecisionOpen] = useState<GuestDecision | null>(null)
-  // A decision can start an email-update subscription, so the email strip re-reads after one.
-  const [notificationsToken, setNotificationsToken] = useState(0)
   // T2 (spec v2 §7.2) — when the client's comments reach the team by themselves: the board's value on load, then the
   // time each new comment restarted. Null when T2 is off, nothing is waiting, or they already decided.
   const [reopensAt, setReopensAt] = useState<string | null>(null)
@@ -239,16 +265,17 @@ function ReviewBoard({
   const reopenNow = useNowAt(reopensAt)
   const reopenText = reopenNoticeText(reopensAt, reopenNow)
 
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const [currentTimeMs, setCurrentTimeMs] = useState(0)
-  const [section, setSection] = useState<Section | null>(null)
-  const [drawing, setDrawing] = useState<PendingDrawing | null>(null)
+  const stageColumnRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
+  const threadListRef = useRef<HTMLDivElement>(null)
   const [drawColor, setDrawColor] = useState<string>(DRAWING_COLORS[0])
   const [drawTool, setDrawTool] = useState<DrawingTool>("pen")
-  // A posted comment's drawing being looked at.
-  const [shownDrawing, setShownDrawing] = useState<{ commentId: string; shapes: DrawingShape[] } | null>(null)
   const [compareOn, setCompareOn] = useState(false)
   const [compareVersionId, setCompareVersionId] = useState<string | null>(null)
+  // The open comment and everything being written (lib/review-session.ts), the drafts kept in this browser per link.
+  const session = useReviewSession(`guest:${slug}`)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [commentFilter, setCommentFilter] = useState<ThreadStatusFilter>("all")
 
   /** Returns true when the error meant the link itself is gone — the gate takes over. */
   const handleLinkLost = useCallback(
@@ -291,34 +318,225 @@ function ReviewBoard({
     versions.find((v) => v.id === asset?.currentVersionId) ??
     versions[0] ??
     null
+  const versionId = version?.id ?? null
+  const ready = version?.pipelineStatus === "READY"
+  const isVideo = version?.mediaKind === "VIDEO"
 
-  // Another cut on screen: a half-made section or drawing belonged to the previous one (adjusted during render).
-  const versionKey = version?.id ?? null
-  const [toolsVersion, setToolsVersion] = useState(versionKey)
-  if (toolsVersion !== versionKey) {
-    setToolsVersion(versionKey)
-    setSection(null)
-    setDrawing(null)
-    setShownDrawing(null)
+  useEffect(() => {
+    if (!versionId) return
+    let cancelled = false
+    getGuestComments(slug, versionId)
+      .then(({ data }) => {
+        if (!cancelled) setCommentsRead({ versionId, list: data })
+      })
+      .catch((err) => {
+        if (cancelled || handleLinkLost(err)) return
+        setCommentsError({ versionId, message: describeGuestError(err, "Couldn't load comments.") })
+      })
+    return () => {
+      cancelled = true
+    }
+    // commentsToken: read again after a decision, whose note is saved as a comment.
+  }, [slug, versionId, commentsToken, handleLinkLost])
+
+  const comments = commentsRead.versionId === versionId ? commentsRead.list : null
+  const threads = useMemo(() => buildThreads(comments ?? []), [comments])
+
+  const playWindow = playWindowOn(session.state, versionId)
+  const {
+    videoRef,
+    attachVideo,
+    streamKey,
+    playing,
+    currentTime,
+    duration,
+    speed,
+    setSpeed,
+    doubleSpeed,
+    volume,
+    setVolume,
+    muted,
+    toggleMute,
+    fullscreen,
+    toggleFullscreen,
+    seekTo,
+    userSeek,
+    scrubTo,
+    pause,
+    togglePlay: togglePlayback,
+    skip,
+    getResumeAt,
+  } = useReviewTransport(versionId && ready && isVideo ? versionId : null, {
+    playWindow,
+    onLeaveWindow: session.closeWindow,
+  })
+
+  const loadTicket = useCallback(async () => {
+    if (!versionId) throw new Error("This version isn't ready yet.")
+    try {
+      return (await getGuestPlaybackTicket(slug, versionId)).data
+    } catch (err) {
+      if (handleLinkLost(err)) throw new Error("This link isn't available anymore.")
+      throw new Error(describeGuestError(err, "Couldn't load the video."))
+    }
+  }, [slug, versionId, handleLinkLost])
+  const playbackError = useSignedHlsPlayback(videoRef, streamKey, loadTicket, getResumeAt)
+
+  const playheadMs = Math.round(currentTime * 1000)
+  /** The exact moment, for a write: the rendered clock only refreshes a few times a second. */
+  const playheadNow = () => Math.round((videoRef.current?.currentTime ?? currentTime) * 1000)
+  const frameDurationMs = frameMs(version?.fpsNumerator, version?.fpsDenominator)
+  const toleranceMs = frameTolerance(frameDurationMs)
+
+  // The comment box is always there. "Writing" is a note having the screen: its handles on the timeline, its drawing.
+  const rootKey = versionId ? draftKey(versionId) : null
+  const rootDraft = rootKey ? (session.state.drafts[rootKey] ?? null) : null
+  const composerKey = session.state.composer ?? rootKey
+  const composerDraft = composerKey ? (session.state.drafts[composerKey] ?? null) : null
+  const writing = session.composerDraft !== null && session.composerDraft.parentId === null
+  const section = writing || rootDraft?.section?.endMs === null ? (rootDraft?.section ?? null) : null
+  const drawing = writing ? (rootDraft?.drawing ?? null) : null
+  const canWrite = !!content?.allowComments
+  const activeCommentId = session.state.focus?.commentId ?? null
+
+  function changeNote(change: Partial<NoteDraft>) {
+    if (composerKey) session.updateDraft(composerKey, change, playheadNow())
+  }
+  function changeRootNote(change: Partial<NoteDraft>) {
+    if (rootKey) session.updateDraft(rootKey, change, playheadNow())
+  }
+  const setSection = (next: DraftSection | null) => changeRootNote({ section: next })
+  const setDrawing = (next: DraftDrawing | null) => changeRootNote({ drawing: next })
+
+  function togglePlay() {
+    // Playing puts the pen down — the strokes stay with their frame and still go out with the next comment.
+    if (videoRef.current?.paused && drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
+    togglePlayback()
   }
 
-  const playheadMs = () => Math.round((videoRef.current?.currentTime ?? 0) * 1000)
+  /** A note takes the moment: the video stops, and sending plays on if this is what stopped it. */
+  function stopForNote() {
+    const video = videoRef.current
+    const wasPlaying = !!video && !video.paused
+    pause()
+    return wasPlaying
+  }
 
-  function seek(ms: number) {
-    if (videoRef.current) videoRef.current.currentTime = ms / 1000
+  function startComment() {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    if (versionId) session.openComposer(versionId, null, stopForNote())
+    requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
+  function startReply(commentId: string) {
+    if (versionId) session.openComposer(versionId, commentId, stopForNote())
+    requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
+  // The note keeps everything; the screen goes back to watching.
+  function closeComposer() {
+    session.closeComposer()
+    composerRef.current?.blur()
+  }
+
+  /** Throws the note away, with a way back. */
+  function discardNote() {
+    if (!composerKey || !composerDraft) return
+    const key = composerKey
+    const discarded = composerDraft
+    session.removeDraft(key)
+    toast.add({
+      type: "success",
+      title: "Note discarded",
+      actionProps: { children: "Undo", onClick: () => session.restoreDraft(key, discarded) },
+    })
+  }
+
+  /** Opening a comment, from wherever: stop, its moment, its drawing. Never plays on by itself. */
+  function openNote(comment: ReviewCommentResponse) {
+    const target = noteTargetOf(comment)
+    pause()
+    if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
+    session.openNote(target)
+    if (filterThreads([{ root: comment, replies: [] }], { status: commentFilter }).length === 0) setCommentFilter("all")
+    const at = target.frameMs ?? target.atMs
+    if (at !== null) seekTo(at / 1000)
+  }
+
+  /** A comment's avatar on the timeline opens it, and brings its card into view. */
+  function pickMarker(marker: TimelineMarker) {
+    const root = comments?.find((c) => c.id === marker.id)
+    if (!root) return
+    openNote(root)
+    requestAnimationFrame(() =>
+      threadListRef.current
+        ?.querySelector(`[data-thread-id="${marker.id}"]`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    )
+  }
+
+  function selectVersion(id: string | null) {
+    session.closeComposer()
+    setSelectedVersionId(id)
   }
 
   /** Section → in-point at the playhead; press again at the out-point; a third press clears it. */
   function toggleSection() {
-    const now = playheadMs()
+    const now = playheadNow()
     if (!section) {
       setSection({ startMs: now, endMs: null })
     } else if (section.endMs === null) {
       if (now === section.startMs) return
+      pause()
       setSection({ startMs: Math.min(now, section.startMs), endMs: Math.max(now, section.startMs) })
+      startComment()
     } else {
       setSection(null)
     }
+  }
+
+  /** The composer's Range chip: a 5-second range from the playhead, its two handles ready to drag. */
+  function addRangeAtPlayhead() {
+    const endMs = duration > 0 ? Math.round(duration * 1000) : playheadMs + 5000
+    const startMs = Math.max(0, Math.min(playheadMs, endMs - 5000))
+    setSection({ startMs, endMs: Math.min(startMs + 5000, endMs) })
+  }
+
+  /** A note being written takes the moment; none yet, this starts one. */
+  function holdForRange() {
+    if (!writing) startComment()
+    else if (stopForNote()) changeNote({ autoPaused: true })
+  }
+
+  /** The range dragged or nudged on the timeline: the note's range, with the frame it landed on in view. */
+  function changeRange(next: TimeRange, previewMs: number) {
+    setSection(isPointRange(next) ? null : { startMs: next.startMs, endMs: next.endMs })
+    holdForRange()
+    scrubTo(previewMs / 1000)
+  }
+
+  /** I: the range starts at the playhead. Once its end is known too, the note is ready to be written. */
+  function markRangeStart() {
+    const next = markIn(rootDraft?.section ?? null, playheadNow())
+    setSection(next)
+    if (next.endMs !== null) holdForRange()
+  }
+
+  /** O: the range ends at the playhead. */
+  function markRangeEnd() {
+    setSection(markOut(rootDraft?.section ?? null, playheadNow()))
+    holdForRange()
+  }
+
+  /** Shift+I / Shift+O: an end of the range being marked, else of the one playing. */
+  function goToRange(end: "startMs" | "endMs") {
+    const range = section?.endMs != null ? { startMs: section.startMs, endMs: section.endMs } : playWindow
+    if (range) userSeek(range[end] / 1000)
+  }
+
+  function stepFrames(frames: number) {
+    pause()
+    skip((frames * frameDurationMs) / 1000)
   }
 
   /** Draw → pen down on the paused frame; press again when done. A kept drawing reopens on its own frame. */
@@ -327,17 +545,68 @@ function ReviewBoard({
       setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
       return
     }
-    videoRef.current?.pause()
-    setShownDrawing(null)
-    if (drawing) {
-      seek(drawing.atMs)
-      setDrawing({ ...drawing, editing: true })
+    startComment()
+    const kept = rootDraft?.drawing ?? null
+    if (kept) {
+      seekTo(kept.atMs / 1000)
+      setDrawing({ ...kept, base: kept.shapes, redo: [], editing: true })
     } else {
-      setDrawing({ atMs: playheadMs(), shapes: [], redo: [], editing: true })
+      setDrawing({ atMs: playheadNow(), shapes: [], redo: [], base: [], editing: true })
     }
   }
 
-  /** Runs `action` with a guest identity, asking for name + email first if this browser has none. */
+  /** Cancel throws away this round of drawing: back to what was kept before (nothing, for a new drawing). */
+  function cancelDrawing() {
+    if (!drawing) return
+    setDrawing(drawing.base.length > 0 ? { ...drawing, shapes: drawing.base, redo: [], editing: false } : null)
+  }
+
+  // Frame.io's keys where a browser can do the same. J stays 5 seconds back: video doesn't play backwards reliably here.
+  const openNoteHere = session.state.focus?.versionId === versionId ? session.state.focus : null
+  useReviewShortcuts({
+    keys: streamKey
+      ? {
+          " ": togglePlay,
+          k: togglePlay,
+          l: () => (videoRef.current?.paused ? togglePlay() : doubleSpeed()),
+          j: () => skip(-5),
+          arrowleft: () => stepFrames(-1),
+          arrowright: () => stepFrames(1),
+          "shift+arrowleft": () => stepFrames(-10),
+          "shift+arrowright": () => stepFrames(10),
+          "shift+i": () => goToRange("startMs"),
+          "shift+o": () => goToRange("endMs"),
+          m: toggleMute,
+          f: () => toggleFullscreen(stageColumnRef.current),
+          "0": () => userSeek(0),
+          "?": () => setShortcutsOpen(true),
+          ...(canWrite && {
+            c: startComment,
+            d: toggleDraw,
+            p: toggleDraw,
+            s: toggleSection,
+            i: markRangeStart,
+            o: markRangeEnd,
+            ...(openNoteHere && { "shift+r": () => startReply(openNoteHere.commentId) }),
+            ...(drawing?.editing && {
+              "mod+z": () => setDrawing({ ...drawing, ...undoShape(drawing) }),
+              "mod+shift+z": () => setDrawing({ ...drawing, ...redoShape(drawing) }),
+            }),
+          }),
+        }
+      : {},
+    // One step back at a time: the pen, the note, the range playing, the open comment.
+    onEscape: () => {
+      if (drawing?.editing) cancelDrawing()
+      else if (session.state.composer) closeComposer()
+      else if (playWindow) session.closeWindow()
+      else if (session.state.focus) session.clearFocus()
+      else return false
+      return true
+    },
+  })
+
+  /** Runs `action` with a guest identity, asking for a name first if this browser has none. */
   function withIdentity(reason: string, action: () => Promise<void>) {
     if (identity) {
       void action()
@@ -384,19 +653,88 @@ function ReviewBoard({
     )
   }
 
-  const ready = version.pipelineStatus === "READY"
   const stateCopy = REVIEW_STATE_COPY[version.reviewState]
   // "After approval" is decided per version; the other rules are the same for every cut on the link.
-  const downloadableNow = content.downloadRule !== "AFTER_APPROVAL" || version.reviewState === "APPROVED"
+  const downloadableNow = version.canDownload ?? (content.downloadRule !== "AFTER_APPROVAL" || version.reviewState === "APPROVED")
   // Compare needs a second playable cut — only a link that shows every version has one.
   const compareVersions = versions.filter(
     (v) => v.id !== version.id && v.pipelineStatus === "READY" && v.mediaKind === "VIDEO"
   )
   const compareId =
     compareVersions.find((v) => v.id === compareVersionId)?.id ?? compareVersions[0]?.id ?? null
+  const comparing = compareOn && compareVersions.length > 0
+
+  // What's on the picture is read from the note and the playhead, never switched on and off. A new note starts clean, so
+  // an open comment's drawing steps aside for it.
+  const focusShapes = writing
+    ? null
+    : focusedDrawing(session.state.focus, { versionId, playheadMs, frameMs: toleranceMs, paused: !playing })
+  const overlayShapes = draftDrawingShown(drawing, { playheadMs, toleranceMs, paused: !playing })
+    ? drawing!.shapes
+    : focusShapes
+
+  const markers: TimelineMarker[] = isVideo
+    ? filterThreads(threads, { status: commentFilter })
+        .filter(({ root }) => root.timecodeMs !== null)
+        .map(({ root }) => {
+          const name = authorLabel(root)
+          return {
+            id: root.id,
+            atMs: root.timecodeMs as number,
+            durationMs: root.durationMs ?? null,
+            title: `${name}: ${root.body ?? (root.attachments.length > 0 ? "Image" : "Drawing")}`,
+            authorName: name,
+            avatarUrl: null,
+            resolved: root.resolvedAt !== null,
+            client: root.guestName !== null || !!root.mine,
+          }
+        })
+    : []
+
+  // The timeline's two handles: the range being marked, or both at the note's moment while one is being written.
+  const composerAtMs = composerDraft ? anchorOf(composerDraft, playheadMs) : playheadMs
+  const barRange: TimeRange | null = section
+    ? section.endMs !== null
+      ? { startMs: section.startMs, endMs: section.endMs }
+      : { startMs: Math.min(section.startMs, playheadMs), endMs: Math.max(section.startMs, playheadMs) }
+    : writing
+      ? { startMs: composerAtMs, endMs: composerAtMs }
+      : null
+
+  const toolButtons = canWrite ? (
+    <>
+      <PlayerTool
+        icon={UnfoldHorizontal}
+        label={
+          !section
+            ? "Section"
+            : section.endMs === null
+              ? `From ${formatTenths(section.startMs)}`
+              : formatRangeLabel({ startMs: section.startMs, endMs: section.endMs })
+        }
+        active={!!section}
+        title={
+          !section
+            ? "Mark the start of a range at the playhead (S)"
+            : section.endMs === null
+              ? "Play or seek to the end, then press again"
+              : "Clear the range"
+        }
+        onClick={toggleSection}
+      />
+      <PlayerTool icon={MessageSquare} label="Comment" active={writing} title="Comment at the playhead (C)" onClick={startComment} />
+      <PlayerTool
+        icon={PenLine}
+        label={drawing?.editing ? "Done" : drawing && drawing.shapes.length > 0 ? "Edit drawing" : "Draw"}
+        active={!!drawing?.editing}
+        title="Draw on the frame (D)"
+        onClick={toggleDraw}
+      />
+    </>
+  ) : undefined
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4">
+    <div className="flex w-full flex-1 flex-col gap-4 lg:min-h-0">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           {asset.projectName && <p className="truncate text-xs text-muted-foreground">{asset.projectName}</p>}
@@ -407,7 +745,7 @@ function ReviewBoard({
             {content.showAllVersions && versions.length > 1 ? (
               <select
                 value={version.id}
-                onChange={(e) => setSelectedVersionId(e.target.value)}
+                onChange={(e) => selectVersion(e.target.value)}
                 aria-label="Version"
                 className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               >
@@ -467,27 +805,16 @@ function ReviewBoard({
 
       {reopenText && <ReopenNotice text={reopenText} />}
 
-      {/* A personal link's contact hears through the channels the agency set up for them, not this email-code strip. */}
-      {identity && !identity.invited && identity.email && (
-        <EmailUpdatesStrip
-          key={`${asset.id}:${identity.token}:${notificationsToken}`}
-          slug={slug}
-          assetId={asset.id}
-          identity={identity}
-          onLinkLost={handleLinkLost}
-        />
-      )}
-
-      <div className="flex flex-1 flex-col gap-4 lg:min-h-[560px] lg:flex-row">
+      <div className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row">
         {content.assets.length > 1 && (
-          <nav aria-label="Items in this review" className="flex shrink-0 flex-col gap-1 lg:w-56">
+          <nav aria-label="Items in this review" className="flex shrink-0 flex-col gap-1 lg:w-56 lg:overflow-y-auto">
             {content.assets.map((a) => (
               <button
                 key={a.id}
                 type="button"
                 onClick={() => {
                   setSelectedAssetId(a.id)
-                  setSelectedVersionId(null)
+                  selectVersion(null)
                 }}
                 className={cn(
                   "truncate rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted",
@@ -500,29 +827,32 @@ function ReviewBoard({
           </nav>
         )}
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <div className={compareOn && compareVersions.length > 0 ? "grid flex-1 grid-cols-2 gap-2" : "flex flex-1"}>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              {compareOn && compareVersions.length > 0 && (
-                <span className="text-xs font-medium text-muted-foreground">V{version.versionNumber ?? "?"}</span>
-              )}
+        <div
+          ref={stageColumnRef}
+          className={cn("flex min-w-0 flex-1 flex-col gap-3 lg:min-h-0", fullscreen && "h-dvh gap-0 bg-black")}
+        >
+          <div
+            className={cn(
+              fullscreen && "min-h-0",
+              comparing ? "grid flex-1 grid-cols-2 gap-2 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]" : "flex flex-1 lg:min-h-0"
+            )}
+          >
+            <div className={cn("flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0", fullscreen && "min-h-0")}>
+              {comparing && <span className="text-xs font-medium text-muted-foreground">V{version.versionNumber ?? "?"}</span>}
               <MediaStage
                 key={version.id}
                 slug={slug}
                 version={version}
-                videoRef={videoRef}
-                onTimeUpdate={setCurrentTimeMs}
-                onPlay={() => {
-                  // Playing on finishes the drawing (kept for the comment) and hides a posted one.
-                  if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
-                  setShownDrawing(null)
-                }}
+                attachVideo={attachVideo}
+                playbackError={playbackError}
+                fill={fullscreen}
+                onTogglePlay={togglePlay}
                 onLinkLost={handleLinkLost}
               >
-                {(drawing?.editing || shownDrawing) && (
+                {overlayShapes && (
                   <DrawingOverlay
                     videoRef={videoRef}
-                    shapes={drawing?.editing ? drawing.shapes : (shownDrawing?.shapes ?? [])}
+                    shapes={overlayShapes}
                     editable={!!drawing?.editing}
                     tool={drawTool}
                     color={drawColor}
@@ -530,9 +860,30 @@ function ReviewBoard({
                     onShapeAdd={(shape) => drawing && setDrawing({ ...drawing, ...addShape(drawing, shape) })}
                   />
                 )}
+                {drawing?.editing && (
+                  <DrawingToolbar
+                    className="absolute top-3 left-1/2 z-10 max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap justify-center rounded-2xl bg-background/95 px-2.5 py-1.5 shadow-lg backdrop-blur"
+                    tool={drawTool}
+                    onToolChange={setDrawTool}
+                    color={drawColor}
+                    onColorChange={setDrawColor}
+                    canUndo={drawing.shapes.length > 0}
+                    canRedo={drawing.redo.length > 0}
+                    onUndo={() => setDrawing({ ...drawing, ...undoShape(drawing) })}
+                    onRedo={() => setDrawing({ ...drawing, ...redoShape(drawing) })}
+                  >
+                    <span className="text-xs text-muted-foreground">{formatClockMs(drawing.atMs)}</span>
+                    <Button size="xs" variant="ghost" onClick={cancelDrawing}>
+                      Cancel
+                    </Button>
+                    <Button size="xs" onClick={toggleDraw}>
+                      Done
+                    </Button>
+                  </DrawingToolbar>
+                )}
               </MediaStage>
             </div>
-            {compareOn && compareVersions.length > 0 && (
+            {comparing && (
               <CompareStage
                 key={version.id}
                 slug={slug}
@@ -545,100 +896,112 @@ function ReviewBoard({
             )}
           </div>
 
-          {version.mediaKind === "VIDEO" && ready && (
-            <div className="flex flex-wrap items-center gap-2">
-              <ToolButton
-                icon={MessageSquare}
-                label="Comment"
-                disabled={!content.allowComments}
-                onClick={() => document.getElementById(COMPOSER_ID)?.focus()}
+          {isVideo && ready && (
+            <div className={cn("shrink-0 rounded-2xl border border-border bg-card", fullscreen && "rounded-none border-0")}>
+              <ReviewPlayerBar
+                duration={duration}
+                currentTime={currentTime}
+                playing={playing}
+                muted={muted}
+                volume={volume}
+                speed={speed}
+                fullscreen={fullscreen}
+                markers={markers}
+                section={section}
+                activeMarkerId={activeCommentId}
+                range={barRange}
+                playWindow={playWindow}
+                onToggleLoop={session.toggleLoop}
+                onCloseWindow={session.closeWindow}
+                frameDurationMs={frameDurationMs}
+                fps={
+                  version.fpsNumerator && version.fpsDenominator
+                    ? { numerator: version.fpsNumerator, denominator: version.fpsDenominator }
+                    : null
+                }
+                onRangeChange={canWrite ? changeRange : undefined}
+                tools={toolButtons}
+                extra={
+                  compareVersions.length > 0 ? (
+                    <PlayerTool
+                      icon={Columns2}
+                      label="Compare"
+                      active={compareOn}
+                      title="Play this version next to an earlier one"
+                      onClick={() => setCompareOn(!compareOn)}
+                    />
+                  ) : undefined
+                }
+                shortcuts={canWrite ? undefined : WATCHING_SHORTCUTS}
+                shortcutsOpen={shortcutsOpen}
+                onShortcutsOpenChange={setShortcutsOpen}
+                quality={{
+                  read: () => qualityLevels(videoRef.current),
+                  select: (index) => setQualityLevel(videoRef.current, index),
+                }}
+                onSeek={userSeek}
+                onScrub={scrubTo}
+                onTogglePlay={togglePlay}
+                onRestart={() => userSeek(0)}
+                onToggleMute={toggleMute}
+                onVolume={setVolume}
+                onSpeed={setSpeed}
+                onToggleFullscreen={() => toggleFullscreen(stageColumnRef.current)}
+                onMarker={pickMarker}
               />
-              {content.allowComments && (
-                <>
-                  <ToolButton
-                    icon={Scan}
-                    label={
-                      !section
-                        ? "Section"
-                        : section.endMs === null
-                          ? `From ${formatClockMs(section.startMs)} — set end`
-                          : `${formatClockMs(section.startMs)} – ${formatClockMs(section.endMs)}`
-                    }
-                    active={!!section}
-                    title={
-                      !section
-                        ? "Comment on a stretch of the video: mark where it starts"
-                        : section.endMs === null
-                          ? "Play or seek to where it ends, then press again"
-                          : "Clear the section"
-                    }
-                    onClick={toggleSection}
-                  />
-                  <ToolButton
-                    icon={PenLine}
-                    label={drawing?.editing ? "Done drawing" : drawing ? "Edit drawing" : "Draw"}
-                    active={!!drawing?.editing}
-                    title="Draw on the paused frame — it's saved with your next comment"
-                    onClick={toggleDraw}
-                  />
-                </>
-              )}
-              {compareVersions.length > 0 && (
-                <ToolButton
-                  icon={Columns2}
-                  label="Compare"
-                  active={compareOn}
-                  title="Play this version next to an earlier one"
-                  onClick={() => setCompareOn(!compareOn)}
-                />
-              )}
-              {drawing?.editing && (
-                <DrawingToolbar
-                  className="ml-1 flex-wrap"
-                  tool={drawTool}
-                  onToolChange={setDrawTool}
-                  color={drawColor}
-                  onColorChange={setDrawColor}
-                  canUndo={drawing.shapes.length > 0}
-                  canRedo={drawing.redo.length > 0}
-                  onUndo={() => setDrawing({ ...drawing, ...undoShape(drawing) })}
-                  onRedo={() => setDrawing({ ...drawing, ...redoShape(drawing) })}
-                >
-                  <Button variant="ghost" size="sm" onClick={() => setDrawing(null)}>
-                    Discard
-                  </Button>
-                </DrawingToolbar>
-              )}
             </div>
           )}
         </div>
 
         <CommentsPanel
-          key={`${version.id}:${commentsToken}`}
+          key={version.id}
           slug={slug}
           version={version}
           allowComments={content.allowComments}
           identity={identity}
-          currentTimeMs={currentTimeMs}
-          onSeek={seek}
-          section={section}
-          drawing={drawing}
-          onExtrasPosted={() => {
-            setSection(null)
-            setDrawing(null)
+          threads={threads}
+          loaded={comments !== null}
+          loadError={commentsError?.versionId === versionId ? commentsError.message : null}
+          threadListRef={threadListRef}
+          composerRef={composerRef}
+          note={{
+            key: composerKey,
+            draft: composerDraft,
+            playheadMs,
+            toleranceMs,
+            playheadNow,
+            change: changeNote,
+            removeReply: (commentId) => session.removeDraft(draftKey(version.id, commentId)),
+            retarget: () => composerKey && session.retarget(composerKey, playheadNow()),
+            discard: discardNote,
+            close: closeComposer,
+            hold: () => session.holdComposer(version.id, stopForNote()),
+            goTo: (ms) => userSeek(ms / 1000),
+            addRange: addRangeAtPlayhead,
+            clearRange: () => setSection(null),
+            clearDrawing: () => setDrawing(null),
           }}
-          onShowDrawing={(commentId, atMs, shapes) => {
-            videoRef.current?.pause()
-            if (atMs !== null) seek(atMs)
-            // Same as pressing "Done drawing": an empty drawing is dropped, a real one is kept for the comment.
-            setDrawing((d) => (d?.editing ? (d.shapes.length > 0 ? { ...d, editing: false } : null) : d))
-            setShownDrawing({ commentId, shapes })
+          activeCommentId={activeCommentId}
+          filter={commentFilter}
+          onFilterChange={setCommentFilter}
+          onOpenNote={openNote}
+          onReply={startReply}
+          onCommentsChange={(change) =>
+            setCommentsRead((read) => (read.versionId === version.id ? { ...read, list: change(read.list) } : read))
+          }
+          onSent={(key, comment, autoPaused) => {
+            session.removeDraft(key)
+            const root = comment.parentId ? comments?.find((c) => c.id === comment.parentId) : comment
+            if (root) session.openNote(noteTargetOf(root), true)
+            if (autoPaused) void videoRef.current?.play()
           }}
           withIdentity={withIdentity}
           reidentify={reidentify}
           onForgetIdentity={() => {
             storeGuestIdentity(slug, null)
             setIdentity(null)
+            // The next person at this browser mustn't find what the last one was writing.
+            session.clearDrafts()
           }}
           onCommentPosted={(comment: ReviewCommentResponse) => {
             // A client's comment on the cut they were sent restarts the T2 wait; other comments leave it as it was.
@@ -677,7 +1040,6 @@ function ReviewBoard({
             setContentToken((t) => t + 1)
             // A decision note is saved as a comment.
             setCommentsToken((t) => t + 1)
-            setNotificationsToken((t) => t + 1)
           }}
           onLinkLost={handleLinkLost}
         />
@@ -706,34 +1068,27 @@ function ReopenNotice({ text }: { text: string }) {
 function MediaStage({
   slug,
   version,
-  videoRef,
-  onTimeUpdate,
-  onPlay,
+  attachVideo,
+  playbackError,
+  fill,
+  onTogglePlay,
   onLinkLost,
   children,
 }: {
   slug: string
   version: ShareContentVersion
-  videoRef: React.RefObject<HTMLVideoElement | null>
-  onTimeUpdate: (ms: number) => void
-  onPlay?: () => void
+  attachVideo: (element: HTMLVideoElement | null) => void
+  playbackError: string | null
+  /** Full screen: the stage takes all the room there is. */
+  fill: boolean
+  onTogglePlay: () => void
   onLinkLost: (err: unknown) => boolean
-  /** Drawn over the picture (a drawing overlay). */
+  /** Drawn over the picture (a drawing overlay, its toolbar). */
   children?: React.ReactNode
 }) {
   const ready = version.pipelineStatus === "READY"
   const isVideo = version.mediaKind === "VIDEO"
   const versionId = version.id
-
-  const loadTicket = useCallback(async () => {
-    try {
-      return (await getGuestPlaybackTicket(slug, versionId)).data
-    } catch (err) {
-      if (onLinkLost(err)) throw new Error("This link isn't available anymore.")
-      throw new Error(describeGuestError(err, "Couldn't load the video."))
-    }
-  }, [slug, versionId, onLinkLost])
-  const playbackError = useSignedHlsPlayback(videoRef, ready && isVideo ? versionId : null, loadTicket)
 
   const [image, setImage] = useState<{ url: string } | { error: string } | null>(null)
   useEffect(() => {
@@ -752,7 +1107,7 @@ function MediaStage({
     }
   }, [slug, versionId, ready, isVideo, onLinkLost])
 
-  const frame = "flex flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black min-h-[320px]"
+  const frame = cn(STAGE, "min-h-[320px] flex-1 lg:min-h-0")
 
   if (!ready) {
     return (
@@ -774,21 +1129,9 @@ function MediaStage({
 
   if (isVideo) {
     return (
-      <div className={cn(frame, "relative")}>
-        {playbackError ? (
-          <p className="px-6 text-center text-sm text-white/80">{playbackError}</p>
-        ) : (
-          <video
-            ref={videoRef}
-            controls
-            playsInline
-            className="max-h-full max-w-full"
-            onPlay={onPlay}
-            onTimeUpdate={(e) => onTimeUpdate(Math.round(e.currentTarget.currentTime * 1000))}
-          />
-        )}
-        {!playbackError && children}
-      </div>
+      <VideoStage version={version} attachVideo={attachVideo} error={playbackError} fill={fill} onTogglePlay={onTogglePlay}>
+        {children}
+      </VideoStage>
     )
   }
 
@@ -802,6 +1145,66 @@ function MediaStage({
       ) : (
         <Spinner className="size-6 text-white/70" />
       )}
+    </div>
+  )
+}
+
+/**
+ * The video in the room it has: the picture is sized for the box it sits in, never for its own pixels, so a portrait cut
+ * can't grow past the window and push the controls and the comment box out of reach. From `lg` up that box is whatever
+ * the page leaves; below it, the box takes the picture's shape, up to 60% of the screen. The drawing overlay measures
+ * the <video>, and this keeps that element exactly the size of the picture.
+ */
+function VideoStage({
+  version,
+  attachVideo,
+  error,
+  fill,
+  onTogglePlay,
+  children,
+}: {
+  version: ShareContentVersion
+  attachVideo: (element: HTMLVideoElement | null) => void
+  error: string | null
+  fill: boolean
+  onTogglePlay: () => void
+  children?: React.ReactNode
+}) {
+  const stageRef = useRef<HTMLDivElement>(null)
+  const stage = useBoxSize(stageRef)
+  // The decoded picture, once there is one. It knows about a phone's rotation, which the stored size doesn't.
+  const [picture, setPicture] = useState<{ width: number; height: number } | null>(null)
+  const aspect = aspectOf(picture?.width ?? version.width, picture?.height ?? version.height)
+  const fit = fitOne(stage.width, stage.height, aspect)
+
+  return (
+    <div
+      ref={stageRef}
+      data-testid="video-stage"
+      className={cn(
+        STAGE,
+        "relative",
+        fill
+          ? "min-h-0 flex-1 rounded-none"
+          : "aspect-(--media-aspect) max-h-[60dvh] w-full lg:aspect-auto lg:max-h-none lg:min-h-0 lg:flex-1"
+      )}
+      style={{ "--media-aspect": aspect } as React.CSSProperties}
+    >
+      {error ? (
+        <p className="px-6 text-center text-sm text-white/80">{error}</p>
+      ) : (
+        <video
+          ref={attachVideo}
+          playsInline
+          style={{ width: fit.width, height: fit.height }}
+          onClick={onTogglePlay}
+          onLoadedMetadata={(e) => {
+            const { videoWidth: width, videoHeight: height } = e.currentTarget
+            if (width > 0 && height > 0) setPicture({ width, height })
+          }}
+        />
+      )}
+      {!error && children}
     </div>
   )
 }
@@ -862,7 +1265,7 @@ function CompareStage({
   }, [mainRef, value])
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -875,7 +1278,7 @@ function CompareStage({
           </option>
         ))}
       </select>
-      <div className="flex min-h-[320px] flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black">
+      <div className={cn(STAGE, "min-h-[320px] flex-1 lg:min-h-0")}>
         {error ? (
           <p className="px-6 text-center text-sm text-white/80">{error}</p>
         ) : (

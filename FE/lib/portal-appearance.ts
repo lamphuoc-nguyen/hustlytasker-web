@@ -52,6 +52,16 @@ export function accentVariables(accent: string | null | undefined): Record<strin
   }
 }
 
+/**
+ * Text and icons in the accent, where `accentVariables` only recolours fills. Mixed towards the page's own foreground so
+ * it reads in both themes: at 40% accent it holds at least 5:1 on an accent-tinted chip for any accent tried, black and
+ * white included (measured in a browser; 50% falls to 3.65:1). Null when there's no valid accent.
+ */
+export function accentInkVariable(accent: string | null | undefined): Record<string, string> | null {
+  const hex = accent ? expand(accent) : null
+  return hex ? { "--primary-ink": `color-mix(in oklab, ${hex} 40%, var(--foreground))` } : null
+}
+
 /** The portal look an agency's saved settings produce (settings page → preview). */
 export function appearanceFromSettings(s: ProfileSettingsResponse): PortalAppearance {
   return {

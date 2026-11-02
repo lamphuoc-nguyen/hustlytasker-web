@@ -2,18 +2,14 @@
 
 /** The guest review page's dialogs and the email-updates strip — the parts that ask the
  *  guest for something (their name, a decision, an email code) rather than show the video. */
-import { useEffect, useRef, useState } from "react"
-import { Check, Mail, Send } from "lucide-react"
+import { useRef, useState } from "react"
+import { Check, Send } from "lucide-react"
 
-import { cn } from "@/lib/utils"
 import {
   ApiError,
   GUEST_IDENTITY_REQUIRED,
   createGuestIdentity,
-  getGuestNotificationStatus,
-  requestGuestPin,
   submitGuestDecision,
-  verifyGuestPin,
 } from "@/lib/api"
 import type { GuestDecision, ShareContentVersion } from "@/lib/api"
 import type { StoredGuestIdentity } from "@/lib/api/guest-review"
@@ -32,138 +28,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-/**
- * Email updates about this video. Approving or requesting changes emails the guest a code; entering it turns updates on.
- */
-export function EmailUpdatesStrip({
-  slug,
-  assetId,
-  identity,
-  onLinkLost,
-}: {
-  slug: string
-  assetId: string
-  identity: StoredGuestIdentity
-  onLinkLost: (err: unknown) => boolean
-}) {
-  const [subscribed, setSubscribed] = useState<boolean | null>(null)
-  const [unavailable, setUnavailable] = useState(false)
-  const [code, setCode] = useState("")
-  const [busy, setBusy] = useState<"send" | "verify" | null>(null)
-  const [note, setNote] = useState<{ error: boolean; text: string } | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    getGuestNotificationStatus(slug, assetId)
-      .then(({ data }) => {
-        if (!cancelled) setSubscribed(data.subscribed)
-      })
-      .catch((err) => {
-        // A stale guest session, or anything else: this strip is optional, so just leave it out.
-        if (!cancelled && !onLinkLost(err)) setUnavailable(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [slug, assetId, onLinkLost])
-
-  async function sendCode() {
-    setBusy("send")
-    setNote(null)
-    try {
-      await requestGuestPin(slug, identity.email)
-      setNote({
-        error: false,
-        text: `If there's an email update waiting to be confirmed, a new code is on its way to ${identity.email}.`,
-      })
-    } catch (err) {
-      if (!onLinkLost(err)) setNote({ error: true, text: describeGuestError(err, "Couldn't send a code. Try again.") })
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  async function verify(e: React.FormEvent) {
-    e.preventDefault()
-    const trimmed = code.trim()
-    if (!trimmed || busy) return
-    setBusy("verify")
-    setNote(null)
-    try {
-      const { data } = await verifyGuestPin(slug, identity.email, trimmed)
-      if (data.status === "VERIFIED") {
-        setSubscribed(true)
-      } else {
-        setNote({
-          error: false,
-          text: "There's nothing waiting to be confirmed yet. You'll get a code by email after you approve or request changes.",
-        })
-      }
-      setCode("")
-    } catch (err) {
-      if (!onLinkLost(err)) setNote({ error: true, text: describeGuestError(err, "Couldn't check that code. Try again.") })
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  if (unavailable || subscribed === null) return null
-
-  if (subscribed) {
-    return (
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Mail className="size-3.5 shrink-0" />
-        <p>
-          Email updates are on for <span className="font-medium text-foreground">{identity.email}</span>.
-        </p>
-        <HelpTip
-          label="About email updates"
-          content={`You'll get an email at ${identity.email} when there's news about this video.`}
-        />
-      </div>
-    )
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs">
-      <Mail className="size-3.5 shrink-0 text-muted-foreground" />
-      {/* What to do stays printed; when the code arrives is behind the (?). */}
-      <span className="text-muted-foreground">
-        Want emails about new versions? Enter the code we send to{" "}
-        <span className="font-medium text-foreground">{identity.email}</span>.
-      </span>
-      <HelpTip
-        label="About email updates"
-        content={`After you approve or request changes we email a code to ${identity.email}. Enter it here.`}
-      />
-      <form onSubmit={verify} className="flex items-center gap-1.5">
-        <Input
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          maxLength={12}
-          placeholder="Code"
-          aria-label="Code from the email"
-          autoComplete="one-time-code"
-          className="h-7 w-24 text-xs"
-        />
-        <Button type="submit" size="xs" disabled={!code.trim() || busy !== null}>
-          {busy === "verify" && <Spinner className="size-3" />}
-          Confirm
-        </Button>
-      </form>
-      <Button type="button" size="xs" variant="ghost" disabled={busy !== null} onClick={() => void sendCode()}>
-        {busy === "send" && <Spinner className="size-3" />}
-        Send a new code
-      </Button>
-      {note && (
-        <p className={cn("basis-full", note.error ? "text-destructive" : "text-muted-foreground")}>{note.text}</p>
-      )}
-    </div>
-  )
-}
-
-// ─── Dialogs ───
-
 export function IdentityDialog({
   slug,
   reason,
@@ -178,23 +42,18 @@ export function IdentityDialog({
   onLinkLost: (err: unknown) => boolean
 }) {
   const [name, setName] = useState("")
-  const [email, setEmail] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function submit() {
-    if (!name.trim() || !email.trim() || submitting) return
+    if (!name.trim() || submitting) return
     setSubmitting(true)
     setError(null)
     try {
-      onIdentified(await createGuestIdentity(slug, { name: name.trim(), email: email.trim() }))
+      onIdentified(await createGuestIdentity(slug, { name: name.trim() }))
     } catch (err) {
       if (onLinkLost(err)) return
-      setError(
-        err instanceof ApiError && err.status === 400
-          ? "Check that the email address is valid."
-          : describeGuestError(err, "Couldn't save your details. Try again.")
-      )
+      setError(describeGuestError(err, "Couldn't save your name. Try again."))
       setSubmitting(false)
     }
   }
@@ -214,19 +73,12 @@ export function IdentityDialog({
           className="flex flex-col gap-2"
         >
           <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" maxLength={100} />
-          <Input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@company.com"
-            maxLength={254}
-          />
           {error && <p className="text-xs text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!name.trim() || !email.trim() || submitting} className="gap-1.5">
+            <Button type="submit" disabled={!name.trim() || submitting} className="gap-1.5">
               {submitting && <Spinner className="size-3.5" />}
               Continue
             </Button>

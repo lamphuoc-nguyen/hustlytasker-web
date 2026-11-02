@@ -8,6 +8,22 @@ import VersionCompare from "@/components/dashboard/review/version-compare"
 // jsdom supplies no video decoder or layout engine; browser playback remains a separate QA gate.
 vi.mock("@/lib/api", () => ({ ApiError: class extends Error {}, getReviewPlaybackTicket: vi.fn() }))
 vi.mock("@/lib/hooks/use-signed-hls", () => ({ useSignedHlsPlayback: () => null }))
+// The bar has its own tests: here it's the play button, and the props Compare gave it.
+const player = vi.hoisted(() => ({
+  bar: null as unknown as { onSpeed: (speed: number) => void; onSeek: (seconds: number) => void; frameDurationMs: number; speed: number },
+}))
+vi.mock("@/components/dashboard/review/review-player-bar", () => ({
+  REVIEW_SHORTCUTS: [],
+  PlayerTool: () => null,
+  default: (props: typeof player.bar & { playing: boolean; playLabel: string; pauseLabel: string; onTogglePlay: () => void }) => {
+    player.bar = props
+    return (
+      <button type="button" aria-label={props.playing ? props.pauseLabel : props.playLabel} onClick={props.onTogglePlay}>
+        play
+      </button>
+    )
+  },
+}))
 
 let stage = { width: 1102, height: 708 }
 let resize: () => void
@@ -93,7 +109,7 @@ describe("Compare desktop layout and state", () => {
     const { container, seekRef } = mount([version("left", 1, leftPortrait), version("right", 2, rightPortrait)])
     const originalPlayers = videos(container)
     act(() => seekRef.current?.(6.101))
-    fireEvent.change(screen.getByRole("combobox", { name: "Playback speed" }), { target: { value: "1.5" } })
+    act(() => player.bar.onSpeed(1.5))
     const panes = [...container.querySelectorAll<HTMLElement>("[data-compare-pane]")]
     const boxes = panes.map((pane) => ({ width: parseFloat(pane.style.width), height: parseFloat(pane.style.height) }))
     const arrangement = container.querySelector("[data-arrangement]")?.getAttribute("data-arrangement")
@@ -128,7 +144,7 @@ describe("Compare desktop layout and state", () => {
     const original = videos(container)
     act(() => seekRef.current?.(8.25))
     fireEvent.click(screen.getByRole("button", { name: "Hear Version 1" }))
-    fireEvent.change(screen.getByRole("combobox", { name: "Playback speed" }), { target: { value: "2" } })
+    act(() => player.bar.onSpeed(2))
     for (const width of [762, 1408, 1242, 1888]) {
       act(() => { stage = { width, height: 888 }; resize() })
       videos(container).forEach((player, i) => {
@@ -145,7 +161,7 @@ describe("Compare desktop layout and state", () => {
   it("seeks both from the shared timeline and returns that time when closing", () => {
     const { container, onClose } = mount()
     frame()
-    fireEvent.change(screen.getByRole("slider", { name: "Seek both" }), { target: { value: "7.25" } })
+    act(() => player.bar.onSeek(7.25))
     expect(videos(container).map((video) => video.currentTime)).toEqual([7.25, 7.25])
     fireEvent.click(screen.getByRole("button", { name: "Close compare" }))
     expect(onClose).toHaveBeenCalledExactlyOnceWith(7.25)
@@ -155,7 +171,7 @@ describe("Compare desktop layout and state", () => {
   it("places a newly selected version at the shared time after its metadata loads", () => {
     const { container, props, rerender, seekRef } = mount()
     act(() => seekRef.current?.(6.101))
-    fireEvent.change(screen.getByRole("combobox", { name: "Playback speed" }), { target: { value: "1.5" } })
+    act(() => player.bar.onSpeed(1.5))
     const alternate = version("alternate", 3, true)
     rerender(<VersionCompare {...props} leftId={alternate.id} versions={[...props.versions, alternate]} />)
     const [left, right] = videos(container)
@@ -234,5 +250,120 @@ describe("Compare desktop layout and state", () => {
     rerender(<VersionCompare {...props} versions={[version("left", 1), version("right", 2)]} />)
     expect(screen.getByRole("button", { name: "Play both" })).toBeEnabled()
     expect(videos(container).map((video) => video.currentTime)).toEqual([2.5, 2.5])
+  })
+})
+
+describe("Compare — writing a note", () => {
+  const press = (key: string, init: KeyboardEventInit = {}) => act(() => void fireEvent.keyDown(window, { key, ...init }))
+
+  function mountWriting(overrides: Partial<React.ComponentProps<typeof VersionCompare>> = {}) {
+    const onTargetChange = vi.fn()
+    const onMoment = vi.fn()
+    const onComment = vi.fn()
+    const seekRef = { current: null as ((seconds: number) => void) | null }
+    const result = render(
+      <VersionCompare
+        versions={[version("left", 1), version("right", 2)]}
+        leftId="left"
+        rightId="right"
+        onLeftChange={vi.fn()}
+        onRightChange={vi.fn()}
+        initialTimeSec={2.5}
+        onClose={vi.fn()}
+        seekRef={seekRef}
+        target="right"
+        onTargetChange={onTargetChange}
+        onMoment={onMoment}
+        onComment={onComment}
+        {...overrides}
+      />
+    )
+    return { ...result, onTargetChange, onMoment, onComment, seekRef }
+  }
+
+  it("says which side a note lands on, and picks the other with one click", () => {
+    const { onTargetChange } = mountWriting()
+
+    expect(screen.getByRole("button", { name: "Comment on Version 2" })).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(screen.getByRole("button", { name: "Comment on Version 1" }))
+
+    expect(onTargetChange).toHaveBeenCalledWith("left")
+  })
+
+  it("a note that can't move says why, in words", () => {
+    mountWriting({ targetLockedReason: "This note's drawing belongs to V2." })
+
+    expect(screen.getByRole("button", { name: "Comment on Version 1" })).toBeDisabled()
+    expect(screen.getByText("This note's drawing belongs to V2.")).toBeVisible()
+  })
+
+  it("the shared playhead reaches the page each time it settles", () => {
+    const { onMoment, seekRef } = mountWriting()
+    expect(onMoment).toHaveBeenLastCalledWith(2.5)
+
+    act(() => seekRef.current?.(7.25))
+
+    expect(onMoment).toHaveBeenLastCalledWith(7.25)
+  })
+
+  it("C stops both and asks for a note", () => {
+    const { container, onComment } = mountWriting()
+    fireEvent.click(screen.getByRole("button", { name: "Play both" }))
+
+    press("c")
+
+    expect(videos(container).every((video) => video.paused)).toBe(true)
+    expect(onComment).toHaveBeenCalledOnce()
+  })
+
+  it("the review player's keys work here", () => {
+    const { container, seekRef } = mountWriting()
+    act(() => seekRef.current?.(10))
+
+    press("j")
+    expect(videos(container).map((video) => video.currentTime)).toEqual([5, 5])
+
+    press("0")
+    expect(videos(container).map((video) => video.currentTime)).toEqual([0, 0])
+
+    press(" ")
+    expect(videos(container).some((video) => !video.paused)).toBe(true)
+  })
+
+  it("L plays, then doubles, and stopping puts the speed back", () => {
+    mountWriting()
+
+    press("l")
+    frame()
+    press("l")
+    expect(player.bar.speed).toBe(2)
+
+    press("k")
+    expect(player.bar.speed).toBe(1)
+  })
+
+  it("steps by the frame of the side receiving the note: two cuts can run at different rates", () => {
+    const fps = (id: string, n: number, rate: number) => ({ ...version(id, n), fpsNumerator: rate, fpsDenominator: 1 })
+    mountWriting({ versions: [fps("left", 1, 25), fps("right", 2, 50)] })
+
+    expect(player.bar.frameDurationMs).toBe(20)
+  })
+
+  it("a shorter cut says when it ended, and holds its last frame", () => {
+    const { container, seekRef } = mountWriting()
+    const [left] = videos(container)
+    Object.defineProperty(left, "duration", { configurable: true, value: 5 })
+    frame()
+
+    act(() => seekRef.current?.(10))
+
+    expect(screen.getByText("V1 ended at 0:05")).toBeVisible()
+    expect(left.currentTime).toBe(5)
+  })
+
+  it("nothing offers to write where nothing was asked to", () => {
+    mount()
+
+    expect(screen.queryByRole("button", { name: "Comment on Version 1" })).toBeNull()
   })
 })

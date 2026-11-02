@@ -21,8 +21,6 @@ import type {
   CreateGuestCommentRequest,
   GuestDecisionResponse,
   GuestIdentityResponse,
-  GuestNotificationStatusResponse,
-  GuestSubscriptionResponse,
   InitiateReviewCommentAttachmentResponse,
   PlaybackTicketResponse,
   ReviewCommentDeleteResponse,
@@ -176,7 +174,7 @@ export async function getGuestComments(slug: string, versionId: string): Promise
 /** Create a guest session (name + email) for this link and remember its token. */
 export async function createGuestIdentity(
   slug: string,
-  payload: { name: string; email: string },
+  payload: { name: string },
 ): Promise<StoredGuestIdentity> {
   const { data } = await shareFetch<GuestIdentityResponse>(slug, "/identity", {
     method: "POST",
@@ -295,39 +293,6 @@ export async function initiateGuestCommentAttachment(
  */
 export function guestAttachmentSrc(url: string): string {
   return url.startsWith("http") ? url : `${BASE_URL}${url}`;
-}
-
-// ─── Email updates (F08 D2, RV E6) ───
-
-/**
- * Re-send the email code. A code is only useful if there's an update subscription waiting for confirmation, which
- * the backend creates when this guest approves or requests changes. Always answers 200, whatever the email.
- */
-export async function requestGuestPin(slug: string, email: string): Promise<ApiResponse<null>> {
-  return shareFetch<null>(slug, "/subscribe/request-pin", { method: "POST", body: JSON.stringify({ email }) });
-}
-
-/** Confirm the emailed code. 5 wrong tries kill the code (1169). */
-export async function verifyGuestPin(
-  slug: string,
-  email: string,
-  code: string,
-): Promise<ApiResponse<GuestSubscriptionResponse>> {
-  return shareFetch<GuestSubscriptionResponse>(slug, "/subscribe/verify-pin", {
-    method: "POST",
-    body: JSON.stringify({ email, code }),
-  });
-}
-
-/** Whether this guest session gets emails about an asset in the link. Needs a guest session. */
-export async function getGuestNotificationStatus(
-  slug: string,
-  assetId: string,
-): Promise<ApiResponse<GuestNotificationStatusResponse>> {
-  return shareFetch<GuestNotificationStatusResponse>(
-    slug,
-    `/notifications?${new URLSearchParams({ assetId }).toString()}`,
-  );
 }
 
 // ─── Personal links and the contact opt-out (status automation v2, W5-C) ───

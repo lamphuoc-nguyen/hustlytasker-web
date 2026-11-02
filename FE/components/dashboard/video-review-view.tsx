@@ -32,7 +32,6 @@ import {
   Share2,
   UnfoldHorizontal,
   Upload,
-  X,
 } from "lucide-react"
 
 import ReviewInstructions from "@/components/dashboard/review/review-instructions"
@@ -51,6 +50,9 @@ import {
 import { isReopenPending } from "@/lib/client-review-time"
 import { useActiveWorkspace } from "@/lib/hooks/use-active-workspace"
 import { useNowAt } from "@/lib/hooks/use-now-at"
+import { useReviewSession } from "@/lib/hooks/use-review-session"
+import { useReviewShortcuts } from "@/lib/hooks/use-review-shortcuts"
+import { useReviewTransport } from "@/lib/hooks/use-review-transport"
 import { useCurrentUser } from "@/lib/hooks/use-current-user"
 import { memberDisplayName, useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
 import ReviewHistory, {
@@ -59,16 +61,18 @@ import ReviewHistory, {
   useReviewHistory,
 } from "@/components/dashboard/review/review-history"
 import { StatusHistorySection, TaskStatusHistorySection } from "@/components/dashboard/task-view/task-status-history"
+import { buildThreads, filterThreads, type ThreadFilters } from "@/lib/review-threads"
 import {
   COMMENT_BODY_MAX,
   CommentBubble,
-  buildThreads,
   reviewCommentErrorMessage,
   type CommentActions,
 } from "@/components/dashboard/review/review-comment-bubble"
 import {
   ClientDownloadRow,
   ClientLinkDialog,
+  downloadRuleInWords,
+  type ClientLinkSummary,
   ClientReviewBanner,
   EmptyState,
   FailedState,
@@ -101,15 +105,32 @@ import {
   redoShape,
   toAnnotation,
   undoShape,
-  type DrawingShape,
   type DrawingTool,
 } from "@/lib/review-drawing"
 import { formatRangeLabel, formatTenths, frameMs, isPointRange, type TimeRange } from "@/lib/review-range"
 import {
+  anchorOf,
+  canRetarget,
+  draftDrawingShown,
+  draftKey,
+  focusedDrawing,
+  frameTolerance,
+  hasContent,
+  markIn,
+  markOut,
+  noteTargetOf,
+  playWindowOn,
+  type DraftDrawing,
+  type DraftSection,
+  type NoteDraft,
+} from "@/lib/review-session"
+import {
   COMMENT_ATTACHMENT_ACCEPT,
   COMMENT_ATTACHMENT_MAX_COUNT,
+  COMMENT_NOT_SENT,
   commentAttachmentProblem,
   uploadCommentAttachment,
+  uploadMissing,
 } from "@/lib/review-comment-attachments"
 import {
   abortReviewUpload,
@@ -129,6 +150,7 @@ import {
   getReviewComments,
   getReviewPlaybackTicket,
   getReviewVersionDownloadUrl,
+  getClientInvites,
   getTask,
   getWorkspaceSettings,
   markReviewFeedbackDone,
@@ -139,6 +161,7 @@ import {
 import type {
   ProductLinkSource,
   ReviewAssetVersionItem,
+  ReviewCommentAttachmentInput,
   ReviewCommentResponse,
   TaskReviewAssetResponse,
   TaskResponse,
@@ -171,14 +194,15 @@ import ReviewAssetStatus from "@/components/dashboard/review-asset-status"
 import DrawingOverlay from "@/components/dashboard/review/drawing-overlay"
 import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
 import { reviewPanelCollapseClass } from "@/components/dashboard/review/review-panel-layout"
-import CompareComments from "@/components/dashboard/review/compare-comments"
+import CompareComments, { type CompareCommentRow } from "@/components/dashboard/review/compare-comments"
 import { versionLabel } from "@/components/dashboard/review/version-select"
+import ReviewFilterBar from "@/components/dashboard/review/review-filter-bar"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
 import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
-import ReviewComposer from "@/components/dashboard/review/review-composer"
+import ReviewComposer, { NoteChips } from "@/components/dashboard/review/review-composer"
 import ProjectFilePanel from "@/components/dashboard/review/project-file-panel"
 import PdfPageView from "@/components/dashboard/review/pdf-page-view"
-import VersionCompare from "@/components/dashboard/review/version-compare"
+import VersionCompare, { type CompareSide } from "@/components/dashboard/review/version-compare"
 import TaskViewHeader from "@/components/dashboard/task-view/task-view-header"
 import TaskStageSelect from "@/components/dashboard/task-view/task-stage-select"
 import TaskGuidedActions from "@/components/dashboard/task-view/task-guided-actions"
@@ -212,6 +236,15 @@ const REVIEW_A6 = "Đã nhận feedback (khách)" // client requested changes
 const REVIEW_A7 = "Đã sửa feedback (khách)" // editor confirmed client fix
 
 const POLL_INTERVAL_MS = 4000
+const NO_COMMENTS: ReviewCommentResponse[] = []
+const NO_FILES: File[] = []
+
+/** A version's comments, with the version they were read for: a slow answer can never sit under another cut. */
+interface CommentsRead {
+  versionId: string | null
+  list: ReviewCommentResponse[]
+}
+const NOTHING_READ: CommentsRead = { versionId: null, list: NO_COMMENTS }
 /** Re-reads of the task after a version turns READY, waiting for the backend's automatic move to A2. */
 const TASK_SYNC_ATTEMPTS = 5
 const TASK_SYNC_INTERVAL_MS = 2000
@@ -426,7 +459,6 @@ export default function VideoReviewView({
   const { hasFeature } = useEntitlements(profile?.id ?? null)
   const canCompare = hasFeature("VERSION_COMPARE")
 
-  const videoRef = useRef<HTMLVideoElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Approve & send opens on its Cancel, as it did before a (?) joined its header.
   const approveCancelRef = useRef<HTMLButtonElement>(null)
@@ -470,13 +502,10 @@ export default function VideoReviewView({
   const [threadsRevision, setThreadsRevision] = useState(0)
   // The task Chat's unread count, next to Open feedback's "Client messages are in Chat" (null = not read).
   const [chatUnread, setChatUnread] = useState<number | null>(null)
-  // A note picked in Open feedback on another version: the moment to go to once that version's player is attached.
-  const noteJumpRef = useRef<{ versionId: string; seconds: number } | null>(null)
-
-  const [comments, setComments] = useState<ReviewCommentResponse[]>([])
+  const [teamRead, setTeamRead] = useState<CommentsRead>(NOTHING_READ)
   const [commentError, setCommentError] = useState<string | null>(null)
   // The client's review-link comments are a separate list from the team thread (backend keeps the two apart).
-  const [clientComments, setClientComments] = useState<ReviewCommentResponse[]>([])
+  const [clientRead, setClientRead] = useState<CommentsRead>(NOTHING_READ)
   // VX-E06 — the workspace's review automations, so the page can say what is about to happen on its own.
   const [reviewRules, setReviewRules] = useState<WorkspaceSettingsResponse | null>(null)
   useEffect(() => {
@@ -499,13 +528,8 @@ export default function VideoReviewView({
   const [commentSort, setCommentSort] = useState<"timecode" | "newest" | "oldest">("timecode")
   const [commentSearch, setCommentSearch] = useState("")
   const [searchOpen, setSearchOpen] = useState(false)
-  // The note being written floats over the player; a reply opens under its thread instead.
-  const [composerOpen, setComposerOpen] = useState(false)
   // Bumped by the player's mic button: the composer opens and starts recording a voice note.
   const [recordToken, setRecordToken] = useState(0)
-  const [activeCommentId, setActiveCommentId] = useState<string | null>(null)
-  const [speed, setSpeed] = useState(1)
-  const [fullscreen, setFullscreen] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [panelWidth, setPanelWidth] = useState(storedPanelWidth)
   const [resizing, setResizing] = useState(false)
@@ -526,18 +550,11 @@ export default function VideoReviewView({
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const [playing, setPlaying] = useState(false)
-  const [currentTime, setCurrentTime] = useState(0)
-  const [duration, setDuration] = useState(0)
-  const [volume, setVolume] = useState(1)
-  const [muted, setMuted] = useState(false)
-  const [draft, setDraft] = useState("")
-  const [attachTimestamp, setAttachTimestamp] = useState(true)
-  const [replyTo, setReplyTo] = useState<string | null>(null)
   const [posting, setPosting] = useState(false)
   const [composerError, setComposerError] = useState<string | null>(null)
-  const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const attachmentInputRef = useRef<HTMLInputElement>(null)
+  // What already reached storage: sending again after a failure uploads only the rest.
+  const uploadedRef = useRef(new Map<File, ReviewCommentAttachmentInput>())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState("")
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -553,37 +570,26 @@ export default function VideoReviewView({
   const [compareEntry, setCompareEntry] = useState<{ versionId: string | null; timeSec: number } | null>(null)
   const [compareSides, setCompareSides] = useState<{ leftId: string; rightId: string } | null>(null)
   const compareSeekRef = useRef<((seconds: number) => void) | null>(null)
-  // A moment the review player goes to once its stream is attached again (closing Compare).
-  const resumeAtRef = useRef<number | null>(null)
   const [panelCollapsed, setPanelCollapsed] = useState(storedPanelCollapsed)
-  // R6 (spec §5.1): a version switch asked for while a note is being written — confirmed or dropped in a dialog.
-  const [pendingVersionSwitch, setPendingVersionSwitch] = useState<{ versionId: string | null } | null>(null)
 
   // The panel's tab: what was picked, else the brief while there's nothing uploaded yet (the editor reads what's wanted
   // first), else the comments.
   const [chosenTab, setSidebarTab] = useState<PanelTab | null>(null)
   const [commentFilter, setCommentFilter] = useState<"all" | "open" | "resolved">("all")
-  // Section: a time range for the next comment — in-point first, then out-point.
-  const [section, setSection] = useState<{ startMs: number; endMs: number | null } | null>(null)
-  // Draw: the next comment's drawing — pinned to the frame it was drawn on (`atMs`), editable while `editing`.
-  // `shownDrawing` is a posted comment's drawing being looked at.
-  // VX-E07: on a PDF the drawing belongs to a page instead of a frame (`page`; `atMs` unused).
-  // Video-review R6 (spec §5.2): v2 shapes (pen, line, arrow, rectangle) with an Undo/Redo history of this draft only;
-  // `base` = the shapes when this round of editing began — Cancel goes back to it, so a kept drawing survives a Cancel.
-  const [drawing, setDrawing] = useState<{
-    atMs: number
-    page?: number
-    shapes: DrawingShape[]
-    redo: DrawingShape[]
-    base: DrawingShape[]
-    editing: boolean
-  } | null>(null)
+  // The open note and every note being written (lib/review-session.ts), the drafts kept in this browser per task.
+  const session = useReviewSession(currentUser ? `staff:${currentUser.id}:${taskId}` : null)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  // While comparing: the side a new note lands on, the notes of both sides, and the shared playhead when it last settled.
+  const [compareTarget, setCompareTarget] = useState<CompareSide>("right")
+  const [compareRows, setCompareRows] = useState<CompareCommentRow[]>([])
+  const [compareMomentMs, setCompareMomentMs] = useState(0)
+  const compareMomentRef = useRef(0)
+  const [clientLinkInvites, setClientLinkInvites] = useState<ClientLinkSummary["invites"]>(null)
   // VX-E07 — the PDF page on screen, and the canvas the drawing layer sits on.
   const [pdfPage, setPdfPage] = useState(1)
   const pdfCanvasRef = useRef<HTMLCanvasElement>(null)
   const [drawColor, setDrawColor] = useState<string>(DRAWING_COLORS[0])
   const [drawTool, setDrawTool] = useState<DrawingTool>("pen")
-  const [shownDrawing, setShownDrawing] = useState<{ commentId: string; shapes: DrawingShape[] } | null>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
   /* ---- load task + review asset ---- */
@@ -694,39 +700,32 @@ export default function VideoReviewView({
    * Keyed by version id, not the polled asset object, so an identical re-poll doesn't refetch. */
 
   const readyVersionId = reviewAsset?.pipelineStatus === "READY" ? reviewAsset.versionId : null
-  // The cut on screen: a picked older version, else the latest ready one. Comments, playback and new notes follow it.
-  const activeVersionId = viewVersionId ?? readyVersionId
+  // The cut on screen: a picked version, else the one a note is being written on, else the latest ready one. So a newer
+  // cut turning ready never carries a note over: the page stays on the note's version, with "Back to latest" (R6).
+  // Comments, playback and new notes follow it.
+  const pinnedVersionId = viewVersionId ?? session.composerDraft?.versionId ?? null
+  const activeVersionId = pinnedVersionId ?? readyVersionId
   const activeVersion = versions.find((v) => v.id === activeVersionId)
-  const viewingOlder = viewVersionId !== null && viewVersionId !== readyVersionId
+  const viewingOlder = pinnedVersionId !== null && pinnedVersionId !== readyVersionId
   // R6 (spec §3.7): one frame of the version on screen — what ← / → step by (1/30 s while its rate is unknown).
   const frameSeconds = frameMs(activeVersion?.fpsNumerator, activeVersion?.fpsDenominator) / 1000
 
-  // Video-review R6 (spec §5.1): a note being written belongs to the version it was started on.
-  const hasDraftWork =
-    (composerOpen || replyTo !== null) &&
-    (!!draft.trim() || section !== null || drawing !== null || pendingFiles.length > 0)
-  // Switching cut: drop the previous cut's threads and any half-made section/drawing at once (adjusted during render).
-  // R6: a newer cut turning ready while a note is being written does NOT carry the note over silently — the page stays
-  // on the note's version (with "Back to latest"); switching on purpose asks first (requestVersion).
-  const [shownVersionId, setShownVersionId] = useState(activeVersionId)
-  if (activeVersionId !== shownVersionId) {
-    if (
-      hasDraftWork &&
-      viewVersionId === null &&
-      shownVersionId !== null &&
-      versions.some((v) => v.id === shownVersionId && v.pipelineStatus === "READY")
-    ) {
-      setViewVersionId(shownVersionId)
-    } else {
-      setShownVersionId(activeVersionId)
-      setComments([])
-      setClientComments([])
-      setSection(null)
-      setDrawing(null)
-      setShownDrawing(null)
-      setReplyTo(null)
-    }
-  }
+  const comments = teamRead.versionId === activeVersionId ? teamRead.list : NO_COMMENTS
+  const clientComments = clientRead.versionId === activeVersionId ? clientRead.list : NO_COMMENTS
+
+  // The note in the composer, and this cut's new note: a section can be marked on it before the composer opens, and a
+  // closed one keeps its range and drawing for when it reopens.
+  const composerKey = session.state.composer
+  const composerDraft = session.composerDraft
+  const rootKey = activeVersionId ? draftKey(activeVersionId) : null
+  const rootDraft = rootKey ? (session.state.drafts[rootKey] ?? null) : null
+  const composerOpen = composerDraft !== null && composerDraft.parentId === null
+  const replyTo = composerDraft?.parentId ?? null
+  const draft = composerDraft?.body ?? ""
+  const pendingFiles = composerDraft?.files ?? NO_FILES
+  const attachTimestamp = !composerDraft?.general
+  const section = composerOpen || rootDraft?.section?.endMs === null ? (rootDraft?.section ?? null) : null
+  const drawing = composerOpen ? (rootDraft?.drawing ?? null) : null
 
   // The version list, refetched when a new cut lands or finishes encoding.
   const versionsKey = reviewAsset ? `${reviewAsset.assetId}:${reviewAsset.versionId}:${reviewAsset.pipelineStatus}` : null
@@ -752,13 +751,13 @@ export default function VideoReviewView({
     getReviewComments(activeVersionId)
       .then((res) => {
         if (cancelled) return
-        setComments(res.data)
+        setTeamRead({ versionId: activeVersionId, list: res.data })
         setCommentError(null)
       })
       .catch((err) => {
         if (cancelled) return
         // Never leave the previous version's thread on screen under a new cut.
-        setComments([])
+        setTeamRead({ versionId: activeVersionId, list: NO_COMMENTS })
         setCommentError(apiErrorMessage(err, "Failed to load comments."))
       })
     return () => {
@@ -775,12 +774,12 @@ export default function VideoReviewView({
     getReviewClientComments(activeVersionId)
       .then((res) => {
         if (cancelled) return
-        setClientComments(res.data)
+        setClientRead({ versionId: activeVersionId, list: res.data })
         setClientCommentsError(null)
       })
       .catch((err) => {
         if (cancelled) return
-        setClientComments([])
+        setClientRead({ versionId: activeVersionId, list: NO_COMMENTS })
         setClientCommentsError(apiErrorMessage(err, "Failed to load client comments."))
       })
     return () => {
@@ -807,9 +806,53 @@ export default function VideoReviewView({
   // (The workspace gate below returns early too — on a fresh load the workspace is often the last thing to arrive.)
   const playerMounted =
     !workspaceLoading && !!profile && !!workspaceId && task !== null && reviewAsset !== undefined && !compareOn
-  const playerKey = activeVersionId && !uploadingFileName && !isPdf && playerMounted ? activeVersionId : null
+  const playWindow = playWindowOn(session.state, activeVersionId)
+  const {
+    videoRef,
+    attachVideo,
+    streamKey: playerKey,
+    playing,
+    currentTime,
+    duration,
+    speed,
+    setSpeed,
+    doubleSpeed,
+    volume,
+    setVolume,
+    muted,
+    toggleMute,
+    fullscreen,
+    toggleFullscreen,
+    seekTo,
+    userSeek,
+    scrubTo,
+    pause,
+    togglePlay: togglePlayback,
+    skip,
+    seekWhenAttached,
+    getResumeAt,
+  } = useReviewTransport(activeVersionId && !uploadingFileName && !isPdf && playerMounted ? activeVersionId : null, {
+    playWindow,
+    onLeaveWindow: session.closeWindow,
+  })
   // Re-mints the signed ticket if it expires mid-session (they last ~2h) and resumes where playback was.
-  const playbackError = useSignedHlsPlayback(videoRef, playerKey, loadPlaybackTicket)
+  const playbackError = useSignedHlsPlayback(videoRef, playerKey, loadPlaybackTicket, getResumeAt)
+
+  const playheadMs = compareOn ? compareMomentMs : Math.round(currentTime * 1000)
+  /** The exact moment, for a write: the rendered clock only refreshes a few times a second. */
+  const playheadNow = () =>
+    compareOn ? compareMomentRef.current : Math.round((videoRef.current?.currentTime ?? currentTime) * 1000)
+  /** A change to the note in the composer (else this cut's new note). */
+  function changeNote(change: Partial<NoteDraft>) {
+    const key = composerKey ?? rootKey
+    if (key) session.updateDraft(key, change, playheadNow())
+  }
+  function changeRootNote(change: Partial<NoteDraft>) {
+    if (rootKey) session.updateDraft(rootKey, change, playheadNow())
+  }
+  const setSection = (next: DraftSection | null) => changeRootNote({ section: next })
+  const setDrawing = (next: DraftDrawing | null) => changeRootNote({ drawing: next })
+  const setPendingFiles = (files: File[]) => changeNote({ files, lostFiles: 0 })
 
   // Compare: the cut on screen against the one before it (or any other ready cut).
   const readyVersions = versions.filter((v) => v.pipelineStatus === "READY")
@@ -824,49 +867,15 @@ export default function VideoReviewView({
           .filter((v) => v.id !== compareRightId)
           .sort((a, b) => b.versionNumber - a.versionNumber)[0]?.id ?? null)
   const compareAvailable = canCompare && compareVersions.length >= 2 && readyVersions.length >= 1 && !!compareLeftId
+  const compareTargetId = compareSides ? (compareTarget === "left" ? compareSides.leftId : compareSides.rightId) : null
+  // The note's own cut, which a side's version picker may have left behind.
+  const noteVersion = versions.find((v) => v.id === composerDraft?.versionId)
   // CO-05: why Compare is off, said under it (the button's old title= lines, in the same order).
   const compareOffReason = compareAvailable
     ? null
     : !canCompare
       ? "Version compare isn't on this plan."
       : "Needs a second version."
-
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-    const onTimeUpdate = () => setCurrentTime(video.currentTime)
-    const onLoadedMetadata = () => {
-      setDuration(video.duration || 0)
-      // R6 (V13): closing Compare comes back to the moment it was left at, on the version it was opened from.
-      if (resumeAtRef.current !== null) {
-        const at = Math.min(resumeAtRef.current, video.duration || resumeAtRef.current)
-        resumeAtRef.current = null
-        video.currentTime = at
-        setCurrentTime(at)
-      } else if (noteJumpRef.current && noteJumpRef.current.versionId === playerKey) {
-        // WP2.A: a note picked in Open feedback on another version — its moment, once that version is attached.
-        const at = Math.min(noteJumpRef.current.seconds, video.duration || noteJumpRef.current.seconds)
-        noteJumpRef.current = null
-        video.currentTime = at
-        setCurrentTime(at)
-      }
-    }
-    const onPlay = () => {
-      setPlaying(true)
-      setShownDrawing(null)
-    }
-    const onPause = () => setPlaying(false)
-    video.addEventListener("timeupdate", onTimeUpdate)
-    video.addEventListener("loadedmetadata", onLoadedMetadata)
-    video.addEventListener("play", onPlay)
-    video.addEventListener("pause", onPause)
-    return () => {
-      video.removeEventListener("timeupdate", onTimeUpdate)
-      video.removeEventListener("loadedmetadata", onLoadedMetadata)
-      video.removeEventListener("play", onPlay)
-      video.removeEventListener("pause", onPause)
-    }
-  }, [playerKey])
 
   /* ---- upload ---- */
 
@@ -955,7 +964,7 @@ export default function VideoReviewView({
   // R5: Approve & send vouches for the cut on screen (expectedVersionId); the server sends its head and answers 1565 when
   // that isn't it. With an older cut on screen the page doesn't send at all — it points to the latest version first.
   const sendTarget = approveSendTarget({
-    viewVersionId,
+    viewVersionId: pinnedVersionId,
     readyVersionId,
     headVersionId: reviewAsset?.headVersionId,
   })
@@ -1052,6 +1061,7 @@ export default function VideoReviewView({
   /** 1565 — show the new head (and the task as it is now) before anyone sends again. */
   function reloadAfterNewHead() {
     setStaleHead(null)
+    session.closeComposer()
     setViewVersionId(null)
     void loadReviewAsset()
     void loadTask()
@@ -1096,85 +1106,141 @@ export default function VideoReviewView({
     )
   }
 
-  /* ---- player controls ---- */
+  // Who the link's dialog can say the client is: read each time it opens, for someone who may invite.
+  const clientLinkOpen = clientLink !== null
+  useEffect(() => {
+    if (!clientLinkOpen || !isWorkspaceAdmin) return
+    let cancelled = false
+    getClientInvites(taskId)
+      .then(({ data }) => {
+        if (cancelled) return
+        setClientLinkInvites(
+          data
+            .filter((invite) => invite.status !== "REVOKED")
+            .map((invite) => ({ id: invite.id, name: invite.contactName, opened: invite.lastOpenedAt !== null }))
+        )
+      })
+      .catch(() => {
+        // The summary goes without its People row; the link itself is what the dialog is for.
+        if (!cancelled) setClientLinkInvites(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [clientLinkOpen, isWorkspaceAdmin, taskId])
+  const headNumber = reviewAsset?.headVersionNumber ?? reviewAsset?.versionNumber ?? null
+  const clientLinkVersion = headNumber !== null ? `V${headNumber} · latest` : null
 
-  function togglePlay() {
-    const video = videoRef.current
-    if (!video) return
-    if (video.paused) {
-      // Playing puts the pen down — the strokes stay with their frame and still go out with the next comment.
-      if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
-      void video.play()
-    } else {
-      video.pause()
+  /* ---- comment filters ---- */
+
+  function clearFilters() {
+    setCommentFilter("all")
+    setAudience("all")
+    setCommentSearch("")
+    setSearchOpen(false)
+  }
+
+  /** A note being opened is never left filtered away: the filters in its way step aside, and only those. */
+  function revealNote(comment: ReviewCommentResponse) {
+    const thread = allThreads.find((t) => t.root.id === comment.id) ?? { root: comment, replies: [], client: !comment.internal }
+    const passes = (filters: ThreadFilters) => filterThreads([thread], filters, (c) => commentAuthor(c).name).length > 0
+    if (!passes({ status: commentFilter })) setCommentFilter("all")
+    if (!passes({ status: "all", audience })) setAudience("all")
+    if (!passes({ status: "all", query: commentSearch })) {
+      setCommentSearch("")
+      setSearchOpen(false)
     }
   }
 
-  function skip(deltaSeconds: number) {
-    const video = videoRef.current
-    if (!video) return
-    seekTo(Math.min(Math.max(video.currentTime + deltaSeconds, 0), duration || video.currentTime))
-  }
+  /* ---- player controls ---- */
 
-  function seekTo(seconds: number) {
-    const video = videoRef.current
-    if (!video) return
-    video.currentTime = seconds
-    setCurrentTime(seconds)
-  }
-
-  function pause() {
-    videoRef.current?.pause()
+  function togglePlay() {
+    // Playing puts the pen down — the strokes stay with their frame and still go out with the next comment.
+    if (videoRef.current?.paused && drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
+    togglePlayback()
   }
 
   /* ---- review tools ---- */
 
   function startComment() {
+    const wasPlaying = !!videoRef.current && !videoRef.current.paused
     pause()
     setSidebarTab("comments")
     setCommentFilter((f) => (f === "resolved" ? "all" : f))
-    setReplyTo(null)
-    setComposerOpen(true)
+    if (compareOn && panelCollapsed) togglePanel()
+    const versionId = compareOn ? compareTargetId : activeVersionId
+    if (versionId) session.openComposer(versionId, null, wasPlaying)
     requestAnimationFrame(() => composerRef.current?.focus())
   }
 
   function startReply(commentId: string) {
-    setComposerOpen(false)
-    setReplyTo(commentId)
+    if (activeVersionId) session.openComposer(activeVersionId, commentId)
     requestAnimationFrame(() => composerRef.current?.focus())
   }
 
-  // Closing keeps what was typed (it comes back with the next Comment) but lets go of the range and the drawing it
-  // was about — they only exist for the note being written.
-  function closeComposer() {
-    setComposerOpen(false)
-    setRecordToken(0)
-    setReplyTo(null)
-    setComposerError(null)
-    setSection(null)
-    setDrawing(null)
+  /** The cursor is in the note: the moment holds still, and sending plays on if this is what stopped the video. */
+  function holdForNote() {
+    const video = videoRef.current
+    if (!video || video.paused) return
+    video.pause()
+    changeNote({ autoPaused: true })
   }
 
-  /** A note's avatar on the timeline: go to its moment, show its drawing, and bring its card into view. */
-  function pickMarker(marker: TimelineMarker) {
+  // Closing keeps the note (its range and drawing too) on its version: it comes back with the next Comment.
+  function closeComposer() {
+    session.closeComposer()
+    setRecordToken(0)
+    setComposerError(null)
+  }
+
+  /** Throws the note away, with a way back. */
+  function discardNote() {
+    const key = composerKey
+    if (!key || !composerDraft) return
+    const discarded = composerDraft
+    session.removeDraft(key)
+    setRecordToken(0)
+    setComposerError(null)
+    toast.add({
+      type: "success",
+      title: "Note discarded",
+      actionProps: { children: "Undo", onClick: () => session.restoreDraft(key, discarded) },
+    })
+  }
+
+  /**
+   * Opening a note, from wherever: stop, its moment, its range and drawing. Never plays on by itself (R6 §5.1). A drawing
+   * sits on its own frame, which on a range note can be inside the range rather than at its start.
+   */
+  function openNote(comment: ReviewCommentResponse) {
+    const target = noteTargetOf(comment)
     pause()
-    seekTo(marker.atMs / 1000)
-    setActiveCommentId(marker.id)
-    setSidebarTab("comments")
+    if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
+    session.openNote(target)
+    revealNote(comment)
+    if (target.page !== null) setPdfPage(target.page)
+    const at = target.frameMs ?? target.atMs
+    if (at !== null) seekTo(at / 1000)
+  }
+
+  /** A click anywhere on a card opens its note. Its buttons keep their own jobs, and selecting its text stays selecting. */
+  function openFromCard(event: React.MouseEvent, comment: ReviewCommentResponse) {
+    if ((event.target as Element).closest("button, a, input, textarea, audio, [role=menuitem]")) return
+    if (window.getSelection()?.toString()) return
+    openNote(comment)
+  }
+
+  /** A note's avatar on the timeline opens it, and brings its card into view. */
+  function pickMarker(marker: TimelineMarker) {
     const root = [...comments, ...clientComments].find((c) => c.id === marker.id)
-    const shapes = root ? parseDrawing(root.annotation)?.items : undefined
-    setShownDrawing(shapes && root ? { commentId: root.id, shapes } : null)
-    if (root?.resolvedAt && commentFilter === "open") setCommentFilter("all")
+    if (!root) return
+    openNote(root)
+    setSidebarTab("comments")
     requestAnimationFrame(() =>
       threadListRef.current
         ?.querySelector(`[data-thread-id="${marker.id}"]`)
         ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
     )
-  }
-
-  function toggleFullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen()
-    else void stageColumnRef.current?.requestFullscreen?.()
   }
 
   async function downloadVersion() {
@@ -1274,26 +1340,24 @@ export default function VideoReviewView({
       setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
       return
     }
-    pause()
-    setShownDrawing(null)
+    startComment()
+    const kept = rootDraft?.drawing ?? null
     if (isPdf) {
       // VX-E07: the drawing is pinned to the page it was started on.
-      if (drawing?.page) setPdfPage(drawing.page)
+      if (kept?.page) setPdfPage(kept.page)
       setDrawing(
-        drawing
-          ? { ...drawing, base: drawing.shapes, redo: [], editing: true }
+        kept
+          ? { ...kept, base: kept.shapes, redo: [], editing: true }
           : { atMs: 0, page: pdfPage, shapes: [], redo: [], base: [], editing: true }
       )
-      startComment()
       return
     }
-    if (drawing) {
-      seekTo(drawing.atMs / 1000)
-      setDrawing({ ...drawing, base: drawing.shapes, redo: [], editing: true })
+    if (kept) {
+      seekTo(kept.atMs / 1000)
+      setDrawing({ ...kept, base: kept.shapes, redo: [], editing: true })
     } else {
-      setDrawing({ atMs: Math.round(currentTime * 1000), shapes: [], redo: [], base: [], editing: true })
+      setDrawing({ atMs: playheadNow(), shapes: [], redo: [], base: [], editing: true })
     }
-    startComment()
   }
 
   /** R6: Cancel throws away this round of drawing — back to what was kept before (nothing, for a new drawing). */
@@ -1304,53 +1368,96 @@ export default function VideoReviewView({
 
   /** R6 (V12): the composer's Range chip — a 5-second range from the playhead, its two handles ready to drag. */
   function addRangeAtPlayhead() {
-    const nowMs = Math.round(currentTime * 1000)
-    const endMs = duration > 0 ? Math.round(duration * 1000) : nowMs + 5000
+    const nowMs = playheadNow()
+    const endMs = !compareOn && duration > 0 ? Math.round(duration * 1000) : nowMs + 5000
     const startMs = Math.max(0, Math.min(nowMs, endMs - 5000))
     setSection({ startMs, endMs: Math.min(startMs + 5000, endMs) })
   }
 
-  /** A handle dragged on the timeline: the note's range — never a seek. */
-  function changeRange(next: TimeRange) {
-    pause()
-    setSection({ startMs: next.startMs, endMs: next.endMs })
-    if (!composerOpen) startComment()
+  /** The range dragged or nudged on the timeline: the note's range, with the frame it landed on in view. */
+  function changeRange(next: TimeRange, previewMs: number) {
+    setSection(isPointRange(next) ? null : { startMs: next.startMs, endMs: next.endMs })
+    if (composerOpen) holdForNote()
+    else startComment()
+    if (compareOn) compareSeekRef.current?.(previewMs / 1000)
+    else scrubTo(previewMs / 1000)
   }
 
-  /** Switching version on purpose: with a note being written, ask first — it never moves to another version. */
+  /** I: the range starts at the playhead. Once its end is known too, the note is ready to be written. */
+  function markRangeStart() {
+    const next = markIn(rootDraft?.section ?? null, playheadNow())
+    setSection(next)
+    if (next.endMs === null) return
+    if (composerOpen) holdForNote()
+    else startComment()
+  }
+
+  /** O: the range ends at the playhead. */
+  function markRangeEnd() {
+    setSection(markOut(rootDraft?.section ?? null, playheadNow()))
+    if (composerOpen) holdForNote()
+    else startComment()
+  }
+
+  /** Shift+I / Shift+O: an end of the range being marked, else of the one playing. */
+  function goToRange(end: "startMs" | "endMs") {
+    const range = section?.endMs != null ? { startMs: section.startMs, endMs: section.endMs } : playWindow
+    if (range) userSeek(range[end] / 1000)
+  }
+
+  function stepFrames(frames: number) {
+    pause()
+    skip(frames * frameSeconds)
+  }
+
+  /**
+   * Switching version. A note being written stays on its own version and waits there, listed in the versions menu, so
+   * there's nothing to ask: coming back to that version brings it back.
+   */
   function requestVersion(next: string | null) {
-    if ((next ?? readyVersionId) !== activeVersionId && hasDraftWork) {
-      setPendingVersionSwitch({ versionId: next })
+    closeComposer()
+    setViewVersionId(next)
+    const target = next ?? readyVersionId
+    if (target && hasContent(session.state.drafts[draftKey(target)])) session.openComposer(target)
+  }
+
+  /** The side a note lands on. The note in hand moves with it, words, images and range, unless it's already there. */
+  function changeCompareTarget(side: CompareSide) {
+    setCompareTarget(side)
+    if (!compareSides) return
+    const nextId = side === "left" ? compareSides.leftId : compareSides.rightId
+    if (!composerKey || !composerDraft || composerDraft.parentId || composerDraft.versionId === nextId) return
+    const nextKey = draftKey(nextId)
+    if (hasContent(session.state.drafts[nextKey])) {
+      session.openComposer(nextId)
       return
     }
-    setViewVersionId(next)
+    session.removeDraft(composerKey)
+    session.restoreDraft(nextKey, { ...composerDraft, versionId: nextId })
   }
 
-  /** The draft stays: no switch, and no moment from Open feedback waits for a version that isn't coming. */
-  function keepDraftVersion() {
-    setPendingVersionSwitch(null)
-    noteJumpRef.current = null
-  }
-
-  function discardDraftAndSwitch() {
-    if (!pendingVersionSwitch) return
-    setDraft("")
-    setPendingFiles([])
-    setSection(null)
-    setDrawing(null)
-    setReplyTo(null)
-    setComposerOpen(false)
-    setRecordToken(0)
-    setViewVersionId(pendingVersionSwitch.versionId)
-    setPendingVersionSwitch(null)
+  /** Leaves Compare for a note in the normal review, where it can be answered. */
+  function openFromCompare(comment: ReviewCommentResponse) {
+    setCompareOn(false)
+    setCompareSides(null)
+    setCompareEntry(null)
+    const note = noteTargetOf(comment)
+    session.openNote(note)
+    revealNote(comment)
+    const at = note.frameMs ?? note.atMs
+    if (at !== null) seekWhenAttached(comment.versionId, at / 1000)
+    requestVersion(comment.versionId === readyVersionId ? null : comment.versionId)
   }
 
   /** VX-E09 / R6: Compare remembers where it was opened from — the version on screen and the moment. */
   function openCompare() {
     if (!compareLeftId || !compareRightId) return
     pause()
+    closeComposer()
     setCompareEntry({ versionId: activeVersionId, timeSec: currentTime })
     setCompareSides({ leftId: compareLeftId, rightId: compareRightId })
+    setCompareRows([])
+    setCompareTarget("right")
     setCompareOn(true)
   }
 
@@ -1360,12 +1467,14 @@ export default function VideoReviewView({
     setCompareOn(false)
     setCompareSides(null)
     setCompareEntry(null)
+    // The note stays on its side, in its draft: the page goes back to where Compare was opened from.
+    closeComposer()
     if (!entry) return
     setViewVersionId(entry.versionId && entry.versionId !== readyVersionId ? entry.versionId : null)
     const entryVersion = versions.find((v) => v.id === entry.versionId)
     const maxSec = entryVersion?.durationMs != null ? entryVersion.durationMs / 1000 : timeSec
-    resumeAtRef.current = Math.min(Math.max(timeSec, 0), maxSec)
-    setCurrentTime(resumeAtRef.current)
+    const target = entry.versionId ?? readyVersionId
+    if (target) seekWhenAttached(target, Math.min(Math.max(timeSec, 0), maxSec))
   }
 
   function togglePanel() {
@@ -1374,76 +1483,53 @@ export default function VideoReviewView({
     rememberPanelCollapsed(next)
   }
 
-  function handleVolumeChange(next: number) {
-    const video = videoRef.current
-    setVolume(next)
-    if (video) video.volume = next
-    if (next > 0 && muted) {
-      setMuted(false)
-      if (video) video.muted = false
-    }
+  // Frame.io's keys where a browser can do the same. J stays 5 seconds back: video doesn't play backwards reliably here.
+  const openNoteHere = session.state.focus?.versionId === activeVersionId ? session.state.focus : null
+  const noteKeys: Record<string, () => void> = {
+    c: startComment,
+    d: toggleDraw,
+    p: toggleDraw,
+    ...(openNoteHere && { "shift+r": () => startReply(openNoteHere.commentId) }),
+    ...(drawing?.editing && {
+      "mod+z": () => setDrawing({ ...drawing, ...undoShape(drawing) }),
+      "mod+shift+z": () => setDrawing({ ...drawing, ...redoShape(drawing) }),
+    }),
   }
-
-  function toggleMute() {
-    const video = videoRef.current
-    const next = !muted
-    setMuted(next)
-    if (video) video.muted = next
-  }
-
-  // The chosen speed survives a new stream being attached (a newer cut, a re-minted ticket).
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-    video.defaultPlaybackRate = speed
-    video.playbackRate = speed
-  }, [speed, playerKey])
-
-  useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement)
-    document.addEventListener("fullscreenchange", onChange)
-    return () => document.removeEventListener("fullscreenchange", onChange)
-  }, [])
-
-  // Timeliner's keys. The handler is re-read on each press, so it always sees this render's state.
-  const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => {})
-  useEffect(() => {
-    shortcutRef.current = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return
-      if (document.querySelector("[role=dialog]:not([data-task-view]), [role=menu], [role=listbox]")) return
-      if (!playerKey && !isPdf) return
-      const key = event.key.toLowerCase()
-      const video = videoRef.current
-      if (isPdf) {
-        if (key === "c") startComment()
-        else if (key === "d") toggleDraw()
-        else return
-      } else if (key === " " || key === "k") togglePlay()
-      else if (key === "j") skip(-5)
-      else if (key === "l") skip(5)
-      else if (key === "arrowleft") {
-        pause()
-        skip(-frameSeconds)
-      } else if (key === "arrowright") {
-        pause()
-        skip(frameSeconds)
-      } else if (key === "c") startComment()
-      else if (key === "d") toggleDraw()
-      else if (key === "s") toggleSection()
-      else if (key === "m") toggleMute()
-      else if (key === "f") toggleFullscreen()
-      else if (key === "0" && video) seekTo(0)
-      else return
-      event.preventDefault()
-    }
+  useReviewShortcuts({
+    keys: isPdf
+      ? noteKeys
+      : playerKey
+        ? {
+            ...noteKeys,
+            " ": togglePlay,
+            k: togglePlay,
+            l: () => (videoRef.current?.paused ? togglePlay() : doubleSpeed()),
+            j: () => skip(-5),
+            arrowleft: () => stepFrames(-1),
+            arrowright: () => stepFrames(1),
+            "shift+arrowleft": () => stepFrames(-10),
+            "shift+arrowright": () => stepFrames(10),
+            s: toggleSection,
+            i: markRangeStart,
+            o: markRangeEnd,
+            "shift+i": () => goToRange("startMs"),
+            "shift+o": () => goToRange("endMs"),
+            m: toggleMute,
+            f: () => toggleFullscreen(stageColumnRef.current),
+            "0": () => userSeek(0),
+            "?": () => setShortcutsOpen(true),
+          }
+        : {},
+    // One step back at a time: the pen, the note, the range playing, the open note. Nothing left: Escape closes the task view.
+    onEscape: () => {
+      if (drawing?.editing) cancelDrawing()
+      else if (composerKey) closeComposer()
+      else if (playWindow) session.closeWindow()
+      else if (session.state.focus) session.clearFocus()
+      else return false
+      return true
+    },
   })
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => shortcutRef.current(event)
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
 
   const threads = buildThreads(comments)
   const authorInfo = useCallback(
@@ -1486,6 +1572,21 @@ export default function VideoReviewView({
   const standingApproval = standingApprovalAt(history.entries)
 
   const hasDrawing = !!drawing && drawing.shapes.length > 0
+  const activeCommentId = session.state.focus?.commentId ?? null
+  // What's on the picture is read from the note and the playhead, never switched on and off. A new note starts clean,
+  // so an open note's drawing steps aside for it; a reply is about that very note, so it stays.
+  const drawingFrameMs = frameTolerance(frameSeconds * 1000)
+  const focusShapes = composerOpen
+    ? null
+    : focusedDrawing(session.state.focus, {
+        versionId: activeVersionId,
+        playheadMs,
+        frameMs: drawingFrameMs,
+        paused: !playing,
+        page: isPdf ? pdfPage : undefined,
+      })
+  const draftOnFrame = draftDrawingShown(drawing, { playheadMs, toleranceMs: drawingFrameMs, paused: !playing })
+  const overlayShapes = draftOnFrame ? drawing!.shapes : focusShapes
   // VX-E14: the nearest earlier version that has feedback, for a new version that starts without any.
   const previousWithNotes = activeVersion
     ? ([...versions]
@@ -1499,7 +1600,9 @@ export default function VideoReviewView({
 
   async function submitComment() {
     const body = draft.trim()
-    if ((!body && pendingFiles.length === 0 && !hasDrawing) || !activeVersionId || !workspaceId || posting) return
+    const key = composerKey
+    const note = composerDraft
+    if (!key || !note || (!body && pendingFiles.length === 0 && !hasDrawing) || !workspaceId || posting) return
     if (drawing && drawingTooLarge(drawing.shapes)) {
       setComposerError("That drawing is too detailed to save — undo a few shapes.")
       return
@@ -1508,12 +1611,13 @@ export default function VideoReviewView({
     setPosting(true)
     try {
       // Images go straight to storage first; the comment then claims them.
-      const attachments = []
-      for (const file of pendingFiles) attachments.push(await uploadCommentAttachment(workspaceId, file))
+      const attachments = await uploadMissing(pendingFiles, uploadedRef.current, (file) =>
+        uploadCommentAttachment(workspaceId, file)
+      )
       // Root comments carry where they point: a section's range, else the drawing's frame, else the pinned playhead.
       const isRoot = replyTo === null
       // R6 (V12): the range never ends past this version (the server refuses that: 1295); equal handles are a point.
-      const versionEndMs = activeVersion?.durationMs ?? null
+      const versionEndMs = versions.find((v) => v.id === note.versionId)?.durationMs ?? null
       const clamp = (ms: number) => (versionEndMs != null ? Math.min(ms, versionEndMs) : ms)
       const sectionRange =
         isRoot && section?.endMs != null ? { startMs: clamp(section.startMs), endMs: clamp(section.endMs) } : null
@@ -1529,32 +1633,35 @@ export default function VideoReviewView({
             ? sectionPoint
             : hasDrawing
             ? drawing!.atMs
-            : attachTimestamp
-              ? Math.round(currentTime * 1000)
-              : undefined
-      const res = await createReviewComment(activeVersionId, {
+            : note.general
+              ? undefined
+              : anchorOf(note, playheadNow())
+      // A range's moment is its start; the drawing keeps its own frame, which can be anywhere inside it.
+      const drawnAtMs = ranged && !isPdf ? drawing?.atMs : undefined
+      const res = await createReviewComment(note.versionId, {
         body: body || undefined,
         parentId: replyTo ?? undefined,
         timecodeMs,
         durationMs: ranged && !isPdf ? ranged.endMs - ranged.startMs : undefined,
         pageNumber,
-        annotation: isRoot && hasDrawing ? toAnnotation(drawing!.shapes) : undefined,
+        annotation: isRoot && hasDrawing ? toAnnotation(drawing!.shapes, drawnAtMs) : undefined,
         attachments: attachments.length > 0 ? attachments : undefined,
       })
-      // A reply inherits its parent's visibility, so answering a client comment lands in the client list.
-      if (res.data.internal) setComments((prev) => [...prev, res.data])
-      else setClientComments((prev) => [...prev, res.data])
-      setDraft("")
-      setReplyTo(null)
-      setComposerOpen(false)
+      // A reply inherits its parent's visibility, so answering a client comment lands in the client list. Only a list
+      // still showing that version takes it: the page may have moved on while this was being sent.
+      const add = (read: CommentsRead) =>
+        read.versionId === res.data.versionId ? { ...read, list: [...read.list, res.data] } : read
+      if (res.data.internal) setTeamRead(add)
+      else setClientRead(add)
+      session.removeDraft(key)
       setRecordToken(0)
-      setPendingFiles([])
-      setSection(null)
-      setDrawing(null)
-      setActiveCommentId(res.data.parentId ?? res.data.id)
+      uploadedRef.current.clear()
+      const posted = res.data.parentId ? [...comments, ...clientComments].find((c) => c.id === res.data.parentId) : res.data
+      if (posted) session.openNote(noteTargetOf(posted), true)
       setFeedbackRevision((n) => n + 1)
+      if (note.autoPaused) void videoRef.current?.play()
     } catch (err) {
-      setComposerError(reviewCommentErrorMessage(err, "Failed to post comment."))
+      setComposerError(err instanceof TypeError ? COMMENT_NOT_SENT : reviewCommentErrorMessage(err, "Failed to post comment."))
     } finally {
       setPosting(false)
     }
@@ -1571,7 +1678,7 @@ export default function VideoReviewView({
       setComposerError(`You can attach up to ${COMMENT_ATTACHMENT_MAX_COUNT} files to one comment.`)
       return
     }
-    setPendingFiles((prev) => [...prev, file])
+    setPendingFiles([...pendingFiles, file])
     setComposerError(null)
   }
 
@@ -1598,9 +1705,9 @@ export default function VideoReviewView({
 
   /** Applies a change to a comment wherever it lives — the team list or the client list. */
   function updateComment(commentId: string, change: (comment: ReviewCommentResponse) => ReviewCommentResponse) {
-    const apply = (list: ReviewCommentResponse[]) => list.map((c) => (c.id === commentId ? change(c) : c))
-    setComments(apply)
-    setClientComments(apply)
+    const apply = (read: CommentsRead) => ({ ...read, list: read.list.map((c) => (c.id === commentId ? change(c) : c)) })
+    setTeamRead(apply)
+    setClientRead(apply)
   }
 
   async function runCommentAction(commentId: string, run: () => Promise<void>, failureTitle: string) {
@@ -1657,30 +1764,20 @@ export default function VideoReviewView({
           comment.id,
           async () => {
             await deleteReviewComment(comment.id)
-            // Deleting a top-level comment takes its replies with it.
-            const drop = (list: ReviewCommentResponse[]) =>
-              list.filter((c) => c.id !== comment.id && c.parentId !== comment.id)
-            setComments(drop)
-            setClientComments(drop)
+            // Deleting a top-level comment takes its replies with it, and any reply still being written to it.
+            const drop = (read: CommentsRead) => ({
+              ...read,
+              list: read.list.filter((c) => c.id !== comment.id && c.parentId !== comment.id),
+            })
+            setTeamRead(drop)
+            setClientRead(drop)
             setConfirmDeleteId(null)
-            if (replyTo === comment.id) setReplyTo(null)
+            session.removeDraft(draftKey(comment.versionId, comment.id))
             setFeedbackRevision((n) => n + 1)
           },
           "Couldn't delete the comment"
         ),
-      onToggleResolved: () =>
-        void runCommentAction(
-          comment.id,
-          async () => {
-            const { data } = comment.resolvedAt
-              ? await reopenReviewComment(comment.id)
-              : await resolveReviewComment(comment.id)
-            updateComment(comment.id, () => data)
-            // Open feedback lists open notes only: read it again the next time it shows.
-            setFeedbackRevision((n) => n + 1)
-          },
-          comment.resolvedAt ? "Couldn't reopen the comment" : "Couldn't resolve the comment"
-        ),
+      onToggleResolved: () => setResolved(comment, !comment.resolvedAt),
       onReact: (emoji, reactedByMe) =>
         void runCommentAction(
           comment.id,
@@ -1693,6 +1790,27 @@ export default function VideoReviewView({
           "Couldn't update your reaction"
         ),
     }
+  }
+
+  /** Resolving takes a note off an Open list, so it comes with a way back. */
+  function setResolved(comment: ReviewCommentResponse, resolved: boolean) {
+    void runCommentAction(
+      comment.id,
+      async () => {
+        const { data } = resolved ? await resolveReviewComment(comment.id) : await reopenReviewComment(comment.id)
+        updateComment(comment.id, () => data)
+        // Open feedback lists open notes only: read it again the next time it shows.
+        setFeedbackRevision((n) => n + 1)
+        if (resolved) {
+          toast.add({
+            type: "success",
+            title: "Note resolved",
+            actionProps: { children: "Undo", onClick: () => setResolved(comment, false) },
+          })
+        }
+      },
+      resolved ? "Couldn't resolve the comment" : "Couldn't reopen the comment"
+    )
   }
 
   const replyTarget = replyTo ? [...comments, ...clientComments].find((c) => c.id === replyTo) : null
@@ -1773,24 +1891,29 @@ export default function VideoReviewView({
 
   /** A note picked in Open feedback: its version, at its moment (or page), paused there — the list stays open. */
   function selectOpenNote(versionId: string, timecodeMs: number | null, target: OpenFeedbackTarget) {
-    if (videoRef.current && !videoRef.current.paused) pause()
     const wasComparing = compareOn
     if (wasComparing) {
       setCompareOn(false)
       setCompareSides(null)
       setCompareEntry(null)
     }
-    setActiveCommentId(target.commentId)
-    if (target.page != null) setPdfPage(target.page)
-    if (versionId === activeVersionId && !wasComparing) {
-      if (timecodeMs !== null) seekTo(timecodeMs / 1000)
-      const note = openFeedback.notes.find((n) => n.comment.id === target.commentId)
-      const shapes = note ? parseDrawing(note.comment.annotation)?.items : undefined
-      setShownDrawing(shapes && note ? { commentId: note.comment.id, shapes } : null)
+    const comment = openFeedback.notes.find((n) => n.comment.id === target.commentId)?.comment
+    if (comment && versionId === activeVersionId && !wasComparing) {
+      openNote(comment)
       return
     }
     // Another version (or the player coming back from Compare): its moment once that version's stream is attached.
-    noteJumpRef.current = timecodeMs !== null ? { versionId, seconds: timecodeMs / 1000 } : null
+    pause()
+    if (target.page != null) setPdfPage(target.page)
+    if (comment) {
+      const note = noteTargetOf(comment)
+      session.openNote(note)
+      revealNote(comment)
+      const at = note.frameMs ?? note.atMs
+      if (at !== null) seekWhenAttached(versionId, at / 1000)
+    } else if (timecodeMs !== null) {
+      seekWhenAttached(versionId, timecodeMs / 1000)
+    }
     requestVersion(versionId === readyVersionId ? null : versionId)
   }
 
@@ -1838,29 +1961,37 @@ export default function VideoReviewView({
     ...threads.map((t) => ({ ...t, client: false })),
     ...clientThreads.map((t) => ({ ...t, client: true })),
   ]
-  const audienceThreads = allThreads.filter((t) => audience === "all" || (audience === "client") === t.client)
-  const openCount = audienceThreads.filter((t) => t.root.resolvedAt === null).length
-  const resolvedCount = audienceThreads.length - openCount
+  const authorNameOf = (c: ReviewCommentResponse) => commentAuthor(c).name
+  const query = commentSearch.trim()
+  // All / Open / Resolved count what picking them would show, so they read everything but the status itself.
+  const facetThreads = filterThreads(allThreads, { status: "all", audience, query }, authorNameOf)
+  const openCount = facetThreads.filter((t) => t.root.resolvedAt === null).length
+  const resolvedCount = facetThreads.length - openCount
   const allOpenCount = allThreads.filter((t) => t.root.resolvedAt === null).length
   const teamOpenCount = threads.filter((t) => t.root.resolvedAt === null).length
-  const query = commentSearch.trim().toLowerCase()
-  const visibleThreads = audienceThreads
-    .filter((t) =>
-      commentFilter === "all" ? true : commentFilter === "open" ? t.root.resolvedAt === null : t.root.resolvedAt !== null
-    )
-    .filter(
-      (t) =>
-        !query ||
-        [t.root, ...t.replies].some(
-          (c) => (c.body ?? "").toLowerCase().includes(query) || commentAuthor(c).name.toLowerCase().includes(query)
-        )
-    )
-    .sort((a, b) => {
-      if (commentSort === "newest") return b.root.createdAt.localeCompare(a.root.createdAt)
-      if (commentSort === "oldest") return a.root.createdAt.localeCompare(b.root.createdAt)
-      const at = (c: ReviewCommentResponse) => c.timecodeMs ?? (c.pageNumber != null ? c.pageNumber * 1e9 : Number.POSITIVE_INFINITY)
-      return at(a.root) - at(b.root) || a.root.createdAt.localeCompare(b.root.createdAt)
-    })
+  const visibleThreads = filterThreads(allThreads, { status: commentFilter, audience, query }, authorNameOf).sort((a, b) => {
+    if (commentSort === "newest") return b.root.createdAt.localeCompare(a.root.createdAt)
+    if (commentSort === "oldest") return a.root.createdAt.localeCompare(b.root.createdAt)
+    const at = (c: ReviewCommentResponse) => c.timecodeMs ?? (c.pageNumber != null ? c.pageNumber * 1e9 : Number.POSITIVE_INFINITY)
+    return at(a.root) - at(b.root) || a.root.createdAt.localeCompare(b.root.createdAt)
+  })
+  const filtersOn = commentFilter !== "all" || audience !== "all" || query !== ""
+  // A note on the version in view that the filters are keeping off the list. Client comments with an audience of Client
+  // and none yet isn't "no match": that case has its own empty state.
+  const openNoteHidden =
+    !!activeCommentId &&
+    allThreads.some((t) => t.root.id === activeCommentId) &&
+    !visibleThreads.some((t) => t.root.id === activeCommentId)
+  const noMatch = visibleThreads.length === 0 && allThreads.length > 0 && !(audience === "client" && clientThreads.length === 0)
+  // Earlier and later versions' notes stay where they were written, and within reach ("V1's notes" is what a team asks).
+  const notesElsewhere = activeVersion
+    ? versions.filter((v) => v.id !== activeVersion.id && v.pipelineStatus === "READY" && (v.commentCount ?? 0) > 0)
+    : []
+  const notesElsewhereCount = notesElsewhere.reduce((sum, v) => sum + (v.commentCount ?? 0), 0)
+  const nearestWithNotes = [...notesElsewhere].sort(
+    (a, b) =>
+      Math.abs(a.versionNumber - (activeVersion?.versionNumber ?? 0)) - Math.abs(b.versionNumber - (activeVersion?.versionNumber ?? 0))
+  )[0]
   // VX-R12: the first note written after the cut was approved. Saving a comment doesn't reopen anything, and the
   // thread is the one place that could suggest otherwise — so it says which side of the decision each note is on.
   const firstThreadAfterApproval = standingApproval
@@ -1868,23 +1999,30 @@ export default function VideoReviewView({
     : null
 
   // Each note's author under the moment it is about.
+  function markerOf(root: ReviewCommentResponse, client: boolean): TimelineMarker {
+    const author = commentAuthor(root)
+    return {
+      id: root.id,
+      atMs: root.timecodeMs as number,
+      durationMs: root.durationMs ?? null,
+      title: `${author.name}: ${root.body ?? (root.attachments.length > 0 ? "Image" : "Drawing")}`,
+      authorName: author.name,
+      avatarUrl: author.avatarUrl,
+      resolved: root.resolvedAt !== null,
+      client,
+    }
+  }
   const markers: TimelineMarker[] = isPdf
     ? []
-    : allThreads
-        .filter((t) => t.root.timecodeMs !== null)
-        .map(({ root, client }) => {
-          const author = commentAuthor(root)
-          return {
-            id: root.id,
-            atMs: root.timecodeMs as number,
-            durationMs: root.durationMs ?? null,
-            title: `${author.name}: ${root.body ?? (root.attachments.length > 0 ? "Image" : "Drawing")}`,
-            authorName: author.name,
-            avatarUrl: author.avatarUrl,
-            resolved: root.resolvedAt !== null,
-            client,
-          }
-        })
+    : visibleThreads.filter((t) => t.root.timecodeMs !== null).map(({ root, client }) => markerOf(root, client))
+  // While comparing, the timeline carries the notes of the side a new one would join.
+  const compareMarkers = compareRows
+    .filter(({ comment }) => comment.parentId === null && comment.versionId === compareTargetId && comment.timecodeMs !== null)
+    .map(({ comment, client }) => markerOf(comment, client))
+  const compareLockedReason =
+    composerOpen && (drawing?.shapes.length ?? 0) > 0
+      ? `This note's drawing belongs to V${noteVersion?.versionNumber}: finish it there, or take the drawing off to move it.`
+      : null
 
   // PLAN-REVIEW #12: from the buttons actually rendered, so an empty decision area is never a group of nothing.
   const hasDecision = showRequestChanges || showConfirmFix || showApproveAndSend || showConfirmComplete
@@ -1914,7 +2052,7 @@ export default function VideoReviewView({
       }
     : null
   // The cut on screen finished processing: a picked older cut, else the latest upload.
-  const onScreenReady = viewVersionId !== null ? activeVersion?.pipelineStatus === "READY" : isReady
+  const onScreenReady = pinnedVersionId !== null ? activeVersion?.pipelineStatus === "READY" : isReady
   // "Ready" as the strip means it: on a decision status, that the cut the decision acts on is finished (it waits above
   // otherwise); elsewhere, the cut on screen.
   const stepReady = decisionStatus ? !decisionWaitsForCut : onScreenReady
@@ -1998,13 +2136,16 @@ export default function VideoReviewView({
       : isPdf
         ? `Add a comment on page ${pdfPage}...`
         : "Add a comment..."
+  const composerAtMs = composerDraft ? anchorOf(composerDraft, playheadMs) : playheadMs
   const composerAnchor =
     section?.endMs != null
       ? formatRangeLabel({ startMs: section.startMs, endMs: section.endMs })
       : isPdf
         ? `Page ${hasDrawing ? (drawing!.page ?? pdfPage) : pdfPage}`
-        : formatClock(hasDrawing ? drawing!.atMs / 1000 : currentTime)
-  const canSend = !posting && (!!draft.trim() || pendingFiles.length > 0 || (hasDrawing && !replyTarget))
+        : formatClock((hasDrawing ? drawing!.atMs : composerAtMs) / 1000)
+  // A moment past the end of the note's cut isn't a moment of that cut: the server would refuse it.
+  const pastCompareEnd = compareOn && composerOpen && noteVersion?.durationMs != null && composerAtMs > noteVersion.durationMs
+  const canSend = !posting && !pastCompareEnd && (!!draft.trim() || pendingFiles.length > 0 || (hasDrawing && !replyTarget))
 
   if (workspaceLoading) return <WorkspaceLoading />
   if (workspaceError) return <WorkspaceError message={workspaceError} onRetry={reloadWorkspace} />
@@ -2024,6 +2165,7 @@ export default function VideoReviewView({
         selfApprovalBlocked={selfApprovalBlocked(isAssignee, reviewAsset.callerCanSendToClient)}
       />
     ) : null
+  const draftVersionIds = new Set(Object.values(session.state.drafts).filter(hasContent).map((d) => d.versionId))
   // Timeliner's "V1" badge: the versions, newest first — and Velox's per-cut tools under them.
   const versionControl = reviewAsset ? (
     <ReviewVersionsPopover
@@ -2032,6 +2174,7 @@ export default function VideoReviewView({
       value={activeVersionId ?? reviewAsset.versionId}
       onChange={(id) => requestVersion(id === readyVersionId ? null : id)}
       uploaderName={historyNameOf}
+      draftVersionIds={draftVersionIds}
       footer={
         assetStatusControl || !isPdf ? (
           <>
@@ -2271,7 +2414,6 @@ export default function VideoReviewView({
 
   // R6 (V12): the timeline's two handles — the range being marked, or (a note open, nothing marked yet) both at the
   // playhead, Frame.io-style: drag one apart to turn the note into a range. Equal handles stay a point comment.
-  const playheadMs = Math.round(currentTime * 1000)
   const barRange: TimeRange | null = isPdf
     ? null
     : section
@@ -2279,7 +2421,7 @@ export default function VideoReviewView({
         ? { startMs: section.startMs, endMs: section.endMs }
         : { startMs: Math.min(section.startMs, playheadMs), endMs: Math.max(section.startMs, playheadMs) }
       : composerOpen && !replyTarget
-        ? { startMs: playheadMs, endMs: playheadMs }
+        ? { startMs: composerAtMs, endMs: composerAtMs }
         : null
 
   // R6 (V13): hide / show the review panel — in review and in Compare; the player and Compare re-fit to the room.
@@ -2346,15 +2488,24 @@ export default function VideoReviewView({
     </>
   )
 
+  const offerRetarget = !!composerDraft && !isPdf && canRetarget(composerDraft, playheadMs, drawingFrameMs)
+  // The note sits at the foot of the panel, where it never covers the picture. With no panel to sit in, it floats.
+  const composerDocked = !panelCollapsed && !fullscreen && sidebarTab === "comments"
+
   const composer = (
     <ReviewComposer
       textareaRef={composerRef}
       title={replyTarget ? `Reply to ${commentAuthor(replyTarget).name}` : "Comment"}
       anchor={replyTarget || section?.endMs != null ? null : composerAnchor}
       mode={!replyTarget && section?.endMs == null && !hasDrawing ? (attachTimestamp ? "timecoded" : "general") : undefined}
-      onModeChange={(mode) => setAttachTimestamp(mode === "timecoded")}
+      onModeChange={(mode) => changeNote({ general: mode === "general" })}
+      onTextFocus={holdForNote}
+      onAnchorClick={replyTarget || isPdf ? undefined : () => userSeek((hasDrawing ? drawing!.atMs : composerAtMs) / 1000)}
+      retargetLabel={offerRetarget ? formatClock(playheadMs / 1000) : null}
+      onRetarget={() => composerKey && session.retarget(composerKey, playheadNow())}
+      onDiscard={hasContent(composerDraft) ? discardNote : undefined}
       draft={draft}
-      onDraftChange={setDraft}
+      onDraftChange={(body) => changeNote({ body })}
       placeholder={composerPlaceholder}
       maxLength={COMMENT_BODY_MAX}
       posting={posting}
@@ -2366,54 +2517,30 @@ export default function VideoReviewView({
       onAddFiles={addPendingFiles}
       onAddVoiceNote={addVoiceNote}
       autoRecordToken={replyTarget ? 0 : recordToken}
-      onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
+      onRemoveFile={(index) => setPendingFiles(pendingFiles.filter((_, i) => i !== index))}
       audience={replyTarget && !replyTarget.internal ? "client" : "internal"}
       chips={
         !replyTarget && (section?.endMs != null || hasDrawing || !isPdf || versions.length > 1) ? (
-          <div className="flex flex-wrap gap-1.5 text-xs">
-            {/* R6 (spec §5.1): which version this note goes to — it stays there even if a newer cut arrives. */}
-            {activeVersion && versions.length > 1 && (
-              <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">
-                Draft on v{activeVersion.versionNumber}
-              </span>
-            )}
-            {section?.endMs != null ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
-                <UnfoldHorizontal className="size-3" />
-                {formatRangeLabel({ startMs: section.startMs, endMs: section.endMs })}
-                {/* Clearing the range keeps the text and the drawing. */}
-                <button type="button" aria-label="Remove the range" onClick={() => setSection(null)}>
-                  <X className="size-3" />
-                </button>
-              </span>
-            ) : (
-              !isPdf && (
-                <button
-                  type="button"
-                  onClick={addRangeAtPlayhead}
-                  title="Comment on a stretch of the video — then drag the two handles on the timeline"
-                  className="inline-flex items-center gap-1 rounded-md border border-dashed border-sky-500/50 px-1.5 py-0.5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
-                >
-                  <UnfoldHorizontal className="size-3" />
-                  Range
-                </button>
-              )
-            )}
-            {hasDrawing && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary-ink">
-                <PenLine className="size-3" />
-                Drawing · {drawing!.shapes.length} shape{drawing!.shapes.length === 1 ? "" : "s"}
-                <button type="button" aria-label="Discard the drawing" onClick={() => setDrawing(null)}>
-                  <X className="size-3" />
-                </button>
-              </span>
-            )}
-          </div>
+          <NoteChips
+            versionNote={activeVersion && versions.length > 1 ? `Draft on v${activeVersion.versionNumber}` : null}
+            lostFiles={composerDraft?.lostFiles}
+            range={section?.endMs != null ? { startMs: section.startMs, endMs: section.endMs } : null}
+            onAddRange={isPdf ? undefined : addRangeAtPlayhead}
+            onClearRange={() => setSection(null)}
+            shapeCount={hasDrawing ? drawing!.shapes.length : 0}
+            onClearDrawing={() => setDrawing(null)}
+          />
         ) : null
       }
       onSubmit={() => void submitComment()}
       onClose={closeComposer}
-      className={replyTarget ? "w-full max-w-none border-border/70 shadow-none" : undefined}
+      className={
+        replyTarget
+          ? "w-full max-w-none border-border/70 shadow-none"
+          : composerDocked
+            ? "w-full max-w-none border-0 bg-transparent p-1 shadow-none"
+            : undefined
+      }
     />
   )
 
@@ -2474,7 +2601,7 @@ export default function VideoReviewView({
     reviewAsset.pipelineStatus !== "UPLOADING" &&
     reviewAsset.pipelineStatus !== "UPLOADED" &&
     !(compareOn && compareSides) &&
-    !(reviewAsset.pipelineStatus === "PROCESSING" && !viewVersionId) &&
+    !(reviewAsset.pipelineStatus === "PROCESSING" && !pinnedVersionId) &&
     reviewAsset.pipelineStatus !== "FAILED"
 
   // A collapsed panel is remembered across tasks. Empty/uploading/failed tasks and PDFs have no video toolbar,
@@ -2523,8 +2650,22 @@ export default function VideoReviewView({
         seekRef={compareSeekRef}
         panelToggle={panelToggleButton}
         onClose={closeCompare}
+        target={compareTarget}
+        onTargetChange={changeCompareTarget}
+        targetLockedReason={compareLockedReason}
+        markers={compareMarkers}
+        activeMarkerId={activeCommentId}
+        onMarker={(marker) => compareSeekRef.current?.(marker.atMs / 1000)}
+        range={composerOpen ? barRange : null}
+        onRangeChange={changeRange}
+        commenting={composerOpen}
+        onMoment={(seconds) => {
+          compareMomentRef.current = Math.round(seconds * 1000)
+          setCompareMomentMs(compareMomentRef.current)
+        }}
+        onComment={startComment}
       />
-    ) : reviewAsset?.pipelineStatus === "PROCESSING" && !viewVersionId ? (
+    ) : reviewAsset?.pipelineStatus === "PROCESSING" && !pinnedVersionId ? (
       <ProcessingPanel
         fileName={reviewAsset.fileName}
         versionNumber={reviewAsset.versionNumber}
@@ -2679,13 +2820,32 @@ export default function VideoReviewView({
         </Empty>
       ) : compareOn && compareSides ? (
         // R6 (V13): one comment area while comparing — the panel's own list, scoped Left / Right / Both.
-        <CompareComments
-          versions={compareVersions}
-          leftId={compareSides.leftId}
-          rightId={compareSides.rightId}
-          authorName={(c) => commentAuthor(c).name}
-          onSeek={(ms) => compareSeekRef.current?.(ms / 1000)}
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <CompareComments
+            versions={compareVersions}
+            leftId={compareSides.leftId}
+            rightId={compareSides.rightId}
+            authorName={(c) => commentAuthor(c).name}
+            onSeek={(ms) => compareSeekRef.current?.(ms / 1000)}
+            onPick={(comment) => setCompareTarget(comment.versionId === compareSides.leftId ? "left" : "right")}
+            onOpen={openFromCompare}
+            onLoaded={setCompareRows}
+            refreshKey={feedbackRevision}
+          />
+          {composerOpen && (
+            <div className="shrink-0 border-t border-border p-2">
+              <p className="truncate px-1 pb-1 text-xs font-medium text-foreground">
+                Commenting on V{noteVersion?.versionNumber} · {noteVersion?.fileName}
+              </p>
+              {pastCompareEnd && (
+                <p className="px-1 pb-1 text-xs text-muted-foreground">
+                  V{noteVersion?.versionNumber} ends before this moment. Move the playhead back, or comment on the other version.
+                </p>
+              )}
+              {composer}
+            </div>
+          )}
+        </div>
       ) : (
         <>
           <div className="flex items-center gap-1 border-b border-border px-2 py-2">
@@ -2846,17 +3006,64 @@ export default function VideoReviewView({
               />
             </div>
           )}
+          {filtersOn && (
+            <ReviewFilterBar
+              shown={visibleThreads.length}
+              total={allThreads.length}
+              // All / Open / Resolved show themselves above; these two are out of sight in a menu and a search box.
+              chips={[
+                ...(audience !== "all"
+                  ? [{ label: audience === "client" ? "Client" : "Team only", onClear: () => setAudience("all") }]
+                  : []),
+                ...(query
+                  ? [
+                      {
+                        label: `"${query}"`,
+                        onClear: () => {
+                          setCommentSearch("")
+                          setSearchOpen(false)
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
+              noteHidden={openNoteHidden}
+              onShowNote={clearFilters}
+              onClear={clearFilters}
+            />
+          )}
 
           <div ref={threadListRef} className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3">
             {commentError && audience !== "client" && <FormAlert variant="error">{commentError}</FormAlert>}
             {clientCommentsError && audience !== "internal" && <FormAlert variant="error">{clientCommentsError}</FormAlert>}
-            {visibleThreads.length === 0 && audienceThreads.length > 0 ? (
+            {visibleThreads.length > 0 && nearestWithNotes && (
+              <div className="flex shrink-0 items-center gap-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
+                <span className="min-w-0 flex-1 truncate">
+                  {notesElsewhereCount} {notesElsewhereCount === 1 ? "comment" : "comments"} on other versions
+                </span>
+                <button
+                  type="button"
+                  onClick={() => requestVersion(nearestWithNotes.id === readyVersionId ? null : nearestWithNotes.id)}
+                  className="shrink-0 font-medium text-foreground hover:underline"
+                >
+                  View {versionLabel(nearestWithNotes)}
+                </button>
+                {compareAvailable && (
+                  <button type="button" onClick={openCompare} className="shrink-0 font-medium text-foreground hover:underline">
+                    Compare
+                  </button>
+                )}
+              </div>
+            )}
+            {noMatch ? (
               <p className="mt-8 text-center text-sm text-muted-foreground">
                 {query
                   ? "No comments match your search."
-                  : commentFilter === "open"
-                    ? "Nothing open — every note on this version is resolved."
-                    : "No resolved notes yet."}
+                  : audience === "internal" && threads.length === 0
+                    ? "No team notes on this version."
+                    : commentFilter === "open"
+                      ? "Nothing open — every note on this version is resolved."
+                      : "No resolved notes yet."}
               </p>
             ) : visibleThreads.length === 0 ? (
               // WP3.D: the design system's Empty (title, one line, one action) instead of a hand-made block.
@@ -2924,8 +3131,9 @@ export default function VideoReviewView({
                     )}
                     <div
                       data-thread-id={root.id}
+                      onClick={(event) => openFromCard(event, root)}
                       className={cn(
-                        "flex flex-col gap-2 rounded-xl border bg-card p-3 transition-colors",
+                        "flex cursor-pointer flex-col gap-2 rounded-xl border bg-card p-3 transition-colors",
                         highlighted ? "border-primary/70 ring-1 ring-primary/30" : "border-border hover:border-foreground/20",
                         client && "border-l-2 border-l-amber-500/60"
                       )}
@@ -2937,28 +3145,10 @@ export default function VideoReviewView({
                         authorAvatarUrl={rootAuthor.avatarUrl}
                         isClient={rootAuthor.isClient}
                         isOwn={root.authorId === currentUser?.id}
-                        onSeek={(ms) => {
-                          // R6 (spec §5.1): a saved note's moment — the start of its range — paused there, never auto-played.
-                          setActiveCommentId(root.id)
-                          pause()
-                          seekTo(ms / 1000)
-                        }}
-                        onGoToPage={(page) => {
-                          setPdfPage(page)
-                          setShownDrawing(null)
-                        }}
+                        onSeek={() => openNote(root)}
+                        onGoToPage={() => openNote(root)}
                         onReply={() => startReply(root.id)}
-                        onShowDrawing={
-                          parseDrawing(root.annotation)
-                            ? () => {
-                                pause()
-                                if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
-                                if (root.timecodeMs !== null) seekTo(root.timecodeMs / 1000)
-                                if (root.pageNumber != null) setPdfPage(root.pageNumber)
-                                setShownDrawing({ commentId: root.id, shapes: parseDrawing(root.annotation)!.items })
-                              }
-                            : undefined
-                        }
+                        onShowDrawing={parseDrawing(root.annotation) ? () => openNote(root) : undefined}
                         actions={commentActions(root, replies.length > 0)}
                       />
                       {replies.length > 0 && (
@@ -2974,10 +3164,7 @@ export default function VideoReviewView({
                                 authorAvatarUrl={replyAuthor.avatarUrl}
                                 isClient={replyAuthor.isClient}
                                 isOwn={reply.authorId === currentUser?.id}
-                                onSeek={(ms) => {
-                                  pause()
-                                  seekTo(ms / 1000)
-                                }}
+                                onSeek={() => openNote(root)}
                                 actions={commentActions(reply, false)}
                               />
                             )
@@ -2991,6 +3178,9 @@ export default function VideoReviewView({
               })
             )}
           </div>
+          {showPlayer && composerDocked && composerOpen && !replyTarget && (
+            <div className="shrink-0 border-t border-border p-2">{composer}</div>
+          )}
         </>
       )}
     </aside>
@@ -3015,10 +3205,7 @@ export default function VideoReviewView({
               <PdfPageView
                 versionId={activeVersionId}
                 page={pdfPage}
-                onPageChange={(next) => {
-                  setPdfPage(next)
-                  setShownDrawing(null)
-                }}
+                onPageChange={setPdfPage}
                 canvasRef={pdfCanvasRef}
                 toolbarExtra={
                   pdfPageNoteCount > 0 ? (
@@ -3030,13 +3217,7 @@ export default function VideoReviewView({
                 overlay={
                   <DrawingOverlay
                     videoRef={pdfCanvasRef}
-                    shapes={
-                      drawing?.editing && drawing.page === pdfPage
-                        ? drawing.shapes
-                        : shownDrawing
-                          ? shownDrawing.shapes
-                          : pdfPageShapes
-                    }
+                    shapes={drawing?.editing && drawing.page === pdfPage ? drawing.shapes : (focusShapes ?? pdfPageShapes)}
                     editable={!!drawing?.editing && drawing.page === pdfPage}
                     tool={drawTool}
                     color={drawColor}
@@ -3050,11 +3231,11 @@ export default function VideoReviewView({
             <FormAlert variant="error">{playbackError}</FormAlert>
           ) : (
             <>
-              <video ref={videoRef} className="max-h-full max-w-full" onClick={togglePlay} playsInline />
-              {(drawing?.editing || shownDrawing) && (
+              <video ref={attachVideo} className="max-h-full max-w-full" onClick={togglePlay} playsInline />
+              {overlayShapes && (
                 <DrawingOverlay
                   videoRef={videoRef}
-                  shapes={drawing?.editing ? drawing.shapes : (shownDrawing?.shapes ?? [])}
+                  shapes={overlayShapes}
                   editable={!!drawing?.editing}
                   tool={drawTool}
                   color={drawColor}
@@ -3099,7 +3280,7 @@ export default function VideoReviewView({
             </Button>
           </DrawingToolbar>
         )}
-        {showPlayer && composerOpen && !replyTarget && (
+        {showPlayer && !composerDocked && composerOpen && !replyTarget && (
           <div className="absolute bottom-3 left-3 z-20">{composer}</div>
         )}
       </div>
@@ -3116,6 +3297,9 @@ export default function VideoReviewView({
           section={section}
           activeMarkerId={activeCommentId}
           range={barRange}
+          playWindow={playWindow}
+          onToggleLoop={session.toggleLoop}
+          onCloseWindow={session.closeWindow}
           frameDurationMs={frameSeconds * 1000}
           fps={
             activeVersion?.fpsNumerator && activeVersion.fpsDenominator
@@ -3125,17 +3309,20 @@ export default function VideoReviewView({
           onRangeChange={changeRange}
           tools={toolButtons}
           extra={panelToggleButton}
+          shortcutsOpen={shortcutsOpen}
+          onShortcutsOpenChange={setShortcutsOpen}
           quality={{
             read: () => qualityLevels(videoRef.current),
             select: (index) => setQualityLevel(videoRef.current, index),
           }}
-          onSeek={seekTo}
+          onSeek={userSeek}
+          onScrub={scrubTo}
           onTogglePlay={togglePlay}
-          onRestart={() => seekTo(0)}
+          onRestart={() => userSeek(0)}
           onToggleMute={toggleMute}
-          onVolume={handleVolumeChange}
+          onVolume={setVolume}
           onSpeed={setSpeed}
-          onToggleFullscreen={toggleFullscreen}
+          onToggleFullscreen={() => toggleFullscreen(stageColumnRef.current)}
           onMarker={pickMarker}
         />
       )}
@@ -3360,6 +3547,15 @@ export default function VideoReviewView({
 
       <ClientLinkDialog
         link={clientLink}
+        summary={{
+          version: clientLinkVersion,
+          downloads: reviewRules ? downloadRuleInWords(reviewRules.clientDownloadPolicy, !!task?.clientDownloadGranted) : null,
+          invites: clientLinkInvites,
+          onInvite: () => {
+            setClientLink(null)
+            setInviteClientOpen(true)
+          },
+        }}
         onClose={() => setClientLink(null)}
         onShareChange={(share) => setClientLink((prev) => (prev ? { ...prev, share } : prev))}
       />
@@ -3511,27 +3707,6 @@ export default function VideoReviewView({
           onConfirm={confirmFix}
         />
       )}
-
-      {/* R6 (spec §5.1): a note being written belongs to its version — switching asks, never re-targets it silently. */}
-      <Dialog open={pendingVersionSwitch !== null} onOpenChange={(open) => !open && keepDraftVersion()}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Switch version?</DialogTitle>
-            <DialogDescription>
-              You have an unsent comment on {activeVersion ? `v${activeVersion.versionNumber}` : "this version"}. It
-              stays on that version — it never moves to another one.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={keepDraftVersion}>
-              Keep draft on {activeVersion ? `v${activeVersion.versionNumber}` : "this version"}
-            </Button>
-            <Button variant="destructive" onClick={discardDraftAndSwitch}>
-              Discard draft
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={confirmUploadOpen} onOpenChange={setConfirmUploadOpen}>
         <DialogContent className="sm:max-w-md">

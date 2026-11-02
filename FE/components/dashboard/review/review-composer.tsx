@@ -1,16 +1,18 @@
 "use client"
 
 /**
- * The note being written, floating over the player where the moment is — Timeliner-style: what it points at in the
- * title, Timecoded or General, the text, then emoji, images, who will see it and send. Leaf component: the review
- * page decides where a note points and posts it.
+ * The note being written, Timeliner-style: what it points at in the title, Timecoded or General, the text, then emoji,
+ * images, who will see it and send. Leaf component: the review page decides where it sits (the foot of the panel, or
+ * floating over the player when there's no panel), where a note points, and posts it.
  */
 import { useEffect, useRef, useState } from "react"
-import { ImageIcon, ImagePlus, Loader2, Lock, Mic, Send, Smile, Square, X } from "lucide-react"
+import { ImageIcon, ImagePlus, Loader2, Lock, Mic, PenLine, Send, Smile, Square, UnfoldHorizontal, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { formatClock } from "@/lib/format-timecode"
+import { isImeKey } from "@/lib/ime"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
+import { formatRangeLabel, type TimeRange } from "@/lib/review-range"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
@@ -95,6 +97,73 @@ function useVoiceRecorder(onRecorded: (file: File) => void, onError: (message: s
   }
 }
 
+/** What a note carries beyond its words, as chips: both review pages show the same ones. */
+export function NoteChips({
+  versionNote,
+  lostFiles = 0,
+  range,
+  onAddRange,
+  onClearRange,
+  shapeCount = 0,
+  onClearDrawing,
+}: {
+  /** "Draft on v3": which version this note goes to. */
+  versionNote?: string | null
+  /** Images a reload couldn't keep. */
+  lostFiles?: number
+  /** The note's range, finished. */
+  range?: TimeRange | null
+  /** Present when the note could have a range and has none yet. */
+  onAddRange?: () => void
+  onClearRange: () => void
+  shapeCount?: number
+  onClearDrawing: () => void
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5 text-xs">
+      {versionNote && (
+        <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">{versionNote}</span>
+      )}
+      {lostFiles > 0 && (
+        <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-foreground">
+          {lostFiles} {lostFiles === 1 ? "file" : "files"} weren&apos;t kept. Attach again.
+        </span>
+      )}
+      {range ? (
+        <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
+          <UnfoldHorizontal className="size-3" />
+          {formatRangeLabel(range)}
+          {/* Clearing the range keeps the text and the drawing. */}
+          <button type="button" aria-label="Remove the range" onClick={onClearRange}>
+            <X className="size-3" />
+          </button>
+        </span>
+      ) : (
+        onAddRange && (
+          <button
+            type="button"
+            onClick={onAddRange}
+            title="Comment on a stretch of the video — then drag the two handles on the timeline"
+            className="inline-flex items-center gap-1 rounded-md border border-dashed border-sky-500/50 px-1.5 py-0.5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
+          >
+            <UnfoldHorizontal className="size-3" />
+            Range
+          </button>
+        )
+      )}
+      {shapeCount > 0 && (
+        <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-primary-ink">
+          <PenLine className="size-3" />
+          Drawing · {shapeCount} shape{shapeCount === 1 ? "" : "s"}
+          <button type="button" aria-label="Discard the drawing" onClick={onClearDrawing}>
+            <X className="size-3" />
+          </button>
+        </span>
+      )}
+    </div>
+  )
+}
+
 const EMOJIS = ["👍", "👎", "🎉", "❤️", "🔥", "👀", "😂", "🙏", "✅", "❌", "⚠️", "💡", "🎵", "✂️", "🎬", "⏱️"]
 
 export default function ReviewComposer({
@@ -119,6 +188,13 @@ export default function ReviewComposer({
   onRemoveFile,
   chips,
   audience,
+  disabled = false,
+  autoFocus = true,
+  onTextFocus,
+  onAnchorClick,
+  retargetLabel,
+  onRetarget,
+  onDiscard,
   onSubmit,
   onClose,
   className,
@@ -148,10 +224,24 @@ export default function ReviewComposer({
   onRemoveFile: (index: number) => void
   /** A range or a drawing going out with this note. */
   chips?: React.ReactNode
-  /** Who reads it: the team only, or the client too (a reply on the client's thread). */
-  audience: "internal" | "client"
+  /** Who reads it: the team only, or the client too (a reply on the client's thread). Absent: no question of it. */
+  audience?: "internal" | "client"
+  /** Nothing can be written yet (a version still processing). */
+  disabled?: boolean
+  /** Take the cursor on opening. Off for a composer that is always there: being there isn't starting a note. */
+  autoFocus?: boolean
+  /** The text box took the cursor: the moment has to hold still while it's written. */
+  onTextFocus?: () => void
+  /** Clicking the moment goes back to it. */
+  onAnchorClick?: () => void
+  /** The playhead has moved off the note's moment: "Use 0:20" points the note there instead. */
+  retargetLabel?: string | null
+  onRetarget?: () => void
+  /** Present when there's something to throw away. */
+  onDiscard?: () => void
   onSubmit: () => void
-  onClose: () => void
+  /** Absent: this composer is always there, with nothing to close. */
+  onClose?: () => void
   className?: string
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
@@ -190,8 +280,9 @@ export default function ReviewComposer({
 
   return (
     <div
-      role="dialog"
+      role="group"
       aria-label={title}
+      data-review-composer=""
       className={cn(
         "flex w-80 max-w-[calc(100%-2rem)] flex-col gap-2 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl",
         className
@@ -201,27 +292,49 @@ export default function ReviewComposer({
         e.stopPropagation()
         if (e.key === "Escape") {
           e.preventDefault()
-          onClose()
+          onClose?.()
         }
       }}
     >
       <div className="flex items-center justify-between gap-2">
         <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
           <span className="truncate">{title}</span>
-          {anchor && mode !== "general" && (
-            <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-primary-ink">
-              {anchor}
-            </span>
+          {anchor &&
+            mode !== "general" &&
+            (onAnchorClick ? (
+              <button
+                type="button"
+                title="Go to this moment"
+                onClick={onAnchorClick}
+                className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-primary-ink hover:bg-primary/25"
+              >
+                {anchor}
+              </button>
+            ) : (
+              <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-primary-ink">
+                {anchor}
+              </span>
+            ))}
+          {retargetLabel && mode !== "general" && (
+            <button
+              type="button"
+              onClick={onRetarget}
+              className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              Use {retargetLabel}
+            </button>
           )}
         </p>
-        <button
-          type="button"
-          aria-label="Close"
-          onClick={onClose}
-          className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <X className="size-3.5" />
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
       </div>
 
       {mode && onModeChange && (
@@ -248,19 +361,20 @@ export default function ReviewComposer({
 
       <textarea
         ref={areaRef}
-        autoFocus
+        autoFocus={autoFocus}
         value={draft}
         maxLength={maxLength}
         onChange={(e) => onDraftChange(e.target.value)}
+        onFocus={onTextFocus}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) {
             e.preventDefault()
             if (canSend) onSubmit()
           }
         }}
         placeholder={placeholder}
         rows={3}
-        disabled={posting}
+        disabled={posting || disabled}
         className="min-h-16 w-full resize-none rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       />
 
@@ -337,7 +451,7 @@ export default function ReviewComposer({
           type="button"
           title="Attach images"
           aria-label="Attach images"
-          disabled={posting || !canAttachMore}
+          disabled={posting || disabled || !canAttachMore}
           onClick={() => fileRef.current?.click()}
           className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
         >
@@ -371,17 +485,32 @@ export default function ReviewComposer({
           }}
         />
 
-        <span
-          className="ml-auto inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-          title={
-            audience === "internal"
-              ? "Team only — the client never sees internal notes"
-              : "A reply on the client's thread — your client can see this"
-          }
-        >
-          {audience === "internal" ? <Lock className="size-3" /> : null}
-          {audience === "internal" ? "Internal" : "Client can see"}
-        </span>
+        {onDiscard && (
+          <button
+            type="button"
+            disabled={posting}
+            onClick={onDiscard}
+            className="ml-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+          >
+            Discard
+          </button>
+        )}
+
+        {audience ? (
+          <span
+            className="ml-auto inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+            title={
+              audience === "internal"
+                ? "Team only — the client never sees internal notes"
+                : "A reply on the client's thread — your client can see this"
+            }
+          >
+            {audience === "internal" ? <Lock className="size-3" /> : null}
+            {audience === "internal" ? "Internal" : "Client can see"}
+          </span>
+        ) : (
+          <span className="ml-auto" />
+        )}
         {/* Outline, never lime (CO-08, E8): the review page's one lime fill is its next action (Start, a decision,
             upload), and a note's Send would make a second one. The document composer is outline too. */}
         <Button variant="outline" size="icon-sm" onClick={onSubmit} disabled={!canSend} aria-label="Send comment">

@@ -50,6 +50,17 @@ export function nudgeHandle(range: TimeRange, handle: RangeHandle, deltaMs: numb
   return dragHandle(range, handle, (handle === "start" ? range.startMs : range.endMs) + deltaMs, durationMs)
 }
 
+/**
+ * The whole range moved by `deltaMs`. Its length stays exact to the ms, so at an end of the video it stops rather than
+ * shrinks.
+ */
+export function dragRange(range: TimeRange, deltaMs: number, durationMs: number): TimeRange {
+  const length = range.endMs - range.startMs
+  const max = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : Number.POSITIVE_INFINITY
+  const startMs = Math.max(Math.round(Math.min(range.startMs + deltaMs, max - length)), 0)
+  return { startMs, endMs: startMs + length }
+}
+
 /** Equal handles (or a range shorter than a millisecond) are a point comment. */
 export function isPointRange(range: TimeRange): boolean {
   return range.endMs - range.startMs < 1

@@ -47,6 +47,7 @@ import ReviewInstructions from "@/components/dashboard/review/review-instruction
 import { cn, getInitials } from "@/lib/utils"
 import { REVIEW_PIPELINE_STATUSES, TASK_STATUS_LABELS } from "@/lib/constants/task"
 import { apiErrorMessage } from "@/lib/api-error-messages"
+import { isImeKey } from "@/lib/ime"
 import { guidedReviewAction } from "@/lib/review-send"
 import { limeAction, nextStep, type GuidedAction } from "@/lib/next-step"
 import { withFolderScope } from "@/lib/folder-navigation"
@@ -1051,7 +1052,7 @@ export default function DocumentReviewView({
                         : "Comment..."
                 }
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) {
                     e.preventDefault()
                     void submitComment()
                   }

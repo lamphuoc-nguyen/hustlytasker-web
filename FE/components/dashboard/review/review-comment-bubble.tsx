@@ -6,6 +6,7 @@
 import { Check, Download, MessageCircle, Mic, MoreHorizontal, Pencil, PenLine, Trash2 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
+import { isImeKey } from "@/lib/ime"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
 import { ApiError, reviewAttachmentSrc } from "@/lib/api"
 import type { ReviewCommentResponse } from "@/lib/api"
@@ -20,27 +21,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { PERSON_CHIP_TONES } from "@/components/ui/person-chip"
 import { SourceChip, TimecodeChip } from "@/components/dashboard/review/feedback-cue-chips"
-
-export interface CommentThread {
-  root: ReviewCommentResponse
-  replies: ReviewCommentResponse[]
-}
-
-export function buildThreads(comments: ReviewCommentResponse[]): CommentThread[] {
-  const roots = comments.filter((c) => c.parentId === null)
-  return roots
-    .map((root) => ({
-      root,
-      replies: comments
-        .filter((c) => c.parentId === root.id)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    }))
-    .sort((a, b) => {
-      const ta = a.root.timecodeMs ?? Number.POSITIVE_INFINITY
-      const tb = b.root.timecodeMs ?? Number.POSITIVE_INFINITY
-      return ta - tb
-    })
-}
 
 const QUICK_REACTIONS = ["👍", "🎉", "❤️", "👀"]
 export const COMMENT_BODY_MAX = 5000
@@ -73,6 +53,8 @@ export function reviewCommentErrorMessage(err: unknown, fallback: string): strin
     if (err.status === 429) return "Too many attempts in the last hour. Try again later."
     return (err.code !== undefined && REVIEW_COMMENT_ERRORS[err.code]) || err.message
   }
+  // fetch's own TypeError ("Failed to fetch") names nothing a reviewer can act on.
+  if (err instanceof TypeError) return "Couldn't reach the server. Check your connection and try again."
   return err instanceof Error ? err.message : fallback
 }
 
@@ -247,7 +229,10 @@ export function CommentBubble({
             value={actions.editDraft}
             maxLength={COMMENT_BODY_MAX}
             onChange={(e) => actions.onEditDraftChange(e.target.value)}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === "Escape" && !isImeKey(e)) actions.onCancelEdit()
+            }}
             rows={3}
             disabled={actions.busy}
             aria-label="Edit comment"
