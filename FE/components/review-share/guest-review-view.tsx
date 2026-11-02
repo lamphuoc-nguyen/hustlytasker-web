@@ -37,7 +37,7 @@ import {
   type DraftSection,
   type NoteDraft,
 } from "@/lib/review-session"
-import { buildThreads } from "@/lib/review-threads"
+import { buildThreads, filterThreads, type ThreadStatusFilter } from "@/lib/review-threads"
 import { describeGuestError } from "@/components/review-share/guest-review-shared"
 import { CommentsPanel, authorLabel } from "@/components/review-share/guest-comments-panel"
 import {
@@ -278,6 +278,7 @@ function ReviewBoard({
   // The open comment and everything being written (lib/review-session.ts), the drafts kept in this browser per link.
   const session = useReviewSession(`guest:${slug}`)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [commentFilter, setCommentFilter] = useState<ThreadStatusFilter>("all")
 
   /** Returns true when the error meant the link itself is gone — the gate takes over. */
   const handleLinkLost = useCallback(
@@ -460,6 +461,7 @@ function ReviewBoard({
     pause()
     if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
     session.openNote(target)
+    if (filterThreads([{ root: comment, replies: [] }], { status: commentFilter }).length === 0) setCommentFilter("all")
     const at = target.frameMs ?? target.atMs
     if (at !== null) seekTo(at / 1000)
   }
@@ -675,7 +677,7 @@ function ReviewBoard({
     : focusShapes
 
   const markers: TimelineMarker[] = isVideo
-    ? threads
+    ? filterThreads(threads, { status: commentFilter })
         .filter(({ root }) => root.timecodeMs !== null)
         .map(({ root }) => {
           const name = authorLabel(root)
@@ -994,6 +996,8 @@ function ReviewBoard({
             clearDrawing: () => setDrawing(null),
           }}
           activeCommentId={activeCommentId}
+          filter={commentFilter}
+          onFilterChange={setCommentFilter}
           onOpenNote={openNote}
           onReply={startReply}
           onCommentsChange={(change) =>

@@ -47,6 +47,8 @@ function renderPanel(version: ShareContentVersion, allowComments: boolean) {
       loadError={null}
       note={note}
       activeCommentId={null}
+      filter="all"
+      onFilterChange={() => {}}
       onOpenNote={() => {}}
       onReply={() => {}}
       onCommentsChange={() => {}}

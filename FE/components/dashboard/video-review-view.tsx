@@ -61,7 +61,7 @@ import ReviewHistory, {
   useReviewHistory,
 } from "@/components/dashboard/review/review-history"
 import { StatusHistorySection, TaskStatusHistorySection } from "@/components/dashboard/task-view/task-status-history"
-import { buildThreads } from "@/lib/review-threads"
+import { buildThreads, filterThreads, type ThreadFilters } from "@/lib/review-threads"
 import {
   COMMENT_BODY_MAX,
   CommentBubble,
@@ -193,6 +193,7 @@ import DrawingToolbar from "@/components/dashboard/review/drawing-toolbar"
 import { reviewPanelCollapseClass } from "@/components/dashboard/review/review-panel-layout"
 import CompareComments from "@/components/dashboard/review/compare-comments"
 import { versionLabel } from "@/components/dashboard/review/version-select"
+import ReviewFilterBar from "@/components/dashboard/review/review-filter-bar"
 import ReviewVersionsPopover from "@/components/dashboard/review/review-versions-popover"
 import ReviewPlayerBar, { PlayerTool, type TimelineMarker } from "@/components/dashboard/review/review-player-bar"
 import ReviewComposer, { NoteChips } from "@/components/dashboard/review/review-composer"
@@ -1092,6 +1093,27 @@ export default function VideoReviewView({
     )
   }
 
+  /* ---- comment filters ---- */
+
+  function clearFilters() {
+    setCommentFilter("all")
+    setAudience("all")
+    setCommentSearch("")
+    setSearchOpen(false)
+  }
+
+  /** A note being opened is never left filtered away: the filters in its way step aside, and only those. */
+  function revealNote(comment: ReviewCommentResponse) {
+    const thread = allThreads.find((t) => t.root.id === comment.id) ?? { root: comment, replies: [], client: !comment.internal }
+    const passes = (filters: ThreadFilters) => filterThreads([thread], filters, (c) => commentAuthor(c).name).length > 0
+    if (!passes({ status: commentFilter })) setCommentFilter("all")
+    if (!passes({ status: "all", audience })) setAudience("all")
+    if (!passes({ status: "all", query: commentSearch })) {
+      setCommentSearch("")
+      setSearchOpen(false)
+    }
+  }
+
   /* ---- player controls ---- */
 
   function togglePlay() {
@@ -1155,6 +1177,7 @@ export default function VideoReviewView({
     pause()
     if (drawing?.editing) setDrawing(drawing.shapes.length > 0 ? { ...drawing, editing: false } : null)
     session.openNote(target)
+    revealNote(comment)
     if (target.page !== null) setPdfPage(target.page)
     const at = target.frameMs ?? target.atMs
     if (at !== null) seekTo(at / 1000)
@@ -1173,7 +1196,6 @@ export default function VideoReviewView({
     if (!root) return
     openNote(root)
     setSidebarTab("comments")
-    if (root.resolvedAt && commentFilter === "open") setCommentFilter("all")
     requestAnimationFrame(() =>
       threadListRef.current
         ?.querySelector(`[data-thread-id="${marker.id}"]`)
@@ -1682,19 +1704,7 @@ export default function VideoReviewView({
           },
           "Couldn't delete the comment"
         ),
-      onToggleResolved: () =>
-        void runCommentAction(
-          comment.id,
-          async () => {
-            const { data } = comment.resolvedAt
-              ? await reopenReviewComment(comment.id)
-              : await resolveReviewComment(comment.id)
-            updateComment(comment.id, () => data)
-            // Open feedback lists open notes only: read it again the next time it shows.
-            setFeedbackRevision((n) => n + 1)
-          },
-          comment.resolvedAt ? "Couldn't reopen the comment" : "Couldn't resolve the comment"
-        ),
+      onToggleResolved: () => setResolved(comment, !comment.resolvedAt),
       onReact: (emoji, reactedByMe) =>
         void runCommentAction(
           comment.id,
@@ -1707,6 +1717,27 @@ export default function VideoReviewView({
           "Couldn't update your reaction"
         ),
     }
+  }
+
+  /** Resolving takes a note off an Open list, so it comes with a way back. */
+  function setResolved(comment: ReviewCommentResponse, resolved: boolean) {
+    void runCommentAction(
+      comment.id,
+      async () => {
+        const { data } = resolved ? await resolveReviewComment(comment.id) : await reopenReviewComment(comment.id)
+        updateComment(comment.id, () => data)
+        // Open feedback lists open notes only: read it again the next time it shows.
+        setFeedbackRevision((n) => n + 1)
+        if (resolved) {
+          toast.add({
+            type: "success",
+            title: "Note resolved",
+            actionProps: { children: "Undo", onClick: () => setResolved(comment, false) },
+          })
+        }
+      },
+      resolved ? "Couldn't resolve the comment" : "Couldn't reopen the comment"
+    )
   }
 
   const replyTarget = replyTo ? [...comments, ...clientComments].find((c) => c.id === replyTo) : null
@@ -1804,6 +1835,7 @@ export default function VideoReviewView({
     if (comment) {
       const note = noteTargetOf(comment)
       session.openNote(note)
+      revealNote(comment)
       const at = note.frameMs ?? note.atMs
       if (at !== null) seekWhenAttached(versionId, at / 1000)
     } else if (timecodeMs !== null) {
@@ -1856,29 +1888,37 @@ export default function VideoReviewView({
     ...threads.map((t) => ({ ...t, client: false })),
     ...clientThreads.map((t) => ({ ...t, client: true })),
   ]
-  const audienceThreads = allThreads.filter((t) => audience === "all" || (audience === "client") === t.client)
-  const openCount = audienceThreads.filter((t) => t.root.resolvedAt === null).length
-  const resolvedCount = audienceThreads.length - openCount
+  const authorNameOf = (c: ReviewCommentResponse) => commentAuthor(c).name
+  const query = commentSearch.trim()
+  // All / Open / Resolved count what picking them would show, so they read everything but the status itself.
+  const facetThreads = filterThreads(allThreads, { status: "all", audience, query }, authorNameOf)
+  const openCount = facetThreads.filter((t) => t.root.resolvedAt === null).length
+  const resolvedCount = facetThreads.length - openCount
   const allOpenCount = allThreads.filter((t) => t.root.resolvedAt === null).length
   const teamOpenCount = threads.filter((t) => t.root.resolvedAt === null).length
-  const query = commentSearch.trim().toLowerCase()
-  const visibleThreads = audienceThreads
-    .filter((t) =>
-      commentFilter === "all" ? true : commentFilter === "open" ? t.root.resolvedAt === null : t.root.resolvedAt !== null
-    )
-    .filter(
-      (t) =>
-        !query ||
-        [t.root, ...t.replies].some(
-          (c) => (c.body ?? "").toLowerCase().includes(query) || commentAuthor(c).name.toLowerCase().includes(query)
-        )
-    )
-    .sort((a, b) => {
-      if (commentSort === "newest") return b.root.createdAt.localeCompare(a.root.createdAt)
-      if (commentSort === "oldest") return a.root.createdAt.localeCompare(b.root.createdAt)
-      const at = (c: ReviewCommentResponse) => c.timecodeMs ?? (c.pageNumber != null ? c.pageNumber * 1e9 : Number.POSITIVE_INFINITY)
-      return at(a.root) - at(b.root) || a.root.createdAt.localeCompare(b.root.createdAt)
-    })
+  const visibleThreads = filterThreads(allThreads, { status: commentFilter, audience, query }, authorNameOf).sort((a, b) => {
+    if (commentSort === "newest") return b.root.createdAt.localeCompare(a.root.createdAt)
+    if (commentSort === "oldest") return a.root.createdAt.localeCompare(b.root.createdAt)
+    const at = (c: ReviewCommentResponse) => c.timecodeMs ?? (c.pageNumber != null ? c.pageNumber * 1e9 : Number.POSITIVE_INFINITY)
+    return at(a.root) - at(b.root) || a.root.createdAt.localeCompare(b.root.createdAt)
+  })
+  const filtersOn = commentFilter !== "all" || audience !== "all" || query !== ""
+  // A note on the version in view that the filters are keeping off the list. Client comments with an audience of Client
+  // and none yet isn't "no match": that case has its own empty state.
+  const openNoteHidden =
+    !!activeCommentId &&
+    allThreads.some((t) => t.root.id === activeCommentId) &&
+    !visibleThreads.some((t) => t.root.id === activeCommentId)
+  const noMatch = visibleThreads.length === 0 && allThreads.length > 0 && !(audience === "client" && clientThreads.length === 0)
+  // Earlier and later versions' notes stay where they were written, and within reach ("V1's notes" is what a team asks).
+  const notesElsewhere = activeVersion
+    ? versions.filter((v) => v.id !== activeVersion.id && v.pipelineStatus === "READY" && (v.commentCount ?? 0) > 0)
+    : []
+  const notesElsewhereCount = notesElsewhere.reduce((sum, v) => sum + (v.commentCount ?? 0), 0)
+  const nearestWithNotes = [...notesElsewhere].sort(
+    (a, b) =>
+      Math.abs(a.versionNumber - (activeVersion?.versionNumber ?? 0)) - Math.abs(b.versionNumber - (activeVersion?.versionNumber ?? 0))
+  )[0]
   // VX-R12: the first note written after the cut was approved. Saving a comment doesn't reopen anything, and the
   // thread is the one place that could suggest otherwise — so it says which side of the decision each note is on.
   const firstThreadAfterApproval = standingApproval
@@ -1888,7 +1928,7 @@ export default function VideoReviewView({
   // Each note's author under the moment it is about.
   const markers: TimelineMarker[] = isPdf
     ? []
-    : allThreads
+    : visibleThreads
         .filter((t) => t.root.timecodeMs !== null)
         .map(({ root, client }) => {
           const author = commentAuthor(root)
@@ -2851,17 +2891,64 @@ export default function VideoReviewView({
               />
             </div>
           )}
+          {filtersOn && (
+            <ReviewFilterBar
+              shown={visibleThreads.length}
+              total={allThreads.length}
+              // All / Open / Resolved show themselves above; these two are out of sight in a menu and a search box.
+              chips={[
+                ...(audience !== "all"
+                  ? [{ label: audience === "client" ? "Client" : "Team only", onClear: () => setAudience("all") }]
+                  : []),
+                ...(query
+                  ? [
+                      {
+                        label: `"${query}"`,
+                        onClear: () => {
+                          setCommentSearch("")
+                          setSearchOpen(false)
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
+              noteHidden={openNoteHidden}
+              onShowNote={clearFilters}
+              onClear={clearFilters}
+            />
+          )}
 
           <div ref={threadListRef} className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3">
             {commentError && audience !== "client" && <FormAlert variant="error">{commentError}</FormAlert>}
             {clientCommentsError && audience !== "internal" && <FormAlert variant="error">{clientCommentsError}</FormAlert>}
-            {visibleThreads.length === 0 && audienceThreads.length > 0 ? (
+            {visibleThreads.length > 0 && nearestWithNotes && (
+              <div className="flex shrink-0 items-center gap-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
+                <span className="min-w-0 flex-1 truncate">
+                  {notesElsewhereCount} {notesElsewhereCount === 1 ? "comment" : "comments"} on other versions
+                </span>
+                <button
+                  type="button"
+                  onClick={() => requestVersion(nearestWithNotes.id === readyVersionId ? null : nearestWithNotes.id)}
+                  className="shrink-0 font-medium text-foreground hover:underline"
+                >
+                  View {versionLabel(nearestWithNotes)}
+                </button>
+                {compareAvailable && (
+                  <button type="button" onClick={openCompare} className="shrink-0 font-medium text-foreground hover:underline">
+                    Compare
+                  </button>
+                )}
+              </div>
+            )}
+            {noMatch ? (
               <p className="mt-8 text-center text-sm text-muted-foreground">
                 {query
                   ? "No comments match your search."
-                  : commentFilter === "open"
-                    ? "Nothing open — every note on this version is resolved."
-                    : "No resolved notes yet."}
+                  : audience === "internal" && threads.length === 0
+                    ? "No team notes on this version."
+                    : commentFilter === "open"
+                      ? "Nothing open — every note on this version is resolved."
+                      : "No resolved notes yet."}
               </p>
             ) : visibleThreads.length === 0 ? (
               // WP3.D: the design system's Empty (title, one line, one action) instead of a hand-made block.

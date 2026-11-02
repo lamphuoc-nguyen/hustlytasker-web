@@ -376,6 +376,45 @@ describe("GuestReviewView — the keyboard", () => {
   })
 })
 
+describe("GuestReviewView — filtering", () => {
+  const OPEN = comment("c-open", { timecodeMs: 2_000, body: "Still to do" })
+  const DONE = comment("c-done", { timecodeMs: 6_000, body: "Already fixed", resolvedAt: "2026-10-17T08:00:00Z" })
+  const tab = (name: RegExp) => within(screen.getByRole("group", { name: "Show comments" })).getByRole("button", { name })
+  const markers = () => screen.queryAllByRole("button", { name: /^Go to \d:\d\d — / })
+
+  it("the timeline shows what the list shows", async () => {
+    const video = await openBoard([OPEN, DONE])
+    act(() => fake.loadMetadata(video))
+    expect(markers()).toHaveLength(2)
+
+    fireEvent.click(tab(/^Open/))
+
+    expect(markers()).toHaveLength(1)
+    expect(screen.queryByText("Already fixed")).toBeNull()
+    expect(screen.getByText("1 of 2")).toBeVisible()
+  })
+
+  it("Clear filters brings everything back", async () => {
+    await openBoard([OPEN, DONE])
+    fireEvent.click(tab(/^Open/))
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+
+    expect(screen.getByText("Already fixed")).toBeVisible()
+  })
+
+  it("a filter that takes the open comment away says so", async () => {
+    await openBoard([OPEN, DONE])
+    fireEvent.click(screen.getByText("Still to do"))
+
+    fireEvent.click(tab(/^Resolved/))
+    expect(screen.getByText("The open note is filtered out.")).toBeVisible()
+
+    fireEvent.click(screen.getByRole("button", { name: "Show it" }))
+    expect(screen.getByText("Still to do")).toBeVisible()
+  })
+})
+
 describe("GuestReviewView — the video in the room it has", () => {
   const box = (video: HTMLVideoElement) => [parseFloat(video.style.width), parseFloat(video.style.height)]
 

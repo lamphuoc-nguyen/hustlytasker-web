@@ -20,7 +20,8 @@ import { formatClock, formatClockMs } from "@/lib/format-timecode"
 import { drawingTooLarge, parseDrawing, toAnnotation } from "@/lib/review-drawing"
 import { clampRangeToVersion } from "@/lib/review-range"
 import { anchorOf, canRetarget, hasContent, type NoteDraft } from "@/lib/review-session"
-import type { CommentThread } from "@/lib/review-threads"
+import { isImeKey } from "@/lib/ime"
+import { filterThreads, type CommentThread, type ThreadStatusFilter } from "@/lib/review-threads"
 import {
   COMMENT_ATTACHMENT_ACCEPT,
   COMMENT_ATTACHMENT_MAX_COUNT,
@@ -50,6 +51,7 @@ import type {
 import type { StoredGuestIdentity } from "@/lib/api/guest-review"
 import { QUICK_REACTIONS, describeGuestError } from "@/components/review-share/guest-review-shared"
 import ReviewComposer, { NoteChips } from "@/components/dashboard/review/review-composer"
+import ReviewFilterBar from "@/components/dashboard/review/review-filter-bar"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble"
@@ -99,6 +101,8 @@ export function CommentsPanel({
   composerRef,
   note,
   activeCommentId,
+  filter,
+  onFilterChange,
   onOpenNote,
   onReply,
   onCommentsChange,
@@ -121,6 +125,9 @@ export function CommentsPanel({
   composerRef?: React.RefObject<HTMLTextAreaElement | null>
   note: GuestNote
   activeCommentId: string | null
+  /** Kept by the board: the timeline's markers go by it too. */
+  filter: ThreadStatusFilter
+  onFilterChange: (filter: ThreadStatusFilter) => void
   onOpenNote: (comment: ReviewCommentResponse) => void
   onReply: (commentId: string) => void
   onCommentsChange: (change: (comments: ReviewCommentResponse[]) => ReviewCommentResponse[]) => void
@@ -141,15 +148,13 @@ export function CommentsPanel({
   const [editDraft, setEditDraft] = useState("")
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [filter, setFilter] = useState<"all" | "open" | "resolved">("all")
 
   const isVideo = version.mediaKind === "VIDEO"
   const canComment = allowComments && version.pipelineStatus === "READY"
 
   const openCount = threads.filter((t) => !t.root.resolvedAt).length
-  const shownThreads = threads.filter((t) =>
-    filter === "all" ? true : filter === "open" ? !t.root.resolvedAt : !!t.root.resolvedAt
-  )
+  const shownThreads = filterThreads(threads, { status: filter })
+  const openNoteHidden = !!activeCommentId && !shownThreads.some((t) => t.root.id === activeCommentId)
 
   const draft = note.draft
   const body = draft?.body ?? ""
@@ -304,6 +309,13 @@ export function CommentsPanel({
       try {
         const { data } = await setGuestThreadResolved(slug, comment.id, !comment.resolvedAt)
         updateComment(comment.id, () => data)
+        if (data.resolvedAt) {
+          toast.add({
+            type: "success",
+            title: "Marked as resolved",
+            actionProps: { children: "Undo", onClick: () => toggleResolved(data) },
+          })
+        }
       } catch (err) {
         if (err instanceof ApiError && err.code === GUEST_IDENTITY_REQUIRED) {
           reidentify(reason, send)
@@ -400,7 +412,7 @@ export function CommentsPanel({
               key={key}
               type="button"
               aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
+              onClick={() => onFilterChange(key)}
               className={cn(
                 "rounded-md px-2 py-1 text-xs font-medium transition-colors",
                 filter === key ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"
@@ -411,6 +423,15 @@ export function CommentsPanel({
           ))}
         </div>
       </div>
+      {filter !== "all" && (
+        <ReviewFilterBar
+          shown={shownThreads.length}
+          total={threads.length}
+          noteHidden={openNoteHidden}
+          onShowNote={() => onFilterChange("all")}
+          onClear={() => onFilterChange("all")}
+        />
+      )}
 
       <div ref={threadListRef} className="flex flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
         {loadError ? (
@@ -621,6 +642,11 @@ function GuestCommentBubble({
               value={actions.editDraft}
               maxLength={5000}
               onChange={(e) => actions.onEditDraftChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape" || isImeKey(e)) return
+                e.stopPropagation()
+                actions.onCancelEdit()
+              }}
               rows={3}
               disabled={actions.busy}
               aria-label="Edit your comment"

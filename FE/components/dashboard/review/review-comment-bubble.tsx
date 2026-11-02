@@ -6,6 +6,7 @@
 import { Check, Download, MessageCircle, Mic, MoreHorizontal, Pencil, PenLine, Trash2 } from "lucide-react"
 
 import { cn, getInitials } from "@/lib/utils"
+import { isImeKey } from "@/lib/ime"
 import { isVoiceNote } from "@/lib/review-comment-attachments"
 import { ApiError, reviewAttachmentSrc } from "@/lib/api"
 import type { ReviewCommentResponse } from "@/lib/api"
@@ -228,7 +229,10 @@ export function CommentBubble({
             value={actions.editDraft}
             maxLength={COMMENT_BODY_MAX}
             onChange={(e) => actions.onEditDraftChange(e.target.value)}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === "Escape" && !isImeKey(e)) actions.onCancelEdit()
+            }}
             rows={3}
             disabled={actions.busy}
             aria-label="Edit comment"

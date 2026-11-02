@@ -19,6 +19,8 @@ import {
   getTask,
   getTaskClientNotes,
   getWorkspaceSettings,
+  reopenReviewComment,
+  resolveReviewComment,
 } from "@/lib/api"
 import type { DrawingShape } from "@/lib/review-drawing"
 import type { TimeRange } from "@/lib/review-range"
@@ -151,6 +153,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getReviewClientLink: vi.fn(() => new Promise(() => {})),
     getTaskClientNotes: vi.fn(),
     createReviewComment: vi.fn(),
+    resolveReviewComment: vi.fn(),
+    reopenReviewComment: vi.fn(),
   }
 })
 
@@ -840,6 +844,178 @@ describe("VideoReviewView player — dragging a range", () => {
     await send()
     expect(sent()[1].timecodeMs).toBe(0)
     expect(sent()[1].durationMs).toBeUndefined()
+  })
+})
+
+describe("VideoReviewView player — filters", () => {
+  const OPEN = note("n-open", "v-2", { timecodeMs: 2_000, body: "Still to do" })
+  const DONE = note("n-done", "v-2", {
+    timecodeMs: 6_000,
+    body: "Already fixed",
+    resolvedAt: "2026-10-17T08:00:00Z",
+  })
+  const statusTab = (name: RegExp) =>
+    within(screen.getByRole("group", { name: "Filter comments" })).getByRole("button", { name })
+  const markerIds = () => bar().markers.map((m) => m.id)
+
+  function search(text: string) {
+    fireEvent.click(screen.getByRole("button", { name: "Search comments" }))
+    fireEvent.change(screen.getByRole("textbox", { name: "Search comments" }), { target: { value: text } })
+  }
+
+  it("the timeline shows what the list shows", async () => {
+    await renderPlayer({ team: [OPEN, DONE] })
+    expect(markerIds()).toEqual(["n-open", "n-done"])
+
+    fireEvent.click(statusTab(/^Open/))
+    expect(markerIds()).toEqual(["n-open"])
+    expect(screen.queryByText("Already fixed")).toBeNull()
+
+    fireEvent.click(statusTab(/^Resolved/))
+    expect(markerIds()).toEqual(["n-done"])
+    expect(screen.queryByText("Still to do")).toBeNull()
+  })
+
+  it("a search narrows the timeline too, and the counts with it", async () => {
+    await renderPlayer({ team: [OPEN, DONE] })
+
+    search("fixed")
+
+    expect(markerIds()).toEqual(["n-done"])
+    expect(statusTab(/^Resolved/)).toHaveTextContent("1")
+    expect(statusTab(/^Open/)).not.toHaveTextContent("1")
+  })
+
+  it("says how much is left, and what's on that isn't on show elsewhere", async () => {
+    await renderPlayer({ team: [OPEN, DONE] })
+
+    search("fixed")
+
+    expect(screen.getByText("1 of 2")).toBeVisible()
+    expect(screen.getByRole("button", { name: 'Remove filter: "fixed"' })).toBeVisible()
+  })
+
+  it("a chip takes just its own filter off", async () => {
+    await renderPlayer({ team: [OPEN, DONE] })
+    fireEvent.click(statusTab(/^Resolved/))
+    search("fixed")
+
+    fireEvent.click(screen.getByRole("button", { name: 'Remove filter: "fixed"' }))
+
+    expect(screen.getByText("1 of 2")).toBeVisible()
+    expect(statusTab(/^Resolved/)).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("Clear filters brings everything back", async () => {
+    await renderPlayer({ team: [OPEN, DONE] })
+    fireEvent.click(statusTab(/^Resolved/))
+    search("zzz")
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+
+    expect(markerIds()).toEqual(["n-open", "n-done"])
+    expect(statusTab(/^All/)).toHaveAttribute("aria-pressed", "true")
+    expect(screen.queryByRole("textbox", { name: "Search comments" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
+  })
+
+  it("nothing matching isn't the same as nothing written", async () => {
+    await renderPlayer({ team: [OPEN, DONE] })
+
+    search("zzz")
+
+    expect(screen.getByText("No comments match your search.")).toBeVisible()
+    expect(screen.queryByText("No comments yet")).toBeNull()
+  })
+
+  it("opening a note the filters are hiding brings it back, and leaves the other filters on", async () => {
+    await renderPlayer({ byVersion: { "v-2": [OPEN, DONE] } })
+    fireEvent.click(statusTab(/^Resolved/))
+    fireEvent.click(await screen.findByRole("tab", { name: "Open feedback" }))
+    const region = await screen.findByRole("region", { name: "Open feedback" })
+
+    fireEvent.click(await within(region).findByRole("button", { name: /Still to do/ }))
+    fireEvent.click(screen.getByRole("tab", { name: "Review" }))
+
+    expect(statusTab(/^All/)).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByText("Still to do")).toBeVisible()
+  })
+
+  it("a filter that takes the open note away says so, with a way back", async () => {
+    await renderPlayer({ team: [OPEN, DONE] })
+    act(() => bar().onMarker(bar().markers.find((m) => m.id === "n-open")!))
+
+    fireEvent.click(statusTab(/^Resolved/))
+    expect(screen.getByText("The open note is filtered out.")).toBeVisible()
+
+    fireEvent.click(screen.getByRole("button", { name: "Show it" }))
+    expect(screen.getByText("Still to do")).toBeVisible()
+  })
+
+  it("no filter on, no bar", async () => {
+    await renderPlayer({ team: [OPEN, DONE] })
+
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
+  })
+})
+
+describe("VideoReviewView player — resolving", () => {
+  const OPEN = note("n-open", "v-2", { timecodeMs: 2_000, body: "Still to do" })
+
+  it("offers Undo, and Undo puts the note back as it was", async () => {
+    const added = vi.spyOn(toast, "add")
+    const resolved = { ...OPEN, resolvedAt: "2026-10-17T08:00:00Z" }
+    vi.mocked(resolveReviewComment).mockResolvedValue(ok(resolved))
+    vi.mocked(reopenReviewComment).mockResolvedValue(ok(OPEN))
+    await renderPlayer({ team: [OPEN] })
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark as resolved" }))
+    await waitFor(() => expect(added).toHaveBeenCalled())
+    expect(screen.getByRole("button", { name: "Reopen" })).toBeVisible()
+
+    await act(async () => void added.mock.calls.at(-1)![0].actionProps!.onClick!({} as never))
+
+    expect(reopenReviewComment).toHaveBeenCalledWith("n-open")
+    expect(await screen.findByRole("button", { name: "Mark as resolved" })).toBeVisible()
+    expect(screen.getByText("Still to do")).toBeVisible()
+  })
+
+  it("reopening needs no Undo: nothing went anywhere", async () => {
+    const added = vi.spyOn(toast, "add")
+    const done = { ...OPEN, resolvedAt: "2026-10-17T08:00:00Z" }
+    vi.mocked(reopenReviewComment).mockResolvedValue(ok(OPEN))
+    await renderPlayer({ team: [done] })
+
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }))
+
+    await screen.findByRole("button", { name: "Mark as resolved" })
+    expect(added).not.toHaveBeenCalled()
+  })
+})
+
+describe("VideoReviewView player — notes on other versions", () => {
+  it("stay a click away while this version has notes of its own", async () => {
+    await renderPlayer({ team: [PLAIN] })
+
+    expect(screen.getByText("1 comment on other versions")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "View Version 1" }))
+
+    await waitFor(() => expect(vi.mocked(getReviewComments).mock.calls.map(([id]) => id)).toContain("v-1"))
+  })
+
+  it("Compare is offered next to it", async () => {
+    await renderPlayer({ team: [PLAIN] })
+
+    expect(screen.getByRole("button", { name: "Compare" })).toBeVisible()
+  })
+
+  it("no notes anywhere else, no row", async () => {
+    vi.mocked(getReviewAssetVersions).mockImplementation(async () =>
+      ok({ versions: [V2, { ...V1, commentCount: 0 }] } as ReviewAssetVersionsResponse)
+    )
+    await renderPlayer({ team: [PLAIN] })
+
+    expect(screen.queryByText(/on other versions/)).toBeNull()
   })
 })
 

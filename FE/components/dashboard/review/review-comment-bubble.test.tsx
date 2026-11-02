@@ -152,6 +152,30 @@ describe("CommentBubble — the moment, as a 12 px chip", () => {
   })
 })
 
+describe("CommentBubble — editing", () => {
+  it("Escape cancels an edit, and goes no further: the task view stays open", () => {
+    const onCancelEdit = vi.fn()
+    const behind = vi.fn()
+    window.addEventListener("keydown", behind)
+    renderBubble({ actions: actions({ editing: true, editDraft: "Logo", onCancelEdit }) })
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Edit comment" }), { key: "Escape" })
+    window.removeEventListener("keydown", behind)
+
+    expect(onCancelEdit).toHaveBeenCalledOnce()
+    expect(behind).not.toHaveBeenCalled()
+  })
+
+  it("Escape that ends an input method's word leaves the edit open", () => {
+    const onCancelEdit = vi.fn()
+    renderBubble({ actions: actions({ editing: true, editDraft: "Logo", onCancelEdit }) })
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Edit comment" }), { key: "Escape", isComposing: true })
+
+    expect(onCancelEdit).not.toHaveBeenCalled()
+  })
+})
+
 describe("CommentBubble — type floor", () => {
   it("has no cue below 12 px", () => {
     const { article } = renderBubble({
